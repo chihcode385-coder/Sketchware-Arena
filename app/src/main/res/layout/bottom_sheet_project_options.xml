@@ -92,7 +92,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:gravity="center_vertical"
-                    android:text="@string/project_folders_move_to_folder"
+                    android:text="@string/project_folders_move_project"
                     android:textAppearance="?attr/textAppearanceBodyLarge"
                     app:drawableEndCompat="@drawable/ic_mtrl_arrow_right" />
 

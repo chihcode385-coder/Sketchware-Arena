@@ -968,9 +968,14 @@ ACTION_VIEW
     <string name="project_folders_name_too_long">Folder name is too long (max %1$d characters)</string>
     <string name="project_folders_name_invalid">Folder name can\'t contain \"/\"</string>
     <string name="project_folders_name_exists">A folder with this name already exists here</string>
-    <string name="project_folders_move_to_folder">Move to folder</string>
-    <string name="project_folders_root">Projects (no folder)</string>
     <string name="project_folders_moved">Moved to %1$s</string>
+    <string name="project_folders_move_project">Move project</string>
+    <string name="project_folders_move_folder">Move folder</string>
+    <string name="project_folders_move_here">Move here</string>
+    <string name="project_folders_no_subfolders">No folders here</string>
+    <string name="project_folders_already_here">Already in this folder</string>
+    <string name="project_folders_cant_move_inside_itself">Can\'t move a folder inside itself</string>
+    <string name="project_folders_name_exists_in_target">A folder named \"%1$s\" already exists there</string>
     <plurals name="project_folders_project_count">
         <item quantity="one">%1$d project</item>
         <item quantity="other">%1$d projects</item>

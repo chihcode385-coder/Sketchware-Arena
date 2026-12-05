@@ -495,7 +495,7 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                 if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).s();
                 return;
             }
-            showFolderNameDialog(null);
+            showFolderNameDialog(null, currentFolderId, null);
         });
         sheetBinding.createProject.setOnClickListener(v -> {
             dialog.dismiss();
@@ -517,7 +517,11 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         });
         sheetBinding.renameFolder.setOnClickListener(v -> {
             dialog.dismiss();
-            showFolderNameDialog(folder);
+            showFolderNameDialog(folder, null, null);
+        });
+        sheetBinding.moveFolder.setOnClickListener(v -> {
+            dialog.dismiss();
+            showMoveFolderSheet(folder);
         });
         sheetBinding.deleteFolder.setOnClickListener(v -> {
             dialog.dismiss();
@@ -539,11 +543,16 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
     /**
      * Shows a dialog to create a new folder in the current location, or to rename an existing folder.
      *
-     * @param folderToRename the folder to rename, or null to create a new folder
+     * @param folderToRename  the folder to rename, or null to create a new folder
+     * @param parentIdForNew  where to create the new folder (ignored when renaming)
+     * @param onDone          called after the folder was created/renamed, can be null
      */
-    private void showFolderNameDialog(@Nullable ProjectFoldersManager.Folder folderToRename) {
+    private void showFolderNameDialog(@Nullable ProjectFoldersManager.Folder folderToRename,
+                                      @Nullable String parentIdForNew,
+                                      @Nullable Runnable onDone) {
         boolean isRename = folderToRename != null;
-        String parentId = isRename ? folderToRename.parentId : currentFolderId;
+        String parentId = isRename ? folderToRename.parentId
+                : (parentIdForNew == null ? currentFolderId : parentIdForNew);
 
         DialogProjectFolderNameBinding dialogBinding = DialogProjectFolderNameBinding.inflate(getLayoutInflater());
         if (isRename) {
@@ -584,6 +593,7 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             }
             dialog.dismiss();
             refreshProjectsList();
+            if (onDone != null) onDone.run();
         };
 
         dialogBinding.inputText.addTextChangedListener(new android.text.TextWatcher() {
@@ -620,41 +630,60 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
     }
 
     /**
-     * Lets the user pick which folder a project should be in.
+     * Opens a bottom sheet where the user browses folders (including nested ones) and picks
+     * where the project should be moved. The project is moved only after "Move here" is clicked.
      */
     public void showMoveProjectDialog(@NonNull HashMap<String, Object> project) {
         String scId = MapUtils.c(project, "sc_id");
+        String projectName = MapUtils.c(project, "my_ws_name");
+        if (projectName.isEmpty()) projectName = MapUtils.c(project, "my_app_name");
         String currentProjectFolder = foldersManager.getProjectFolder(scId);
 
-        List<ProjectFoldersManager.FolderEntry> tree = foldersManager.getFolderTree();
-        List<String> ids = new ArrayList<>();
-        List<String> labels = new ArrayList<>();
-        ids.add(ProjectFoldersManager.ROOT);
-        labels.add(getString(R.string.project_folders_root));
-        for (ProjectFoldersManager.FolderEntry entry : tree) {
-            ids.add(entry.folder.id);
-            StringBuilder label = new StringBuilder();
-            for (int i = 0; i < entry.depth; i++) label.append("    ");
-            if (entry.depth > 0) label.append("\u2514 ");
-            label.append(entry.folder.name);
-            labels.add(label.toString());
-        }
-
-        int checked = Math.max(0, ids.indexOf(currentProjectFolder));
-        new MaterialAlertDialogBuilder(requireActivity())
-                .setTitle(R.string.project_folders_move_to_folder)
-                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
-                    d.dismiss();
-                    String target = ids.get(which);
-                    if (target.equals(currentProjectFolder)) return;
+        new MoveToFolderSheet(requireActivity(),
+                getString(R.string.project_folders_move_project),
+                projectName,
+                currentProjectFolder,
+                null,
+                (parentId, onCreated) -> showFolderNameDialog(null, parentId, onCreated),
+                target -> {
                     foldersManager.setProjectFolder(scId, target);
-                    ProjectFoldersManager.Folder targetFolder = foldersManager.getFolder(target);
-                    String targetName = targetFolder == null ? getString(R.string.common_word_projects) : targetFolder.name;
-                    SketchwareUtil.toast(getString(R.string.project_folders_moved, targetName));
+                    SketchwareUtil.toast(getString(R.string.project_folders_moved, folderDisplayName(target)));
                     refreshProjectsList();
-                })
-                .setNegativeButton(R.string.common_word_cancel, null)
-                .show();
+                }).show();
+    }
+
+    /**
+     * Same as {@link #showMoveProjectDialog(HashMap)}, but for moving a whole folder (with its content).
+     */
+    private void showMoveFolderSheet(@NonNull ProjectFoldersManager.Folder folder) {
+        // A folder can't be moved into itself or into one of its sub-folders
+        Set<String> excluded = new HashSet<>(foldersManager.getDescendantIds(folder.id));
+        excluded.add(folder.id);
+
+        new MoveToFolderSheet(requireActivity(),
+                getString(R.string.project_folders_move_folder),
+                folder.name,
+                folder.parentId,
+                excluded,
+                (parentId, onCreated) -> showFolderNameDialog(null, parentId, onCreated),
+                target -> {
+                    if (foldersManager.nameExists(target, folder.name, folder.id)) {
+                        SketchwareUtil.toastError(getString(R.string.project_folders_name_exists_in_target, folder.name));
+                        return;
+                    }
+                    if (!foldersManager.moveFolder(folder.id, target)) {
+                        SketchwareUtil.toastError(getString(R.string.project_folders_cant_move_inside_itself));
+                        return;
+                    }
+                    SketchwareUtil.toast(getString(R.string.project_folders_moved, folderDisplayName(target)));
+                    updateFolderHeader();
+                    refreshProjectsList();
+                }).show();
+    }
+
+    private String folderDisplayName(@Nullable String folderId) {
+        ProjectFoldersManager.Folder folder = foldersManager.getFolder(folderId);
+        return folder == null ? getString(R.string.common_word_projects) : folder.name;
     }
 
     /**

@@ -203,6 +203,54 @@ public final class ProjectFoldersManager {
     }
 
     /**
+     * @return the ids of all folders inside the given folder (recursively), not including the folder itself.
+     */
+    @NonNull
+    public synchronized java.util.Set<String> getDescendantIds(@Nullable String folderId) {
+        ensureLoaded();
+        java.util.Set<String> result = new java.util.HashSet<>();
+        if (isRoot(folderId)) {
+            result.addAll(folders.keySet());
+            return result;
+        }
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(folderId);
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            for (Folder folder : folders.values()) {
+                if (folder.parentId.equals(current) && result.add(folder.id)) {
+                    queue.add(folder.id);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @return whether the folder can be moved into the new parent (it can't be moved into itself or its sub-folders).
+     */
+    public synchronized boolean canMoveFolder(@NonNull String folderId, @Nullable String newParentId) {
+        ensureLoaded();
+        if (!folders.containsKey(folderId)) return false;
+        if (isRoot(newParentId)) return true;
+        if (!folders.containsKey(newParentId) || folderId.equals(newParentId)) return false;
+        return !getDescendantIds(folderId).contains(newParentId);
+    }
+
+    /**
+     * Moves a folder (with everything inside it) into another folder.
+     *
+     * @return true if the folder was moved
+     */
+    public synchronized boolean moveFolder(@NonNull String folderId, @Nullable String newParentId) {
+        if (!canMoveFolder(folderId, newParentId)) return false;
+        Folder folder = folders.get(folderId);
+        folder.parentId = normalize(newParentId);
+        save();
+        return true;
+    }
+
+    /**
      * Deletes a folder. Its sub-folders and projects are moved to the folder's parent,
      * so no project is ever deleted by this operation.
      */
