@@ -2,6 +2,7 @@ package a.a.a;
 
 import static com.besome.sketch.Config.VAR_DEFAULT_TARGET_SDK_VERSION;
 
+import com.besome.sketch.beans.BlockBean;
 import com.besome.sketch.beans.ComponentBean;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ViewBean;
@@ -54,6 +55,7 @@ public class KotlinActivityGenerator {
     private final List<String> initializeCode = new ArrayList<>();
     private final List<String> mapViews = new ArrayList<>();
     private final List<String> adViews = new ArrayList<>();
+    private String onCreatePreview = "";
 
     public KotlinActivityGenerator(jq buildConfig, ProjectFileBean projectFileBean, eC projectDataManager) {
         this.buildConfig = buildConfig;
@@ -72,6 +74,15 @@ public class KotlinActivityGenerator {
      */
     public static String getKotlinFileName(ProjectFileBean projectFileBean) {
         return projectFileBean.getActivityName() + ".kt";
+    }
+
+    /**
+     * @return The Kotlin code of the "onCreate" Activity event: onCreate() / onCreateView(),
+     * initialize() and initializeLogic(). Shown by the Logic editor's "Show source code" button.
+     */
+    public String generateOnCreatePreview() {
+        generateCode();
+        return Lx.j(onCreatePreview, false);
     }
 
     public String generateCode() {
@@ -300,6 +311,7 @@ public class KotlinActivityGenerator {
         }
         sb.append(EOL);
 
+        int onCreateStart = sb.length();
         if (isFragment) {
             sb.append("override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {").append(EOL);
             if (isViewBindingEnabled) {
@@ -351,7 +363,13 @@ public class KotlinActivityGenerator {
         }
         sb.append("// Write your Kotlin code here.").append(EOL);
         sb.append("// Logic blocks are not available for Kotlin projects yet.").append(EOL);
+        HashMap<String, ArrayList<BlockBean>> allBlocks = projectDataManager.b(projectFileBean.getJavaName());
+        ArrayList<BlockBean> onCreateBlocks = allBlocks == null ? null : allBlocks.get("onCreate_initializeLogic");
+        if (onCreateBlocks != null && !onCreateBlocks.isEmpty()) {
+            sb.append("// This event has ").append(onCreateBlocks.size()).append(" Java block(s) that are not converted to Kotlin yet").append(EOL);
+        }
         sb.append("}").append(EOL);
+        onCreatePreview = sb.substring(onCreateStart);
 
         // ---------------------------------------------------------------- activity events / lifecycle
         sb.append(events.generateActivityEvents(lifecycleExtras));

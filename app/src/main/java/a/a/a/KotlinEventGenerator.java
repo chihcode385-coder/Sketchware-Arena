@@ -36,13 +36,15 @@ public class KotlinEventGenerator {
      * Activity events supported in Kotlin, in the order they're written in the class.
      */
     private static final List<String> ACTIVITY_EVENTS = Arrays.asList(
-            "onPostCreate", "onStart", "onResume", "onPause", "onStop", "onDestroy",
-            "onBackPressed", "onSaveInstanceState", "onRestoreInstanceState",
+            "Import", "onPostCreate", "onStart", "onResume", "onPause", "onStop", "onDestroy",
+            "onActivityResult", "onBackPressed", "onSaveInstanceState", "onRestoreInstanceState",
             "onCreateOptionsMenu", "onOptionsItemSelected",
-            "onCreateContextMenu", "onContextItemSelected");
+            "onCreateContextMenu", "onContextItemSelected", "onTabLayoutNewTabAdded");
 
     private static final List<String> FRAGMENT_EVENTS = Arrays.asList(
-            "onStart", "onResume", "onPause", "onStop", "onDestroy");
+            "Import", "onStart", "onResume", "onPause", "onStop", "onDestroy",
+            "onActivityResult", "onSaveInstanceState", "onCreateOptionsMenu", "onOptionsItemSelected",
+            "onCreateContextMenu", "onContextItemSelected", "onTabLayoutNewTabAdded");
 
     private final ProjectFileBean projectFileBean;
     private final eC projectDataManager;
@@ -209,6 +211,7 @@ public class KotlinEventGenerator {
             boolean hasUserEvent = activityEvents.containsKey(eventName);
             List<String> extra = extraLines.getOrDefault(eventName, Collections.emptyList());
             if (!hasUserEvent && extra.isEmpty()) continue;
+            if (eventName.equals("Import")) continue; // Kotlin imports are written at the top of the file
             String body = hasUserEvent ? activityEvents.get(eventName) : null;
             sb.append(EOL).append(generateActivityEvent(eventName, body, extra));
         }
@@ -376,7 +379,7 @@ public class KotlinEventGenerator {
      * @param body  The user's event body, or null if there's no user event (only extra lines)
      * @param extra Additional statements, e.g. MapView lifecycle forwarding
      */
-    static String generateActivityEvent(String eventName, String body, List<String> extra) {
+    String generateActivityEvent(String eventName, String body, List<String> extra) {
         String userBody = body == null ? "" : body;
         StringBuilder extraCode = new StringBuilder();
         for (String line : extra) extraCode.append(line).append(EOL);
@@ -390,16 +393,27 @@ public class KotlinEventGenerator {
                     ? join("@Deprecated(\"Deprecated in Java\")", "override fun onBackPressed() {", extras, "}")
                     : join("@Deprecated(\"Deprecated in Java\")", "override fun onBackPressed() {",
                     "// Call finish() to close this screen", userBody, "}");
+            case "Import" -> join("// Add your Kotlin imports at the top of the file, e.g.:",
+                    "// import java.util.Calendar", userBody);
+            case "onActivityResult" -> join("@Deprecated(\"Deprecated in Java\")",
+                    "override fun onActivityResult(_requestCode: Int, _resultCode: Int, _data: Intent?) {",
+                    "super.onActivityResult(_requestCode, _resultCode, _data)", userBody, "}");
+            case "onTabLayoutNewTabAdded" -> join("fun onTabLayoutNewTabAdded(_position: Int): CharSequence {",
+                    userBody, "return \"\"", "}");
             case "onSaveInstanceState" -> join("override fun onSaveInstanceState(outState: Bundle) {",
                     userBody, "super.onSaveInstanceState(outState)", "}");
             case "onRestoreInstanceState" -> join("override fun onRestoreInstanceState(savedInstanceState: Bundle) {",
                     userBody, "super.onRestoreInstanceState(savedInstanceState)", "}");
-            case "onCreateOptionsMenu" -> join("override fun onCreateOptionsMenu(menu: Menu): Boolean {",
+            case "onCreateOptionsMenu" -> isFragment
+                    ? join("@Deprecated(\"Deprecated in Java\")",
+                    "override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {",
+                    userBody, "super.onCreateOptionsMenu(menu, inflater)", "}")
+                    : join("override fun onCreateOptionsMenu(menu: Menu): Boolean {",
                     userBody, "return super.onCreateOptionsMenu(menu)", "}");
             case "onOptionsItemSelected" -> join("override fun onOptionsItemSelected(item: MenuItem): Boolean {",
                     "val _id = item.itemId", "val _title = item.title.toString()",
                     userBody, "return super.onOptionsItemSelected(item)", "}");
-            case "onCreateContextMenu" -> join("override fun onCreateContextMenu(menu: ContextMenu?, view: View?, menuInfo: ContextMenu.ContextMenuInfo?) {",
+            case "onCreateContextMenu" -> join("override fun onCreateContextMenu(menu: ContextMenu, view: View, menuInfo: ContextMenu.ContextMenuInfo?) {",
                     userBody, "super.onCreateContextMenu(menu, view, menuInfo)", "}");
             case "onContextItemSelected" -> join("override fun onContextItemSelected(item: MenuItem): Boolean {",
                     userBody, "return super.onContextItemSelected(item)", "}");

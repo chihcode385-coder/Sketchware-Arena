@@ -5,6 +5,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 
+import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import a.a.a.lC;
+import a.a.a.wq;
 import mod.hey.studios.project.ProjectSettings;
 import pro.sketchware.R;
 
@@ -22,6 +29,8 @@ public final class ProjectLanguage {
     public static final String KOTLIN = "kotlin";
     public static final String FLUTTER = "flutter";
 
+    private static final Map<String, String> METADATA_CACHE = new ConcurrentHashMap<>();
+
     private ProjectLanguage() {
     }
 
@@ -33,7 +42,36 @@ public final class ProjectLanguage {
             value = new ProjectSettings(scId).getValue(KEY, "");
         } catch (Exception ignored) {
         }
+        if (value == null || value.isEmpty()) {
+            value = getFromMetadata(scId);
+        }
         return normalize(value);
+    }
+
+    /**
+     * Fallback for when the project settings don't contain the language (e.g. they were rewritten):
+     * the language is also stored in the project metadata when the project is created. The result is
+     * cached per metadata file version, as reading the metadata means decrypting it.
+     */
+    @NonNull
+    private static String getFromMetadata(@NonNull String scId) {
+        try {
+            File metadataFile = new File(wq.c(scId), "project");
+            String cacheKey = scId + ":" + metadataFile.lastModified();
+            String cached = METADATA_CACHE.get(cacheKey);
+            if (cached != null) return cached;
+            HashMap<String, Object> metadata = lC.b(scId);
+            Object stored = metadata == null ? null : metadata.get(KEY);
+            String value = stored == null ? JAVA : normalize(stored.toString());
+            METADATA_CACHE.put(cacheKey, value);
+            if (!JAVA.equals(value)) {
+                // Repair the project settings
+                new ProjectSettings(scId).setValue(KEY, value);
+            }
+            return value;
+        } catch (Exception e) {
+            return JAVA;
+        }
     }
 
     public static boolean isKotlin(@Nullable String scId) {
