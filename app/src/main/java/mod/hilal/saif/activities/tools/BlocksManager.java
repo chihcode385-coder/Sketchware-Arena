@@ -17,7 +17,6 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.PopupMenu;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -52,11 +51,18 @@ import pro.sketchware.R;
 import pro.sketchware.databinding.ActivityBlocksManagerBinding;
 import pro.sketchware.databinding.DialogBlockConfigurationBinding;
 import pro.sketchware.databinding.DialogPaletteBinding;
-import pro.sketchware.databinding.PalletCustomviewBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.PropertiesUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.SketchwarePaths;
+import androidx.activity.OnBackPressedCallback;
+import java.util.IdentityHashMap;
+import java.util.Set;
+import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
+import pro.sketchware.activities.blocksmanager.MoveToBlockFolderSheet;
+import pro.sketchware.databinding.ItemBlockFolderBinding;
+import pro.sketchware.databinding.ItemBlockPaletteBinding;
+import pro.sketchware.utility.OptionsBottomSheet;
 
 public class BlocksManager extends BaseAppCompatActivity {
 
@@ -73,6 +79,33 @@ public class BlocksManager extends BaseAppCompatActivity {
     private ActivityBlocksManagerBinding binding;
     private DialogPaletteBinding dialogBinding;
     private Vibrator vibrator;
+
+    // Sketchware Arena: folders + multi-selection
+    private static final int MENU_SETTINGS = Menu.FIRST;
+    private static final int MENU_SELECT = Menu.FIRST + 1;
+    private static final int MENU_SELECT_ALL = Menu.FIRST + 2;
+    private BlockFoldersStore folders;
+    private String currentFolderId = BlockFoldersStore.ROOT;
+    private boolean selectionMode;
+    private final Set<Map<String, Object>> selectedPalettes = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final ArrayList<Row> rows = new ArrayList<>();
+    private PaletteAdapter paletteAdapter;
+    private OnBackPressedCallback backCallback;
+
+    /** One row of the list: a folder, or a palette (by its index in pallet_listmap). */
+    private static final class Row {
+        final BlockFoldersStore.Folder folder;
+        int paletteIndex;
+
+        Row(BlockFoldersStore.Folder folder, int paletteIndex) {
+            this.folder = folder;
+            this.paletteIndex = paletteIndex;
+        }
+
+        boolean isFolder() {
+            return folder != null;
+        }
+    }
 
     @Override
     public void onCreate(Bundle _savedInstanceState) {
@@ -107,8 +140,21 @@ public class BlocksManager extends BaseAppCompatActivity {
 
         binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         binding.paletteRecycler.setLayoutManager(new LinearLayoutManager(this));
-        binding.paletteRecycler.setAdapter(new PaletteAdapter(pallet_listmap));
-        binding.fab.setOnClickListener(v -> showPaletteDialog(false, null, null, "#ffffff", null));
+        paletteAdapter = new PaletteAdapter();
+        binding.paletteRecycler.setAdapter(paletteAdapter);
+        binding.fab.setOnClickListener(v -> showCreateSheet());
+        backCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                if (selectionMode) {
+                    setSelectionMode(false);
+                } else if (!BlockFoldersStore.isRoot(currentFolderId)) {
+                    BlockFoldersStore.Folder folder = folders.get(currentFolderId);
+                    openFolder(folder == null ? BlockFoldersStore.ROOT : folder.parentId);
+                }
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
 
         readSettings();
         refreshList();
@@ -119,12 +165,22 @@ public class BlocksManager extends BaseAppCompatActivity {
             public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
                 oldPos = viewHolder.getBindingAdapterPosition();
                 newPos = target.getBindingAdapterPosition();
+                if (oldPos < 0 || newPos < 0 || oldPos >= rows.size() || newPos >= rows.size()) return false;
+                Row from = rows.get(oldPos);
+                Row to = rows.get(newPos);
+                // Palettes can only be reordered among palettes (folders stay on top)
+                if (from.isFolder() || to.isFolder()) return false;
+                int fromIndex = from.paletteIndex;
+                int toIndex = to.paletteIndex;
 
-                Collections.swap(pallet_listmap, oldPos, newPos);
+                Collections.swap(pallet_listmap, fromIndex, toIndex);
+                swapRelatedBlocks(fromIndex + 9, toIndex + 9);
+                // Rows keep their (sorted) palette indexes, only the palettes behind them were swapped
+                Collections.swap(rows, oldPos, newPos);
+                rows.get(oldPos).paletteIndex = fromIndex;
+                rows.get(newPos).paletteIndex = toIndex;
 
-                Objects.requireNonNull(binding.paletteRecycler.getAdapter()).notifyItemMoved(oldPos, newPos);
-                swapRelatedBlocks(oldPos + 9, newPos + 9);
-
+                paletteAdapter.notifyItemMoved(oldPos, newPos);
                 return true;
             }
 
@@ -162,7 +218,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                     if (isItInTrash(draggedView, binding.recycleBin)) {
                         int pos = viewHolder.getBindingAdapterPosition();
                         binding.recycleBinCard.setAlpha(0.5f);
-                        if (!isCurrentlyActive && pos != RecyclerView.NO_POSITION && pos < pallet_listmap.size() && !isDialogShowing) {
+                        if (!isCurrentlyActive && pos != RecyclerView.NO_POSITION && pos < rows.size() && !rows.get(pos).isFolder() && !isDialogShowing) {
                             vibrator.vibrate(40L);
                             showMoveToBinDialog(pos);
                             isDialogShowing = true;
@@ -181,14 +237,28 @@ public class BlocksManager extends BaseAppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(Menu.NONE, Menu.NONE, Menu.NONE, R.string.common_word_settings).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_settings)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        if (selectionMode) {
+            menu.add(Menu.NONE, MENU_SELECT_ALL, Menu.NONE, R.string.block_folders_select_all).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_checklist)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+            return true;
+        }
+        menu.add(Menu.NONE, MENU_SELECT, Menu.NONE, R.string.block_folders_multi_select).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_checklist)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        menu.add(Menu.NONE, MENU_SETTINGS, Menu.NONE, R.string.common_word_settings).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_settings)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem menuItem) {
-        String title = Objects.requireNonNull(menuItem.getTitle()).toString();
-        if (title.equals(getString(R.string.common_word_settings))) {
+        int itemId = menuItem.getItemId();
+        if (itemId == android.R.id.home) {
+            getOnBackPressedDispatcher().onBackPressed();
+            return true;
+        } else if (itemId == MENU_SELECT) {
+            setSelectionMode(true);
+            return true;
+        } else if (itemId == MENU_SELECT_ALL) {
+            selectAllInFolder();
+            return true;
+        } else if (itemId == MENU_SETTINGS) {
             showBlockConfigurationDialog();
         } else {
             return false;
@@ -245,18 +315,13 @@ public class BlocksManager extends BaseAppCompatActivity {
         dialog.setTitle(R.string.block_move_to_bin);
         dialog.setMessage(R.string.common_message_confirm);
         dialog.setPositiveButton(R.string.common_word_yes, (v, which) -> {
-            pallet_listmap.remove(position);
-            Objects.requireNonNull(binding.paletteRecycler.getAdapter()).notifyItemRemoved(position);
-            Objects.requireNonNull(binding.paletteRecycler.getAdapter()).notifyItemChanged(position);
+            int paletteIndex = rows.get(position).paletteIndex;
             draggedView = null;
-            moveRelatedBlocksToRecycleBin(position + 9);
-            removeRelatedBlocks(position + 9);
-            FileUtil.writeFile(blocks_dir, getGson().toJson(all_blocks_list));
-            FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
-            refreshCount();
+            deletePalettes(Collections.singletonList(paletteIndex), true);
             v.dismiss();
         });
-        dialog.setNegativeButton(R.string.common_word_cancel, null);
+        dialog.setNegativeButton(R.string.common_word_cancel, (d, w) -> rebuildRows());
+        dialog.setOnCancelListener(d -> rebuildRows());
         dialog.show();
     }
 
@@ -265,6 +330,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                 (String) ConfigActivity.getDefaultValue(ConfigActivity.SETTING_BLOCKMANAGER_DIRECTORY_PALETTE_FILE_PATH)));
         blocks_dir = SketchwarePaths.fromStoragePath(ConfigActivity.getStringSettingValueOrSetAndGet(ConfigActivity.SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH,
                 (String) ConfigActivity.getDefaultValue(ConfigActivity.SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH)));
+        folders = new BlockFoldersStore(pallet_dir);
 
         if (FileUtil.isExistFile(blocks_dir) && isValidJson(FileUtil.readFile(blocks_dir))) {
             try {
@@ -312,7 +378,7 @@ public class BlocksManager extends BaseAppCompatActivity {
             pallet_listmap = new ArrayList<>();
         }
 
-        binding.paletteRecycler.setAdapter(new PaletteAdapter(pallet_listmap));
+        rebuildRows();
         binding.recycleSub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(-1)));
         refreshCount();
     }
@@ -330,10 +396,27 @@ public class BlocksManager extends BaseAppCompatActivity {
     }
 
     private void refreshCount() {
-        if (pallet_listmap.isEmpty()) {
+        if (selectionMode) {
+            binding.paletteCount.setText(getString(R.string.block_folders_selected_count, selectedPalettes.size()));
+        } else if (!BlockFoldersStore.isRoot(currentFolderId)) {
+            int palettes = 0;
+            for (Row row : rows) if (!row.isFolder()) palettes++;
+            binding.paletteCount.setText(getString(R.string.block_folders_folder_summary, palettes, rows.size() - palettes));
+        } else if (pallet_listmap.isEmpty()) {
             binding.paletteCount.setText(R.string.common_word_no_palettes);
         } else {
             binding.paletteCount.setText(getString(R.string.blocks_manager_palettes_count, pallet_listmap.size()));
+        }
+        if (getSupportActionBar() != null) {
+            if (selectionMode) {
+                getSupportActionBar().setTitle(getString(R.string.block_folders_selected_count, selectedPalettes.size()));
+            } else {
+                getSupportActionBar().setTitle(R.string.common_word_block_manager);
+            }
+            getSupportActionBar().setSubtitle(BlockFoldersStore.isRoot(currentFolderId) ? null : buildFolderPath(currentFolderId));
+        }
+        if (backCallback != null) {
+            backCallback.setEnabled(selectionMode || !BlockFoldersStore.isRoot(currentFolderId));
         }
     }
 
@@ -484,17 +567,17 @@ public class BlocksManager extends BaseAppCompatActivity {
                     HashMap<String, Object> map = new HashMap<>();
                     map.put("name", nameInput);
                     map.put("color", colorInput);
+                    BlockFoldersStore.setPaletteFolder(map, currentFolderId);
 
                     if (insertAtPosition == null) {
                         pallet_listmap.add(map);
                         FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
-                        Objects.requireNonNull(binding.paletteRecycler.getAdapter()).notifyItemInserted(pallet_listmap.size() - 1);
                         readSettings();
+                        rebuildRows();
                     } else {
                         pallet_listmap.add(insertAtPosition, map);
                         FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
                         readSettings();
-                        Objects.requireNonNull(binding.paletteRecycler.getAdapter()).notifyItemInserted(insertAtPosition);
                         insertBlocksAt(insertAtPosition + 9);
                     }
                 } else {
@@ -543,114 +626,492 @@ public class BlocksManager extends BaseAppCompatActivity {
     }
 
 
-    public class PaletteAdapter extends RecyclerView.Adapter<PaletteAdapter.ViewHolder> {
+    // ------------------------------------------------------------------ Sketchware Arena: folders
 
-        private final ArrayList<HashMap<String, Object>> palettes;
+    private void rebuildRows() {
+        if (folders == null) return;
+        if (!BlockFoldersStore.isRoot(currentFolderId) && !folders.exists(currentFolderId)) {
+            currentFolderId = BlockFoldersStore.ROOT;
+        }
+        rows.clear();
+        for (BlockFoldersStore.Folder folder : folders.getChildren(currentFolderId)) {
+            rows.add(new Row(folder, -1));
+        }
+        for (int i = 0; i < pallet_listmap.size(); i++) {
+            if (currentFolderId.equals(folders.getPaletteFolder(pallet_listmap.get(i)))) {
+                rows.add(new Row(null, i));
+            }
+        }
+        // Forget selected palettes that don't exist anymore
+        Set<Map<String, Object>> existing = Collections.newSetFromMap(new IdentityHashMap<>());
+        existing.addAll(pallet_listmap);
+        selectedPalettes.retainAll(existing);
+        if (paletteAdapter != null) paletteAdapter.notifyDataSetChanged();
+        refreshCount();
+    }
 
-        public PaletteAdapter(ArrayList<HashMap<String, Object>> palettes) {
-            this.palettes = palettes;
+    private void openFolder(String folderId) {
+        currentFolderId = folderId == null ? BlockFoldersStore.ROOT : folderId;
+        rebuildRows();
+        binding.paletteRecycler.scrollToPosition(0);
+    }
 
+    private String buildFolderPath(String folderId) {
+        StringBuilder path = new StringBuilder();
+        for (String name : folders.getPathNames(folderId)) {
+            if (path.length() > 0) path.append(" / ");
+            path.append(name);
+        }
+        return path.toString();
+    }
+
+    private int countPalettesIn(String folderId) {
+        int count = 0;
+        for (HashMap<String, Object> palette : pallet_listmap) {
+            if (folderId.equals(folders.getPaletteFolder(palette))) count++;
+        }
+        return count;
+    }
+
+    private void savePalettes() {
+        FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
+    }
+
+    private void showCreateSheet() {
+        OptionsBottomSheet sheet = new OptionsBottomSheet(this)
+                .setTitle(getString(R.string.block_folders_create_title))
+                .setSubtitle(BlockFoldersStore.isRoot(currentFolderId) ? getString(R.string.block_folders_root) : buildFolderPath(currentFolderId));
+        Runnable createPalette = () -> showPaletteDialog(false, null, null, "#ffffff", null);
+        Runnable createFolder = () -> showFolderNameDialog(null, currentFolderId, null);
+        if (BlockFoldersStore.isRoot(currentFolderId)) {
+            sheet.addOption(R.drawable.ic_mtrl_palette, R.string.block_folders_create_palette, R.string.block_folders_create_palette_desc, createPalette)
+                    .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder, R.string.block_folders_create_folder_desc, createFolder);
+        } else {
+            sheet.addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder, R.string.block_folders_create_subfolder_desc, createFolder)
+                    .addOption(R.drawable.ic_mtrl_palette, R.string.block_folders_create_palette, R.string.block_folders_create_palette_in_folder_desc, createPalette);
+        }
+        sheet.show();
+    }
+
+    /**
+     * @param folder   folder to rename, or null to create one in {@code parentId}
+     * @param onDone   called after the folder was created/renamed, can be null
+     */
+    private void showFolderNameDialog(BlockFoldersStore.Folder folder, String parentId, Runnable onDone) {
+        boolean rename = folder != null;
+        String parent = rename ? folder.parentId : parentId;
+        OptionsBottomSheet.showTextInputDialog(this,
+                getString(rename ? R.string.block_folders_rename_folder : R.string.block_folders_create_folder),
+                getString(R.string.block_folders_folder_name), rename ? folder.name : null, false, text -> {
+                    String name = text.trim();
+                    if (name.isEmpty()) return getString(R.string.block_folders_name_empty);
+                    if (folders.nameExists(parent, name, rename ? folder.id : null)) {
+                        return getString(R.string.block_folders_name_exists);
+                    }
+                    if (rename) {
+                        folders.rename(folder.id, name);
+                    } else {
+                        folders.create(name, parent);
+                    }
+                    rebuildRows();
+                    if (onDone != null) onDone.run();
+                    return null;
+                });
+    }
+
+    private void showPaletteOptions(int paletteIndex) {
+        HashMap<String, Object> palette = pallet_listmap.get(paletteIndex);
+        String name = String.valueOf(palette.get("name"));
+        new OptionsBottomSheet(this)
+                .setTitle(name)
+                .setSubtitle(getString(R.string.blocks_manager_blocks_count, (long) getN(paletteIndex + 9)))
+                .addOption(R.drawable.ic_mtrl_edit, R.string.common_word_edit, R.string.block_folders_edit_palette_desc, () ->
+                        showPaletteDialog(true, paletteIndex, name, String.valueOf(palette.get("color")), null))
+                .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_move_palette, R.string.block_folders_move_palette_desc, () ->
+                        showMovePalettesSheet(Collections.singletonList(palette)))
+                .addOption(R.drawable.ic_mtrl_add, R.string.blocks_manager_insert, R.string.block_folders_insert_desc, () ->
+                        showPaletteDialog(false, null, null, "#ffffff", paletteIndex))
+                .addOption(R.drawable.ic_mtrl_delete, R.string.common_word_delete, R.string.block_folders_delete_palette_desc, () ->
+                        confirmDeletePalettes(Collections.singletonList(palette), name))
+                .show();
+    }
+
+    private void showFolderOptions(BlockFoldersStore.Folder folder) {
+        new OptionsBottomSheet(this)
+                .setTitle(folder.name)
+                .setSubtitle(getString(R.string.block_folders_folder_summary, countPalettesIn(folder.id), folders.getChildren(folder.id).size()))
+                .addOption(R.drawable.ic_mtrl_export, R.string.block_folders_export_folder, R.string.block_folders_export_folder_desc, () -> exportFolder(folder))
+                .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_move_folder, R.string.block_folders_move_folder_desc, () -> showMoveFolderSheet(folder))
+                .addOption(R.drawable.ic_mtrl_edit, R.string.block_folders_rename_folder, R.string.block_folders_rename_folder_desc, () -> showFolderNameDialog(folder, null, null))
+                .addOption(R.drawable.ic_mtrl_delete, R.string.block_folders_delete_folder, R.string.block_folders_delete_folder_desc, () -> confirmDeleteFolder(folder))
+                .show();
+    }
+
+    private void showMovePalettesSheet(List<Map<String, Object>> palettes) {
+        if (palettes.isEmpty()) return;
+        String current = palettes.size() == 1 ? folders.getPaletteFolder(palettes.get(0)) : "*multiple*";
+        String subtitle = palettes.size() == 1 ? String.valueOf(palettes.get(0).get("name"))
+                : getString(R.string.block_folders_selected_count, palettes.size());
+        new MoveToBlockFolderSheet(this, folders,
+                getString(palettes.size() == 1 ? R.string.block_folders_move_palette : R.string.block_folders_move_selected),
+                subtitle, current, null,
+                (parent, onCreated) -> showFolderNameDialog(null, parent, onCreated),
+                target -> {
+                    for (Map<String, Object> palette : palettes) BlockFoldersStore.setPaletteFolder(palette, target);
+                    savePalettes();
+                    if (selectionMode) setSelectionMode(false);
+                    rebuildRows();
+                    SketchwareUtil.toast(getString(R.string.block_folders_moved, palettes.size(),
+                            BlockFoldersStore.isRoot(target) ? getString(R.string.block_folders_root) : buildFolderPath(target)));
+                }).show();
+    }
+
+    private void showMoveFolderSheet(BlockFoldersStore.Folder folder) {
+        new MoveToBlockFolderSheet(this, folders, getString(R.string.block_folders_move_folder), folder.name,
+                folder.parentId == null ? BlockFoldersStore.ROOT : folder.parentId, folders.getSubtree(folder.id),
+                (parent, onCreated) -> showFolderNameDialog(null, parent, onCreated),
+                target -> {
+                    if (folders.nameExists(target, folder.name, folder.id)) {
+                        SketchwareUtil.toastError(getString(R.string.block_folders_name_exists));
+                        return;
+                    }
+                    if (!folders.move(folder.id, target)) {
+                        SketchwareUtil.toastError(getString(R.string.block_folders_move_failed));
+                        return;
+                    }
+                    rebuildRows();
+                    SketchwareUtil.toast(getString(R.string.block_folders_folder_moved, folder.name));
+                }).show();
+    }
+
+    private void confirmDeleteFolder(BlockFoldersStore.Folder folder) {
+        Set<String> subtree = folders.getSubtree(folder.id);
+        List<Integer> inside = new ArrayList<>();
+        for (int i = 0; i < pallet_listmap.size(); i++) {
+            if (subtree.contains(folders.getPaletteFolder(pallet_listmap.get(i)))) inside.add(i);
+        }
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+                .setIcon(R.drawable.ic_mtrl_delete)
+                .setTitle(getString(R.string.block_folders_delete_folder_title, folder.name))
+                .setNegativeButton(R.string.common_word_cancel, null);
+        if (inside.isEmpty() && subtree.size() == 1) {
+            dialog.setMessage(R.string.block_folders_delete_empty_folder_message)
+                    .setPositiveButton(R.string.common_word_delete, (d, w) -> {
+                        folders.delete(folder.id, true, pallet_listmap);
+                        rebuildRows();
+                    });
+        } else {
+            dialog.setMessage(getString(R.string.block_folders_delete_folder_message, inside.size(), subtree.size() - 1))
+                    .setPositiveButton(R.string.block_folders_delete_keep_contents, (d, w) -> {
+                        folders.delete(folder.id, true, pallet_listmap);
+                        savePalettes();
+                        rebuildRows();
+                    })
+                    .setNeutralButton(R.string.block_folders_delete_with_contents, (d, w) -> {
+                        folders.delete(folder.id, false, pallet_listmap);
+                        if (inside.isEmpty()) {
+                            rebuildRows();
+                        } else {
+                            // Their blocks go to the recycle bin, so nothing is lost by accident
+                            deletePalettes(inside, true);
+                        }
+                    });
+        }
+        dialog.show();
+    }
+
+    private void confirmDeletePalettes(List<Map<String, Object>> palettes, String title) {
+        List<Integer> indexes = new ArrayList<>();
+        for (Map<String, Object> palette : palettes) {
+            int index = indexOfIdentity(palette);
+            if (index >= 0) indexes.add(index);
+        }
+        if (indexes.isEmpty()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setIcon(R.drawable.ic_mtrl_delete)
+                .setTitle(title)
+                .setMessage(indexes.size() == 1 ? getString(R.string.blocks_manager_remove_palette_blocks_message)
+                        : getString(R.string.block_folders_delete_selected_message, indexes.size()))
+                .setPositiveButton(R.string.blocks_manager_remove_permanently, (d, w) -> deletePalettes(indexes, false))
+                .setNeutralButton(R.string.block_move_to_bin, (d, w) -> deletePalettes(indexes, true))
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private int indexOfIdentity(Map<String, Object> palette) {
+        for (int i = 0; i < pallet_listmap.size(); i++) {
+            if (pallet_listmap.get(i) == palette) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Deletes palettes by index. Their blocks are moved to the recycle bin or removed.
+     */
+    private void deletePalettes(List<Integer> indexes, boolean toRecycleBin) {
+        List<Integer> sorted = new ArrayList<>(new java.util.TreeSet<>(indexes));
+        Collections.reverse(sorted); // highest first, so lower indexes stay valid
+        for (int index : sorted) {
+            if (index < 0 || index >= pallet_listmap.size()) continue;
+            if (toRecycleBin) moveRelatedBlocksToRecycleBin(index + 9);
+            pallet_listmap.remove(index);
+            savePalettes();
+            removeRelatedBlocks(index + 9);
+        }
+        if (selectionMode) setSelectionMode(false);
+        readSettings();
+        rebuildRows();
+        binding.recycleSub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(-1)));
+        SketchwareUtil.toast(getString(R.string.block_folders_deleted, sorted.size()));
+    }
+
+    private void exportFolder(BlockFoldersStore.Folder folder) {
+        File exportRoot = new File(SketchwarePaths.getRoot(), "resources/block/export");
+        String safe = folder.name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        File target = new File(exportRoot, safe);
+        for (int i = 1; target.exists(); i++) target = new File(exportRoot, safe + " (" + i + ")");
+        try {
+            int[] counts = new int[2];
+            exportFolderTo(folder.id, target, counts);
+            new MaterialAlertDialogBuilder(this)
+                    .setIcon(R.drawable.ic_mtrl_export)
+                    .setTitle(R.string.block_folders_exported_title)
+                    .setMessage(getString(R.string.block_folders_exported_message, counts[0], counts[1], SketchwarePaths.toStoragePath(target.getAbsolutePath())))
+                    .setPositiveButton(R.string.common_word_ok, null)
+                    .show();
+        } catch (Exception e) {
+            SketchwareUtil.toastError(getString(R.string.block_folders_export_failed, e.getMessage()));
+        }
+    }
+
+    /** Writes one JSON file per palette (same format as the palette "Export" in its blocks screen) plus folder.json. */
+    private void exportFolderTo(String folderId, File dir, int[] counts) throws Exception {
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("Can't create " + dir);
+        org.json.JSONArray paletteArray = new org.json.JSONArray();
+        java.util.HashSet<String> usedNames = new java.util.HashSet<>();
+        for (int i = 0; i < pallet_listmap.size(); i++) {
+            HashMap<String, Object> palette = pallet_listmap.get(i);
+            if (!folderId.equals(folders.getPaletteFolder(palette))) continue;
+            String name = String.valueOf(palette.get("name"));
+            String fileName = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            String unique = fileName;
+            for (int n = 1; !usedNames.add(unique.toLowerCase(java.util.Locale.ROOT)); n++) unique = fileName + " (" + n + ")";
+            ArrayList<HashMap<String, Object>> blocks = new ArrayList<>();
+            String paletteKey = String.valueOf((long) (i + 9));
+            for (HashMap<String, Object> block : all_blocks_list) {
+                Object p = block.get("palette");
+                if (p == null) continue;
+                try {
+                    if (paletteKey.equals(String.valueOf((long) Double.parseDouble(p.toString())))) blocks.add(block);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            FileUtil.writeFile(new File(dir, unique + ".json").getAbsolutePath(), getGson().toJson(blocks));
+            org.json.JSONObject info = new org.json.JSONObject();
+            info.put("name", name);
+            info.put("color", String.valueOf(palette.get("color")));
+            info.put("file", unique + ".json");
+            info.put("blocks", blocks.size());
+            paletteArray.put(info);
+            counts[0]++;
+        }
+        org.json.JSONArray folderArray = new org.json.JSONArray();
+        for (BlockFoldersStore.Folder child : folders.getChildren(folderId)) {
+            String childName = child.name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            File childDir = new File(dir, childName);
+            for (int n = 1; childDir.exists(); n++) childDir = new File(dir, childName + " (" + n + ")");
+            exportFolderTo(child.id, childDir, counts);
+            folderArray.put(childDir.getName());
+            counts[1]++;
+        }
+        org.json.JSONObject manifest = new org.json.JSONObject();
+        BlockFoldersStore.Folder folder = folders.get(folderId);
+        manifest.put("name", folder == null ? "" : folder.name);
+        manifest.put("palettes", paletteArray);
+        manifest.put("folders", folderArray);
+        manifest.put("exportedBy", "Sketchware Arena");
+        FileUtil.writeFile(new File(dir, "folder.json").getAbsolutePath(), manifest.toString(2));
+    }
+
+    // ------------------------------------------------------------------ multi-selection
+
+    private void setSelectionMode(boolean enabled) {
+        selectionMode = enabled;
+        if (!enabled) selectedPalettes.clear();
+        if (enabled) {
+            binding.fab.hide();
+        } else {
+            binding.fab.show();
+        }
+        if (getSupportActionBar() != null) {
+            if (enabled) {
+                getSupportActionBar().setHomeAsUpIndicator(R.drawable.ic_mtrl_close);
+            } else {
+                getSupportActionBar().setHomeAsUpIndicator(null);
+            }
+        }
+        invalidateOptionsMenu();
+        if (paletteAdapter != null) paletteAdapter.notifyDataSetChanged();
+        refreshCount();
+        if (enabled) SketchwareUtil.toast(getString(R.string.block_folders_selection_hint));
+    }
+
+    private void toggleSelected(Map<String, Object> palette, int adapterPosition) {
+        if (!selectedPalettes.remove(palette)) selectedPalettes.add(palette);
+        paletteAdapter.notifyItemChanged(adapterPosition);
+        refreshCount();
+    }
+
+    private void selectAllInFolder() {
+        boolean allSelected = true;
+        for (Row row : rows) {
+            if (!row.isFolder() && !selectedPalettes.contains(pallet_listmap.get(row.paletteIndex))) {
+                allSelected = false;
+                break;
+            }
+        }
+        for (Row row : rows) {
+            if (row.isFolder()) continue;
+            if (allSelected) {
+                selectedPalettes.remove(pallet_listmap.get(row.paletteIndex));
+            } else {
+                selectedPalettes.add(pallet_listmap.get(row.paletteIndex));
+            }
+        }
+        paletteAdapter.notifyDataSetChanged();
+        refreshCount();
+    }
+
+    private void showSelectionOptions() {
+        if (selectedPalettes.isEmpty()) {
+            SketchwareUtil.toast(getString(R.string.block_folders_nothing_selected));
+            return;
+        }
+        List<Map<String, Object>> selected = new ArrayList<>();
+        for (HashMap<String, Object> palette : pallet_listmap) {
+            if (selectedPalettes.contains(palette)) selected.add(palette);
+        }
+        new OptionsBottomSheet(this)
+                .setTitle(getString(R.string.block_folders_selected_count, selected.size()))
+                .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_move_selected, R.string.block_folders_move_selected_desc, () -> showMovePalettesSheet(selected))
+                .addOption(R.drawable.ic_mtrl_delete, R.string.block_folders_delete_selected, R.string.block_folders_delete_selected_desc, () ->
+                        confirmDeletePalettes(selected, getString(R.string.block_folders_delete_selected)))
+                .show();
+    }
+
+    // ------------------------------------------------------------------ adapter
+
+    public class PaletteAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+
+        private static final int TYPE_FOLDER = 0;
+        private static final int TYPE_PALETTE = 1;
+
+        @Override
+        public int getItemViewType(int position) {
+            return rows.get(position).isFolder() ? TYPE_FOLDER : TYPE_PALETTE;
         }
 
         @NonNull
         @Override
-        public PaletteAdapter.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            PalletCustomviewBinding itemBinding = PalletCustomviewBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
-            return new PaletteAdapter.ViewHolder(itemBinding);
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+            if (viewType == TYPE_FOLDER) {
+                return new FolderHolder(ItemBlockFolderBinding.inflate(inflater, parent, false));
+            }
+            return new PaletteHolder(ItemBlockPaletteBinding.inflate(inflater, parent, false));
         }
 
         @SuppressLint("ClickableViewAccessibility")
         @Override
-        public void onBindViewHolder(@NonNull PaletteAdapter.ViewHolder holder, int position) {
-            String paletteColorValue = (String) palettes.get(position).get("color");
-            assert paletteColorValue != null;
-            int backgroundColor = PropertiesUtil.parseColor(paletteColorValue);
-
-            holder.itemView.setVisibility(View.VISIBLE);
-            holder.itemBinding.title.setText(Objects.requireNonNull(pallet_listmap.get(position).get("name")).toString());
-            holder.itemBinding.sub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(position + 9)));
-            holder.itemBinding.color.setBackgroundColor(backgroundColor);
-            holder.itemBinding.dragHandler.setVisibility(View.VISIBLE);
-            binding.recycleSub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(-1)));
-
-            holder.itemBinding.backgroundCard.setOnLongClickListener(v -> {
-                final String edit = getString(R.string.common_word_edit);
-                final String delete = getString(R.string.common_word_delete);
-                final String insert = getString(R.string.blocks_manager_insert);
-
-                PopupMenu popup = new PopupMenu(BlocksManager.this, holder.itemBinding.color);
-                Menu menu = popup.getMenu();
-                menu.add(edit);
-                menu.add(delete);
-                menu.add(insert);
-                popup.setOnMenuItemClickListener(item -> {
-                    int pos = holder.getAbsoluteAdapterPosition();
-                    String itemTitle = Objects.requireNonNull(item.getTitle()).toString();
-                    if (itemTitle.equals(edit)) {
-                            showPaletteDialog(true, pos,
-                                    Objects.requireNonNull(pallet_listmap.get(pos).get("name")).toString(),
-                                    Objects.requireNonNull(pallet_listmap.get(pos).get("color")).toString(), null);
-                    } else if (itemTitle.equals(delete)) {
-                            new MaterialAlertDialogBuilder(BlocksManager.this)
-                                    .setTitle(Objects.requireNonNull(pallet_listmap.get(pos).get("name")).toString())
-                                    .setMessage(R.string.blocks_manager_remove_palette_blocks_message)
-                                    .setPositiveButton(R.string.blocks_manager_remove_permanently, (dialog, which) -> {
-                                        palettes.remove(pos);
-                                        notifyItemRemoved(pos);
-                                        FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
-                                        removeRelatedBlocks(pos + 9);
-                                        readSettings();
-                                        refreshCount();
-                                    })
-                                    .setNegativeButton(R.string.common_word_cancel, null)
-                                    .setNeutralButton(R.string.block_move_to_bin, (dialog, which) -> {
-                                        moveRelatedBlocksToRecycleBin(pos + 9);
-                                        palettes.remove(pos);
-                                        notifyItemRemoved(pos);
-                                        FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
-                                        removeRelatedBlocks(pos + 9);
-                                        readSettings();
-                                        refreshCount();
-                                    }).show();
-                    } else if (itemTitle.equals(insert)) {
-                            showPaletteDialog(false, null, null, null, position);
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            Row row = rows.get(position);
+            if (holder instanceof FolderHolder folderHolder) {
+                BlockFoldersStore.Folder folder = row.folder;
+                folderHolder.binding.title.setText(folder.name);
+                folderHolder.binding.sub.setText(getString(R.string.block_folders_folder_summary, countPalettesIn(folder.id), folders.getChildren(folder.id).size()));
+                folderHolder.binding.backgroundCard.setAlpha(1f);
+                folderHolder.binding.backgroundCard.setOnClickListener(v -> openFolder(folder.id));
+                folderHolder.binding.backgroundCard.setOnLongClickListener(v -> {
+                    if (selectionMode) {
+                        showSelectionOptions();
+                    } else {
+                        showFolderOptions(folder);
                     }
                     return true;
                 });
-                popup.show();
+                return;
+            }
 
+            PaletteHolder paletteHolder = (PaletteHolder) holder;
+            HashMap<String, Object> palette = pallet_listmap.get(row.paletteIndex);
+            String paletteColorValue = String.valueOf(palette.get("color"));
+            paletteHolder.binding.title.setText(String.valueOf(palette.get("name")));
+            paletteHolder.binding.sub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(row.paletteIndex + 9)));
+            try {
+                paletteHolder.binding.color.setBackgroundColor(PropertiesUtil.parseColor(paletteColorValue));
+            } catch (Exception ignored) {
+            }
+            binding.recycleSub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(-1)));
+
+            boolean checked = selectedPalettes.contains(palette);
+            paletteHolder.binding.check.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+            paletteHolder.binding.check.setChecked(checked);
+            paletteHolder.binding.dragHandler.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
+
+            paletteHolder.binding.backgroundCard.setOnLongClickListener(v -> {
+                int pos = holder.getBindingAdapterPosition();
+                if (pos < 0 || pos >= rows.size()) return true;
+                if (selectionMode) {
+                    if (!selectedPalettes.contains(palette)) toggleSelected(palette, pos);
+                    showSelectionOptions();
+                } else {
+                    showPaletteOptions(rows.get(pos).paletteIndex);
+                }
                 return true;
             });
 
-            holder.itemBinding.dragHandler.setOnTouchListener((v, event) -> {
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            paletteHolder.binding.dragHandler.setOnTouchListener((v, event) -> {
+                if (event.getAction() == MotionEvent.ACTION_DOWN && !selectionMode) {
                     itemTouchHelper.startDrag(holder);
                 }
-
                 return false;
             });
 
-            holder.itemBinding.backgroundCard.setOnClickListener(v -> {
+            paletteHolder.binding.backgroundCard.setOnClickListener(v -> {
+                int pos = holder.getBindingAdapterPosition();
+                if (pos < 0 || pos >= rows.size()) return;
+                if (selectionMode) {
+                    toggleSelected(pallet_listmap.get(rows.get(pos).paletteIndex), pos);
+                    return;
+                }
                 Intent intent = new Intent(getApplicationContext(), BlocksManagerDetailsActivity.class);
-                intent.putExtra("position", String.valueOf((long) (holder.getAbsoluteAdapterPosition() + 9)));
+                intent.putExtra("position", String.valueOf((long) (rows.get(pos).paletteIndex + 9)));
                 intent.putExtra("dirB", blocks_dir);
                 intent.putExtra("dirP", pallet_dir);
                 startActivity(intent);
             });
-
         }
 
         @Override
         public int getItemCount() {
-            return palettes.size();
+            return rows.size();
         }
 
-        public static class ViewHolder extends RecyclerView.ViewHolder {
-            public PalletCustomviewBinding itemBinding;
+        class FolderHolder extends RecyclerView.ViewHolder {
+            final ItemBlockFolderBinding binding;
 
-            public ViewHolder(PalletCustomviewBinding itemBinding) {
-                super(itemBinding.getRoot());
-                this.itemBinding = itemBinding;
+            FolderHolder(ItemBlockFolderBinding binding) {
+                super(binding.getRoot());
+                this.binding = binding;
+            }
+        }
+
+        class PaletteHolder extends RecyclerView.ViewHolder {
+            final ItemBlockPaletteBinding binding;
+
+            PaletteHolder(ItemBlockPaletteBinding binding) {
+                super(binding.getRoot());
+                this.binding = binding;
             }
         }
     }
