@@ -26,7 +26,7 @@ import mod.pranav.viewbinding.ViewBindingBuilder;
  * expressions) and Activity events (onBackPressed, onStart, onResume, ...) become Kotlin
  * {@code override fun}s.
  * <p>
- * Logic blocks generate Java only, so event bodies are left empty for the user's Kotlin code.
+ * Event bodies are generated from the Logic editor's blocks by {@link KotlinBlockGenerator}.
  */
 public class KotlinEventGenerator {
 
@@ -46,6 +46,7 @@ public class KotlinEventGenerator {
             "onActivityResult", "onSaveInstanceState", "onCreateOptionsMenu", "onOptionsItemSelected",
             "onCreateContextMenu", "onContextItemSelected", "onTabLayoutNewTabAdded");
 
+    private final jq buildConfig;
     private final ProjectFileBean projectFileBean;
     private final eC projectDataManager;
     private final boolean isViewBindingEnabled;
@@ -63,6 +64,11 @@ public class KotlinEventGenerator {
     private final List<String> notGenerated = new ArrayList<>();
 
     public KotlinEventGenerator(ProjectFileBean projectFileBean, eC projectDataManager) {
+        this(null, projectFileBean, projectDataManager);
+    }
+
+    public KotlinEventGenerator(jq buildConfig, ProjectFileBean projectFileBean, eC projectDataManager) {
+        this.buildConfig = buildConfig;
         this.projectFileBean = projectFileBean;
         this.projectDataManager = projectDataManager;
         isViewBindingEnabled = ProjectSettings.SETTING_GENERIC_VALUE_TRUE.equals(
@@ -116,11 +122,11 @@ public class KotlinEventGenerator {
                 .put(eventName.trim(), body);
     }
 
-    private static String getBody(HashMap<String, ArrayList<BlockBean>> blocks, String targetId, String eventName) {
+    private String getBody(HashMap<String, ArrayList<BlockBean>> blocks, String targetId, String eventName) {
         if (blocks == null) return "";
         ArrayList<BlockBean> eventBlocks = blocks.get(targetId + "_" + eventName);
         if (eventBlocks == null || eventBlocks.isEmpty()) return "";
-        return "// This event has " + eventBlocks.size() + " Java block(s) that are not converted to Kotlin yet";
+        return KotlinBlockGenerator.generate(projectFileBean.getActivityName(), buildConfig, eventBlocks, isViewBindingEnabled, imports);
     }
 
     private String getViewRef(String targetId) {

@@ -204,3 +204,8 @@
 -keepclassmembers class org.xml.sax.helpers.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -keep class org.jetbrains.kotlin.ir.** { *; }
+
+# kotlinc (Kotlin projects): compiler arguments are read through reflection on @Argument fields
+-keep class org.jetbrains.kotlin.cli.** { *; }
+-keep class org.jetbrains.kotlin.config.** { *; }
+-keepclassmembers class org.jetbrains.kotlin.cli.common.arguments.** { *; }

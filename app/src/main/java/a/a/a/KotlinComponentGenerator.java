@@ -37,7 +37,7 @@ import pro.sketchware.utility.CustomVariableUtil;
  *     <li>Custom view adapters (ListView / GridView / Spinner, RecyclerView, ViewPager) with
  *     their onBindCustomView event, FragmentAdapter and DatePickerFragment classes</li>
  * </ul>
- * Logic blocks generate Java only, so event / More Block bodies are left for the user's Kotlin code.
+ * Event / More Block / onBindCustomView bodies are generated from blocks by {@link KotlinBlockGenerator}.
  */
 public class KotlinComponentGenerator {
 
@@ -235,10 +235,13 @@ public class KotlinComponentGenerator {
 
     // ------------------------------------------------------------------ helpers
 
+    /**
+     * @return Kotlin code generated from the blocks of an event / More Block / onBindCustomView
+     */
     private String blockComment(String key) {
         ArrayList<BlockBean> eventBlocks = blocks.get(key);
         if (eventBlocks == null || eventBlocks.isEmpty()) return "";
-        return "// This event has " + eventBlocks.size() + " Java block(s) that are not converted to Kotlin yet";
+        return KotlinBlockGenerator.generate(projectFileBean.getActivityName(), buildConfig, eventBlocks, isViewBindingEnabled, imports);
     }
 
     private String body(String componentId, String eventName) {
@@ -432,7 +435,14 @@ public class KotlinComponentGenerator {
         if (type.startsWith("? super ")) return "in " + toKotlinType(type.substring(8));
         int genericStart = type.indexOf('<');
         if (genericStart > 0 && type.endsWith(">")) {
-            String base = toKotlinType(type.substring(0, genericStart));
+            String rawBase = type.substring(0, genericStart).trim();
+            String base = switch (rawBase) {
+                case "Map", "java.util.Map" -> "MutableMap";
+                case "List", "java.util.List" -> "MutableList";
+                case "Set", "java.util.Set" -> "MutableSet";
+                case "Collection", "java.util.Collection" -> "MutableCollection";
+                default -> toKotlinType(rawBase);
+            };
             List<String> arguments = splitTopLevel(type.substring(genericStart + 1, type.length() - 1));
             StringBuilder sb = new StringBuilder(base).append('<');
             for (int i = 0; i < arguments.size(); i++) {

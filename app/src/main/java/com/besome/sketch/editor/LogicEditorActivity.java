@@ -1995,19 +1995,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         toolbar.setSubtitle(eventText);
         PaletteBlockBinding paletteBlockBinding = PaletteBlockBinding.bind(binding.paletteBlock);
         paletteSelector = paletteBlockBinding.paletteSelector;
-        boolean isKotlinProject = ProjectLanguage.isKotlin(scId);
-        paletteSelector.setBlocksDisabled(isKotlinProject);
+        // Blocks work in Kotlin projects too, their code is generated as Kotlin (KotlinBlockGenerator)
         paletteSelector.setOnBlockCategorySelectListener(this);
-        if (isKotlinProject) {
-            paletteBlockBinding.searchHeader.setVisibility(View.GONE);
-            paletteSelector.setVisibility(View.GONE);
-            TextView kotlinNotice = new TextView(this);
-            kotlinNotice.setText(R.string.project_language_blocks_hidden);
-            kotlinNotice.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
-            int padding = (int) (16 * getResources().getDisplayMetrics().density);
-            kotlinNotice.setPadding(padding, padding, padding, padding);
-            paletteBlockBinding.actionsContainer.addView(kotlinNotice);
-        }
         m = binding.paletteBlock;
         dummy = binding.dummy;
         viewLogicEditor = binding.editor;

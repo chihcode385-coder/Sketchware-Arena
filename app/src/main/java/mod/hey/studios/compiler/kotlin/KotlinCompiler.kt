@@ -38,14 +38,11 @@ class KotlinCompiler(
         // Output in the same place as ecj, makes everything easier
         val mClassOutput = File(workspace.compiledClassesPath).apply { mkdirs() }
 
-        val arguments = mutableListOf<String>().apply {
-            // Classpath
-            add("-cp")
-            add(builder.getClasspath())
-
-            // Sources (.java & .kt)
-            addAll(filesToCompile.map { it.absolutePath })
-        }
+        // Arguments are set directly on K2JVMCompilerArguments instead of being parsed from a
+        // command line: parsing relies on reflection over @Argument annotations, which fails in
+        // minified builds ("Invalid argument: -cp").
+        val classpath = builder.getClasspath()
+        val sources = filesToCompile.map { it.absolutePath }
 
         val compiler = K2JVMCompiler()
         val collector = DiagnosticCollector()
@@ -61,11 +58,12 @@ class KotlinCompiler(
             kotlinHome = mKotlinHome.absolutePath
             destination = mClassOutput.absolutePath
             pluginClasspaths = plugins
+            this.classpath = classpath
+            freeArgs = sources
         }
 
-        LogUtil.d(TAG, "Running kotlinc with these arguments: $arguments")
+        LogUtil.d(TAG, "Running kotlinc: classpath=$classpath, sources=$sources, destination=${args.destination}")
 
-        compiler.parseArguments(arguments.toTypedArray(), args)
         compiler.exec(collector, Services.EMPTY, args)
 
         // Log all diagnostics

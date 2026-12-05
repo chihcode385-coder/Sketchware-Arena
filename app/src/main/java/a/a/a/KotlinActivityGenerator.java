@@ -30,8 +30,7 @@ import mod.pranav.viewbinding.ViewBindingBuilder;
  * initialize(), initializeLogic(), Toolbar / FAB / Drawer setup, Firebase / AdMob initialization,
  * edge-to-edge insets and MapView / AdView lifecycle forwarding) but written in Kotlin.
  * <p>
- * Logic blocks are not translated yet: in Kotlin projects the block palettes are hidden, so the
- * generated {@code initializeLogic()} is an empty place for the user's own code.
+ * Logic blocks are translated to Kotlin by {@link KotlinBlockGenerator}.
  */
 public class KotlinActivityGenerator {
 
@@ -94,7 +93,7 @@ public class KotlinActivityGenerator {
         if ("initializeLogic".equals(eventName)) {
             return generateOnCreatePreview();
         }
-        KotlinEventGenerator events = new KotlinEventGenerator(projectFileBean, projectDataManager);
+        KotlinEventGenerator events = new KotlinEventGenerator(buildConfig, projectFileBean, projectDataManager);
         KotlinComponentGenerator components = new KotlinComponentGenerator(buildConfig, projectFileBean, projectDataManager,
                 events.hasActivityEvent("onTabLayoutNewTabAdded"));
         String preview = components.generatePreview(targetId, eventName);
@@ -273,7 +272,7 @@ public class KotlinActivityGenerator {
         }
 
         // ---------------------------------------------------------------- events, variables, components
-        KotlinEventGenerator events = new KotlinEventGenerator(projectFileBean, projectDataManager);
+        KotlinEventGenerator events = new KotlinEventGenerator(buildConfig, projectFileBean, projectDataManager);
         KotlinComponentGenerator components = new KotlinComponentGenerator(buildConfig, projectFileBean, projectDataManager,
                 events.hasActivityEvent("onTabLayoutNewTabAdded"));
         List<String> componentFields = components.getFields();
@@ -294,6 +293,14 @@ public class KotlinActivityGenerator {
         }
         imports.addAll(events.getImports());
         imports.addAll(components.getImports());
+
+        // initializeLogic() is generated from the onCreate event's blocks
+        HashMap<String, ArrayList<BlockBean>> allBlocks = projectDataManager.b(projectFileBean.getJavaName());
+        ArrayList<BlockBean> onCreateBlocks = allBlocks == null ? null : allBlocks.get("onCreate_initializeLogic");
+        Set<String> onCreateImports = new LinkedHashSet<>();
+        String initializeLogicBody = KotlinBlockGenerator.generate(activityName, buildConfig, onCreateBlocks,
+                isViewBindingEnabled, onCreateImports);
+        for (String anImport : onCreateImports) addImport(anImport);
 
         Map<String, List<String>> lifecycleExtras = new HashMap<>();
         if (hasDrawer && !isViewBindingEnabled && !events.hasActivityEvent("onBackPressed")) {
@@ -317,6 +324,13 @@ public class KotlinActivityGenerator {
         if (buildConfig.isFirebaseEnabled) addImport("com.google.firebase.FirebaseApp");
         boolean initAds = buildConfig.isAdMobEnabled && !isFragment;
         if (initAds) addImport("com.google.android.gms.ads.MobileAds");
+
+        // Generated before the imports are written, block code adds its own imports
+        String activityEvents = events.generateActivityEvents(lifecycleExtras);
+        List<String> moreBlocks = components.getMoreBlocks();
+        List<String> innerClasses = components.getInnerClasses();
+        imports.addAll(events.getImports());
+        imports.addAll(components.getImports());
 
         // ---------------------------------------------------------------- class
         StringBuilder sb = new StringBuilder(4096);
@@ -398,24 +412,22 @@ public class KotlinActivityGenerator {
         } else {
             sb.append("private fun initializeLogic(savedInstanceState: Bundle?) {").append(EOL);
         }
-        sb.append("// Write your Kotlin code here.").append(EOL);
-        sb.append("// Logic blocks are not available for Kotlin projects yet.").append(EOL);
-        HashMap<String, ArrayList<BlockBean>> allBlocks = projectDataManager.b(projectFileBean.getJavaName());
-        ArrayList<BlockBean> onCreateBlocks = allBlocks == null ? null : allBlocks.get("onCreate_initializeLogic");
-        if (onCreateBlocks != null && !onCreateBlocks.isEmpty()) {
-            sb.append("// This event has ").append(onCreateBlocks.size()).append(" Java block(s) that are not converted to Kotlin yet").append(EOL);
+        if (initializeLogicBody.isEmpty()) {
+            sb.append("// Write your Kotlin code here, or add blocks to the onCreate event.").append(EOL);
+        } else {
+            sb.append(initializeLogicBody).append(EOL);
         }
         sb.append("}").append(EOL);
         onCreatePreview = sb.substring(onCreateStart);
 
         // ---------------------------------------------------------------- activity events / lifecycle
-        sb.append(events.generateActivityEvents(lifecycleExtras));
+        sb.append(activityEvents);
 
         // ---------------------------------------------------------------- More Blocks / adapters
-        for (String moreBlock : components.getMoreBlocks()) {
+        for (String moreBlock : moreBlocks) {
             sb.append(EOL).append(moreBlock);
         }
-        for (String innerClass : components.getInnerClasses()) {
+        for (String innerClass : innerClasses) {
             sb.append(EOL).append(innerClass);
         }
 
