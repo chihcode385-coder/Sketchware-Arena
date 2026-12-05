@@ -37,6 +37,8 @@ public class GoogleTranslator {
             "%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[a-zA-Z%]|\\{\\d+}|\\n|\\$\\{[^}]*}");
     private static final Pattern TOKEN = Pattern.compile("\\{\\s*(\\p{Nd}+)\\s*}");
     private static final Pattern HAS_LETTERS = Pattern.compile("\\p{L}");
+    /** class names, package names and file names (e.g. "strings.xml") are kept as they are */
+    private static final Pattern TECHNICAL = Pattern.compile("[A-Za-z_][\\w$]*(\\.[\\w$]+)+");
 
     public interface Progress {
         /**
@@ -88,7 +90,7 @@ public class GoogleTranslator {
             Protected item = null;
             if (!last) {
                 String text = texts.get(i);
-                if (text == null || !HAS_LETTERS.matcher(text).find()) {
+                if (text == null || !HAS_LETTERS.matcher(text).find() || TECHNICAL.matcher(text.trim()).matches()) {
                     // Nothing to translate (numbers, symbols, empty)
                     result.translations[i] = text;
                     done++;
