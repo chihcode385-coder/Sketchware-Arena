@@ -11,12 +11,17 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
 import android.widget.RadioButton;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.SearchView;
 import androidx.core.view.MenuProvider;
 import androidx.core.view.WindowInsetsCompat;
@@ -27,6 +32,7 @@ import com.besome.sketch.adapters.ProjectsAdapter;
 import com.besome.sketch.design.DesignActivity;
 import com.besome.sketch.editor.manage.library.ProjectComparator;
 import com.besome.sketch.projects.MyProjectSettingActivity;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 import com.google.android.material.transition.MaterialFadeThrough;
@@ -34,36 +40,73 @@ import pro.sketchware.utility.AnalyticsHelper;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 
 import a.a.a.DA;
 import a.a.a.DB;
+import a.a.a.MapUtils;
 import a.a.a.lC;
 import dev.chrisbanes.insetter.Insetter;
 import mod.hey.studios.project.ProjectTracker;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import pro.sketchware.R;
 import pro.sketchware.activities.main.activities.MainActivity;
+import pro.sketchware.databinding.BottomSheetCreateProjectOrFolderBinding;
+import pro.sketchware.databinding.BottomSheetFolderOptionsBinding;
+import pro.sketchware.databinding.DialogProjectFolderNameBinding;
 import pro.sketchware.databinding.MyprojectsBinding;
 import pro.sketchware.databinding.SortProjectDialogBinding;
+import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.UI;
 
-public class ProjectsFragment extends DA {
+public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
+    private static final String STATE_CURRENT_FOLDER = "current_folder_id";
+    private static final String STATE_PENDING_FOLDER = "pending_new_project_folder_id";
+
     private final ExecutorService executorService = Executors.newSingleThreadExecutor();
     private final List<HashMap<String, Object>> projectsList = new ArrayList<>();
+    private final ProjectFoldersManager foldersManager = ProjectFoldersManager.getInstance();
     private MyprojectsBinding binding;
     private ProjectsAdapter projectsAdapter;
+    private FoldersAdapter foldersAdapter;
+    /**
+     * The folder currently being browsed, {@link ProjectFoldersManager#ROOT} for the main Projects screen.
+     */
+    private String currentFolderId = ProjectFoldersManager.ROOT;
+    /**
+     * The folder a project that's being created right now should be put into.
+     */
+    private String pendingNewProjectFolderId = ProjectFoldersManager.ROOT;
+    private final OnBackPressedCallback folderBackCallback = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            if (getActivity() instanceof MainActivity && ((MainActivity) getActivity()).closeDrawerIfOpen()) {
+                return;
+            }
+            navigateUp();
+        }
+    };
     public final ActivityResultLauncher<Intent> openProjectSettings = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == Activity.RESULT_OK) {
             Intent data = result.getData();
             if (data != null) {
                 String sc_id = data.getStringExtra("sc_id");
                 if (data.getBooleanExtra("is_new", false)) {
+                    String targetFolder = pendingNewProjectFolderId;
+                    if (sc_id != null) {
+                        foldersManager.setProjectFolder(sc_id, targetFolder);
+                    }
                     toDesignActivity(sc_id);
-                    addProject(sc_id);
+                    if (targetFolder.equals(currentFolderId)) {
+                        addProject(sc_id);
+                    } else {
+                        refreshProjectsList();
+                    }
                 } else {
                     updateProject(sc_id);
                 }
@@ -78,6 +121,10 @@ public class ProjectsFragment extends DA {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            currentFolderId = savedInstanceState.getString(STATE_CURRENT_FOLDER, ProjectFoldersManager.ROOT);
+            pendingNewProjectFolderId = savedInstanceState.getString(STATE_PENDING_FOLDER, ProjectFoldersManager.ROOT);
+        }
         setEnterTransition(new MaterialFadeThrough());
         setReturnTransition(new MaterialFadeThrough());
         setExitTransition(new MaterialFadeThrough());
@@ -117,7 +164,16 @@ public class ProjectsFragment extends DA {
         }
     }
 
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_CURRENT_FOLDER, currentFolderId);
+        outState.putString(STATE_PENDING_FOLDER, pendingNewProjectFolderId);
+    }
+
     public void toProjectSettingsActivity() {
+        // Remember where the user was when they started creating the project
+        pendingNewProjectFolderId = currentFolderId;
         Intent intent = new Intent(getActivity(), MyProjectSettingActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         openProjectSettings.launch(intent);
@@ -144,7 +200,7 @@ public class ProjectsFragment extends DA {
         preference = new DB(requireContext(), "project");
 
         ExtendedFloatingActionButton fab = requireActivity().findViewById(R.id.create_new_project);
-        fab.setOnClickListener((v) -> toProjectSettingsActivity());
+        fab.setOnClickListener((v) -> showCreateOptionsBottomSheet());
         Insetter.builder().margin(WindowInsetsCompat.Type.navigationBars()).applyToView(fab);
 
         binding.swipeRefresh.setOnRefreshListener(this::refreshProjectsList);
@@ -153,11 +209,19 @@ public class ProjectsFragment extends DA {
         binding.myprojects.setAdapter(projectsAdapter);
         binding.myprojects.setHasFixedSize(true);
 
+        foldersAdapter = new FoldersAdapter(this);
+        binding.foldersList.setAdapter(foldersAdapter);
+        binding.iconBack.setOnClickListener(v -> navigateUp());
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), folderBackCallback);
+        updateFolderHeader();
+
         binding.myprojects.post(this::refreshProjectsList); // wait for RecyclerView to be ready
         UI.addSystemWindowInsetToPadding(binding.specialActionContainer, true, false, true, false);
         UI.addSystemWindowInsetToPadding(binding.loadingContainer, true, false, true, true);
         UI.addSystemWindowInsetToPadding(binding.titleContainer, true, false, true, false);
         UI.addSystemWindowInsetToPadding(binding.myprojects, true, false, true, true);
+        UI.addSystemWindowInsetToPadding(binding.foldersList, true, false, true, false);
+        UI.addSystemWindowInsetToPadding(binding.emptyFolder, true, false, true, false);
 
         binding.nestedScroll.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener) (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
             if (scrollY > oldScrollY) {
@@ -180,6 +244,8 @@ public class ProjectsFragment extends DA {
                         @Override
                         public boolean onQueryTextChange(String s) {
                             projectsAdapter.filterData(s);
+                            if (foldersAdapter != null) foldersAdapter.filterData(s);
+                            updateListsVisibility();
                             return false;
                         }
 
@@ -212,6 +278,7 @@ public class ProjectsFragment extends DA {
         } else {
             requireActivity().addMenuProvider(menuProvider);
         }
+        updateBackCallback();
     }
 
     public void refreshProjectsList() {
@@ -225,10 +292,37 @@ public class ProjectsFragment extends DA {
             return;
         }
 
+        // Re-read folders from storage (permission might have been granted just now)
+        foldersManager.invalidate();
+
+        // The folder we were browsing might have been deleted
+        if (!ProjectFoldersManager.isRoot(currentFolderId) && !foldersManager.folderExists(currentFolderId)) {
+            currentFolderId = ProjectFoldersManager.ROOT;
+            updateFolderHeader();
+        }
+
         final int generation = ++refreshGeneration;
+        final String folderId = currentFolderId;
         List<HashMap<String, Object>> oldProjectsSnapshot = new ArrayList<>(projectsList);
         executorService.execute(() -> {
-            List<HashMap<String, Object>> loadedProjects = lC.a();
+            List<HashMap<String, Object>> allProjects = lC.a();
+
+            // Forget folder assignments of projects that don't exist anymore
+            Set<String> existingIds = new HashSet<>();
+            for (HashMap<String, Object> project : allProjects) {
+                existingIds.add(MapUtils.c(project, "sc_id"));
+            }
+            foldersManager.pruneProjects(existingIds);
+
+            // Only keep the projects of the folder being browsed
+            List<HashMap<String, Object>> loadedProjects = new ArrayList<>();
+            for (HashMap<String, Object> project : allProjects) {
+                if (foldersManager.getProjectFolder(MapUtils.c(project, "sc_id")).equals(folderId)) {
+                    loadedProjects.add(project);
+                }
+            }
+            List<ProjectFoldersManager.Folder> loadedFolders = foldersManager.getChildFolders(folderId);
+
             loadedProjects.sort(new ProjectComparator(preference.d("sortBy"),preference.a("pinnedProject", "-1")));
 
             DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new ProjectDiffCallback(oldProjectsSnapshot, loadedProjects));
@@ -236,7 +330,7 @@ public class ProjectsFragment extends DA {
             Activity activity = getActivity();
             if (activity != null && !activity.isFinishing()) {
                 activity.runOnUiThread(() -> {
-                    if (binding != null && generation == refreshGeneration) {
+                    if (binding != null && generation == refreshGeneration && folderId.equals(currentFolderId)) {
                         if (binding.swipeRefresh.isRefreshing()) binding.swipeRefresh.setRefreshing(false);
                         if (binding.loadingContainer.getVisibility() == View.VISIBLE) {
                             binding.loadingContainer.setVisibility(View.GONE);
@@ -245,8 +339,11 @@ public class ProjectsFragment extends DA {
                         projectsList.clear();
                         projectsList.addAll(loadedProjects);
                         diffResult.dispatchUpdatesTo(projectsAdapter);
-                        if (projectsSearchView != null)
-                            projectsAdapter.filterData(projectsSearchView.getQuery().toString());
+                        String query = projectsSearchView != null ? projectsSearchView.getQuery().toString() : "";
+                        projectsAdapter.filterData(query);
+                        foldersAdapter.setFolders(loadedFolders);
+                        foldersAdapter.filterData(query);
+                        updateListsVisibility();
                     }
                 });
             }
@@ -264,6 +361,7 @@ public class ProjectsFragment extends DA {
                             projectsList.add(0, newProject);
                             projectsAdapter.notifyDataSetChanged();
                             binding.myprojects.scrollToPosition(0);
+                            updateListsVisibility();
                         }
                     });
                 }
@@ -291,6 +389,283 @@ public class ProjectsFragment extends DA {
             }
         });
     }
+
+    // region Folders
+
+    private void updateBackCallback() {
+        folderBackCallback.setEnabled(!ProjectFoldersManager.isRoot(currentFolderId) && !isHidden());
+    }
+
+    /**
+     * Updates the title, path, and back button according to the folder being browsed.
+     */
+    private void updateFolderHeader() {
+        if (binding == null) return;
+        boolean isRoot = ProjectFoldersManager.isRoot(currentFolderId);
+        ProjectFoldersManager.Folder folder = foldersManager.getFolder(currentFolderId);
+        if (!isRoot && folder == null) {
+            currentFolderId = ProjectFoldersManager.ROOT;
+            isRoot = true;
+        }
+
+        binding.iconBack.setVisibility(isRoot ? View.GONE : View.VISIBLE);
+        binding.title.setText(isRoot ? getString(R.string.common_word_projects) : folder.name);
+        binding.folderPath.setVisibility(isRoot ? View.GONE : View.VISIBLE);
+        if (!isRoot) {
+            binding.folderPath.setText(buildPath(currentFolderId));
+        }
+        // The "Restore project" card only makes sense on the main screen
+        binding.specialActionContainer.setVisibility(isRoot ? View.VISIBLE : View.GONE);
+        updateBackCallback();
+    }
+
+    /**
+     * @return something like "Projects / Games / Puzzle".
+     */
+    private String buildPath(String folderId) {
+        StringBuilder path = new StringBuilder(getString(R.string.common_word_projects));
+        for (String name : foldersManager.getPathNames(folderId)) {
+            path.append(" / ").append(name);
+        }
+        return path.toString();
+    }
+
+    private void updateListsVisibility() {
+        if (binding == null || foldersAdapter == null || projectsAdapter == null) return;
+        if (binding.loadingContainer.getVisibility() == View.VISIBLE) return;
+
+        boolean hasFolders = foldersAdapter.getItemCount() > 0;
+        boolean hasProjects = projectsAdapter.getItemCount() > 0;
+        boolean searching = projectsSearchView != null && projectsSearchView.getQuery().length() > 0;
+
+        binding.foldersList.setVisibility(hasFolders ? View.VISIBLE : View.GONE);
+        binding.emptyFolder.setVisibility(!hasFolders && !hasProjects && !searching
+                && !ProjectFoldersManager.isRoot(currentFolderId) ? View.VISIBLE : View.GONE);
+    }
+
+    public void openFolder(@Nullable String folderId) {
+        String target = foldersManager.folderExists(folderId) ? folderId : ProjectFoldersManager.ROOT;
+        if (target.equals(currentFolderId)) return;
+        currentFolderId = target;
+
+        if (projectsSearchView != null && projectsSearchView.getQuery().length() > 0) {
+            projectsSearchView.setQuery("", false);
+        }
+        // Clear the list right away so the old folder's content doesn't flash
+        projectsList.clear();
+        projectsAdapter.filterData("");
+        foldersAdapter.setFolders(new ArrayList<>());
+
+        updateFolderHeader();
+        updateListsVisibility();
+        binding.nestedScroll.scrollTo(0, 0);
+        ExtendedFloatingActionButton fab = requireActivity().findViewById(R.id.create_new_project);
+        if (fab != null) fab.extend();
+        refreshProjectsList();
+    }
+
+    private void navigateUp() {
+        ProjectFoldersManager.Folder folder = foldersManager.getFolder(currentFolderId);
+        openFolder(folder == null ? ProjectFoldersManager.ROOT : folder.parentId);
+    }
+
+    @Override
+    public void onFolderClicked(@NonNull ProjectFoldersManager.Folder folder) {
+        openFolder(folder.id);
+    }
+
+    @Override
+    public void onFolderOptionsClicked(@NonNull ProjectFoldersManager.Folder folder) {
+        showFolderOptionsBottomSheet(folder);
+    }
+
+    /**
+     * Shown when the FAB is clicked: lets the user create a folder or a project in the current location.
+     */
+    private void showCreateOptionsBottomSheet() {
+        BottomSheetDialog dialog = new BottomSheetDialog(requireActivity());
+        BottomSheetCreateProjectOrFolderBinding sheetBinding = BottomSheetCreateProjectOrFolderBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheetBinding.getRoot());
+
+        sheetBinding.location.setText(getString(R.string.project_folders_location, buildPath(currentFolderId)));
+        sheetBinding.createFolder.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!c()) {
+                // Folders are saved to storage, so we need permission first
+                if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).s();
+                return;
+            }
+            showFolderNameDialog(null);
+        });
+        sheetBinding.createProject.setOnClickListener(v -> {
+            dialog.dismiss();
+            toProjectSettingsActivity();
+        });
+        dialog.show();
+    }
+
+    private void showFolderOptionsBottomSheet(@NonNull ProjectFoldersManager.Folder folder) {
+        BottomSheetDialog dialog = new BottomSheetDialog(requireActivity());
+        BottomSheetFolderOptionsBinding sheetBinding = BottomSheetFolderOptionsBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheetBinding.getRoot());
+
+        sheetBinding.title.setText(folder.name);
+        sheetBinding.summary.setText(FoldersAdapter.buildSummary(requireContext(), folder.id));
+        sheetBinding.openFolder.setOnClickListener(v -> {
+            dialog.dismiss();
+            openFolder(folder.id);
+        });
+        sheetBinding.renameFolder.setOnClickListener(v -> {
+            dialog.dismiss();
+            showFolderNameDialog(folder);
+        });
+        sheetBinding.deleteFolder.setOnClickListener(v -> {
+            dialog.dismiss();
+            new MaterialAlertDialogBuilder(requireActivity())
+                    .setIcon(R.drawable.icon_delete)
+                    .setTitle(R.string.project_folders_delete)
+                    .setMessage(getString(R.string.project_folders_delete_message, folder.name))
+                    .setPositiveButton(R.string.common_word_delete, (d, which) -> {
+                        foldersManager.deleteFolder(folder.id);
+                        SketchwareUtil.toast(getString(R.string.project_folders_deleted));
+                        refreshProjectsList();
+                    })
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .show();
+        });
+        dialog.show();
+    }
+
+    /**
+     * Shows a dialog to create a new folder in the current location, or to rename an existing folder.
+     *
+     * @param folderToRename the folder to rename, or null to create a new folder
+     */
+    private void showFolderNameDialog(@Nullable ProjectFoldersManager.Folder folderToRename) {
+        boolean isRename = folderToRename != null;
+        String parentId = isRename ? folderToRename.parentId : currentFolderId;
+
+        DialogProjectFolderNameBinding dialogBinding = DialogProjectFolderNameBinding.inflate(getLayoutInflater());
+        if (isRename) {
+            dialogBinding.inputText.setText(folderToRename.name);
+            dialogBinding.inputText.selectAll();
+        }
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(isRename ? R.string.project_folders_rename : R.string.common_word_new_folder)
+                .setView(dialogBinding.getRoot())
+                .setPositiveButton(isRename ? R.string.common_word_save : R.string.common_word_create, null)
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .create();
+
+        Runnable submit = () -> {
+            String name = dialogBinding.inputText.getText() == null ? "" : dialogBinding.inputText.getText().toString().trim();
+            String error = null;
+            if (name.isEmpty()) {
+                error = getString(R.string.project_folders_name_empty);
+            } else if (name.length() > ProjectFoldersManager.MAX_NAME_LENGTH) {
+                error = getString(R.string.project_folders_name_too_long, ProjectFoldersManager.MAX_NAME_LENGTH);
+            } else if (name.contains("/")) {
+                error = getString(R.string.project_folders_name_invalid);
+            } else if (foldersManager.nameExists(parentId, name, isRename ? folderToRename.id : null)) {
+                error = getString(R.string.project_folders_name_exists);
+            }
+            if (error != null) {
+                dialogBinding.textInputLayout.setError(error);
+                return;
+            }
+
+            if (isRename) {
+                foldersManager.renameFolder(folderToRename.id, name);
+                updateFolderHeader();
+            } else {
+                foldersManager.createFolder(parentId, name);
+                SketchwareUtil.toast(getString(R.string.project_folders_created));
+            }
+            dialog.dismiss();
+            refreshProjectsList();
+        };
+
+        dialogBinding.inputText.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                dialogBinding.textInputLayout.setError(null);
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+            }
+        });
+        dialogBinding.inputText.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submit.run();
+                return true;
+            }
+            return false;
+        });
+
+        dialog.setOnShowListener(d -> {
+            Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            positive.setOnClickListener(v -> submit.run());
+            dialogBinding.inputText.requestFocus();
+        });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+    }
+
+    /**
+     * Lets the user pick which folder a project should be in.
+     */
+    public void showMoveProjectDialog(@NonNull HashMap<String, Object> project) {
+        String scId = MapUtils.c(project, "sc_id");
+        String currentProjectFolder = foldersManager.getProjectFolder(scId);
+
+        List<ProjectFoldersManager.FolderEntry> tree = foldersManager.getFolderTree();
+        List<String> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        ids.add(ProjectFoldersManager.ROOT);
+        labels.add(getString(R.string.project_folders_root));
+        for (ProjectFoldersManager.FolderEntry entry : tree) {
+            ids.add(entry.folder.id);
+            StringBuilder label = new StringBuilder();
+            for (int i = 0; i < entry.depth; i++) label.append("    ");
+            if (entry.depth > 0) label.append("\u2514 ");
+            label.append(entry.folder.name);
+            labels.add(label.toString());
+        }
+
+        int checked = Math.max(0, ids.indexOf(currentProjectFolder));
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.project_folders_move_to_folder)
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
+                    d.dismiss();
+                    String target = ids.get(which);
+                    if (target.equals(currentProjectFolder)) return;
+                    foldersManager.setProjectFolder(scId, target);
+                    ProjectFoldersManager.Folder targetFolder = foldersManager.getFolder(target);
+                    String targetName = targetFolder == null ? getString(R.string.common_word_projects) : targetFolder.name;
+                    SketchwareUtil.toast(getString(R.string.project_folders_moved, targetName));
+                    refreshProjectsList();
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    /**
+     * Called by {@link ProjectsAdapter} after a project was deleted.
+     */
+    public void onProjectDeleted(@NonNull String scId) {
+        executorService.execute(() -> foldersManager.removeProject(scId));
+        updateListsVisibility();
+    }
+
+    // endregion
 
     private void showProjectSortingDialog() {
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireActivity());

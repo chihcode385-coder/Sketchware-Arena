@@ -44,7 +44,7 @@
                 android:id="@+id/pin_project"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/project_item_shape_alone"
+                android:background="@drawable/project_item_shape_top"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -65,6 +65,34 @@
                     android:layout_marginStart="16dp"
                     android:gravity="center_vertical"
                     android:text="@string/common_word_pin_project"
+                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                    app:drawableEndCompat="@drawable/ic_mtrl_arrow_right" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/move_to_folder"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/project_item_shape_bottom"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    app:srcCompat="@drawable/ic_mtrl_folder" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:gravity="center_vertical"
+                    android:text="@string/project_folders_move_to_folder"
                     android:textAppearance="?attr/textAppearanceBodyLarge"
                     app:drawableEndCompat="@drawable/ic_mtrl_arrow_right" />
 

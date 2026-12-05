@@ -15,6 +15,7 @@ import android.view.View;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.GravityCompat;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.IdRes;
@@ -71,6 +72,20 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     };
     private ProjectsFragment projectsFragment;
     private ProjectsStoreFragment projectsStoreFragment;
+
+    /**
+     * Closes the navigation drawer if it's open.
+     *
+     * @return true if the drawer was open and is now being closed.
+     */
+    public boolean closeDrawerIfOpen() {
+        if (binding != null && binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            binding.drawerLayout.closeDrawers();
+            return true;
+        }
+        return false;
+    }
+
     private Fragment activeFragment;
     @IdRes
     private int currentNavItemId = R.id.item_projects;

@@ -235,6 +235,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
                 shownProjects.remove(position);
                 notifyDataSetChanged();
                 allProjects.remove(projectMap);
+                projectsFragment.onProjectDeleted(scId);
             });
         }).start();
     }
@@ -299,6 +300,11 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         binding.pinProject.setOnClickListener(v -> {
             changePinState(projectMap);
             projectOptionsBSD.dismiss();
+        });
+
+        binding.moveToFolder.setOnClickListener(v -> {
+            projectOptionsBSD.dismiss();
+            projectsFragment.showMoveProjectDialog(projectMap);
         });
 
         binding.exportSign.setOnClickListener(v -> {

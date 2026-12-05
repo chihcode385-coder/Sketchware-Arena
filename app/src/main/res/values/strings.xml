@@ -950,4 +950,33 @@ ACTION_VIEW
     <string name="property_enabled">Enabled</string>
     <string name="property_image">Image</string>
     <string name="property_custom_view_listview">Custom view</string>
+
+    <!-- Project folders -->
+    <string name="project_folders_create_title">Create new</string>
+    <string name="project_folders_create_folder_desc">Group your projects inside a folder</string>
+    <string name="project_folders_create_project_desc">Start a new app in this location</string>
+    <string name="project_folders_location">Location: %1$s</string>
+    <string name="project_folders_open">Open folder</string>
+    <string name="project_folders_rename">Rename folder</string>
+    <string name="project_folders_delete">Delete folder</string>
+    <string name="project_folders_delete_message">Delete the folder \"%1$s\"?\n\nThe projects and folders inside it will be moved to the parent folder. No project will be deleted.</string>
+    <string name="project_folders_deleted">Folder deleted</string>
+    <string name="project_folders_created">Folder created</string>
+    <string name="project_folders_empty">This folder is empty.\nTap the + button to create a project or a folder here.</string>
+    <string name="project_folders_empty_summary">Empty</string>
+    <string name="project_folders_name_empty">Folder name can\'t be empty</string>
+    <string name="project_folders_name_too_long">Folder name is too long (max %1$d characters)</string>
+    <string name="project_folders_name_invalid">Folder name can\'t contain \"/\"</string>
+    <string name="project_folders_name_exists">A folder with this name already exists here</string>
+    <string name="project_folders_move_to_folder">Move to folder</string>
+    <string name="project_folders_root">Projects (no folder)</string>
+    <string name="project_folders_moved">Moved to %1$s</string>
+    <plurals name="project_folders_project_count">
+        <item quantity="one">%1$d project</item>
+        <item quantity="other">%1$d projects</item>
+    </plurals>
+    <plurals name="project_folders_folder_count">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
 </resources>
