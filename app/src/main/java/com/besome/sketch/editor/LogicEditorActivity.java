@@ -102,7 +102,8 @@ import a.a.a.ZB;
 import a.a.a.bC;
 import a.a.a.eC;
 import a.a.a.jC;
-import a.a.a.KotlinActivityGenerator;
+import a.a.a.KotlinBlockGenerator;
+import a.a.a.Lx;
 import a.a.a.jq;
 import a.a.a.kC;
 import a.a.a.UiUtils;
@@ -2507,32 +2508,28 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     public void showSourceCode() {
-        if (ProjectLanguage.isKotlin(scId)) {
-            // Kotlin code of this event: Activity events, widget / Component listeners,
-            // More Blocks and onBindCustomView (adapters)
-            yq kotlinYq = new yq(this, scId);
-            kotlinYq.a(jC.c(scId), jC.b(scId), jC.a(scId));
-            String kotlinCode = new KotlinActivityGenerator(kotlinYq.N, M, jC.a(scId)).generateEventPreview(id, eventName);
-            var kotlinIntent = new Intent(this, CodeViewerActivity.class);
-            kotlinIntent.putExtra("code", kotlinCode);
-            kotlinIntent.putExtra("sc_id", scId);
-            kotlinIntent.putExtra("scheme", CodeViewerActivity.SCHEME_KOTLIN);
-            startActivity(kotlinIntent);
-            return;
-        }
         yq yq = new yq(this, scId);
         yq.a(jC.c(scId), jC.b(scId), jC.a(scId));
 
         boolean isFragment = M.fileName.contains("_fragment");
 
-        String code = new Fx(M.getActivityName(), yq.N, o.getBlocks(), isViewBindingEnabled).a();
-        code = code.replaceAll("\\$className", M.getActivityName())
-                .replaceAll("\\$context", isFragment ? "getContext()" : M.getActivityName() + ".this");
+        // Like the original: only the code of the blocks in this editor. Kotlin projects
+        // show the Kotlin code generated from the same blocks.
+        boolean isKotlinProject = ProjectLanguage.isKotlin(scId);
+        String code;
+        if (isKotlinProject) {
+            code = KotlinBlockGenerator.generate(M.getActivityName(), yq.N, o.getBlocks(), isViewBindingEnabled, null);
+            code = Lx.j(code, false);
+        } else {
+            code = new Fx(M.getActivityName(), yq.N, o.getBlocks(), isViewBindingEnabled).a();
+            code = code.replaceAll("\\$className", M.getActivityName())
+                    .replaceAll("\\$context", isFragment ? "getContext()" : M.getActivityName() + ".this");
+        }
 
         var intent = new Intent(this, CodeViewerActivity.class);
         intent.putExtra("code", code);
         intent.putExtra("sc_id", scId);
-        intent.putExtra("scheme", CodeViewerActivity.SCHEME_JAVA);
+        intent.putExtra("scheme", isKotlinProject ? CodeViewerActivity.SCHEME_KOTLIN : CodeViewerActivity.SCHEME_JAVA);
         startActivity(intent);
     }
 

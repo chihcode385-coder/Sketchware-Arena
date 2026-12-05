@@ -205,7 +205,27 @@
 -keep class com.fasterxml.jackson.** { *; }
 -keep class org.jetbrains.kotlin.ir.** { *; }
 
-# kotlinc (Kotlin projects): compiler arguments are read through reflection on @Argument fields
--keep class org.jetbrains.kotlin.cli.** { *; }
--keep class org.jetbrains.kotlin.config.** { *; }
--keepclassmembers class org.jetbrains.kotlin.cli.common.arguments.** { *; }
+# ----------------------------------------------------------------------------
+# 14. kotlinc (building Kotlin projects on the device)
+# The Kotlin compiler and the IntelliJ core it embeds create many classes through
+# reflection: PSI elements via their (ASTNode) constructors (KtStubElementType),
+# extension points / services listed in META-INF XML files, @Argument fields of the
+# compiler arguments, ... R8 can't see those uses and removes them in release builds
+# ("Stub element type declaration for KtClass is missing required constructors").
+# Keep the whole compiler instead of chasing single members.
+# ----------------------------------------------------------------------------
+-keep class org.jetbrains.kotlin.** { *; }
+-keep interface org.jetbrains.kotlin.** { *; }
+-keep enum org.jetbrains.kotlin.** { *; }
+-keep class com.intellij.** { *; }
+-keep interface com.intellij.** { *; }
+-keep class org.jetbrains.org.objectweb.asm.** { *; }
+-keep class org.picocontainer.** { *; }
+-keep class kotlin.** { *; }
+-keep class kotlinx.collections.immutable.** { *; }
+-keep class it.unimi.dsi.fastutil.** { *; }
+-keep class org.jetbrains.annotations.** { *; }
+-dontwarn org.jetbrains.kotlin.**
+-dontwarn org.jetbrains.org.objectweb.asm.**
+-dontwarn org.picocontainer.**
+-dontwarn it.unimi.dsi.fastutil.**
