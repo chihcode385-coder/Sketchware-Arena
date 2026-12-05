@@ -10,9 +10,11 @@ import com.besome.sketch.editor.manage.library.material3.Material3LibraryManager
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import mod.agus.jcoderz.beans.ViewBeans;
@@ -238,6 +240,30 @@ public class KotlinActivityGenerator {
                     (hasToolbar ? "findViewById(R.id._app_bar)" : "null") + ")");
         }
 
+        // ---------------------------------------------------------------- events
+        KotlinEventGenerator events = new KotlinEventGenerator(projectFileBean, projectDataManager);
+        List<String> widgetEvents = events.generateWidgetEvents();
+        if (!widgetEvents.isEmpty()) {
+            initializeCode.add("");
+            initializeCode.addAll(widgetEvents);
+        }
+        imports.addAll(events.getImports());
+
+        Map<String, List<String>> lifecycleExtras = new HashMap<>();
+        if (hasDrawer && !isViewBindingEnabled && !events.hasActivityEvent("onBackPressed")) {
+            lifecycleExtras.put("onBackPressed", Arrays.asList(
+                    "if (_drawer.isDrawerOpen(GravityCompat.START)) {",
+                    "_drawer.closeDrawer(GravityCompat.START)",
+                    "} else {",
+                    "super.onBackPressed()",
+                    "}"));
+        }
+        addLifecycleExtras(lifecycleExtras, "onStart", mapViews, null);
+        addLifecycleExtras(lifecycleExtras, "onResume", mapViews, "resume");
+        addLifecycleExtras(lifecycleExtras, "onPause", mapViews, "pause");
+        addLifecycleExtras(lifecycleExtras, "onStop", mapViews, null);
+        addLifecycleExtras(lifecycleExtras, "onDestroy", mapViews, "destroy");
+
         if (buildConfig.isFirebaseEnabled) addImport("com.google.firebase.FirebaseApp");
         boolean initAds = buildConfig.isAdMobEnabled && !isFragment;
         if (initAds) addImport("com.google.android.gms.ads.MobileAds");
@@ -259,6 +285,11 @@ public class KotlinActivityGenerator {
             for (ComponentBean component : components) {
                 sb.append("// - ").append(component.componentId).append(" (").append(mq.a(component.type)).append(")").append(EOL);
             }
+        }
+
+        String notGenerated = events.generateNotGeneratedComment();
+        if (!notGenerated.isEmpty()) {
+            sb.append(EOL).append(notGenerated);
         }
 
         if (!fields.isEmpty()) {
@@ -322,48 +353,26 @@ public class KotlinActivityGenerator {
         sb.append("// Logic blocks are not available for Kotlin projects yet.").append(EOL);
         sb.append("}").append(EOL);
 
-        // ---------------------------------------------------------------- lifecycle
-        if (hasDrawer && !isViewBindingEnabled) {
-            sb.append(EOL);
-            sb.append("@Deprecated(\"Deprecated in Java\")").append(EOL);
-            sb.append("override fun onBackPressed() {").append(EOL);
-            sb.append("if (_drawer.isDrawerOpen(GravityCompat.START)) {").append(EOL);
-            sb.append("_drawer.closeDrawer(GravityCompat.START)").append(EOL);
-            sb.append("} else {").append(EOL);
-            sb.append("super.onBackPressed()").append(EOL);
-            sb.append("}").append(EOL);
-            sb.append("}").append(EOL);
-        }
-        appendLifecycle(sb, "onStart", mapViews, Collections.emptyList());
-        appendLifecycle(sb, "onResume", mapViews, adViews);
-        appendLifecycle(sb, "onPause", mapViews, adViews);
-        appendLifecycle(sb, "onStop", mapViews, Collections.emptyList());
-        appendLifecycle(sb, "onDestroy", mapViews, adViews);
+        // ---------------------------------------------------------------- activity events / lifecycle
+        sb.append(events.generateActivityEvents(lifecycleExtras));
 
         sb.append("}").append(EOL);
         return Lx.j(sb.toString(), false);
     }
 
-    private void appendLifecycle(StringBuilder sb, String method, List<String> maps, List<String> ads) {
-        if (maps.isEmpty() && ads.isEmpty()) return;
-        sb.append(EOL);
-        sb.append("override fun ").append(method).append("() {").append(EOL);
-        sb.append("super.").append(method).append("()").append(EOL);
+    private void addLifecycleExtras(Map<String, List<String>> extras, String method, List<String> maps, String adMethod) {
+        List<String> lines = new ArrayList<>();
         for (String map : maps) {
-            sb.append(map).append(".").append(method).append("()").append(EOL);
+            lines.add(map + "." + method + "()");
         }
-        String adMethod = switch (method) {
-            case "onResume" -> "resume";
-            case "onPause" -> "pause";
-            case "onDestroy" -> "destroy";
-            default -> null;
-        };
         if (adMethod != null) {
-            for (String ad : ads) {
-                sb.append(ad).append(".").append(adMethod).append("()").append(EOL);
+            for (String ad : adViews) {
+                lines.add(ad + "." + adMethod + "()");
             }
         }
-        sb.append("}").append(EOL);
+        if (!lines.isEmpty()) {
+            extras.put(method, lines);
+        }
     }
 
     private String getViewType(ViewBean viewBean) {

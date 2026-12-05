@@ -102,6 +102,7 @@ import a.a.a.ZB;
 import a.a.a.bC;
 import a.a.a.eC;
 import a.a.a.jC;
+import a.a.a.KotlinEventGenerator;
 import a.a.a.jq;
 import a.a.a.kC;
 import a.a.a.UiUtils;
@@ -2517,6 +2518,15 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     public void showSourceCode() {
+        if (ProjectLanguage.isKotlin(scId)) {
+            String kotlinCode = new KotlinEventGenerator(M, jC.a(scId)).generateEventPreview(id, eventName);
+            var kotlinIntent = new Intent(this, CodeViewerActivity.class);
+            kotlinIntent.putExtra("code", kotlinCode);
+            kotlinIntent.putExtra("sc_id", scId);
+            kotlinIntent.putExtra("scheme", CodeViewerActivity.SCHEME_KOTLIN);
+            startActivity(kotlinIntent);
+            return;
+        }
         yq yq = new yq(this, scId);
         yq.a(jC.c(scId), jC.b(scId), jC.a(scId));
 
