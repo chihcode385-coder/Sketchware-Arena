@@ -85,6 +85,27 @@ public class KotlinActivityGenerator {
         return Lx.j(onCreatePreview, false);
     }
 
+    /**
+     * @return The Kotlin code of an event, shown by the Logic editor's "Show source code" button
+     * in Kotlin projects: Activity events, widget / Component listeners, More Blocks and
+     * onBindCustomView (adapter classes).
+     */
+    public String generateEventPreview(String targetId, String eventName) {
+        if ("initializeLogic".equals(eventName)) {
+            return generateOnCreatePreview();
+        }
+        KotlinEventGenerator events = new KotlinEventGenerator(projectFileBean, projectDataManager);
+        KotlinComponentGenerator components = new KotlinComponentGenerator(buildConfig, projectFileBean, projectDataManager,
+                events.hasActivityEvent("onTabLayoutNewTabAdded"));
+        String preview = components.generatePreview(targetId, eventName);
+        if (preview != null) return preview;
+        Map<String, List<String>> extras = new HashMap<>();
+        if ("onActivityResult".equals(eventName)) {
+            extras.put("onActivityResult", components.getOnActivityResultLines());
+        }
+        return events.generateEventPreview(targetId, eventName, extras);
+    }
+
     public String generateCode() {
         String fileName = projectFileBean.fileName;
         boolean isBottomDialogFragment = fileName.contains("_bottomdialog_fragment");
@@ -251,14 +272,28 @@ public class KotlinActivityGenerator {
                     (hasToolbar ? "findViewById(R.id._app_bar)" : "null") + ")");
         }
 
-        // ---------------------------------------------------------------- events
+        // ---------------------------------------------------------------- events, variables, components
         KotlinEventGenerator events = new KotlinEventGenerator(projectFileBean, projectDataManager);
+        KotlinComponentGenerator components = new KotlinComponentGenerator(buildConfig, projectFileBean, projectDataManager,
+                events.hasActivityEvent("onTabLayoutNewTabAdded"));
+        List<String> componentFields = components.getFields();
+        List<String> componentInitializers = components.getInitializers();
+        if (!componentInitializers.isEmpty()) {
+            initializeCode.add("");
+            initializeCode.addAll(componentInitializers);
+        }
         List<String> widgetEvents = events.generateWidgetEvents();
         if (!widgetEvents.isEmpty()) {
             initializeCode.add("");
             initializeCode.addAll(widgetEvents);
         }
+        List<String> componentListeners = components.getListeners();
+        if (!componentListeners.isEmpty()) {
+            initializeCode.add("");
+            initializeCode.addAll(componentListeners);
+        }
         imports.addAll(events.getImports());
+        imports.addAll(components.getImports());
 
         Map<String, List<String>> lifecycleExtras = new HashMap<>();
         if (hasDrawer && !isViewBindingEnabled && !events.hasActivityEvent("onBackPressed")) {
@@ -268,6 +303,10 @@ public class KotlinActivityGenerator {
                     "} else {",
                     "super.onBackPressed()",
                     "}"));
+        }
+        List<String> activityResultLines = components.getOnActivityResultLines();
+        if (!activityResultLines.isEmpty()) {
+            lifecycleExtras.put("onActivityResult", activityResultLines);
         }
         addLifecycleExtras(lifecycleExtras, "onStart", mapViews, null);
         addLifecycleExtras(lifecycleExtras, "onResume", mapViews, "resume");
@@ -290,15 +329,7 @@ public class KotlinActivityGenerator {
         sb.append(EOL);
         sb.append("class ").append(activityName).append(" : ").append(superClass).append(" {").append(EOL);
 
-        ArrayList<ComponentBean> components = projectDataManager.e(projectFileBean.getJavaName());
-        if (!components.isEmpty()) {
-            sb.append(EOL).append("// Components are not generated in Kotlin projects yet:").append(EOL);
-            for (ComponentBean component : components) {
-                sb.append("// - ").append(component.componentId).append(" (").append(mq.a(component.type)).append(")").append(EOL);
-            }
-        }
-
-        String notGenerated = events.generateNotGeneratedComment();
+        String notGenerated = events.generateNotGeneratedComment(components.getNotGenerated());
         if (!notGenerated.isEmpty()) {
             sb.append(EOL).append(notGenerated);
         }
@@ -306,6 +337,12 @@ public class KotlinActivityGenerator {
         if (!fields.isEmpty()) {
             sb.append(EOL);
             for (String field : fields) {
+                sb.append(field).append(EOL);
+            }
+        }
+        if (!componentFields.isEmpty()) {
+            sb.append(EOL);
+            for (String field : componentFields) {
                 sb.append(field).append(EOL);
             }
         }
@@ -373,6 +410,14 @@ public class KotlinActivityGenerator {
 
         // ---------------------------------------------------------------- activity events / lifecycle
         sb.append(events.generateActivityEvents(lifecycleExtras));
+
+        // ---------------------------------------------------------------- More Blocks / adapters
+        for (String moreBlock : components.getMoreBlocks()) {
+            sb.append(EOL).append(moreBlock);
+        }
+        for (String innerClass : components.getInnerClasses()) {
+            sb.append(EOL).append(innerClass);
+        }
 
         sb.append("}").append(EOL);
         return Lx.j(sb.toString(), false);
