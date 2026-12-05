@@ -1,0 +1,112 @@
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/drawer_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:id="@+id/layout_coordinator"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <com.google.android.material.appbar.AppBarLayout
+            android:id="@+id/appbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
+            app:elevation="0dp"
+            app:liftOnScroll="false"
+            app:liftOnScrollColor="@android:color/transparent">
+
+            <View
+                android:id="@+id/status_bar_overlapper"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:layout_scrollFlags="scroll|enterAlways|snap" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                app:cardBackgroundColor="?colorSurfaceContainer"
+                app:cardCornerRadius="50dp"
+                app:layout_scrollFlags="scroll|enterAlways|snap">
+
+                <com.google.android.material.appbar.MaterialToolbar
+                    android:id="@+id/toolbar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="4dp"
+                    tools:menu="@menu/projects_fragment_menu">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/msg_search_for_projects"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </com.google.android.material.appbar.MaterialToolbar>
+            </com.google.android.material.card.MaterialCardView>
+        </com.google.android.material.appbar.AppBarLayout>
+
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:layout_behavior="@string/appbar_scrolling_view_behavior" />
+
+        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            android:id="@+id/create_new_project"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|bottom"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="96dp"
+            android:text="@string/common_word_new_project"
+            app:icon="@drawable/ic_mtrl_add"
+            app:layout_behavior="com.google.android.material.behavior.HideViewOnScrollBehavior"
+            tools:ignore="ContentDescription" />
+
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tabs"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:layout_marginBottom="16dp"
+            android:layout_gravity="bottom|center"
+            android:background="@drawable/bg_rounded_corners"
+            android:backgroundTint="?attr/colorSurfaceContainer"
+            android:elevation="3dp"
+            app:tabIndicator="@drawable/sw_rounded_tab_indicator"
+            app:tabIndicatorAnimationMode="fade"
+            app:tabIndicatorFullWidth="true"
+            app:tabIndicatorGravity="stretch"
+            app:tabIndicatorColor="?attr/colorSecondaryContainer"
+            app:tabInlineLabel="true"
+            app:tabIconTint="@color/sw_tab_icon_color"
+            app:tabSelectedTextColor="?attr/colorOnSecondaryContainer"
+            app:tabUnboundedRipple="true"
+            app:tabMinWidth="152dp">
+
+            <com.google.android.material.tabs.TabItem
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:icon="@drawable/ic_mtrl_list"
+                android:text="@string/common_word_projects" />
+
+            <com.google.android.material.tabs.TabItem
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:icon="@drawable/sketchub_letter_logo"
+                android:text="@string/common_word_store" />
+        </com.google.android.material.tabs.TabLayout>
+
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+
+    <com.besome.sketch.MainDrawer
+        android:id="@+id/left_drawer"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="start" />
+
+</androidx.drawerlayout.widget.DrawerLayout>
