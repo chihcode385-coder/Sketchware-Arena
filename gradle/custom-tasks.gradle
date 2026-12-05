@@ -51,6 +51,13 @@ tasks.register('createMockGoogleServices') {
 }"""
             mockFile.text = mockContent
         }
+        // Sketchware Arena: also provide the mock for release builds, so CI can build
+        // a release APK without the upstream GOOGLE_SERVICES_JSON secret
+        def releaseMockFile = file("src/release/google-services.json")
+        if (!releaseMockFile.exists()) {
+            releaseMockFile.parentFile.mkdirs()
+            releaseMockFile.text = mockFile.text
+        }
     }
 }
 

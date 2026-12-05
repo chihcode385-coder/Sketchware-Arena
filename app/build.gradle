@@ -31,6 +31,10 @@ android {
             minifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.debug
+            firebaseCrashlytics {
+                // Only upload the R8 mapping file when a real google-services.json is provided
+                mappingFileUploadEnabled = secrets != null && !secrets.trim().isEmpty()
+            }
         }
     }
 
