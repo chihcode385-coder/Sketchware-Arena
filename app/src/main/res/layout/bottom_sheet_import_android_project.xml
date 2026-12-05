@@ -281,8 +281,7 @@
                 <androidx.core.widget.NestedScrollView
                     android:id="@+id/log_scroll"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:nestedScrollingEnabled="true">
+                    android:layout_height="match_parent">
 
                     <TextView
                         android:id="@+id/log_text"
