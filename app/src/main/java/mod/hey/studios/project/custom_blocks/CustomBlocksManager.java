@@ -26,6 +26,7 @@ import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class CustomBlocksManager {
     private final Context context;
@@ -181,7 +182,6 @@ import pro.sketchware.utility.FileUtil;
 import com.google.gson.Gson;
 import java.io.File;
 import android.os.Environment;
-import pro.sketchware.utility.SketchwarePaths;
 
 public class CustomBlocksManager {
     String sc_id;
