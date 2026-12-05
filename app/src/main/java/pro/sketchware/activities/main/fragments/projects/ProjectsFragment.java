@@ -58,6 +58,7 @@ import pro.sketchware.R;
 import pro.sketchware.activities.main.activities.MainActivity;
 import pro.sketchware.databinding.BottomSheetCreateProjectOrFolderBinding;
 import pro.sketchware.databinding.BottomSheetFolderOptionsBinding;
+import pro.sketchware.databinding.BottomSheetImportOptionsBinding;
 import pro.sketchware.databinding.DialogProjectFolderNameBinding;
 import pro.sketchware.databinding.MyprojectsBinding;
 import pro.sketchware.databinding.SortProjectDialogBinding;
@@ -183,6 +184,50 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         new BackupRestoreManager(getActivity(), this).restore();
     }
 
+    /**
+     * The folder currently shown, imported/restored projects are placed into it.
+     */
+    @NonNull
+    public String getCurrentFolderId() {
+        return currentFolderId;
+    }
+
+    private boolean ensureStoragePermission() {
+        if (c()) return true;
+        if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).s();
+        return false;
+    }
+
+    /**
+     * Shows the Import sheet: a folder of .swb backups, a single .swb backup or an Android Studio project.
+     */
+    public void showImportOptionsBottomSheet() {
+        BottomSheetDialog dialog = new BottomSheetDialog(requireActivity());
+        BottomSheetImportOptionsBinding sheetBinding = BottomSheetImportOptionsBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheetBinding.getRoot());
+
+        String location = getString(R.string.project_folders_location, buildPath(currentFolderId));
+        sheetBinding.location.setText(location);
+        sheetBinding.importSwbFolder.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!ensureStoragePermission()) return;
+            new BackupRestoreManager(getActivity(), this).restoreFolder();
+        });
+        sheetBinding.importSwb.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!ensureStoragePermission()) return;
+            restoreProject();
+        });
+        sheetBinding.importAndroidProject.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!ensureStoragePermission()) return;
+            new ImportAndroidProjectSheet(this, currentFolderId, location, scId -> {
+                if (isAdded()) refreshProjectsList();
+            }).show();
+        });
+        dialog.show();
+    }
+
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup parent, Bundle savedInstanceState) {
         binding = MyprojectsBinding.inflate(inflater, parent, false);
@@ -232,7 +277,7 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         });
 
         binding.iconSort.setOnClickListener(v -> showProjectSortingDialog());
-        binding.specialAction.getRoot().setOnClickListener(v -> restoreProject());
+        binding.specialAction.getRoot().setOnClickListener(v -> showImportOptionsBottomSheet());
 
         menuProvider = new MenuProvider() {
             @Override

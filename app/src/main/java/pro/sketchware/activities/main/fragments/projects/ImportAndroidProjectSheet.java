@@ -1,0 +1,468 @@
+package pro.sketchware.activities.main.fragments.projects;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.view.LayoutInflater;
+import android.view.View;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+import dev.pranav.filepicker.FilePickerCallback;
+import dev.pranav.filepicker.FilePickerDialogFragment;
+import dev.pranav.filepicker.FilePickerOptions;
+import dev.pranav.filepicker.SelectionMode;
+import pro.sketchware.R;
+import pro.sketchware.databinding.BottomSheetImportAndroidProjectBinding;
+import pro.sketchware.importer.AndroidProjectImporter;
+import pro.sketchware.importer.AndroidProjectScanner;
+import pro.sketchware.utility.SketchwareUtil;
+
+/**
+ * Bottom sheet that imports an Android Studio (Gradle / Eclipse) project into Sketchware:
+ * <ol>
+ *     <li>the user picks a project folder or a zipped project,</li>
+ *     <li>the project is scanned and a configuration (name, app name, package, options) is shown together
+ *     with a live configuration/build log,</li>
+ *     <li>pressing Import converts layouts to Design views, Java to blocks/events/components/more blocks
+ *     and copies everything else as custom files, on a background thread.</li>
+ * </ol>
+ */
+public class ImportAndroidProjectSheet {
+
+    public interface OnImported {
+        void onImported(@NonNull String scId);
+    }
+
+    private static final Pattern PROJECT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,39}");
+    private static final Pattern PACKAGE_NAME = Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+");
+    private static final int MAX_LOG_CHARS = 120_000;
+
+    private enum State {IDLE, SCANNING, READY, IMPORTING, DONE, FAILED}
+
+    private final Fragment fragment;
+    private final Context context;
+    private final String folderId;
+    private final OnImported onImported;
+    private final BottomSheetDialog dialog;
+    private final BottomSheetImportAndroidProjectBinding binding;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final StringBuilder log = new StringBuilder();
+
+    private State state = State.IDLE;
+    @Nullable
+    private AndroidProjectScanner.ProjectInfo projectInfo;
+    @Nullable
+    private File extractedDir;
+    @Nullable
+    private String importedScId;
+    private volatile boolean dismissed;
+
+    public ImportAndroidProjectSheet(@NonNull Fragment fragment, @NonNull String folderId,
+                                     @NonNull String locationText, @NonNull OnImported onImported) {
+        this.fragment = fragment;
+        this.context = fragment.requireContext();
+        this.folderId = folderId;
+        this.onImported = onImported;
+
+        dialog = new BottomSheetDialog(fragment.requireActivity());
+        binding = BottomSheetImportAndroidProjectBinding.inflate(LayoutInflater.from(context));
+        dialog.setContentView(binding.getRoot());
+        dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.setCanceledOnTouchOutside(false);
+
+        binding.location.setText(locationText);
+        binding.status.setText(R.string.import_android_status_waiting);
+        binding.progress.setProgress(0);
+
+        binding.pickFolder.setOnClickListener(v -> pickSource(true));
+        binding.pickZip.setOnClickListener(v -> pickSource(false));
+        binding.startImport.setOnClickListener(v -> onPrimaryClicked());
+        binding.cancel.setOnClickListener(v -> {
+            if (state == State.IMPORTING) {
+                SketchwareUtil.toast(context.getString(R.string.import_android_running));
+                return;
+            }
+            dialog.dismiss();
+        });
+        binding.copyLog.setOnClickListener(v -> copyLog());
+
+        dialog.setOnDismissListener(d -> {
+            dismissed = true;
+            // Cleanup of the temporary ZIP extraction directory happens after the running task (if any)
+            executor.execute(this::deleteExtractedDir);
+            executor.shutdown();
+        });
+
+        appendLog("Sketchware Arena - Android project importer");
+        appendLog("Pick an Android Studio project folder (or a .zip of it) to start.");
+    }
+
+    public void show() {
+        dialog.show();
+    }
+
+    // ------------------------------------------------------------------ source picking
+
+    private void pickSource(boolean folder) {
+        if (state == State.SCANNING || state == State.IMPORTING) return;
+        FilePickerOptions options = new FilePickerOptions();
+        if (folder) {
+            options.setSelectionMode(SelectionMode.FOLDER);
+            options.setTitle(context.getString(R.string.import_android_pick_folder_title));
+        } else {
+            options.setSelectionMode(SelectionMode.FILE);
+            options.setExtensions(new String[]{"zip"});
+            options.setTitle(context.getString(R.string.import_android_pick_zip_title));
+        }
+        FilePickerCallback callback = new FilePickerCallback() {
+            @Override
+            public void onFileSelected(@NonNull File file) {
+                onSourcePicked(file, !folder);
+            }
+
+            @Override
+            public void onFilesSelected(@NonNull List<? extends File> files) {
+                if (!files.isEmpty()) onFileSelected(files.get(0));
+            }
+        };
+        new FilePickerDialogFragment(options, callback).show(fragment.getChildFragmentManager(), "import_android_picker");
+    }
+
+    private void onSourcePicked(File source, boolean isZip) {
+        projectInfo = null;
+        importedScId = null;
+        binding.sourcePath.setVisibility(View.VISIBLE);
+        binding.sourcePath.setText(source.getAbsolutePath());
+        binding.configContainer.setVisibility(View.GONE);
+        log.setLength(0);
+        binding.logText.setText("");
+        setState(State.SCANNING, isZip ? R.string.import_android_status_extracting : R.string.import_android_status_scanning);
+        binding.progress.setIndeterminate(true);
+
+        executor.execute(() -> {
+            try {
+                File root = source;
+                if (isZip) {
+                    deleteExtractedDir();
+                    File out = new File(context.getCacheDir(), "android_import/" + System.currentTimeMillis());
+                    postLog("> Extracting " + source.getName() + " ...");
+                    int count = unzip(source, out);
+                    postLog("  " + count + " files extracted");
+                    extractedDir = out;
+                    root = out;
+                }
+                postLog("> Scanning " + root.getAbsolutePath());
+                AndroidProjectScanner.ProjectInfo info = new AndroidProjectScanner(this::postLog).scan(root);
+                main.post(() -> onScanned(info));
+            } catch (Throwable t) {
+                postLog("! " + describe(t));
+                main.post(() -> {
+                    binding.progress.setIndeterminate(false);
+                    binding.progress.setProgress(0);
+                    setState(State.FAILED, R.string.import_android_status_failed);
+                });
+            }
+        });
+    }
+
+    private void onScanned(AndroidProjectScanner.ProjectInfo info) {
+        if (dismissed) return;
+        projectInfo = info;
+        binding.progress.setIndeterminate(false);
+        binding.progress.setProgress(0);
+
+        int kotlin = 0;
+        for (AndroidProjectScanner.ActivityInfo a : info.activities) if (a.isKotlin()) kotlin++;
+        appendLog("");
+        appendLog("Package:      " + info.codePackage());
+        appendLog("Application:  " + info.finalApplicationId());
+        appendLog("App name:     " + info.appLabel);
+        appendLog("Version:      " + info.versionName + " (" + info.versionCode + ")");
+        appendLog("SDK:          min " + info.minSdk + ", target " + info.targetSdk);
+        appendLog("Activities:   " + info.activities.size() + (kotlin > 0 ? " (" + kotlin + " Kotlin, will be skipped)" : ""));
+        for (AndroidProjectScanner.ActivityInfo a : info.activities) {
+            appendLog("  - " + a.className + (a.launcher ? "  [launcher]" : ""));
+        }
+        appendLog("Layouts:      " + info.layouts.size());
+        appendLog("Source files: " + info.sourceFiles.size());
+        appendLog("Permissions:  " + info.permissions.size());
+        appendLog("Dependencies: " + info.dependencies.size());
+        for (String dep : info.dependencies) appendLog("  - " + dep);
+        if (info.usesKotlin) appendLog("! Kotlin sources can't be converted to blocks, they are skipped.");
+        if (!info.dependencies.isEmpty()) {
+            appendLog("! Gradle dependencies must be added later with Library Manager / Local libraries.");
+        }
+        appendLog("");
+        appendLog("Review the configuration, then press Import.");
+
+        binding.summary.setText(context.getString(R.string.import_android_summary,
+                info.activities.size(), info.layouts.size(), info.sourceFiles.size(), info.dependencies.size()));
+        String appName = TextUtils.isEmpty(info.appLabel) ? "Imported App" : info.appLabel;
+        binding.projectName.setText(AndroidProjectImporter.toProjectName(appName));
+        binding.appName.setText(appName);
+        binding.packageName.setText(info.finalApplicationId());
+        binding.projectNameLayout.setError(null);
+        binding.packageNameLayout.setError(null);
+        binding.configContainer.setVisibility(View.VISIBLE);
+        setInputsEnabled(true);
+        setState(State.READY, R.string.import_android_status_ready);
+    }
+
+    // ------------------------------------------------------------------ import
+
+    private void onPrimaryClicked() {
+        if (state == State.DONE) {
+            dialog.dismiss();
+            return;
+        }
+        if (state != State.READY || projectInfo == null) return;
+
+        String projectName = text(binding.projectName.getText());
+        String appName = text(binding.appName.getText());
+        String packageName = text(binding.packageName.getText());
+
+        boolean valid = true;
+        if (!PROJECT_NAME.matcher(projectName).matches()) {
+            binding.projectNameLayout.setError(context.getString(R.string.import_android_invalid_name));
+            valid = false;
+        } else {
+            binding.projectNameLayout.setError(null);
+        }
+        if (!PACKAGE_NAME.matcher(packageName).matches()) {
+            binding.packageNameLayout.setError(context.getString(R.string.import_android_invalid_package));
+            valid = false;
+        } else {
+            binding.packageNameLayout.setError(null);
+        }
+        if (!valid) return;
+
+        AndroidProjectImporter.Options options = new AndroidProjectImporter.Options();
+        options.projectName = projectName;
+        options.appName = appName.isEmpty() ? projectName : appName;
+        options.packageName = packageName;
+        options.convertBlocks = binding.convertBlocks.isChecked();
+        options.copyResources = binding.copyResources.isChecked();
+        options.folderId = folderId;
+
+        setInputsEnabled(false);
+        setState(State.IMPORTING, 0);
+        binding.status.setText(context.getString(R.string.import_android_status_importing, 0));
+        appendLog("");
+        appendLog("> Importing as \"" + options.projectName + "\" (" + options.packageName + ")");
+
+        AndroidProjectScanner.ProjectInfo info = projectInfo;
+        executor.execute(() -> {
+            long start = System.currentTimeMillis();
+            AndroidProjectImporter importer = new AndroidProjectImporter(context, new AndroidProjectImporter.Listener() {
+                @Override
+                public void onLog(String message) {
+                    postLog(message);
+                }
+
+                @Override
+                public void onWarning(String message) {
+                    postLog("! " + message);
+                }
+
+                @Override
+                public void onProgress(int percent, String step) {
+                    main.post(() -> {
+                        if (dismissed) return;
+                        binding.progress.setProgressCompat(percent, true);
+                        binding.status.setText(context.getString(R.string.import_android_status_importing, percent));
+                    });
+                }
+            });
+            try {
+                AndroidProjectImporter.Report report = importer.run(info, options);
+                long took = System.currentTimeMillis() - start;
+                main.post(() -> onImportFinished(report, options.projectName, took));
+            } catch (Throwable t) {
+                postLog("! Import failed: " + describe(t));
+                main.post(() -> {
+                    if (dismissed) return;
+                    setInputsEnabled(true);
+                    setState(State.READY, R.string.import_android_status_failed);
+                    binding.status.setText(R.string.import_android_status_failed);
+                });
+            }
+        });
+    }
+
+    private void onImportFinished(AndroidProjectImporter.Report report, String projectName, long tookMs) {
+        importedScId = report.scId;
+        // Refresh the list even if the sheet was closed meanwhile
+        if (report.scId != null) onImported.onImported(report.scId);
+        if (dismissed) return;
+
+        appendLog("");
+        appendLog("==================== BUILD SUMMARY ====================");
+        appendLog("Project id:        #" + report.scId);
+        appendLog("Screens:           " + report.activities);
+        appendLog("Custom views:      " + report.customViews);
+        appendLog("Views (Design):    " + report.views);
+        appendLog("Events:            " + report.events);
+        appendLog("More blocks:       " + report.moreBlocks);
+        appendLog("Statements:        " + report.blockStatements + " as blocks, "
+                + report.sourceStatements + " as source-code blocks");
+        appendLog("Java files copied: " + report.javaFiles);
+        appendLog("Resource files:    " + report.resourceFiles);
+        appendLog("Warnings:          " + report.warnings.size());
+        appendLog(String.format(Locale.US, "Finished in %.1fs", tookMs / 1000f));
+        appendLog("=======================================================");
+
+        binding.progress.setProgressCompat(100, true);
+        setState(State.DONE, R.string.import_android_status_done);
+        binding.startImport.setText(R.string.import_android_done);
+        binding.startImport.setEnabled(true);
+        binding.cancel.setVisibility(View.GONE);
+        binding.pickFolder.setEnabled(true);
+        binding.pickZip.setEnabled(true);
+        SketchwareUtil.toast(context.getString(R.string.import_android_finished, projectName,
+                report.activities, report.blockStatements));
+    }
+
+    // ------------------------------------------------------------------ UI helpers
+
+    private void setState(State newState, int statusRes) {
+        state = newState;
+        if (statusRes != 0) binding.status.setText(statusRes);
+        binding.startImport.setEnabled(newState == State.READY || newState == State.DONE);
+        if (newState != State.DONE) binding.startImport.setText(R.string.import_android_start);
+        binding.cancel.setVisibility(View.VISIBLE);
+        dialog.setCancelable(newState != State.IMPORTING);
+    }
+
+    private void setInputsEnabled(boolean enabled) {
+        binding.projectName.setEnabled(enabled);
+        binding.appName.setEnabled(enabled);
+        binding.packageName.setEnabled(enabled);
+        binding.convertBlocks.setEnabled(enabled);
+        binding.copyResources.setEnabled(enabled);
+        binding.pickFolder.setEnabled(enabled);
+        binding.pickZip.setEnabled(enabled);
+    }
+
+    private void postLog(String line) {
+        main.post(() -> appendLog(line));
+    }
+
+    private void appendLog(String line) {
+        if (dismissed) return;
+        log.append(line).append('\n');
+        if (log.length() > MAX_LOG_CHARS) {
+            int cut = log.indexOf("\n", log.length() - MAX_LOG_CHARS);
+            log.delete(0, cut < 0 ? log.length() - MAX_LOG_CHARS : cut + 1);
+        }
+        binding.logText.setText(log);
+        binding.logScroll.post(() -> binding.logScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void copyLog() {
+        ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) return;
+        clipboard.setPrimaryClip(ClipData.newPlainText("Import log", log.toString()));
+        SketchwareUtil.toast(context.getString(R.string.import_android_log_copied));
+    }
+
+    private static String text(@Nullable Editable editable) {
+        return editable == null ? "" : editable.toString().trim();
+    }
+
+    private static String describe(Throwable t) {
+        String msg = t.getMessage();
+        return t.getClass().getSimpleName() + (msg == null ? "" : ": " + msg);
+    }
+
+    // ------------------------------------------------------------------ ZIP handling
+
+    private static int unzip(File zip, File outDir) throws IOException {
+        if (!outDir.mkdirs() && !outDir.isDirectory()) throw new IOException("Can't create " + outDir);
+        String canonicalOut = outDir.getCanonicalPath() + File.separator;
+        int count = 0;
+        byte[] buffer = new byte[64 * 1024];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(zip));
+             ZipInputStream zis = new ZipInputStream(in)) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                // Skip build outputs and IDE folders, they're big and never needed
+                if (isJunkEntry(name)) continue;
+                File target = new File(outDir, name);
+                if (!target.getCanonicalPath().startsWith(canonicalOut)) {
+                    throw new IOException("Unsafe ZIP entry: " + name);
+                }
+                if (entry.isDirectory()) {
+                    target.mkdirs();
+                    continue;
+                }
+                File parent = target.getParentFile();
+                if (parent != null) parent.mkdirs();
+                try (OutputStream os = new FileOutputStream(target)) {
+                    int read;
+                    while ((read = zis.read(buffer)) > 0) os.write(buffer, 0, read);
+                }
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Build outputs and IDE folders are big and never needed. A "build" folder inside a source set
+     * (e.g. a Java package called build) is kept.
+     */
+    static boolean isJunkEntry(String name) {
+        if (name.startsWith("__MACOSX/")) return true;
+        String[] parts = name.split("/");
+        for (int i = 0; i < parts.length - (name.endsWith("/") ? 0 : 1); i++) {
+            String part = parts[i];
+            if (part.equals("src") || part.equals("res") || part.equals("assets")) return false;
+            if (part.equals("build") || part.equals(".gradle") || part.equals(".idea") || part.equals(".git")
+                    || part.equals(".cxx") || part.equals(".externalNativeBuild")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void deleteExtractedDir() {
+        File dir = extractedDir;
+        extractedDir = null;
+        if (dir != null) deleteRecursively(dir);
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteRecursively(child);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+}

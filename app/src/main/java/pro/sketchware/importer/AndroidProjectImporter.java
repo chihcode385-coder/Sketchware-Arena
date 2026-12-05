@@ -1,0 +1,978 @@
+package pro.sketchware.importer;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Pair;
+
+import com.besome.sketch.beans.ComponentBean;
+import com.besome.sketch.beans.ProjectFileBean;
+import com.besome.sketch.beans.ProjectLibraryBean;
+import com.besome.sketch.beans.ProjectResourceBean;
+import com.besome.sketch.beans.ViewBean;
+import com.google.gson.Gson;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+
+import a.a.a.DateTimeUtils;
+import a.a.a.DeviceUtils;
+import a.a.a.eC;
+import a.a.a.hC;
+import a.a.a.iC;
+import a.a.a.kC;
+import a.a.a.lC;
+import a.a.a.oB;
+import a.a.a.wq;
+import mod.hey.studios.project.ProjectSettings;
+import pro.sketchware.activities.main.fragments.projects.ProjectFoldersManager;
+import pro.sketchware.managers.inject.InjectRootLayoutManager;
+import pro.sketchware.tools.ViewBeanParser;
+
+/**
+ * Imports a regular Android Studio / Gradle (or Eclipse) project into a new Sketchware project:
+ * <ul>
+ *     <li>Every Java activity becomes a Sketchware activity, its layout goes to the Designer
+ *     (views + root layout) and its code is converted into variables, lists, components,
+ *     view/activity events, More Blocks and onCreate blocks ({@link JavaLogicConverter}).</li>
+ *     <li>Other layouts become custom views, other classes go to the Java manager
+ *     (files/java), resources/assets/native libs are copied, the manifest is translated into
+ *     Sketchware's AndroidManifest injections.</li>
+ * </ul>
+ * Runs synchronously; call it from a background thread.
+ */
+public class AndroidProjectImporter {
+
+    public interface Listener {
+        void onLog(String message);
+
+        void onWarning(String message);
+
+        void onProgress(int percent, String step);
+    }
+
+    public static class Options {
+        public String projectName;
+        public String appName;
+        public String packageName;
+        public boolean convertBlocks = true;
+        public boolean copyResources = true;
+        public String folderId;
+    }
+
+    public static class Report {
+        public String scId;
+        public int activities;
+        public int customViews;
+        public int views;
+        public int blockStatements;
+        public int sourceStatements;
+        public int moreBlocks;
+        public int events;
+        public int javaFiles;
+        public int resourceFiles;
+        public final List<String> warnings = new ArrayList<>();
+    }
+
+    private static final Pattern SET_CONTENT_VIEW = Pattern.compile("setContentView\\s*\\(\\s*R\\.layout\\.(\\w+)\\s*\\)");
+    private static final Pattern BINDING_INFLATE = Pattern.compile("\\b(\\w+)Binding\\s*\\.\\s*inflate\\s*\\(");
+    private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
+
+    private final Context context;
+    private final Listener listener;
+    private final Report report = new Report();
+
+    public AndroidProjectImporter(Context context, Listener listener) {
+        this.context = context.getApplicationContext();
+        this.listener = listener;
+    }
+
+    public static AndroidProjectScanner.ProjectInfo scan(File root, Listener listener) throws IOException {
+        return new AndroidProjectScanner(listener::onLog).scan(root);
+    }
+
+    // ---------------------------------------------------------------- planning
+
+    private static class ScreenPlan {
+        AndroidProjectScanner.ActivityInfo info;
+        String fileName;
+        String newClassName;
+        String layoutName;
+        String xmlName;
+        ProjectFileBean bean;
+        Map<String, Integer> viewTypes = new HashMap<>();
+        boolean converted;
+    }
+
+    private void log(String message) {
+        listener.onLog(message);
+    }
+
+    private void warn(String message) {
+        report.warnings.add(message);
+        listener.onWarning(message);
+    }
+
+    public Report run(AndroidProjectScanner.ProjectInfo info, Options options) throws Exception {
+        String packageName = isEmpty(options.packageName) ? info.codePackage() : options.packageName.trim();
+        if (packageName.isEmpty()) packageName = "com.my.importedapp";
+        String appName = isEmpty(options.appName) ? info.appLabel : options.appName.trim();
+        String projectName = isEmpty(options.projectName) ? toProjectName(appName) : options.projectName.trim();
+        String oldPackage = info.codePackage();
+
+        // ------------------------------------------------ 1. project registration
+        listener.onProgress(5, "project");
+        String sc = lC.b();
+        report.scId = sc;
+        log("Creating Sketchware project #" + sc + " (" + projectName + ", " + packageName + ")");
+
+        HashMap<String, Object> data = new HashMap<>();
+        data.put("sc_id", sc);
+        data.put("my_sc_pkg_name", packageName);
+        data.put("my_ws_name", projectName);
+        data.put("my_app_name", appName);
+        data.put("my_sc_reg_dt", new DateTimeUtils().a("yyyyMMddHHmmss"));
+        data.put("custom_icon", false);
+        data.put("isIconAdaptive", false);
+        data.put("sc_ver_code", isEmpty(info.versionCode) ? "1" : info.versionCode);
+        data.put("sc_ver_name", isEmpty(info.versionName) ? "1.0" : info.versionName);
+        data.put("sketchware_ver", DeviceUtils.d(context));
+        putThemeColors(info, data);
+
+        boolean hasIcon = copyProjectIcon(info, sc);
+        if (hasIcon) data.put("custom_icon", true);
+
+        lC.a(sc, data);
+        wq.a(context, sc);
+        new oB().b(wq.b(sc));
+
+        String dataDir = wq.b(sc);
+        new File(dataDir).mkdirs();
+
+        ProjectSettings settings = new ProjectSettings(sc);
+        settings.setValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
+        settings.setValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
+        if (info.minSdk > 0) {
+            settings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, String.valueOf(Math.max(21, info.minSdk)));
+        }
+        if (info.targetSdk > 0) {
+            settings.setValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(info.targetSdk));
+        }
+
+        // ------------------------------------------------ 2. screens
+        listener.onProgress(15, "screens");
+        List<ScreenPlan> screens = planScreens(info);
+        Set<String> convertedFqcns = new HashSet<>();
+        Map<String, String> fqcnRenames = new LinkedHashMap<>();
+        Map<String, String> simpleRenames = new LinkedHashMap<>();
+        Map<String, String> layoutRenames = new HashMap<>();
+        Set<String> screenNames = new HashSet<>();
+        for (ScreenPlan plan : screens) {
+            convertedFqcns.add(plan.info.className);
+            fqcnRenames.put(plan.info.className, packageName + "." + plan.newClassName);
+            if (!plan.info.simpleName().equals(plan.newClassName)) {
+                simpleRenames.put(plan.info.simpleName(), plan.newClassName);
+            }
+            if (plan.layoutName != null) layoutRenames.put(plan.layoutName, plan.fileName);
+            screenNames.add(plan.newClassName);
+            log("Activity " + plan.info.className + " → " + plan.newClassName + " (" + plan.xmlName + ")");
+        }
+        if (!oldPackage.isEmpty() && !oldPackage.equals(packageName)) {
+            fqcnRenames.put(oldPackage + ".R", packageName + ".R");
+            fqcnRenames.put(oldPackage + ".BuildConfig", packageName + ".BuildConfig");
+        }
+
+        // ------------------------------------------------ 3. layouts
+        listener.onProgress(25, "layouts");
+        hC fileManager = new hC(sc);
+        fileManager.b().clear();
+        fileManager.c().clear();
+        eC dataManager = new eC(sc);
+        InjectRootLayoutManager rootManager = new InjectRootLayoutManager(sc);
+        Set<String> parsedLayouts = new HashSet<>();
+        Set<String> failedActivityLayouts = new HashSet<>();
+        if (emptyMain != null) {
+            rootManager.set(emptyMain.xmlName, InjectRootLayoutManager.getDefaultRootLayout());
+            dataManager.c.put(emptyMain.xmlName, new ArrayList<>());
+            dataManager.a(emptyMain.xmlName);
+            fileManager.a(emptyMain.bean);
+        }
+
+        for (ScreenPlan plan : screens) {
+            File layout = plan.layoutName == null ? null : info.layouts.get(plan.layoutName);
+            ArrayList<ViewBean> views = new ArrayList<>();
+            if (layout != null) {
+                try {
+                    views = parseLayout(layout, plan.xmlName, rootManager);
+                    parsedLayouts.add(plan.layoutName);
+                } catch (Exception e) {
+                    warn("Layout " + layout.getName() + " couldn't be loaded into the Designer: " + e.getMessage());
+                    rootManager.set(plan.xmlName, InjectRootLayoutManager.getDefaultRootLayout());
+                    failedActivityLayouts.add(plan.layoutName);
+                }
+            } else {
+                rootManager.set(plan.xmlName, InjectRootLayoutManager.getDefaultRootLayout());
+                if (plan.layoutName != null) warn("Layout " + plan.layoutName + " of " + plan.info.simpleName() + " not found");
+            }
+            for (ViewBean v : views) plan.viewTypes.put(v.id, v.type);
+            dataManager.c.put(plan.xmlName, views);
+            dataManager.a(plan.xmlName);
+            fileManager.a(plan.bean);
+            report.views += views.size();
+            report.activities++;
+        }
+
+        // Remaining layouts → custom views
+        Set<String> takenNames = new HashSet<>();
+        for (ScreenPlan plan : screens) takenNames.add(plan.fileName);
+        List<String> rawLayouts = new ArrayList<>(failedActivityLayouts);
+        for (Map.Entry<String, File> entry : info.layouts.entrySet()) {
+            String name = entry.getKey();
+            if (parsedLayouts.contains(name) || failedActivityLayouts.contains(name)) continue;
+            if (takenNames.contains(name) || !name.matches("[a-z][a-z0-9_]*")) {
+                rawLayouts.add(name);
+                continue;
+            }
+            ProjectFileBean customView = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_CUSTOM_VIEW, name);
+            try {
+                ArrayList<ViewBean> views = parseLayout(entry.getValue(), customView.getXmlName(), rootManager);
+                dataManager.c.put(customView.getXmlName(), views);
+                fileManager.a(customView);
+                takenNames.add(name);
+                report.customViews++;
+                report.views += views.size();
+            } catch (Exception e) {
+                rawLayouts.add(name);
+                log("Layout " + name + ".xml kept as an XML resource (" + e.getMessage() + ")");
+            }
+        }
+        fileManager.j();
+
+        // ------------------------------------------------ 4. logic
+        listener.onProgress(40, "logic");
+        Set<String> packagesWithSources = new HashSet<>();
+        for (String fqcn : info.sourceFiles.keySet()) {
+            if (convertedFqcns.contains(fqcn)) continue;
+            int dot = fqcn.lastIndexOf('.');
+            if (dot > 0) packagesWithSources.add(fqcn.substring(0, dot));
+        }
+
+        int index = 0;
+        List<ScreenPlan> failed = new ArrayList<>();
+        for (ScreenPlan plan : screens) {
+            index++;
+            listener.onProgress(40 + (30 * index / Math.max(1, screens.size())), "logic");
+            JavaLogicConverter.Context ctx = new JavaLogicConverter.Context();
+            ctx.activityName = plan.newClassName;
+            ctx.targetPackage = packageName;
+            ctx.views = plan.viewTypes;
+            ctx.classRenames = simpleRenames;
+            ctx.fqcnRenames = fqcnRenames;
+            ctx.layoutRenames = layoutRenames;
+            ctx.screenNames = screenNames;
+            ctx.packagesWithSources = packagesWithSources;
+            ctx.convertBlocks = options.convertBlocks;
+            try {
+                String source = AndroidProjectScanner.readText(plan.info.sourceFile);
+                JavaLogicConverter.Result result = new JavaLogicConverter(ctx).convert(source, plan.info.simpleName());
+                applyLogic(dataManager, plan, result);
+                plan.converted = true;
+                for (String w : result.warnings) warn(plan.newClassName + ": " + w);
+                for (String n : result.notes) log(plan.newClassName + ": " + n);
+                log(plan.newClassName + ": " + result.blockStatements + " block statements, "
+                        + result.sourceStatements + " source statements, " + result.moreBlocks.size() + " More Blocks, "
+                        + result.events.size() + " events");
+            } catch (Exception e) {
+                warn("Couldn't convert " + plan.info.className + ": " + e.getMessage()
+                        + " - its code was copied to the Java manager instead");
+                failed.add(plan);
+            }
+        }
+
+        listener.onProgress(72, "save");
+        dataManager.j();
+        fileManager.m();
+
+        iC libraryManager = new iC(sc);
+        ProjectLibraryBean compat = libraryManager.c();
+        compat.useYn = ProjectLibraryBean.LIB_USE_Y;
+        libraryManager.l();
+
+        // ------------------------------------------------ 5. java files
+        listener.onProgress(75, "java");
+        File javaDir = new File(dataDir, "files/java");
+        List<String> manifestJavaActivities = new ArrayList<>();
+        for (ScreenPlan plan : failed) {
+            convertedFqcns.remove(plan.info.className);
+            fqcnRenames.remove(plan.info.className);
+            simpleRenames.remove(plan.info.simpleName());
+        }
+        for (Map.Entry<String, File> entry : info.sourceFiles.entrySet()) {
+            String fqcn = entry.getKey();
+            if (convertedFqcns.contains(fqcn)) continue;
+            File src = entry.getValue();
+            String text = AndroidProjectScanner.readText(src);
+            text = JavaLogicConverter.rewriteReferences(text, fqcnRenames, simpleRenames);
+            int dot = fqcn.lastIndexOf('.');
+            String pkg = dot > 0 ? fqcn.substring(0, dot) : "";
+            text = addMissingImports(text, pkg, packageName, oldPackage, simpleRenames.values());
+            String ext = src.getName().substring(src.getName().lastIndexOf('.'));
+            File out = new File(javaDir, fqcn.replace('.', '/') + ext);
+            writeText(out, text);
+            report.javaFiles++;
+        }
+        for (ScreenPlan plan : failed) {
+            manifestJavaActivities.add(plan.info.className);
+        }
+        log("Copied " + report.javaFiles + " source files to the Java manager");
+
+        // ------------------------------------------------ 6. resources
+        listener.onProgress(82, "resources");
+        if (options.copyResources) {
+            copyResources(info, sc, parsedLayouts, layoutRenames, rawLayouts);
+        }
+
+        // ------------------------------------------------ 7. manifest
+        listener.onProgress(92, "manifest");
+        writeManifestInjections(info, sc, screens, fqcnRenames, convertedFqcns, manifestJavaActivities, settings);
+
+        File proguard = new File(info.moduleDir, "proguard-rules.pro");
+        if (proguard.isFile()) {
+            copyFile(proguard, new File(dataDir, "proguard-rules.pro"));
+        }
+
+        for (String dependency : info.dependencies) {
+            warn("Dependency not imported automatically: " + dependency
+                    + " (add it from Library Manager → Local libraries)");
+        }
+        for (File jar : info.jarLibs) {
+            warn("Library " + jar.getName() + " not imported automatically (add it from Local libraries)");
+        }
+
+        if (options.folderId != null && !ProjectFoldersManager.isRoot(options.folderId)) {
+            ProjectFoldersManager.getInstance().setProjectFolder(sc, options.folderId);
+        }
+        listener.onProgress(100, "done");
+        log("Import finished: project #" + sc);
+        return report;
+    }
+
+    // ---------------------------------------------------------------- screens
+
+    private List<ScreenPlan> planScreens(AndroidProjectScanner.ProjectInfo info) {
+        List<ScreenPlan> plans = new ArrayList<>();
+        Set<String> usedNames = new HashSet<>();
+        List<AndroidProjectScanner.ActivityInfo> ordered = new ArrayList<>();
+        for (AndroidProjectScanner.ActivityInfo a : info.activities) {
+            if (a.launcher) ordered.add(0, a);
+            else ordered.add(a);
+        }
+        boolean hasMain = false;
+        for (AndroidProjectScanner.ActivityInfo a : ordered) {
+            if (a.sourceFile == null) {
+                log("Activity " + a.className + " has no source in this module, it stays a manifest entry");
+                continue;
+            }
+            if (a.isKotlin()) {
+                warn("Activity " + a.simpleName() + " is written in Kotlin - copied to the Java manager without block conversion");
+                continue;
+            }
+            String text;
+            try {
+                text = AndroidProjectScanner.readText(a.sourceFile);
+            } catch (IOException e) {
+                warn("Can't read " + a.sourceFile + ": " + e.getMessage());
+                continue;
+            }
+            if (!Pattern.compile("\\bclass\\s+" + Pattern.quote(a.simpleName()) + "\\b").matcher(text).find()
+                    || Pattern.compile("\\babstract\\s+class\\s+" + Pattern.quote(a.simpleName())).matcher(text).find()) {
+                warn("Activity " + a.simpleName() + " skipped (abstract or not found in its file)");
+                continue;
+            }
+            ScreenPlan plan = new ScreenPlan();
+            plan.info = a;
+            String fileName;
+            if (!hasMain && a.launcher) {
+                fileName = "main";
+                hasMain = true;
+            } else {
+                fileName = AndroidProjectScanner.toSketchwareFileName(a.simpleName());
+                if (fileName.equals("main") || fileName.equals("debug")) fileName = fileName + "_screen";
+            }
+            String unique = fileName;
+            int n = 2;
+            while (usedNames.contains(unique)) unique = fileName + n++;
+            usedNames.add(unique);
+            plan.fileName = unique;
+            plan.newClassName = AndroidProjectScanner.sketchwareActivityName(unique);
+            plan.layoutName = detectLayout(text, info, unique, a.simpleName());
+            plan.xmlName = unique + ".xml";
+
+            int orientation = ProjectFileBean.ORIENTATION_BOTH;
+            String o = a.screenOrientation == null ? "" : a.screenOrientation;
+            if (o.contains("portrait")) orientation = ProjectFileBean.ORIENTATION_PORTRAIT;
+            else if (o.contains("landscape")) orientation = ProjectFileBean.ORIENTATION_LANDSCAPE;
+            int keyboard = ProjectFileBean.KEYBOARD_STATE_UNSPECIFIED;
+            String k = a.windowSoftInputMode == null ? "" : a.windowSoftInputMode;
+            if (k.contains("stateVisible") || k.contains("stateAlwaysVisible")) keyboard = ProjectFileBean.KEYBOARD_STATE_VISIBLE;
+            else if (k.contains("stateHidden") || k.contains("stateAlwaysHidden")) keyboard = ProjectFileBean.KEYBOARD_STATE_HIDDEN;
+            // The original theme is injected into the manifest, so Sketchware's own toolbar isn't needed
+            plan.bean = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, unique, orientation, keyboard, 0);
+            plans.add(plan);
+        }
+        if (!hasMain) {
+            if (!plans.isEmpty()) {
+                // No convertible launcher activity: make the first screen "main"
+                ScreenPlan first = plans.get(0);
+                usedNames.remove(first.fileName);
+                first.fileName = "main";
+                first.newClassName = "MainActivity";
+                first.xmlName = "main.xml";
+                first.bean = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, "main",
+                        first.bean.orientation, first.bean.keyboardSetting, 0);
+                warn("No Java launcher activity found, " + first.info.simpleName() + " is used as the main screen");
+            } else {
+                ScreenPlan empty = new ScreenPlan();
+                warn("No convertible activity found, an empty main screen was created");
+                empty.info = null;
+                empty.fileName = "main";
+                empty.newClassName = "MainActivity";
+                empty.xmlName = "main.xml";
+                empty.bean = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, "main");
+                emptyMain = empty;
+            }
+        }
+        return plans;
+    }
+
+    /** Created when the project has no activity that can be converted. */
+    private ScreenPlan emptyMain;
+
+    private static String detectLayout(String source, AndroidProjectScanner.ProjectInfo info, String fileName, String simpleName) {
+        Matcher m = SET_CONTENT_VIEW.matcher(source);
+        if (m.find()) return m.group(1);
+        m = BINDING_INFLATE.matcher(source);
+        while (m.find()) {
+            String layout = camelToSnake(m.group(1));
+            if (info.layouts.containsKey(layout)) return layout;
+        }
+        String guess = "activity_" + AndroidProjectScanner.toSketchwareFileName(simpleName);
+        if (info.layouts.containsKey(guess)) return guess;
+        if (info.layouts.containsKey("activity_" + fileName)) return "activity_" + fileName;
+        return null;
+    }
+
+    private static String camelToSnake(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isUpperCase(c)) {
+                if (i > 0) sb.append('_');
+                sb.append(Character.toLowerCase(c));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private ArrayList<ViewBean> parseLayout(File layout, String xmlName, InjectRootLayoutManager rootManager) throws Exception {
+        String xml = AndroidProjectScanner.readText(layout);
+        if (xml.contains("<layout") && xml.contains("</layout>")) {
+            xml = unwrapDataBindingLayout(xml);
+        }
+        ViewBeanParser parser = new ViewBeanParser(xml);
+        parser.setSkipRoot(true);
+        ArrayList<ViewBean> views = parser.parse();
+        Pair<String, Map<String, String>> root = parser.getRootAttributes();
+        if (root == null) throw new IOException("empty layout");
+        rootManager.set(xmlName, InjectRootLayoutManager.toRoot(root));
+        return views;
+    }
+
+    /** &lt;layout&gt;&lt;data/&gt;&lt;LinearLayout ...&gt; → &lt;LinearLayout ...&gt; */
+    private static String unwrapDataBindingLayout(String xml) {
+        String out = xml.replaceAll("(?s)<data>.*?</data>", "").replaceAll("(?s)<data\\s*/>", "");
+        out = out.replaceFirst("(?s)<layout[^>]*>", "").replaceFirst("(?s)</layout>\\s*$", "");
+        return out;
+    }
+
+    // ---------------------------------------------------------------- logic
+
+    private void applyLogic(eC dm, ScreenPlan plan, JavaLogicConverter.Result result) {
+        String java = plan.newClassName + ".java";
+        for (JavaLogicConverter.VarDef v : result.variables) dm.c(java, v.type, v.name);
+        for (JavaLogicConverter.VarDef l : result.lists) dm.b(java, l.type, l.name);
+        for (JavaLogicConverter.ComponentDef c : result.components) {
+            dm.h.computeIfAbsent(java, k -> new ArrayList<>()).add(new ComponentBean(c.type, c.id, c.param1));
+        }
+        for (JavaLogicConverter.EventDef e : result.events) {
+            dm.a(java, e.bean);
+            dm.a(java, e.key(), e.blocks);
+            report.events++;
+        }
+        for (JavaLogicConverter.MoreBlockDef mb : result.moreBlocks) {
+            dm.a(java, mb.name, mb.spec);
+            dm.a(java, mb.name + "_moreBlock", mb.blocks);
+            report.moreBlocks++;
+        }
+        if (!result.initializeLogic.isEmpty()) {
+            dm.a(java, "onCreate_initializeLogic", result.initializeLogic);
+        }
+        report.blockStatements += result.blockStatements;
+        report.sourceStatements += result.sourceStatements;
+        if (result.detectedLayout != null && plan.layoutName != null && !result.detectedLayout.equals(plan.layoutName)
+                && !result.detectedLayout.equals(plan.fileName)) {
+            warn(plan.newClassName + " uses layout " + result.detectedLayout + " but " + plan.layoutName + " was loaded");
+        }
+    }
+
+    private static String addMissingImports(String text, String filePackage, String newPackage, String oldPackage,
+                                            java.util.Collection<String> movedClasses) {
+        if (!text.contains("package ")) return text;
+        boolean kotlin = !text.contains(";") || text.contains("fun ");
+        if (filePackage.equals(newPackage)) return text;
+        List<String> imports = new ArrayList<>();
+        // Activities now live in the Sketchware package
+        for (String cls : movedClasses) {
+            if (Pattern.compile("\\b" + Pattern.quote(cls) + "\\b").matcher(text).find()
+                    && !text.contains("import " + newPackage + "." + cls)) {
+                imports.add(newPackage + "." + cls);
+            }
+        }
+        if (!oldPackage.equals(newPackage) && filePackage.equals(oldPackage)) {
+            if (Pattern.compile("\\bR\\.").matcher(text).find() && !text.contains("import " + newPackage + ".R")) {
+                imports.add(newPackage + ".R");
+            }
+            if (text.contains("BuildConfig.") && !text.contains("import " + newPackage + ".BuildConfig")) {
+                imports.add(newPackage + ".BuildConfig");
+            }
+        }
+        if (imports.isEmpty()) return text;
+        StringBuilder sb = new StringBuilder();
+        for (String imp : imports) sb.append("\nimport ").append(imp).append(kotlin ? "" : ";");
+        Matcher m = Pattern.compile("(?m)^\\s*package\\s+[\\w.]+\\s*;?").matcher(text);
+        if (!m.find()) return text;
+        return text.substring(0, m.end()) + sb + text.substring(m.end());
+    }
+
+    // ---------------------------------------------------------------- resources
+
+    private void copyResources(AndroidProjectScanner.ProjectInfo info, String sc, Set<String> parsedLayouts,
+                               Map<String, String> layoutRenames, List<String> rawLayouts) throws IOException {
+        String dataDir = wq.b(sc);
+        File resOut = new File(dataDir, "files/resource");
+        File[] resDirs = info.resDir == null ? null : info.resDir.listFiles(File::isDirectory);
+        kC resourceManager = new kC(sc);
+        Map<String, File> bestImages = new LinkedHashMap<>();
+        Map<String, Integer> bestDensity = new HashMap<>();
+        if (resDirs != null) {
+            for (File dir : resDirs) {
+                String dirName = dir.getName();
+                File[] files = dir.listFiles(File::isFile);
+                if (files == null) continue;
+                for (File f : files) {
+                    String name = f.getName();
+                    String base = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
+                    // Layouts loaded into the Designer are generated by Sketchware
+                    if (dirName.equals("layout") && name.endsWith(".xml") && !rawLayouts.contains(base)) continue;
+                    String outName = name;
+                    if (dirName.startsWith("layout-") && layoutRenames.containsKey(base) && parsedLayouts.contains(base)) {
+                        outName = layoutRenames.get(base) + name.substring(base.length());
+                    }
+                    copyFile(f, new File(resOut, dirName + "/" + outName));
+                    report.resourceFiles++;
+
+                    // Register images/fonts/sounds so the Designer and blocks can use them
+                    String lower = name.toLowerCase(Locale.ROOT);
+                    if (dirName.startsWith("drawable")
+                            && (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg"))
+                            && !lower.endsWith(".9.png")
+                            && base.matches("[a-z][a-z0-9_]*")) {
+                        int density = densityOf(dirName);
+                        Integer best = bestDensity.get(base);
+                        if (best == null || density > best) {
+                            bestDensity.put(base, density);
+                            bestImages.put(base, f);
+                        }
+                    } else if (dirName.equals("font") && (lower.endsWith(".ttf") || lower.endsWith(".otf"))
+                            && base.matches("[a-z][a-z0-9_]*")) {
+                        File target = new File(wq.d() + File.separator + sc, name);
+                        copyFile(f, target);
+                        resourceManager.d.add(new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, base, name));
+                    } else if (dirName.equals("raw") && (lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".ogg"))
+                            && base.matches("[a-z][a-z0-9_]*")) {
+                        File target = new File(wq.t() + File.separator + sc, name);
+                        copyFile(f, target);
+                        resourceManager.c.add(new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, base, name));
+                    }
+                }
+            }
+        }
+        for (Map.Entry<String, File> image : bestImages.entrySet()) {
+            File f = image.getValue();
+            File target = new File(wq.g() + File.separator + sc, f.getName());
+            copyFile(f, target);
+            resourceManager.b.add(new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, image.getKey(), f.getName()));
+        }
+        resourceManager.x();
+        log("Copied " + report.resourceFiles + " resource files (" + bestImages.size() + " images, "
+                + resourceManager.d.size() + " fonts, " + resourceManager.c.size() + " sounds registered)");
+
+        if (info.assetsDir != null && info.assetsDir.isDirectory()) {
+            int count = copyDirectory(info.assetsDir, new File(dataDir, "files/assets"));
+            log("Copied " + count + " asset files");
+        }
+        for (File jni : info.jniLibsDirs) {
+            File[] abis = jni.listFiles(File::isDirectory);
+            if (abis == null) continue;
+            int count = 0;
+            for (File abi : abis) {
+                File[] libs = abi.listFiles((d, n) -> n.endsWith(".so"));
+                if (libs == null || libs.length == 0) continue;
+                count += copyDirectory(abi, new File(dataDir, "files/native_libs/" + abi.getName()));
+            }
+            if (count > 0) log("Copied " + count + " native libraries");
+        }
+    }
+
+    private static int densityOf(String dirName) {
+        if (dirName.contains("xxxhdpi")) return 6;
+        if (dirName.contains("xxhdpi")) return 5;
+        if (dirName.contains("xhdpi")) return 4;
+        if (dirName.contains("hdpi")) return 3;
+        if (dirName.contains("mdpi")) return 2;
+        if (dirName.contains("nodpi") || dirName.equals("drawable")) return 1;
+        return 0;
+    }
+
+    private boolean copyProjectIcon(AndroidProjectScanner.ProjectInfo info, String sc) {
+        try {
+            if (info.resDir == null) return false;
+            String icon = isEmpty(info.appIcon) ? "@mipmap/ic_launcher" : info.appIcon;
+            if (!icon.startsWith("@")) return false;
+            String type = icon.substring(1, icon.indexOf('/'));
+            String name = icon.substring(icon.indexOf('/') + 1);
+            File best = null;
+            int bestDensity = -1;
+            File[] dirs = info.resDir.listFiles(File::isDirectory);
+            if (dirs == null) return false;
+            for (File dir : dirs) {
+                if (!dir.getName().startsWith(type)) continue;
+                for (String ext : new String[]{".png", ".webp", ".jpg"}) {
+                    File f = new File(dir, name + ext);
+                    if (f.isFile() && densityOf(dir.getName()) > bestDensity) {
+                        best = f;
+                        bestDensity = densityOf(dir.getName());
+                    }
+                }
+            }
+            if (best == null) return false;
+            Bitmap bitmap = BitmapFactory.decodeFile(best.getAbsolutePath());
+            if (bitmap == null) return false;
+            File out = new File(wq.e() + File.separator + sc, "icon.png");
+            out.getParentFile().mkdirs();
+            try (FileOutputStream os = new FileOutputStream(out)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, os);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void putThemeColors(AndroidProjectScanner.ProjectInfo info, HashMap<String, Object> data) {
+        if (info.resDir == null) return;
+        Integer primary = AndroidProjectScanner.findColorResource(info.resDir,
+                "colorPrimary", "primary", "md_theme_primary", "md_theme_light_primary", "purple_500", "primaryColor");
+        Integer primaryDark = AndroidProjectScanner.findColorResource(info.resDir,
+                "colorPrimaryDark", "primary_dark", "colorPrimaryVariant", "purple_700", "primaryDarkColor");
+        Integer accent = AndroidProjectScanner.findColorResource(info.resDir,
+                "colorAccent", "accent", "colorSecondary", "secondary", "md_theme_secondary", "teal_200", "accentColor");
+        if (primary != null) data.put("color_primary", primary);
+        if (primaryDark != null) data.put("color_primary_dark", primaryDark);
+        else if (primary != null) data.put("color_primary_dark", darken(primary));
+        if (accent != null) data.put("color_accent", accent);
+        if (primary != null || accent != null) {
+            data.put("color_control_highlight", 0x20000000 | ((accent != null ? accent : primary) & 0xFFFFFF));
+            data.put("color_control_normal", 0xFF57BEEE);
+        }
+    }
+
+    private static int darken(int color) {
+        int r = (int) (((color >> 16) & 0xFF) * 0.8);
+        int g = (int) (((color >> 8) & 0xFF) * 0.8);
+        int b = (int) ((color & 0xFF) * 0.8);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    // ---------------------------------------------------------------- manifest
+
+    private void writeManifestInjections(AndroidProjectScanner.ProjectInfo info, String sc, List<ScreenPlan> screens,
+                                         Map<String, String> fqcnRenames, Set<String> convertedFqcns,
+                                         List<String> rawJavaActivities, ProjectSettings settings) {
+        String dataDir = wq.b(sc);
+        List<Map<String, String>> attributes = new ArrayList<>();
+        List<Map<String, String>> activityComponents = new ArrayList<>();
+        StringBuilder appComponents = new StringBuilder();
+        Document doc;
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            doc = factory.newDocumentBuilder().parse(info.manifestFile);
+        } catch (Exception e) {
+            warn("Couldn't read AndroidManifest.xml: " + e.getMessage());
+            return;
+        }
+        Element manifest = doc.getDocumentElement();
+        String manifestPkg = info.manifestPackage.isEmpty() ? info.codePackage() : info.manifestPackage;
+
+        // Permissions
+        Set<String> permissions = new LinkedHashSet<>(info.permissions);
+        for (String permission : permissions) {
+            attributes.add(attr("_application_permissions", "android:name=\"" + permission + "\""));
+        }
+
+        Element application = firstChild(manifest, "application");
+        String appTheme = "";
+        if (application != null) {
+            appTheme = application.getAttributeNS(ANDROID_NS, "theme");
+            NamedNodeMap attrs = application.getAttributes();
+            for (int i = 0; i < attrs.getLength(); i++) {
+                Node a = attrs.item(i);
+                String name = a.getNodeName();
+                if (!name.startsWith("android:")) continue;
+                String local = name.substring("android:".length());
+                if (Set.of("name", "label", "icon", "roundIcon", "allowBackup", "requestLegacyExternalStorage",
+                        "usesCleartextTraffic", "dataExtractionRules", "fullBackupContent", "supportsRtl").contains(local)) {
+                    continue;
+                }
+                attributes.add(attr("_application_attrs", name + "=\"" + escapeAttr(a.getNodeValue()) + "\""));
+            }
+            if (application.hasAttributeNS(ANDROID_NS, "supportsRtl")) {
+                attributes.add(attr("_application_attrs", "android:supportsRtl=\"" + application.getAttributeNS(ANDROID_NS, "supportsRtl") + "\""));
+            }
+            String appClass = application.getAttributeNS(ANDROID_NS, "name");
+            if (!appClass.isEmpty()) {
+                String fqcn = qualify(appClass, manifestPkg);
+                if (info.sourceFiles.containsKey(fqcn)) {
+                    settings.setValue(ProjectSettings.SETTING_APPLICATION_CLASS, fqcn);
+                    log("Application class: " + fqcn);
+                } else {
+                    warn("Application class " + fqcn + " not found in sources, Sketchware's default is used");
+                }
+            }
+
+            Map<String, ScreenPlan> plansByClass = new HashMap<>();
+            for (ScreenPlan plan : screens) plansByClass.put(plan.info.className, plan);
+
+            NodeList children = application.getChildNodes();
+            for (int i = 0; i < children.getLength(); i++) {
+                if (!(children.item(i) instanceof Element element)) continue;
+                String tag = element.getTagName();
+                String name = qualify(element.getAttributeNS(ANDROID_NS, "name"), manifestPkg);
+                ScreenPlan plan = plansByClass.get(name);
+                if ((tag.equals("activity") || tag.equals("activity-alias")) && plan != null && convertedFqcns.contains(name)) {
+                    // Attributes of converted activities
+                    NamedNodeMap activityAttrs = element.getAttributes();
+                    boolean hasTheme = false;
+                    for (int j = 0; j < activityAttrs.getLength(); j++) {
+                        Node a = activityAttrs.item(j);
+                        String attrName = a.getNodeName();
+                        if (!attrName.startsWith("android:") || attrName.equals("android:name")) continue;
+                        if (attrName.equals("android:screenOrientation") && plan.bean.orientation != ProjectFileBean.ORIENTATION_BOTH) {
+                            continue;
+                        }
+                        if (attrName.equals("android:theme")) hasTheme = true;
+                        attributes.add(attr(plan.newClassName, attrName + "=\"" + escapeAttr(a.getNodeValue()) + "\""));
+                    }
+                    if (!hasTheme && !appTheme.isEmpty()) {
+                        attributes.add(attr(plan.newClassName, "android:theme=\"" + escapeAttr(appTheme) + "\""));
+                    }
+                    // intent-filters (except the launcher one), meta-data, ...
+                    StringBuilder inner = new StringBuilder();
+                    NodeList grandChildren = element.getChildNodes();
+                    for (int j = 0; j < grandChildren.getLength(); j++) {
+                        if (!(grandChildren.item(j) instanceof Element child)) continue;
+                        if (child.getTagName().equals("intent-filter") && isLauncherFilter(child)) continue;
+                        inner.append(serialize(child)).append('\n');
+                    }
+                    if (inner.length() > 0) {
+                        Map<String, String> entry = new LinkedHashMap<>();
+                        entry.put("name", plan.newClassName);
+                        entry.put("value", inner.toString().trim());
+                        activityComponents.add(entry);
+                    }
+                } else if (tag.equals("activity") || tag.equals("activity-alias") || tag.equals("service")
+                        || tag.equals("receiver") || tag.equals("provider") || tag.equals("meta-data")
+                        || tag.equals("uses-library") || tag.equals("property")) {
+                    Element copy = (Element) element.cloneNode(true);
+                    if (!name.isEmpty() && (copy.hasAttributeNS(ANDROID_NS, "name"))
+                            && !tag.equals("meta-data") && !tag.equals("uses-library") && !tag.equals("property")) {
+                        String renamed = fqcnRenames.getOrDefault(name, name);
+                        copy.setAttributeNS(ANDROID_NS, "android:name", renamed);
+                    }
+                    if (tag.equals("activity-alias") && copy.hasAttributeNS(ANDROID_NS, "targetActivity")) {
+                        String target = qualify(copy.getAttributeNS(ANDROID_NS, "targetActivity"), manifestPkg);
+                        copy.setAttributeNS(ANDROID_NS, "android:targetActivity", fqcnRenames.getOrDefault(target, target));
+                    }
+                    if (tag.equals("activity") && !copy.hasAttributeNS(ANDROID_NS, "exported")
+                            && copy.getElementsByTagName("intent-filter").getLength() > 0) {
+                        copy.setAttributeNS(ANDROID_NS, "android:exported", "true");
+                    }
+                    appComponents.append(serialize(copy)).append('\n');
+                    if (tag.equals("activity") && rawJavaActivities.contains(name)) {
+                        log("Activity " + name + " registered in the manifest as a Java activity");
+                    }
+                }
+            }
+        }
+
+        NodeList topLevel = manifest.getChildNodes();
+        for (int i = 0; i < topLevel.getLength(); i++) {
+            if (!(topLevel.item(i) instanceof Element element)) continue;
+            String tag = element.getTagName();
+            if (Set.of("uses-feature", "queries", "uses-permission-sdk-23", "supports-screens").contains(tag)) {
+                warn("Manifest <" + tag + "> isn't supported by Sketchware's manifest injection and was skipped");
+            }
+        }
+
+        File injectionDir = new File(dataDir, "Injection/androidmanifest");
+        injectionDir.mkdirs();
+        Gson gson = new Gson();
+        try {
+            writeText(new File(injectionDir, "attributes.json"), gson.toJson(attributes));
+            if (!activityComponents.isEmpty()) {
+                writeText(new File(injectionDir, "activities_components.json"), gson.toJson(activityComponents));
+            }
+            if (appComponents.length() > 0) {
+                writeText(new File(injectionDir, "app_components.txt"), appComponents.toString().trim());
+            }
+        } catch (IOException e) {
+            warn("Couldn't write manifest injections: " + e.getMessage());
+        }
+        log("Manifest: " + permissions.size() + " permissions, " + attributes.size() + " attributes injected");
+    }
+
+    private static boolean isLauncherFilter(Element filter) {
+        boolean main = false, launcher = false;
+        NodeList children = filter.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (!(children.item(i) instanceof Element e)) continue;
+            String name = e.getAttributeNS(ANDROID_NS, "name");
+            if (name.equals("android.intent.action.MAIN")) main = true;
+            if (name.equals("android.intent.category.LAUNCHER")) launcher = true;
+        }
+        return main && launcher;
+    }
+
+    private static Element firstChild(Element parent, String tag) {
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element e && e.getTagName().equals(tag)) return e;
+        }
+        return null;
+    }
+
+    private static String serialize(Element element) {
+        try {
+            Transformer transformer = TransformerFactory.newInstance().newTransformer();
+            transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
+            transformer.setOutputProperty(OutputKeys.INDENT, "yes");
+            StringWriter writer = new StringWriter();
+            transformer.transform(new DOMSource(element), new StreamResult(writer));
+            // The android namespace is declared on Sketchware's <manifest>
+            return writer.toString()
+                    .replace(" xmlns:android=\"" + ANDROID_NS + "\"", "")
+                    .replace(" xmlns:tools=\"http://schemas.android.com/tools\"", "")
+                    .trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static Map<String, String> attr(String name, String value) {
+        Map<String, String> map = new LinkedHashMap<>();
+        map.put("name", name);
+        map.put("value", value);
+        return map;
+    }
+
+    private static String escapeAttr(String value) {
+        return value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;");
+    }
+
+    private static String qualify(String name, String pkg) {
+        if (name == null || name.isEmpty()) return "";
+        if (name.startsWith(".")) return pkg + name;
+        if (!name.contains(".")) return pkg + "." + name;
+        return name;
+    }
+
+    // ---------------------------------------------------------------- file utils
+
+    private static boolean isEmpty(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    public static String toProjectName(String appName) {
+        String name = appName == null ? "" : appName.replaceAll("[^A-Za-z0-9_]", "");
+        if (name.isEmpty() || !Character.isLetter(name.charAt(0))) name = "ImportedApp" + name;
+        return name;
+    }
+
+    private static void writeText(File file, String text) throws IOException {
+        File parent = file.getParentFile();
+        if (parent != null) parent.mkdirs();
+        Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void copyFile(File from, File to) throws IOException {
+        File parent = to.getParentFile();
+        if (parent != null) parent.mkdirs();
+        Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static int copyDirectory(File from, File to) throws IOException {
+        int count = 0;
+        File[] files = from.listFiles();
+        if (files == null) return 0;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                count += copyDirectory(f, new File(to, f.getName()));
+            } else {
+                copyFile(f, new File(to, f.getName()));
+                count++;
+            }
+        }
+        return count;
+    }
+}

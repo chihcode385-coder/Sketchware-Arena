@@ -16,6 +16,8 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -25,8 +27,10 @@ import a.a.a.lC;
 import dev.pranav.filepicker.FilePickerCallback;
 import dev.pranav.filepicker.FilePickerDialogFragment;
 import dev.pranav.filepicker.FilePickerOptions;
+import dev.pranav.filepicker.SelectionMode;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
+import pro.sketchware.activities.main.fragments.projects.ProjectFoldersManager;
 import pro.sketchware.activities.main.fragments.projects.ProjectsFragment;
 import pro.sketchware.databinding.ProgressMsgBoxBinding;
 import pro.sketchware.utility.FileUtil;
@@ -150,6 +154,55 @@ public class BackupRestoreManager {
         new FilePickerDialogFragment(options, callback).show(projectsFragment.getChildFragmentManager(), "file_picker");
     }
 
+    /**
+     * Lets the user pick a folder and restores every .swb backup inside it (sub-folders included),
+     * one after another, using the same sequential queue as {@link #restore()}.
+     */
+    public void restoreFolder() {
+        FilePickerOptions options = new FilePickerOptions();
+        options.setSelectionMode(SelectionMode.FOLDER);
+        options.setTitle(Helper.getResString(R.string.import_swb_folder_pick_title));
+
+        FilePickerCallback callback = new FilePickerCallback() {
+            @Override
+            public void onFileSelected(@NotNull File file) {
+                restoreQueueExecutor.execute(() -> {
+                    List<File> backups = new ArrayList<>();
+                    collectBackups(file, backups, 0);
+                    Collections.sort(backups, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                    act.runOnUiThread(() -> {
+                        if (act.isFinishing() || act.isDestroyed()) return;
+                        if (backups.isEmpty()) {
+                            SketchwareUtil.toastError(Helper.getResString(R.string.import_swb_folder_empty, BackupFactory.EXTENSION));
+                            return;
+                        }
+                        SketchwareUtil.toast(Helper.getResString(R.string.import_swb_folder_found, backups.size()));
+                        processNextBackup(backups, 0);
+                    });
+                });
+            }
+
+            @Override
+            public void onFilesSelected(@NotNull List<? extends File> files) {
+                if (!files.isEmpty()) onFileSelected(files.get(0));
+            }
+        };
+
+        new FilePickerDialogFragment(options, callback).show(projectsFragment.getChildFragmentManager(), "folder_picker");
+    }
+
+    private static void collectBackups(File dir, List<File> out, int depth) {
+        File[] children = dir.listFiles();
+        if (children == null || depth > 8) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                collectBackups(child, out, depth + 1);
+            } else if (child.getName().toLowerCase(java.util.Locale.ROOT).endsWith("." + BackupFactory.EXTENSION)) {
+                out.add(child);
+            }
+        }
+    }
+
     private final ExecutorService restoreQueueExecutor = Executors.newSingleThreadExecutor();
 
     private void processNextBackup(List<? extends File> files, int index) {
@@ -257,6 +310,8 @@ public class BackupRestoreManager {
         private AlertDialog dlg;
         private boolean error = false;
         private final Runnable onComplete;
+        private final String targetFolderId;
+        private String restoredScId;
 
         RestoreAsyncTask(WeakReference<Activity> activityWeakReference, String file, boolean restoreLocalLibraries, ProjectsFragment projectsFragment) {
             this(activityWeakReference, file, restoreLocalLibraries, projectsFragment, null);
@@ -268,6 +323,8 @@ public class BackupRestoreManager {
             this.projectsFragment = projectsFragment;
             restoreLocalLibs = restoreLocalLibraries;
             this.onComplete = onComplete;
+            // Restored projects land in the folder the user is currently browsing
+            targetFolderId = projectsFragment != null ? projectsFragment.getCurrentFolderId() : null;
         }
 
         @Override
@@ -287,7 +344,8 @@ public class BackupRestoreManager {
 
         @Override
         protected String doInBackground(String... params) {
-            bm = new BackupFactory(lC.b());
+            restoredScId = lC.b();
+            bm = new BackupFactory(restoredScId);
             bm.setBackupLocalLibs(restoreLocalLibs);
 
             try {
@@ -302,11 +360,14 @@ public class BackupRestoreManager {
 
         @Override
         protected void onPostExecute(String _result) {
-            dlg.dismiss();
+            if (dlg != null) dlg.dismiss();
 
             if (!bm.isRestoreSuccess() || error) {
                 SketchwareUtil.toastError(Helper.getResString(R.string.backup_restore_failed, bm.error), Toast.LENGTH_LONG);
             } else if (projectsFragment != null) {
+                if (restoredScId != null && !ProjectFoldersManager.isRoot(targetFolderId)) {
+                    ProjectFoldersManager.getInstance().setProjectFolder(restoredScId, targetFolderId);
+                }
                 projectsFragment.refreshProjectsList();
                 SketchwareUtil.toast(Helper.getResString(R.string.common_word_restored_successfully));
             } else {
