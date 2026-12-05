@@ -25,6 +25,7 @@ import java.util.regex.Pattern
 import java.util.zip.ZipFile
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import pro.sketchware.utility.SketchwarePaths
 
 class DependencyResolver(
     private val groupId: String,
@@ -53,11 +54,10 @@ class DependencyResolver(
     }
 
     private val downloadPath: String =
-        FileUtil.getExternalStorageDir() + "/.sketchware/libs/local_libs"
+        SketchwarePaths.getRootPath() + "/libs/local_libs"
 
     private val repositoriesJson = Paths.get(
-        Environment.getExternalStorageDirectory().absolutePath,
-        ".sketchware",
+        SketchwarePaths.getRootPath(),
         "libs",
         "repositories.json"
     )

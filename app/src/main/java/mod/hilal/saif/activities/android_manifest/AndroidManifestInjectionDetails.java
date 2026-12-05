@@ -28,6 +28,7 @@ import pro.sketchware.databinding.CustomDialogAttributeBinding;
 import pro.sketchware.databinding.DialogCreateNewFileLayoutBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.ThemeUtils;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class AndroidManifestInjectionDetails extends BaseAppCompatActivity {
 
@@ -51,7 +52,7 @@ public class AndroidManifestInjectionDetails extends BaseAppCompatActivity {
             activityName = getIntent().getStringExtra("file_name").replaceAll(".java", "");
             type = getIntent().getStringExtra("type");
         }
-        ATTRIBUTES_FILE_PATH = FileUtil.getExternalStorageDir().concat("/.sketchware/data/").concat(src_id).concat("/Injection/androidmanifest/attributes.json");
+        ATTRIBUTES_FILE_PATH = SketchwarePaths.getRootPath().concat("/data/").concat(src_id).concat("/Injection/androidmanifest/attributes.json");
         setupConst();
         setToolbar();
         setupViews();

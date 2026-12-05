@@ -26,6 +26,7 @@ import pro.sketchware.R;
 import pro.sketchware.databinding.FragmentEventsManagerCreatorBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class EventsManagerCreatorFragment extends qA {
 
@@ -171,7 +172,7 @@ public class EventsManagerCreatorFragment extends qA {
             return;
         }
         ArrayList<HashMap<String, Object>> arrayList = null;
-        String concat = FileUtil.getExternalStorageDir().concat("/.sketchware/data/system/events.json");
+        String concat = SketchwarePaths.getRootPath().concat("/data/system/events.json");
         if (FileUtil.isExistFile(concat)) {
             arrayList = getGson().fromJson(FileUtil.readFile(concat), Helper.TYPE_MAP_LIST);
         }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sketchware location -->
+    <string name="sketchware_location_setting">مسار سكتشوير</string>
+    <string name="sketchware_location_setting_desc">غيّر مكان حفظ المشاريع والمكتبات والإعدادات: %1$s</string>
+    <string name="sketchware_location_title">مسار سكتشوير</string>
+    <string name="sketchware_location_summary">المشاريع والمكتبات والنسخ الاحتياطية والإعدادات بتتحفظ في المسار المستخدم. اضغط على مسار تاني عشان تنقل كل حاجة ليه.</string>
+    <string name="sketchware_location_default">افتراضي</string>
+    <string name="sketchware_location_secondary">فرعي</string>
+    <string name="sketchware_location_in_use">مستخدم حاليًا</string>
+    <string name="sketchware_location_not_in_use">اضغط لنقل سكتشوير هنا</string>
+    <string name="sketchware_location_missing">الفولدر مش موجود، هيتعمل</string>
+    <string name="sketchware_location_add">إضافة مسار</string>
+    <string name="sketchware_location_add_desc">اختار فولدر يحل محل ‎.sketchware</string>
+    <string name="sketchware_location_pick_title">اختار فولدر سكتشوير الجديد</string>
+    <string name="sketchware_location_remove">حذف المسار</string>
+    <string name="sketchware_location_added">المسار اتضاف، اضغط عليه عشان تنقل سكتشوير ليه</string>
+    <string name="sketchware_location_exists">المسار ده موجود في القائمة بالفعل</string>
+    <string name="sketchware_location_not_internal">اختار فولدر على الذاكرة الداخلية</string>
+    <string name="sketchware_location_storage_root">اختار أو اعمل فولدر مخصص، مش جذر الذاكرة</string>
+    <string name="sketchware_location_inside_current">الفولدر مينفعش يكون جوه فولدر سكتشوير الحالي (أو يحتويه)</string>
+    <string name="sketchware_location_already_active">سكتشوير بيستخدم المسار ده بالفعل</string>
+    <string name="sketchware_location_move_title">نقل سكتشوير؟</string>
+    <string name="sketchware_location_move_message">كل بيانات سكتشوير هتتنقل من\n%1$s\nإلى\n%2$s\n\nالتطبيق هيعيد التشغيل لما يخلص. متقفلوش أثناء النقل.</string>
+    <string name="sketchware_location_move_merge_warning">\n\nالفولدر المختار مش فاضي: المحتوى هيتدمج والملفات اللي ليها نفس الاسم هتتستبدل.</string>
+    <string name="sketchware_location_move">نقل</string>
+    <string name="sketchware_location_moving">جاري نقل بيانات سكتشوير… %1$d%%</string>
+    <string name="sketchware_location_preparing">جاري التحضير…</string>
+    <string name="sketchware_location_failed">فشل نقل سكتشوير: %1$s</string>
+    <string name="sketchware_location_partial">%1$d ملف متنقلوش وفضلوا في الفولدر القديم</string>
+    <string name="sketchware_location_done_restarting">تم، جاري إعادة التشغيل…</string>
+    <string name="sketchware_location_remove_title">حذف المسار؟</string>
+    <string name="sketchware_location_remove_message">%1$s هيتشال من القائمة. الملفات اللي جواه مش هتتمسح.</string>
+</resources>

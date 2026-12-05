@@ -9,13 +9,14 @@ import mod.hey.studios.util.Helper;
 import mod.jbk.build.BuildProgressReceiver;
 import mod.jbk.util.LogUtil;
 import pro.sketchware.utility.FileUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class StringfogHandler {
 
     private final String config_path;
 
     public StringfogHandler(String sc_id) {
-        config_path = FileUtil.getExternalStorageDir().concat("/.sketchware/data/" + sc_id + "/stringfog");
+        config_path = SketchwarePaths.getRootPath().concat("/data/" + sc_id + "/stringfog");
 
         if (!FileUtil.isExistFile(config_path)) FileUtil.writeFile(config_path, getDefaultConfig());
     }

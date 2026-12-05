@@ -58,6 +58,7 @@ import pro.sketchware.databinding.DialogSelectLibrariesBinding;
 import pro.sketchware.databinding.ManageLibraryExcludeBuiltinLibrariesBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class ExcludeBuiltInLibrariesActivity extends BaseAppCompatActivity {
     private static final String TAG = "ExcludeBuiltInLibraries";
@@ -69,8 +70,7 @@ public class ExcludeBuiltInLibrariesActivity extends BaseAppCompatActivity {
     private Pair<Boolean, List<BuiltInLibraries.BuiltInLibrary>> config;
 
     private static File getConfigPath(String sc_id) {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware" + File.separator + "data" + File.separator + sc_id + File.separator + "excluded_library");
+        return new File(SketchwarePaths.getRoot(), "data" + File.separator + sc_id + File.separator + "excluded_library");
     }
 
     private static void saveConfig(String sc_id, boolean isExcludingEnabled, List<BuiltInLibraries.BuiltInLibrary> excludedLibraries) {

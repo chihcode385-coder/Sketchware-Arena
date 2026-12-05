@@ -17,9 +17,10 @@ import java.util.List;
 import java.util.Map;
 
 import mod.hey.studios.util.Helper;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class LocalLibrariesUtil {
-    private static final String localLibsPath = getExternalStorageDir().concat("/.sketchware/libs/local_libs/");
+    private static final String localLibsPath = SketchwarePaths.getRootPath().concat("/libs/local_libs/");
 
     public static List<LocalLibrary> getAllLocalLibraries() {
         ArrayList<File> localLibraryFiles = new ArrayList<>();
@@ -72,7 +73,7 @@ public class LocalLibrariesUtil {
     }
 
     public static File getLocalLibFile(String scId) {
-        return new File(getExternalStorageDir().concat("/.sketchware/data/").concat(scId.concat("/local_library")));
+        return new File(SketchwarePaths.getRootPath().concat("/data/").concat(scId.concat("/local_library")));
     }
 
     public static void rewriteLocalLibFile(String scId, String newContent) {

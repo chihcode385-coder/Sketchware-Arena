@@ -40,6 +40,7 @@ import pro.sketchware.util.library.BuiltInLibraryManager;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.xml.XmlBuilder;
 import pro.sketchware.xml.XmlBuilderHelper;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class yq {
 
@@ -441,7 +442,7 @@ public class yq {
                         BuildSettings.SETTING_ENABLE_LOGCAT, BuildSettings.SETTING_GENERIC_VALUE_TRUE)
                 .equals(BuildSettings.SETTING_GENERIC_VALUE_TRUE);
 
-        String javaDir = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/files/java/";
+        String javaDir = SketchwarePaths.getRootPath() + "/data/" + sc_id + "/files/java/";
 
         File debugActivityFile = new File(javaDir, "DebugActivity.java");
         if (!debugActivityFile.exists()) {
@@ -827,8 +828,8 @@ public class yq {
         generateDebugFiles(SketchApplication.getContext());
         CommandBlock.x();
 
-        String javaDir = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/files/java/";
-        String layoutDir = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/files/resource/layout/";
+        String javaDir = SketchwarePaths.getRootPath() + "/data/" + sc_id + "/files/java/";
+        String layoutDir = SketchwarePaths.getRootPath() + "/data/" + sc_id + "/files/resource/layout/";
         List<File> javaFiles;
         {
             File[] files = new File(javaDir).listFiles();
@@ -855,7 +856,7 @@ public class yq {
         var path = wq.b(sc_id) + "/command";
         var newXMLCommand = Boolean.parseBoolean(projectSettings.getValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_FALSE));
         if (newXMLCommand && FileUtil.isExistFile(path)) {
-            FileUtil.copyFile(path, FileUtil.getExternalStorageDir().concat("/.sketchware/temp/commands"));
+            FileUtil.copyFile(path, SketchwarePaths.getRootPath().concat("/temp/commands"));
         }
 
         var viewBindingBuilder = new ViewBindingBuilder(List.of(), new File("."), packageName);
@@ -974,7 +975,7 @@ public class yq {
             var path = wq.b(sc_id) + "/command";
             var newXMLCommand = Boolean.parseBoolean(projectSettings.getValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_FALSE));
             if (newXMLCommand && FileUtil.isExistFile(path)) {
-                FileUtil.copyFile(path, FileUtil.getExternalStorageDir().concat("/.sketchware/temp/commands"));
+                FileUtil.copyFile(path, SketchwarePaths.getRootPath().concat("/temp/commands"));
             } else {
                 /*
                  Generating every java file is necessary to make command blocks for xml work

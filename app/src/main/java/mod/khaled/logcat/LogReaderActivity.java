@@ -41,6 +41,7 @@ import pro.sketchware.databinding.ViewLogcatItemBinding;
 import pro.sketchware.lib.base.BaseTextWatcher;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class LogReaderActivity extends BaseAppCompatActivity {
     public static final String EXTRA_REMOTE = "remote_logcat";
@@ -197,7 +198,7 @@ public class LogReaderActivity extends BaseAppCompatActivity {
         }
         try {
             String fileName = Calendar.getInstance(Locale.ENGLISH).getTimeInMillis() + ".txt";
-            String filePath = Environment.getExternalStorageDirectory() + "/.sketchware/logcat/" + packageName + "/" + fileName;
+            String filePath = SketchwarePaths.getRootPath() + "/logcat/" + packageName + "/" + fileName;
             String stars = "*".repeat(95);
             String blank = " ".repeat(87);
             createNewFileIfNotPresent(filePath);

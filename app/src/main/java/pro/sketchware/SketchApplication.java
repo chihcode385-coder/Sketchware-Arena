@@ -17,6 +17,7 @@ import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.LanguageManager;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.theme.ThemeManager;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class SketchApplication extends Application {
     private static final String SHRINKER_PREFS = "shrinker_failure";
@@ -62,7 +63,7 @@ public class SketchApplication extends Application {
                      * working. Save a small log and defer the toast to the next launch
                      * instead of showing the full crash dialog. */
                     try {
-                        String path = FileUtil.getExternalStorageDir() + "/.sketchware/shrinker_crash.log";
+                        String path = SketchwarePaths.getRootPath() + "/shrinker_crash.log";
                         FileUtil.writeFile(path, activeShrinker
                                 + " failed on this device (OutOfMemoryError)\n" + throwable.getMessage());
                         deferred = getSharedPreferences(SHRINKER_PREFS, MODE_PRIVATE).edit()

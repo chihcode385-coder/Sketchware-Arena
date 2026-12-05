@@ -20,6 +20,7 @@ import pro.sketchware.R;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class ProguardHandler {
     public static String ANDROID_PROGUARD_RULES_PATH = createAndroidRules();
@@ -40,8 +41,8 @@ public class ProguardHandler {
     public ProguardHandler(String sc_id) {
         scId = sc_id;
         defaultProguardRulesPath = createDefaultRules(sc_id);
-        config_path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/proguard";
-        fm_config_path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/proguard_fm";
+        config_path = SketchwarePaths.getRootPath() + "/data/" + sc_id + "/proguard";
+        fm_config_path = SketchwarePaths.getRootPath() + "/data/" + sc_id + "/proguard_fm";
 
         if (!FileUtil.isExistFile(config_path)) {
             FileUtil.writeFile(config_path, getDefaultConfig());
@@ -51,7 +52,7 @@ public class ProguardHandler {
     }
 
     private static String createAndroidRules() {
-        String rulePath = FileUtil.getExternalStorageDir() + "/.sketchware/libs/android-proguard-rules.pro";
+        String rulePath = SketchwarePaths.getRootPath() + "/libs/android-proguard-rules.pro";
 
         if (!FileUtil.isExistFile(rulePath)) {
             FileUtil.writeFile(rulePath, """
@@ -124,7 +125,7 @@ public class ProguardHandler {
     }
 
     private static String createDefaultRules(String sc_id) {
-        String path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/proguard-rules.pro";
+        String path = SketchwarePaths.getRootPath() + "/data/" + sc_id + "/proguard-rules.pro";
 
         if (!FileUtil.isExistFile(path)) {
             FileUtil.writeFile(path, """
@@ -476,7 +477,7 @@ public class ProguardHandler {
     }
 
     private String logFailure(String engine, Throwable t) {
-        String path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + scId + "/shrinker_error.log";
+        String path = SketchwarePaths.getRootPath() + "/data/" + scId + "/shrinker_error.log";
         try {
             String detail;
             try {
@@ -486,7 +487,7 @@ public class ProguardHandler {
             }
             FileUtil.writeFile(path, engine + " failed on this device\n" + detail);
         } catch (Throwable ignored) {
-            path = FileUtil.getExternalStorageDir() + "/.sketchware/debug.txt";
+            path = SketchwarePaths.getRootPath() + "/debug.txt";
         }
         return path;
     }

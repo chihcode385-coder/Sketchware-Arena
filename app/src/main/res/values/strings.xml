@@ -956,6 +956,38 @@ ACTION_VIEW
     <string name="project_folders_create_folder_desc">Group your projects inside a folder</string>
     <string name="project_folders_create_project_desc">Start a new app in this location</string>
 
+    <!-- Sketchware location -->
+    <string name="sketchware_location_setting">Sketchware location</string>
+    <string name="sketchware_location_setting_desc">Change where projects, libraries and settings are stored: %1$s</string>
+    <string name="sketchware_location_title">Sketchware location</string>
+    <string name="sketchware_location_summary">Projects, libraries, backups and settings are stored in the folder in use. Tap another location to move everything there.</string>
+    <string name="sketchware_location_default">Default</string>
+    <string name="sketchware_location_secondary">Secondary</string>
+    <string name="sketchware_location_in_use">In use</string>
+    <string name="sketchware_location_not_in_use">Tap to move Sketchware here</string>
+    <string name="sketchware_location_missing">Folder not found, it will be created</string>
+    <string name="sketchware_location_add">Add location</string>
+    <string name="sketchware_location_add_desc">Pick a folder that can replace .sketchware</string>
+    <string name="sketchware_location_pick_title">Select the new Sketchware folder</string>
+    <string name="sketchware_location_remove">Remove location</string>
+    <string name="sketchware_location_added">Location added, tap it to move Sketchware there</string>
+    <string name="sketchware_location_exists">This location is already in the list</string>
+    <string name="sketchware_location_not_internal">Pick a folder on the internal storage</string>
+    <string name="sketchware_location_storage_root">Pick or create a dedicated folder, not the storage root</string>
+    <string name="sketchware_location_inside_current">The folder can\'t be inside the current Sketchware folder (or contain it)</string>
+    <string name="sketchware_location_already_active">Sketchware is already using this location</string>
+    <string name="sketchware_location_move_title">Move Sketchware?</string>
+    <string name="sketchware_location_move_message">All Sketchware data will be moved from\n%1$s\nto\n%2$s\n\nThe app restarts when it\'s done. Don\'t close it while moving.</string>
+    <string name="sketchware_location_move_merge_warning">\n\nThe target folder isn\'t empty: the contents will be merged and files with the same name will be replaced.</string>
+    <string name="sketchware_location_move">Move</string>
+    <string name="sketchware_location_moving">Moving Sketchware data… %1$d%%</string>
+    <string name="sketchware_location_preparing">Preparing…</string>
+    <string name="sketchware_location_failed">Couldn\'t move Sketchware: %1$s</string>
+    <string name="sketchware_location_partial">%1$d files couldn\'t be moved and stayed in the old folder</string>
+    <string name="sketchware_location_done_restarting">Done, restarting…</string>
+    <string name="sketchware_location_remove_title">Remove location?</string>
+    <string name="sketchware_location_remove_message">%1$s will be removed from the list. Its files are not deleted.</string>
+
     <!-- Import options -->
     <string name="import_options_title">Import</string>
     <string name="import_swb_folder_title">Import a folder of projects</string>

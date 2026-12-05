@@ -1,5 +1,7 @@
 package mod.hey.studios.project;
 
+import pro.sketchware.utility.SketchwarePaths;
+
 //6.3.0
 public class ProjectTracker {
     /*
@@ -14,9 +16,7 @@ public class ProjectTracker {
 
         //tested and working
         /*FileUtil.writeFile(
-            new File(
-                Environment.getExternalStorageDirectory(),
-                ".sketchware/debug.txt"
+            new File(SketchwarePaths.getRoot(), "debug.txt"
             ).getAbsolutePath(),
             SC_ID
         );*/

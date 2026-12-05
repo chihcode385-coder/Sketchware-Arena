@@ -29,6 +29,7 @@ import pro.sketchware.R;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 //responsible code :
 //ComponentBean == sketchware / beans √
 //Manage components == agus /component √
@@ -603,7 +604,7 @@ public class ComponentsHandler {
     }
 
     public static String getPath() {
-        return FileUtil.getExternalStorageDir().concat("/.sketchware/data/system/component.json");
+        return SketchwarePaths.getRootPath().concat("/data/system/component.json");
     }
 
     /**

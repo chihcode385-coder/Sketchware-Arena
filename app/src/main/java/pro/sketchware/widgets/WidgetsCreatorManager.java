@@ -51,10 +51,11 @@ import pro.sketchware.databinding.WidgetsCreatorDialogBinding;
 import pro.sketchware.lib.highlighter.SyntaxScheme;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class WidgetsCreatorManager {
 
-    private final String widgetResourcesDirectoryPath = "/storage/emulated/0/.sketchware/resources/widgets/";
+    private final String widgetResourcesDirectoryPath = SketchwarePaths.getRootPath() + "/resources/widgets/";
     private final String widgetsJsonFilePath = widgetResourcesDirectoryPath + "widgets.json";
     private final String widgetExportDirectoryPath = widgetResourcesDirectoryPath + "export/";
     private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor();

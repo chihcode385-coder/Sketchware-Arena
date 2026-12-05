@@ -39,6 +39,7 @@ import pro.sketchware.fragments.settings.events.details.EventsManagerDetailsFrag
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.UI;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class EventsManagerFragment extends qA {
 
@@ -251,7 +252,7 @@ public class EventsManagerFragment extends qA {
     }
 
     private void exportListener(int p) {
-        String concat = FileUtil.getExternalStorageDir().concat("/.sketchware/data/system/export/events/");
+        String concat = SketchwarePaths.getRootPath().concat("/data/system/export/events/");
         ArrayList<HashMap<String, Object>> ex = new ArrayList<>();
         ex.add(listMap.get(p));
         ArrayList<HashMap<String, Object>> ex2 = new ArrayList<>();

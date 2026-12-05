@@ -134,6 +134,7 @@ import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
 import pro.sketchware.utility.apk.ApkSignatures;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class DesignActivity extends BaseAppCompatActivity implements View.OnClickListener {
     public static String sc_id;
@@ -409,7 +410,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                             String sharedErrorMessage = "Failed to install package, result code: " + result.getCode() + ". ";
                             String toastMessage = Helper.getResString(R.string.design_install_failed_result_code, result.getCode());
                             if (new ProguardHandler(sc_id).isDebugModeEnabled()) {
-                                String debugLogsHint = "Logs: /Internal storage/.sketchware/debug.txt";
+                                String debugLogsHint = "Logs: " + SketchwarePaths.resolve("debug.txt");
                                 sharedErrorMessage += debugLogsHint;
                                 toastMessage += " " + debugLogsHint;
                             }

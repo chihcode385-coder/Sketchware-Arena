@@ -51,6 +51,7 @@ import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
 import pro.sketchware.utility.UI;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class ManageXMLCommandActivity extends BaseAppCompatActivity {
 
@@ -80,7 +81,7 @@ public class ManageXMLCommandActivity extends BaseAppCompatActivity {
         for (ProjectFileBean file : files) {
             CommandBlock.CBForXml(new Jx(yq.N, file, projectDataManager).generateCode(false, sc_id));
         }
-        String commandPath = FileUtil.getExternalStorageDir().concat("/.sketchware/temp/commands");
+        String commandPath = SketchwarePaths.getRootPath().concat("/temp/commands");
         if (FileUtil.isExistFile(commandPath)) {
             FileUtil.copyFile(commandPath, path);
             CommandBlock.x();

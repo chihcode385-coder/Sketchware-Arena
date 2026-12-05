@@ -6,6 +6,7 @@ import android.os.Environment;
 import java.io.File;
 
 import pro.sketchware.SketchApplication;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class wq {
 
@@ -37,8 +38,12 @@ public class wq {
     public static final String CUSTOM_COLORS_FILE = EXTRA_SYSTEM_DATA + File.separator + "custom_colors.json";
     public static final String EXTRA_DATA_EXPORT = EXTRA_SYSTEM_DATA + File.separator + "export";
 
+    /**
+     * Resolves a path relative to the external storage directory. Paths inside ".sketchware" are
+     * redirected to the user-selected Sketchware location (see {@link SketchwarePaths}).
+     */
     public static String getAbsolutePathOf(String path) {
-        return new File(Environment.getExternalStorageDirectory(), path).getAbsolutePath();
+        return SketchwarePaths.fromStoragePath(path);
     }
 
     public static String a() {

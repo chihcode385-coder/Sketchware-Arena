@@ -7,6 +7,7 @@ import java.util.Arrays;
 
 import a.a.a.Hx;
 import pro.sketchware.utility.FileUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class ComponentExtraCode {
 
@@ -44,7 +45,7 @@ public class ComponentExtraCode {
         }
 
         // Hilal's components
-        String path = FileUtil.getExternalStorageDir().concat("/.sketchware/data/system/listeners.json");
+        String path = SketchwarePaths.getRootPath().concat("/data/system/listeners.json");
         try {
             if (FileUtil.isExistFile(path) && !FileUtil.readFile(path).isEmpty() && !FileUtil.readFile(path).equals("[]")) {
                 JSONArray arr = new JSONArray(FileUtil.readFile(path));

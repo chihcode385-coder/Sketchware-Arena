@@ -107,8 +107,7 @@ public class CustomBlocksManager {
             }
         }
 
-        File customBlocksConfig = new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/data/" + sc_id + "/custom_blocks");
+        File customBlocksConfig = new File(SketchwarePaths.getRoot(), "data/" + sc_id + "/custom_blocks");
         if (customBlocksConfig.exists()) {
             try {
                 custom_blocks = new Gson().fromJson(
@@ -148,9 +147,7 @@ public class CustomBlocksManager {
 
 
     /*public String getCustomBlocksJsonPath() {
-        return new File(
-            Environment.getExternalStorageDirectory(),
-            ".sketchware/data/" + sc_id + "/custom_blocks")
+        return new File(SketchwarePaths.getRoot(), "data/" + sc_id + "/custom_blocks")
             .getAbsolutePath();
     }
 
@@ -184,6 +181,7 @@ import pro.sketchware.utility.FileUtil;
 import com.google.gson.Gson;
 import java.io.File;
 import android.os.Environment;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class CustomBlocksManager {
     String sc_id;
@@ -239,7 +237,7 @@ public class CustomBlocksManager {
     
     
     public String getCustomBlocksJsonPath() {
-        return new File(Environment.getExternalStorageDirectory(), ".sketchware/data/"+sc_id+"/custom_blocks").getAbsolutePath();
+        return new File(SketchwarePaths.getRoot(), "data/"+sc_id+"/custom_blocks").getAbsolutePath();
     }
     
     

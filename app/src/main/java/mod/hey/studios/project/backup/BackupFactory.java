@@ -50,6 +50,7 @@ import pro.sketchware.R;
 import mod.hilal.saif.activities.tools.ConfigActivity;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class BackupFactory {
     public static final String EXTENSION = "swb";
@@ -75,13 +76,11 @@ public class BackupFactory {
     }
 
     public static String getBackupDir() {
-        return new File(Environment.getExternalStorageDirectory(), ConfigActivity.getBackupPath())
-                .getAbsolutePath();
+        return SketchwarePaths.fromStoragePath(ConfigActivity.getBackupPath());
     }
 
     private static File getAllLocalLibsDir() {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/libs/local_libs");
+        return new File(SketchwarePaths.getRoot(), "libs/local_libs");
     }
 
     private static HashMap<String, Object> getProject(File file) {
@@ -123,8 +122,7 @@ public class BackupFactory {
     }
 
     public static String getNewScId() {
-        File myscList = new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/mysc/list/");
+        File myscList = new File(SketchwarePaths.getRoot(), "mysc/list/");
 
         ArrayList<String> list = new ArrayList<>();
         FileUtil.listDir(myscList.getAbsolutePath(), list);
@@ -819,22 +817,18 @@ public class BackupFactory {
     }
 
     private File getDataDir() {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/data/" + sc_id);
+        return new File(SketchwarePaths.getRoot(), "data/" + sc_id);
     }
 
     private File getResDir(String subfolder) {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/resources/" + subfolder + "/" + sc_id);
+        return new File(SketchwarePaths.getRoot(), "resources/" + subfolder + "/" + sc_id);
     }
 
     private File getProjectPath() {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/mysc/list/" + sc_id + "/project");
+        return new File(SketchwarePaths.getRoot(), "mysc/list/" + sc_id + "/project");
     }
 
     private File getLocalLibsPath() {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware/data/" + sc_id + "/local_library");
+        return new File(SketchwarePaths.getRoot(), "data/" + sc_id + "/local_library");
     }
 }

@@ -44,9 +44,11 @@ import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
 import pro.sketchware.activities.editor.component.ManageCustomComponentActivity;
 import pro.sketchware.activities.settings.SettingsActivity;
+import pro.sketchware.activities.settings.SketchwareLocationSheet;
 import pro.sketchware.databinding.ActivityAppSettingsBinding;
 import pro.sketchware.databinding.DialogSelectApkToSignBinding;
 import pro.sketchware.utility.FileUtil;
+import pro.sketchware.utility.SketchwarePaths;
 import pro.sketchware.utility.SketchwareUtil;
 
 public class AppSettings extends BaseAppCompatActivity {
@@ -110,6 +112,11 @@ public class AppSettings extends BaseAppCompatActivity {
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_settings_applications, getString(R.string.app_settings), getString(R.string.app_settings_desc), new ActivityLauncher(ConfigActivity.class)), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_palette, Helper.getResString(R.string.settings_appearance), Helper.getResString(R.string.settings_appearance_description), openSettingsActivity(SettingsActivity.SETTINGS_APPEARANCE_FRAGMENT)), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_folder, getString(R.string.app_settings_open_working_directory), getString(R.string.app_settings_open_working_directory_desc), v -> openWorkingDirectory()), true);
+        LibraryItemView locationPreference = createPreference(R.drawable.ic_mtrl_folder_code, getString(R.string.sketchware_location_setting),
+                getString(R.string.sketchware_location_setting_desc, SketchwarePaths.getRootPath()), null);
+        locationPreference.setOnClickListener(v -> new SketchwareLocationSheet(this, () ->
+                locationPreference.description.setText(getString(R.string.sketchware_location_setting_desc, SketchwarePaths.getRootPath()))).show());
+        generalCategory.addLibraryItem(locationPreference, true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_apk_document, getString(R.string.app_settings_sign_apk_with_testkey), getString(R.string.app_settings_sign_apk_with_testkey_desc), v -> signApkFileDialog()), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_settings, Helper.getResString(R.string.main_drawer_title_system_settings), getString(R.string.app_settings_system_settings_desc), new ActivityLauncher(SystemSettingActivity.class)), false);
 

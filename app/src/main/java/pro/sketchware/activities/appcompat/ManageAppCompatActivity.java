@@ -34,6 +34,7 @@ import pro.sketchware.databinding.ManageAppCompatBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.UI;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class ManageAppCompatActivity extends BaseAppCompatActivity {
 
@@ -81,8 +82,7 @@ public class ManageAppCompatActivity extends BaseAppCompatActivity {
         }
 
         path =
-                FileUtil.getExternalStorageDir()
-                        + "/.sketchware/data/"
+                SketchwarePaths.getRootPath() + "/data/"
                         + sc_id
                         + "/injection/appcompat/"
                         + filename.replaceAll(".xml", "");

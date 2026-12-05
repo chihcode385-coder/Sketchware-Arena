@@ -16,30 +16,27 @@ import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.xml.XmlBuilder;
 import pro.sketchware.R;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class AndroidManifestInjector {
 
     public static File getPathAndroidManifestAttributeInjection(String sc_id) {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware" + File.separator + "data" + File.separator + sc_id + File.separator +
+        return new File(SketchwarePaths.getRoot(), "data" + File.separator + sc_id + File.separator +
                         "Injection" + File.separator + "androidmanifest" + File.separator + "attributes.json");
     }
 
     public static File getPathAndroidManifestLauncherActivity(String sc_id) {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware" + File.separator + "data" + File.separator + sc_id + File.separator +
+        return new File(SketchwarePaths.getRoot(), "data" + File.separator + sc_id + File.separator +
                         "Injection" + File.separator + "androidmanifest" + File.separator + "activity_launcher.txt");
     }
 
     public static File getPathAndroidManifestActivitiesComponents(String sc_id) {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware" + File.separator + "data" + File.separator + sc_id + File.separator +
+        return new File(SketchwarePaths.getRoot(), "data" + File.separator + sc_id + File.separator +
                         "Injection" + File.separator + "androidmanifest" + File.separator + "activities_components.json");
     }
 
     public static File getPathAndroidManifestAppComponents(String sc_id) {
-        return new File(Environment.getExternalStorageDirectory(),
-                ".sketchware" + File.separator + "data" + File.separator + sc_id + File.separator +
+        return new File(SketchwarePaths.getRoot(), "data" + File.separator + sc_id + File.separator +
                         "Injection" + File.separator + "androidmanifest" + File.separator + "app_components.txt");
     }
 

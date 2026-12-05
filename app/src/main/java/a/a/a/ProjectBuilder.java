@@ -93,6 +93,7 @@ import proguard.ParseException;
 import proguard.ProGuard;
 import pro.sketchware.R;
 import mod.hey.studios.util.Helper;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class ProjectBuilder {
     public static final String TAG = "AppBuilder";
@@ -319,7 +320,7 @@ public class ProjectBuilder {
         }
 
         /* Add JARs from project's classpath */
-        String path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + yq.sc_id + "/files/classpath/";
+        String path = SketchwarePaths.getRootPath() + "/data/" + yq.sc_id + "/files/classpath/";
         ArrayList<String> jars = FileUtil.listFiles(path, "jar");
         classpath.append(":").append(TextUtils.join(":", jars));
 
@@ -930,7 +931,7 @@ public class ProjectBuilder {
     private void appendFullModeKeepRules(StringBuilder rules) {
         LinkedHashSet<String> excludedPackages = new LinkedHashSet<>();
         LinkedHashSet<String> excludedNames = new LinkedHashSet<>();
-        String configPath = FileUtil.getExternalStorageDir() + "/.sketchware/data/"
+        String configPath = SketchwarePaths.getRootPath() + "/data/"
                 + yq.sc_id + "/excluded_library";
         if (FileUtil.isExistFile(configPath)) {
             try {

@@ -39,6 +39,7 @@ import pro.sketchware.databinding.ItemCustomBlockBinding;
 import pro.sketchware.databinding.ViewUsedCustomBlocksBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.SketchwarePaths;
 
 public class CustomBlocksDialog {
 
@@ -204,8 +205,8 @@ public class CustomBlocksDialog {
     }
 
     private String getConfigPath(String settingKey) {
-        return FileUtil.getExternalStorageDir() + ConfigActivity.getStringSettingValueOrSetAndGet(
-                settingKey, (String) ConfigActivity.getDefaultValue(settingKey));
+        return SketchwarePaths.fromStoragePath(ConfigActivity.getStringSettingValueOrSetAndGet(
+                settingKey, (String) ConfigActivity.getDefaultValue(settingKey)));
     }
 
     private ArrayList<HashMap<String, Object>> loadJsonList(String path) {
