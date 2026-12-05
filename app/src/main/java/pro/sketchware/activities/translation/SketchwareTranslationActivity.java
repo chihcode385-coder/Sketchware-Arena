@@ -142,7 +142,7 @@ public class SketchwareTranslationActivity extends BaseAppCompatActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         super.onDestroy();
         cancelTranslation = true;
         handler.removeCallbacksAndMessages(null);
@@ -654,11 +654,11 @@ public class SketchwareTranslationActivity extends BaseAppCompatActivity {
             dot.setShape(GradientDrawable.OVAL);
             int color;
             if (entry.editedByUser) {
-                color = MaterialColors.getColor(item.getRoot(), com.google.android.material.R.attr.colorTertiary);
+                color = MaterialColors.getColor(item.getRoot(), R.attr.colorTertiary);
             } else if (entry.isTranslated()) {
-                color = MaterialColors.getColor(item.getRoot(), com.google.android.material.R.attr.colorPrimary);
+                color = MaterialColors.getColor(item.getRoot(), R.attr.colorPrimary);
             } else {
-                color = MaterialColors.getColor(item.getRoot(), com.google.android.material.R.attr.colorOutline);
+                color = MaterialColors.getColor(item.getRoot(), R.attr.colorOutline);
             }
             dot.setColor(color);
             item.stateDot.setBackground(dot);

@@ -160,7 +160,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
