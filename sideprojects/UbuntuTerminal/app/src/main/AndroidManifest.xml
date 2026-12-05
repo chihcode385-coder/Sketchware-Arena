@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Needed to download the Ubuntu rootfs on first launch and for apt inside Ubuntu -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Keeps the PRoot sessions alive while the app is in the background -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Access the device's shared storage from inside Ubuntu (/sdcard) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- dapi: Android API bridge from inside Ubuntu -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- dapi keepalive: CPU stays awake with the screen off -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- app lock: fingerprint -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="27" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <application
+        android:name=".UbuntuApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.UbuntuTerminal">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="@string/menu_settings"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
+
+        <activity
+            android:name=".MonitorActivity"
+            android:exported="false"
+            android:label="@string/menu_monitor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
+
+        <activity
+            android:name=".FileManagerActivity"
+            android:exported="false"
+            android:label="@string/menu_files"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
+
+        <activity
+            android:name=".VncActivity"
+            android:exported="false"
+            android:label="Ubuntu Desktop (VNC)"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
+
+        <service
+            android:name=".TerminalService"
+            android:exported="false" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.example.ubuntuterminal.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

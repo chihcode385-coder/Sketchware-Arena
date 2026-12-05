@@ -1207,4 +1207,18 @@ ACTION_VIEW
     <string name="project_language_coming_soon">Flutter projects are coming soon</string>
     <string name="project_language_locked">The language can\'t be changed after the project is created</string>
     <string name="project_language_blocks_hidden">Blocks are hidden in Kotlin projects for now. Write your Kotlin code in the source files - Kotlin blocks are coming soon.</string>
+    <string name="side_app_terminal_name">Terminal Android</string>
+    <string name="side_app_terminal_subtitle">Ubuntu terminal (side app)</string>
+    <string name="side_app_terminal_install_message">%1$s (Ubuntu terminal) is a separate side app bundled with Sketchware Arena. Install it now?</string>
+    <string name="side_app_blackbox_name">BlackBox Emulator</string>
+    <string name="side_app_blackbox_install_message">Run As Emulator opens your app inside %1$s, a separate side app bundled with Sketchware Arena. Install it now?</string>
+    <string name="side_app_blackbox_update_message">The installed %1$s can\'t receive apps from Sketchware Arena. Install the bundled version? (If the installer fails, uninstall the old BlackBox first.)</string>
+    <string name="side_app_not_bundled">%1$s isn\'t bundled in this build of Sketchware Arena.</string>
+    <string name="side_app_install">Install</string>
+    <string name="side_app_preparing">Preparing %1$s…</string>
+    <string name="side_app_extract_failed">Couldn\'t extract the bundled APK</string>
+    <string name="side_app_signature_conflict">If installing fails, uninstall the existing %1$s first</string>
+    <string name="side_app_run_failed">Couldn\'t open the emulator: %1$s</string>
+    <string name="design_run_as_emulator">Run As Emulator</string>
+    <string name="design_run_as_emulator_building">Building the project first, then opening it in the emulator…</string>
 </resources>

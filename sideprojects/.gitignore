@@ -1,0 +1,23 @@
+# The root .gitignore ignores directory names that side projects use for sources
+# (libs, anim, debug, fonts, ...): re-include them here.
+!libs
+!anim
+!debug
+!fonts
+!icons
+!lottie
+!resource
+!aapt
+!bin
+!gen
+!out
+!*.jar
+!*.so
+!*.aar
+!*.dex
+# Side project build outputs
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk

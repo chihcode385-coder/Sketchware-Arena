@@ -118,6 +118,7 @@ import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
+import pro.sketchware.sideapps.SideApps;
 import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.debug.RemoteDebugActivity;
 import pro.sketchware.core.debug.RemoteDebugManager;
@@ -567,6 +568,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             sheet.show(getSupportFragmentManager(), BuildSettingsBottomSheet.TAG);
             return true;
         });
+        bottomMenu.add(Menu.NONE, 10, Menu.NONE, R.string.design_run_as_emulator).setOnMenuItemClickListener(item -> {
+            runAsEmulator();
+            return true;
+        });
         bottomMenu.add(Menu.NONE, 2, Menu.NONE, R.string.design_clean_temp_files).setVisible(false).setOnMenuItemClickListener(item -> {
             new Thread(() -> {
                 FileUtil.deleteFile(q.projectMyscPath);
@@ -1000,6 +1005,63 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     /**
+     * Opens the Ubuntu terminal side app, asks to install the bundled one if it's missing.
+     */
+    void toTerminalAndroid() {
+        SideApps.openTerminal(this);
+    }
+
+    /**
+     * Opens the project's APK in the BlackBox emulator side app, building it first if it wasn't
+     * built yet or the project changed since the last build.
+     */
+    private void runAsEmulator() {
+        if (!SideApps.ensureBlackBox(this)) return;
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.design_run_as_emulator_building));
+            currentBuildTask.runInEmulator = true;
+            return;
+        }
+        if (q == null) return;
+        if (isBuiltApkUpToDate()) {
+            openBuiltApkInEmulator();
+            return;
+        }
+        SketchwareUtil.toast(getString(R.string.design_run_as_emulator_building));
+        BuildTask buildTask = new BuildTask(this, null);
+        buildTask.runInEmulator = true;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
+    private void openBuiltApkInEmulator() {
+        SideApps.runInBlackBox(this, new File(q.finalToInstallApkPath));
+    }
+
+    /**
+     * @return true if the last built APK exists and no project file was saved after it
+     */
+    private boolean isBuiltApkUpToDate() {
+        File apk = new File(q.finalToInstallApkPath);
+        if (!apk.isFile()) return false;
+        long builtAt = apk.lastModified();
+        return newestModification(new File(wq.b(sc_id))) <= builtAt
+                && newestModification(new File(wq.getAbsolutePathOf(wq.e + File.separator + sc_id))) <= builtAt;
+    }
+
+    private static long newestModification(File file) {
+        if (!file.exists()) return 0;
+        long newest = file.lastModified();
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                newest = Math.max(newest, newestModification(child));
+            }
+        }
+        return newest;
+    }
+
+    /**
      * Opens {@link LogReaderActivity}.
      */
     void toLogReader() {
@@ -1169,6 +1231,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     private static class BuildTask extends BaseTask implements BuildProgressReceiver {
         private final RemoteDeviceTarget runTarget;
+        /**
+         * Open the APK in the BlackBox emulator instead of installing it ("Run As Emulator").
+         */
+        volatile boolean runInEmulator;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
         private static final String CHANNEL_ID = "build_notification_channel";
         private final ExecutorService executorService = Executors.newSingleThreadExecutor();
@@ -1334,7 +1400,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, true));
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) activity.installBuiltApk(runTarget);
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    if (runInEmulator) {
+                        activity.openBuiltApkInEmulator();
+                    } else {
+                        activity.installBuiltApk(runTarget);
+                    }
                 });
                 isBuildFinished = true;
             } catch (MissingFileException e) {

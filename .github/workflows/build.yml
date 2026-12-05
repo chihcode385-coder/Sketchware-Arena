@@ -29,6 +29,78 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      # ---------------------------------------------------------------- side apps
+      # Side projects (sideprojects/) are separate Android apps bundled into
+      # assets/sideapps: Terminal Android (UbuntuTerminal) and BlackBox (Run As Emulator).
+      # Each one is cached by its sources; a failing side app doesn't block the main build.
+      - name: Restore Terminal Android APK
+        id: terminal-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: sideapps-out/UbuntuTerminal.apk
+          key: sideapp-terminal-${{ hashFiles('sideprojects/UbuntuTerminal/**', 'testkey.keystore') }}
+
+      - name: Build Terminal Android (UbuntuTerminal)
+        id: terminal-build
+        if: steps.terminal-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p sideapps-out
+          cd sideprojects/UbuntuTerminal
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          cd ../..
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cp sideprojects/UbuntuTerminal/app/build/outputs/apk/debug/app-debug.apk sideapps-out/UbuntuTerminal.apk
+          "$BT/apksigner" sign --ks testkey.keystore --ks-pass pass:testkey --ks-key-alias testkey --key-pass pass:testkey sideapps-out/UbuntuTerminal.apk
+          rm -rf sideprojects/UbuntuTerminal/app/build sideprojects/UbuntuTerminal/build
+
+      - name: Save Terminal Android APK
+        if: steps.terminal-build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: sideapps-out/UbuntuTerminal.apk
+          key: sideapp-terminal-${{ hashFiles('sideprojects/UbuntuTerminal/**', 'testkey.keystore') }}
+
+      - name: Restore BlackBox APK
+        id: blackbox-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: sideapps-out/BlackBox.apk
+          key: sideapp-blackbox-${{ hashFiles('sideprojects/NewBlackbox/**', 'testkey.keystore') }}
+
+      - name: Build BlackBox (NewBlackbox)
+        id: blackbox-build
+        if: steps.blackbox-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p sideapps-out
+          cd sideprojects/NewBlackbox
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          cd ../..
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=$(ls sideprojects/NewBlackbox/app/build/outputs/apk/release/*universal*.apk | head -1)
+          cp "$APK" sideapps-out/BlackBox.apk
+          "$BT/apksigner" sign --ks testkey.keystore --ks-pass pass:testkey --ks-key-alias testkey --key-pass pass:testkey sideapps-out/BlackBox.apk
+          rm -rf sideprojects/NewBlackbox/*/build sideprojects/NewBlackbox/build
+
+      - name: Save BlackBox APK
+        if: steps.blackbox-build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: sideapps-out/BlackBox.apk
+          key: sideapp-blackbox-${{ hashFiles('sideprojects/NewBlackbox/**', 'testkey.keystore') }}
+
+      - name: Bundle side apps
+        run: |
+          mkdir -p app/src/main/assets/sideapps
+          ls -la sideapps-out || true
+          cp sideapps-out/*.apk app/src/main/assets/sideapps/ 2>/dev/null || echo "No side apps to bundle"
+          ls -la app/src/main/assets/sideapps
+
       - name: Build APKs
         run: |
           chmod +x gradlew

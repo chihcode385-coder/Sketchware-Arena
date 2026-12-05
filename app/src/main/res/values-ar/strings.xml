@@ -185,4 +185,18 @@
     <string name="project_language_coming_soon">مشاريع Flutter قريباً</string>
     <string name="project_language_locked">مينفعش تغيّر اللغة بعد إنشاء المشروع</string>
     <string name="project_language_blocks_hidden">البلوكات مخفية في مشاريع Kotlin حالياً. اكتب كود Kotlin في ملفات السورس - بلوكات Kotlin قريباً.</string>
+    <string name="side_app_terminal_name">Terminal Android</string>
+    <string name="side_app_terminal_subtitle">طرفية أوبونتو (تطبيق جانبي)</string>
+    <string name="side_app_terminal_install_message">%1$s (طرفية أوبونتو) تطبيق جانبي منفصل جاي مع Sketchware Arena. تثبّته دلوقتي؟</string>
+    <string name="side_app_blackbox_name">محاكي BlackBox</string>
+    <string name="side_app_blackbox_install_message">Run As Emulator بيفتح تطبيقك جوه %1$s، وده تطبيق جانبي منفصل جاي مع Sketchware Arena. تثبّته دلوقتي؟</string>
+    <string name="side_app_blackbox_update_message">نسخة %1$s المتثبتة مش بتستقبل تطبيقات من Sketchware Arena. تثبّت النسخة اللي جاية معاه؟ (لو التثبيت فشل، امسح BlackBox القديم الأول)</string>
+    <string name="side_app_not_bundled">%1$s مش موجود في النسخة دي من Sketchware Arena.</string>
+    <string name="side_app_install">تثبيت</string>
+    <string name="side_app_preparing">جاري تجهيز %1$s…</string>
+    <string name="side_app_extract_failed">معرفناش نستخرج ملف الـ APK</string>
+    <string name="side_app_signature_conflict">لو التثبيت فشل، امسح %1$s القديم الأول</string>
+    <string name="side_app_run_failed">معرفناش نفتح المحاكي: %1$s</string>
+    <string name="design_run_as_emulator">Run As Emulator</string>
+    <string name="design_run_as_emulator_building">جاري بناء المشروع الأول، وبعدين هيفتح في المحاكي…</string>
 </resources>
