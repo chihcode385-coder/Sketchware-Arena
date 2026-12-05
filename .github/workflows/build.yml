@@ -77,6 +77,9 @@ jobs:
         run: |
           set -e
           mkdir -p sideapps-out
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13846066" > /dev/null
           cd sideprojects/NewBlackbox
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
