@@ -12,14 +12,17 @@ import com.besome.sketch.beans.ProjectFileBean;
 import a.a.a.jC;
 import pro.sketchware.databinding.FileSelectorPopupSelectJavaListItemBinding;
 import pro.sketchware.listeners.ItemClickListener;
+import pro.sketchware.project.ProjectLanguage;
 
 public class JavaFileAdapter extends RecyclerView.Adapter<JavaFileAdapter.ViewHolder> {
 
     private final String sc_id;
+    private final boolean isKotlinProject;
     private ItemClickListener<ProjectFileBean> listener;
 
     public JavaFileAdapter(String sc_id) {
         this.sc_id = sc_id;
+        isKotlinProject = ProjectLanguage.isKotlin(sc_id);
     }
 
     public void setOnItemClickListener(ItemClickListener<ProjectFileBean> listener) {
@@ -54,7 +57,8 @@ public class JavaFileAdapter extends RecyclerView.Adapter<JavaFileAdapter.ViewHo
         void bind(ProjectFileBean projectFile) {
             binding.tvFilename.setVisibility(View.VISIBLE);
             binding.tvLinkedFilename.setVisibility(View.VISIBLE);
-            binding.tvFilename.setText(projectFile.getJavaName());
+            binding.tvFilename.setText(isKotlinProject
+                    ? projectFile.getActivityName() + ".kt" : projectFile.getJavaName());
             binding.tvLinkedFilename.setText(projectFile.getXmlName());
             binding.getRoot().setOnClickListener(v -> {
                 if (listener != null) {

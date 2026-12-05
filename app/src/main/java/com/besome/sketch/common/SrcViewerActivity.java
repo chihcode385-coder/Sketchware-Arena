@@ -65,6 +65,8 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
                 currentFileName = bean.srcFileName;
                 if (currentFileName.endsWith(".xml")) {
                     EditorUtils.loadXmlConfig(binding.editor);
+                } else if (currentFileName.endsWith(".kt")) {
+                    EditorUtils.loadKotlinConfig(binding.editor);
                 } else {
                     EditorUtils.loadJavaConfig(binding.editor);
                 }
@@ -118,6 +120,8 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
 
         if (currentFileName.endsWith(".xml")) {
             EditorUtils.loadXmlConfig(binding.editor);
+        } else if (currentFileName.endsWith(".kt")) {
+            EditorUtils.loadKotlinConfig(binding.editor);
         } else {
             EditorUtils.loadJavaConfig(binding.editor);
         }

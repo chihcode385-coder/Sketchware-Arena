@@ -118,6 +118,7 @@ import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
+import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.debug.RemoteDebugActivity;
 import pro.sketchware.core.debug.RemoteDebugManager;
 import pro.sketchware.core.debug.RemoteDebugSettings;
@@ -279,7 +280,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 projectFile = getDefaultProjectFile();
                 currentJavaFileName = ProjectFileBean.DEFAULT_JAVA_NAME;
             }
-            fileName.setText(currentJavaFileName);
+            fileName.setText(ProjectLanguage.getSourceFileName(sc_id, currentJavaFileName));
         }
     }
 
@@ -939,7 +940,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     SketchwareUtil.toast(Helper.getResString(R.string.design_failed_to_generate_source));
                     return;
                 }
-                var scheme = filename.endsWith(".xml") ? CodeViewerActivity.SCHEME_XML : CodeViewerActivity.SCHEME_JAVA;
+                var scheme = filename.endsWith(".xml") ? CodeViewerActivity.SCHEME_XML
+                        : filename.endsWith(".kt") ? CodeViewerActivity.SCHEME_KOTLIN : CodeViewerActivity.SCHEME_JAVA;
                 launchActivity(CodeViewerActivity.class, null, new Pair<>("code", code), new Pair<>("sc_id", sc_id), new Pair<>("scheme", scheme));
             });
         }).start();

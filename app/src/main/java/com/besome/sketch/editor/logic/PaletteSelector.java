@@ -54,6 +54,10 @@ public class PaletteSelector extends RecyclerView {
     };
 
     private String searchValue = "";
+    /**
+     * When true (Kotlin projects), no block palette is listed: blocks generate Java code only.
+     */
+    private boolean blocksDisabled;
     private PaletteSelectorAdapter paletteAdapter;
     private List<paletteSelectorRecord> allPalettes;
 
@@ -73,6 +77,11 @@ public class PaletteSelector extends RecyclerView {
 
     private void initializePalettes() {
         allPalettes = new ArrayList<>();
+
+        if (blocksDisabled) {
+            paletteAdapter.setPalettes(allPalettes);
+            return;
+        }
 
         for (int i = 0; i < MainCategoriesNames.length; i++) {
             allPalettes.add(new paletteSelectorRecord(MainCategoriesIds[i], MainCategoriesNames[i], MainCategoriesColors[i]));
@@ -150,6 +159,14 @@ public class PaletteSelector extends RecyclerView {
                     dialog.dismiss();
                 })
         );
+    }
+
+    /**
+     * Hides every palette (built-in and custom). Must be called before
+     * {@link #setOnBlockCategorySelectListener(Vs)}.
+     */
+    public void setBlocksDisabled(boolean disabled) {
+        blocksDisabled = disabled;
     }
 
     public void setOnBlockCategorySelectListener(Vs listener) {

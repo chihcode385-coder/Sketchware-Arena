@@ -6,6 +6,7 @@ import a.a.a.ProjectBuilder;
 import a.a.a.yq;
 import mod.jbk.build.BuildProgressReceiver;
 import mod.jbk.build.BuiltInLibraries;
+import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.util.library.BuiltInLibraryManager;
 import pro.sketchware.utility.FileUtil;
 
@@ -18,7 +19,9 @@ public class KotlinCompilerBridge {
     }
 
     public static void maybeAddKotlinBuiltInLibraryDependenciesIfPossible(ProjectBuilder builder, BuiltInLibraryManager builtInLibraryManager) {
-        if (KotlinCompilerUtil.areAnyKtFilesPresent(builder)) {
+        // Kotlin projects generate their .kt sources after the built-in libraries are resolved,
+        // so check the project language too, not only the files on disk.
+        if (ProjectLanguage.isKotlin(builder.yq.sc_id) || KotlinCompilerUtil.areAnyKtFilesPresent(builder)) {
             builtInLibraryManager.addLibrary(BuiltInLibraries.JETBRAINS_KOTLIN_STDLIB);
         }
     }

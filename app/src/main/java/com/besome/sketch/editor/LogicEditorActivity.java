@@ -123,6 +123,7 @@ import mod.jbk.util.BlockUtil;
 import mod.jbk.util.LogUtil;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.R;
+import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.editor.view.CodeViewerActivity;
 import pro.sketchware.activities.resourceseditor.ResourcesEditorActivity;
 import pro.sketchware.databinding.ImagePickerItemBinding;
@@ -1993,7 +1994,19 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         toolbar.setSubtitle(eventText);
         PaletteBlockBinding paletteBlockBinding = PaletteBlockBinding.bind(binding.paletteBlock);
         paletteSelector = paletteBlockBinding.paletteSelector;
+        boolean isKotlinProject = ProjectLanguage.isKotlin(scId);
+        paletteSelector.setBlocksDisabled(isKotlinProject);
         paletteSelector.setOnBlockCategorySelectListener(this);
+        if (isKotlinProject) {
+            paletteBlockBinding.searchHeader.setVisibility(View.GONE);
+            paletteSelector.setVisibility(View.GONE);
+            TextView kotlinNotice = new TextView(this);
+            kotlinNotice.setText(R.string.project_language_blocks_hidden);
+            kotlinNotice.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            int padding = (int) (16 * getResources().getDisplayMetrics().density);
+            kotlinNotice.setPadding(padding, padding, padding, padding);
+            paletteBlockBinding.actionsContainer.addView(kotlinNotice);
+        }
         m = binding.paletteBlock;
         dummy = binding.dummy;
         viewLogicEditor = binding.editor;

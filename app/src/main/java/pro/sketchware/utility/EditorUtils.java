@@ -54,6 +54,10 @@ public class EditorUtils {
         loadConfigByLanguage(editor, new JavaLanguage(), false);
     }
 
+    public static void loadKotlinConfig(CodeEditor editor) {
+        loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN), true);
+    }
+
     public static void loadXmlConfig(CodeEditor editor) {
         loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML), true);
     }

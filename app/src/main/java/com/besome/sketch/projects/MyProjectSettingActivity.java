@@ -57,6 +57,8 @@ import pro.sketchware.control.VersionDialog;
 import pro.sketchware.databinding.MyprojectSettingBinding;
 import pro.sketchware.lib.validator.AppNameValidator;
 import pro.sketchware.lib.validator.PackageNameValidator;
+import pro.sketchware.project.ProjectLanguage;
+import pro.sketchware.project.ProjectLanguageSheet;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 
@@ -72,6 +74,7 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
     private AppNameValidator projectAppNameValidator;
     private boolean projectHasCustomIcon = false;
     private boolean updatingExistingProject = false;
+    private String projectLanguage = ProjectLanguage.JAVA;
     private int projectVersionCode = 1;
     private int projectVersionNameFirstPart;
     private int projectVersionNameSecondPart;
@@ -161,6 +164,14 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                 }
             });
         }
+        if (updatingExistingProject) {
+            projectLanguage = ProjectLanguage.get(sc_id);
+        }
+        refreshProjectLanguage();
+        binding.etProjectLanguage.setOnClickListener(v -> onProjectLanguageClicked());
+        binding.tilProjectLanguage.setEndIconOnClickListener(v -> onProjectLanguageClicked());
+        binding.tilProjectLanguage.setStartIconOnClickListener(v -> onProjectLanguageClicked());
+
         if (updatingExistingProject) {
             /* Set the dialog's title & save button label */
             binding.toolbar.setTitle(R.string.common_word_project_settings);
@@ -273,6 +284,25 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                 e.printStackTrace();
             }
         }
+    }
+
+    private void onProjectLanguageClicked() {
+        if (updatingExistingProject) {
+            SketchwareUtil.toast(getString(R.string.project_language_locked));
+            return;
+        }
+        ProjectLanguageSheet.show(this, projectLanguage, language -> {
+            projectLanguage = language;
+            refreshProjectLanguage();
+        });
+    }
+
+    private void refreshProjectLanguage() {
+        binding.etProjectLanguage.setText(ProjectLanguage.getTitle(projectLanguage));
+        binding.tilProjectLanguage.setStartIconDrawable(ProjectLanguage.getIcon(projectLanguage));
+        binding.tilProjectLanguage.setHelperText(updatingExistingProject
+                ? getString(R.string.project_language_locked)
+                : getString(ProjectLanguage.getDescription(projectLanguage)));
     }
 
     private void showOldVersionControlDialog() {
@@ -556,6 +586,7 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                 updateProjectResourcesContents(activity, data);
             } else {
                 data.put("my_sc_reg_dt", new DateTimeUtils().a("yyyyMMddHHmmss"));
+                data.put(ProjectLanguage.KEY, activity.projectLanguage);
                 data.put("custom_icon", activity.projectHasCustomIcon);
                 data.put("isIconAdaptive", activity.isIconAdaptive);
                 data.put("sc_ver_code", Helper.getText(activity.binding.verCode));
@@ -571,6 +602,7 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                 ProjectSettings projectSettings = new ProjectSettings(activity.sc_id);
                 projectSettings.setValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
                 projectSettings.setValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
+                projectSettings.setValue(ProjectLanguage.KEY, activity.projectLanguage);
             }
             try {
                 FileUtil.deleteFile(activity.getTempIconsFolderPath("mipmaps" + File.separator));

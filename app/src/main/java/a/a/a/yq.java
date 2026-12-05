@@ -32,6 +32,7 @@ import java.util.zip.ZipOutputStream;
 import mod.agus.jcoderz.editor.manage.library.locallibrary.ManageLocalLibrary;
 import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.project.ProjectSettings;
+import pro.sketchware.project.ProjectLanguage;
 import mod.hey.studios.util.ProjectFile;
 import mod.hilal.saif.blocks.CommandBlock;
 import mod.pranav.viewbinding.ViewBindingBuilder;
@@ -544,7 +545,7 @@ public class yq {
      * </pre>, while AndroidManifest.xml gets saved to {@link yq#androidManifestPath}.
      */
     public void a(String fileName, String fileContent) {
-        if (fileName.endsWith("java")) {
+        if (fileName.endsWith("java") || fileName.endsWith(".kt")) {
             fileUtil.b(javaFilesPath + File.separator + packageNameAsFolders + File.separator + fileName, fileContent);
         } else if (fileName.equals("AndroidManifest.xml")) {
             fileUtil.b(androidManifestPath, fileContent);
@@ -846,7 +847,17 @@ public class yq {
         // Generate Activities unless a custom version of it exists already
         // at /Internal storage/.sketchware/data/<sc_id>/files/java/
         ArrayList<SrcCodeBean> srcCodeBeans = new ArrayList<>();
+        boolean isKotlinProject = ProjectLanguage.isKotlin(sc_id);
         for (ProjectFileBean activity : projectFileManager.b()) {
+            if (isKotlinProject) {
+                String kotlinName = KotlinActivityGenerator.getKotlinFileName(activity);
+                if (!javaFiles.contains(new File(javaDir + kotlinName))
+                        && !javaFiles.contains(new File(javaDir + activity.getJavaName()))) {
+                    srcCodeBeans.add(new SrcCodeBean(kotlinName,
+                            new KotlinActivityGenerator(N, activity, projectDataManager).generateCode()));
+                }
+                continue;
+            }
             if (!javaFiles.contains(new File(javaDir + activity.getJavaName()))) {
                 srcCodeBeans.add(new SrcCodeBean(activity.getJavaName(),
                         new Jx(N, activity, projectDataManager).generateCode(isAndroidStudioExport, sc_id)));
@@ -966,6 +977,8 @@ public class yq {
     public String getFileSrc(String filename, hC projectFileManager, eC projectDataManager, iC projectLibraryManager) {
         a(projectLibraryManager, projectFileManager, projectDataManager);
         CommandBlock.x();
+        boolean isKotlinProject = ProjectLanguage.isKotlin(sc_id);
+        boolean isKotlinFile = filename.endsWith(".kt");
         boolean isJavaFile = filename.endsWith(".java");
         boolean isXmlFile = filename.endsWith(".xml");
         boolean isManifestFile = filename.equals("AndroidManifest.xml");
@@ -1004,6 +1017,15 @@ public class yq {
             Ix ix = new Ix(N, projectFileManager.b(), builder.getBuiltInLibraryManager());
             ix.setYq(this);
             return CommandBlock.applyCommands("AndroidManifest.xml", ix.a());
+        }
+
+        if (isKotlinFile || (isJavaFile && isKotlinProject)) {
+            for (ProjectFileBean file : projectFileManager.b()) {
+                if (filename.equals(file.getJavaName()) || filename.equals(KotlinActivityGenerator.getKotlinFileName(file))) {
+                    return new KotlinActivityGenerator(N, file, projectDataManager).generateCode();
+                }
+            }
+            return "";
         }
 
         for (ProjectFileBean file : files) {

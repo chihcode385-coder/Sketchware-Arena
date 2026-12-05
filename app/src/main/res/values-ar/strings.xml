@@ -173,4 +173,16 @@
     <string name="block_folders_exported_title">اتصدّر الفولدر</string>
     <string name="block_folders_exported_message">اتصدّر %1$d بلوكة و%2$d فولدر فرعي إلى:\n%3$s\n\nكل بلوكة ملف JSON تقدر تستورده من شاشة البلوكات بتاعتها.</string>
     <string name="block_folders_export_failed">فشل التصدير: %1$s</string>
+    <string name="project_language_hint">لغة البرمجة</string>
+    <string name="project_language_sheet_title">لغة البرمجة</string>
+    <string name="project_language_sheet_subtitle">قالب المشروع هيتولد باللغة اللي تختارها</string>
+    <string name="project_language_java">Java</string>
+    <string name="project_language_kotlin">Kotlin</string>
+    <string name="project_language_flutter">Flutter</string>
+    <string name="project_language_java_desc">قالب سكتشوير الكلاسيكي مع دعم كامل للبلوكات</string>
+    <string name="project_language_kotlin_desc">قالب Kotlin - البلوكات مش متاحة لسه</string>
+    <string name="project_language_flutter_desc">قريباً</string>
+    <string name="project_language_coming_soon">مشاريع Flutter قريباً</string>
+    <string name="project_language_locked">مينفعش تغيّر اللغة بعد إنشاء المشروع</string>
+    <string name="project_language_blocks_hidden">البلوكات مخفية في مشاريع Kotlin حالياً. اكتب كود Kotlin في ملفات السورس - بلوكات Kotlin قريباً.</string>
 </resources>
