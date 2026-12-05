@@ -424,7 +424,7 @@ public class SketchwareTranslationActivity extends BaseAppCompatActivity {
 
     private static List<String> placeholders(String s) {
         List<String> out = new ArrayList<>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[a-zA-Z]").matcher(s);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("%(\\d+\\$)?[-#+ 0,\\(]*\\d*(\\.\\d+)?[a-zA-Z]").matcher(s);
         while (m.find()) out.add(m.group());
         return out;
     }

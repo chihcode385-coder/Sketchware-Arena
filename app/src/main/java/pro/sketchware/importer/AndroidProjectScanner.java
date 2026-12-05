@@ -269,7 +269,7 @@ public class AndroidProjectScanner {
         if (!min.isEmpty()) info.minSdk = Integer.parseInt(min);
         String target = firstGroup(gradle, "targetSdk(?:Version)?\\s*[=(]?\\s*(\\d+)");
         if (!target.isEmpty()) info.targetSdk = Integer.parseInt(target);
-        info.viewBinding = Pattern.compile("viewBinding\\s*(?:\\{[^}]*enabled\\s*=?\\s*true|=\\s*true|true)").matcher(gradle).find()
+        info.viewBinding = Pattern.compile("viewBinding\\s*(?:\\{[^\\}]*enabled\\s*=?\\s*true|=\\s*true|true)").matcher(gradle).find()
                 || gradle.contains("viewBinding = true") || gradle.contains("viewBinding true");
         info.usesKotlin = gradle.contains("kotlin");
 

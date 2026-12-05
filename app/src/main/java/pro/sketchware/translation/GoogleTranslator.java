@@ -34,11 +34,11 @@ public class GoogleTranslator {
     private static final int MAX_BATCH_CHARS = 3500;
     private static final int MAX_BATCH_ITEMS = 60;
     private static final Pattern PROTECTED = Pattern.compile(
-            "%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[a-zA-Z%]|\\{\\d+}|\\n|\\$\\{[^}]*}");
-    private static final Pattern TOKEN = Pattern.compile("\\{\\s*(\\p{Nd}+)\\s*}");
+            "%(\\d+\\$)?[-#+ 0,\\(]*\\d*(\\.\\d+)?[a-zA-Z%]|\\{\\d+\\}|\\n|\\$\\{[^\\}]*\\}");
+    private static final Pattern TOKEN = Pattern.compile("\\{\\s*(\\p{Nd}+)\\s*\\}");
     private static final Pattern HAS_LETTERS = Pattern.compile("\\p{L}");
     /** class names, package names and file names (e.g. "strings.xml") are kept as they are */
-    private static final Pattern TECHNICAL = Pattern.compile("[A-Za-z_][\\w$]*(\\.[\\w$]+)+");
+    private static final Pattern TECHNICAL = Pattern.compile("[A-Za-z_][\\w\\$]*(\\.[\\w\\$]+)+");
 
     public interface Progress {
         /**
