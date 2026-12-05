@@ -50,6 +50,11 @@ import pro.sketchware.utility.SketchwareUtil;
 
 public class ManageJavaActivity extends BaseAppCompatActivity {
 
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(pro.sketchware.translation.TranslationOverrides.wrap(newBase));
+    }
+
     // works for both Java & Kotlin files
     private static final String PACKAGE_DECL_REGEX = "package (.*?);?\\n";
 

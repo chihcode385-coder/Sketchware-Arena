@@ -43,8 +43,10 @@ import mod.hey.studios.util.Helper;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
 import pro.sketchware.activities.editor.component.ManageCustomComponentActivity;
+import pro.sketchware.activities.filemanager.SketchwareFileManagerActivity;
 import pro.sketchware.activities.settings.SettingsActivity;
 import pro.sketchware.activities.settings.SketchwareLocationSheet;
+import pro.sketchware.activities.translation.SketchwareTranslationActivity;
 import pro.sketchware.databinding.ActivityAppSettingsBinding;
 import pro.sketchware.databinding.DialogSelectApkToSignBinding;
 import pro.sketchware.utility.FileUtil;
@@ -117,6 +119,8 @@ public class AppSettings extends BaseAppCompatActivity {
         locationPreference.setOnClickListener(v -> new SketchwareLocationSheet(this, () ->
                 locationPreference.description.setText(getString(R.string.sketchware_location_setting_desc, SketchwarePaths.getRootPath()))).show());
         generalCategory.addLibraryItem(locationPreference, true);
+        generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_folder, getString(R.string.settings_file_manager), getString(R.string.settings_file_manager_desc), new ActivityLauncher(SketchwareFileManagerActivity.class)), true);
+        generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_translate, getString(R.string.settings_translation), getString(R.string.settings_translation_desc), new ActivityLauncher(SketchwareTranslationActivity.class)), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_apk_document, getString(R.string.app_settings_sign_apk_with_testkey), getString(R.string.app_settings_sign_apk_with_testkey_desc), v -> signApkFileDialog()), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_settings, Helper.getResString(R.string.main_drawer_title_system_settings), getString(R.string.app_settings_system_settings_desc), new ActivityLauncher(SystemSettingActivity.class)), false);
 

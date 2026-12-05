@@ -18,6 +18,7 @@ import pro.sketchware.utility.LanguageManager;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.theme.ThemeManager;
 import pro.sketchware.utility.SketchwarePaths;
+import pro.sketchware.translation.TranslationOverrides;
 
 public class SketchApplication extends Application {
     private static final String SHRINKER_PREFS = "shrinker_failure";
@@ -37,12 +38,13 @@ public class SketchApplication extends Application {
 
     @Override
     protected void attachBaseContext(Context base) {
-        super.attachBaseContext(LanguageManager.wrap(base));
+        super.attachBaseContext(TranslationOverrides.wrapApplication(LanguageManager.wrap(base)));
     }
 
     @Override
     public void onCreate() {
         mApplicationContext = getApplicationContext();
+        TranslationOverrides.init(this);
         SharedPreferences prefs = getSharedPreferences(SHRINKER_PREFS, MODE_PRIVATE);
         String engine = prefs.getString(PREF_ENGINE, null);
         String path = prefs.getString(PREF_PATH, null);

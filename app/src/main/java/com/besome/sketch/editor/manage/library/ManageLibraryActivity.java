@@ -46,6 +46,11 @@ import pro.sketchware.utility.UI;
 
 public class ManageLibraryActivity extends BaseAppCompatActivity implements View.OnClickListener {
 
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(pro.sketchware.translation.TranslationOverrides.wrap(newBase));
+    }
+
     private final int REQUEST_CODE_ADMOB_ACTIVITY = 234;
     private final int REQUEST_CODE_APPCOMPAT_ACTIVITY = 231;
     private final int REQUEST_CODE_FIREBASE_ACTIVITY = 230;

@@ -32,6 +32,11 @@ import pro.sketchware.dialogs.ProgressDialog;
 
 public abstract class BaseAppCompatActivity extends AppCompatActivity {
 
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(pro.sketchware.translation.TranslationOverrides.wrap(newBase));
+    }
+
     public FirebaseAnalytics mAnalytics;
 
     @Deprecated

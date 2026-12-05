@@ -137,6 +137,11 @@ import pro.sketchware.utility.apk.ApkSignatures;
 import pro.sketchware.utility.SketchwarePaths;
 
 public class DesignActivity extends BaseAppCompatActivity implements View.OnClickListener {
+
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(pro.sketchware.translation.TranslationOverrides.wrap(newBase));
+    }
     public static String sc_id;
     public DesignBinding binding;
     private final Handler handler = new Handler(Looper.getMainLooper());

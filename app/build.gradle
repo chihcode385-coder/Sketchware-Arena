@@ -143,5 +143,49 @@ dependencies {
     coreLibraryDesugaring libs.desugar.jdk.libs.nio
 }
 
+/**
+ * Sketchware Arena: writes assets/translation/strings_index.txt, the names of every translatable
+ * app string (from src/main/res/values), used by the "Sketchware translation" screen.
+ * The app R class also holds library strings, so it can't be used for this.
+ */
+abstract class GenerateStringsIndexTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getValuesFiles()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void generate() {
+        def names = new LinkedHashSet<String>()
+        def factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        factory.setNamespaceAware(false)
+        valuesFiles.files.sort { it.name }.each { File f ->
+            def doc = factory.newDocumentBuilder().parse(f)
+            def nodes = doc.getElementsByTagName("string")
+            for (int i = 0; i < nodes.length; i++) {
+                def element = nodes.item(i)
+                def name = element.getAttribute("name")
+                if (name && element.getAttribute("translatable") != "false") names.add(name)
+            }
+        }
+        def out = new File(outputDir.get().asFile, "translation/strings_index.txt")
+        out.parentFile.mkdirs()
+        out.setText(names.join("\n"), "UTF-8")
+    }
+}
+
+def generateStringsIndex = tasks.register("generateStringsIndex", GenerateStringsIndexTask) {
+    valuesFiles.from(fileTree("src/main/res/values") { include "*.xml" })
+    outputDir.set(layout.buildDirectory.dir("generated/strings_index"))
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(generateStringsIndex, { it.outputDir })
+    }
+}
+
 apply from: "$rootDir/gradle/custom-tasks.gradle"
 
