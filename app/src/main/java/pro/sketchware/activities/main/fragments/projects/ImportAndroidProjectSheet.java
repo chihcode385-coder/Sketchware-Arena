@@ -13,6 +13,8 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
+import androidx.fragment.app.FragmentManager;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -64,7 +66,8 @@ public class ImportAndroidProjectSheet {
 
     private enum State {IDLE, SCANNING, READY, IMPORTING, DONE, FAILED}
 
-    private final Fragment fragment;
+    private final FragmentActivity activity;
+    private final FragmentManager fragmentManager;
     private final Context context;
     private final String folderId;
     private final OnImported onImported;
@@ -85,12 +88,20 @@ public class ImportAndroidProjectSheet {
 
     public ImportAndroidProjectSheet(@NonNull Fragment fragment, @NonNull String folderId,
                                      @NonNull String locationText, @NonNull OnImported onImported) {
-        this.fragment = fragment;
-        this.context = fragment.requireContext();
+        this(fragment.requireActivity(), fragment.getChildFragmentManager(), folderId, locationText, onImported);
+    }
+
+    /** Usable from any activity (e.g. the GitHub screens). */
+    public ImportAndroidProjectSheet(@NonNull FragmentActivity activity, @NonNull FragmentManager fragmentManager,
+                                     @NonNull String folderId, @NonNull String locationText,
+                                     @NonNull OnImported onImported) {
+        this.activity = activity;
+        this.fragmentManager = fragmentManager;
+        this.context = activity;
         this.folderId = folderId;
         this.onImported = onImported;
 
-        dialog = new BottomSheetDialog(fragment.requireActivity());
+        dialog = new BottomSheetDialog(activity);
         binding = BottomSheetImportAndroidProjectBinding.inflate(LayoutInflater.from(context));
         dialog.setContentView(binding.getRoot());
         dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
@@ -128,6 +139,12 @@ public class ImportAndroidProjectSheet {
         dialog.show();
     }
 
+    /** Shows the sheet and starts scanning an already available project folder or .zip (e.g. downloaded from GitHub). */
+    public void showWithSource(@NonNull File source) {
+        dialog.show();
+        onSourcePicked(source, source.isFile());
+    }
+
     // ------------------------------------------------------------------ source picking
 
     private void pickSource(boolean folder) {
@@ -152,7 +169,7 @@ public class ImportAndroidProjectSheet {
                 if (!files.isEmpty()) onFileSelected(files.get(0));
             }
         };
-        new FilePickerDialogFragment(options, callback).show(fragment.getChildFragmentManager(), "import_android_picker");
+        new FilePickerDialogFragment(options, callback).show(fragmentManager, "import_android_picker");
     }
 
     private void onSourcePicked(File source, boolean isZip) {

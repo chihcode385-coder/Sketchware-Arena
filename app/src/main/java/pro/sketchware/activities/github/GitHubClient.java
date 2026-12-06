@@ -380,6 +380,12 @@ public final class GitHubClient {
     }
 
     /** Workflow runs started for the commit {@code headSha}. */
+    /** Starts a workflow_dispatch run of {@code workflowFile} (e.g. "build.yml") on {@code ref}. */
+    public void dispatchWorkflow(String fullName, String workflowFile, String ref, JSONObject inputs) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("ref", ref).put("inputs", inputs);
+        request("POST", "/repos/" + fullName + "/actions/workflows/" + Uri.encode(workflowFile) + "/dispatches", body.toString());
+    }
+
     public List<JSONObject> listWorkflowRuns(String fullName, String headSha) throws IOException, JSONException {
         JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/actions/runs?per_page=20&head_sha=" + Uri.encode(headSha), null));
         List<JSONObject> list = new ArrayList<>();

@@ -5,6 +5,23 @@ name: Sketchware Arena build
 on:
   push:
   workflow_dispatch:
+    inputs:
+      keystore:
+        description: Base64 release keystore (signed release builds only)
+        required: false
+        default: ''
+      store_password:
+        description: Keystore password
+        required: false
+        default: ''
+      key_alias:
+        description: Key alias
+        required: false
+        default: ''
+      key_password:
+        description: Key password
+        required: false
+        default: ''
 
 jobs:
   assemble:
@@ -51,12 +68,72 @@ jobs:
           touch gradle.properties
           grep -q '^org.gradle.jvmargs' gradle.properties || echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" >> gradle.properties
 
+      - name: Release signing
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.keystore != '' }}
+        env:
+          IN_KEYSTORE: ${{ inputs.keystore }}
+          IN_STORE_PASSWORD: ${{ inputs.store_password }}
+          IN_KEY_ALIAS: ${{ inputs.key_alias }}
+          IN_KEY_PASSWORD: ${{ inputs.key_password }}
+        run: |
+          echo "::add-mask::$IN_STORE_PASSWORD"
+          echo "::add-mask::$IN_KEY_PASSWORD"
+          KS="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$IN_KEYSTORE" | base64 -d > "$KS"
+          {
+            echo "SW_KEYSTORE=$KS"
+            echo "SW_STORE_PASSWORD=$IN_STORE_PASSWORD"
+            echo "SW_KEY_ALIAS=$IN_KEY_ALIAS"
+            echo "SW_KEY_PASSWORD=$IN_KEY_PASSWORD"
+            echo "SW_TASK=assembleRelease"
+          } >> "$GITHUB_ENV"
+          if [ -f app/build.gradle.kts ]; then
+            cat >> app/build.gradle.kts <<'EOF'
+
+          android {
+              signingConfigs {
+                  create("sketchwareArena") {
+                      storeFile = file(System.getenv("SW_KEYSTORE"))
+                      storePassword = System.getenv("SW_STORE_PASSWORD")
+                      keyAlias = System.getenv("SW_KEY_ALIAS")
+                      keyPassword = System.getenv("SW_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("sketchwareArena")
+                  }
+              }
+          }
+          EOF
+          else
+            cat >> app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs {
+                  sketchwareArena {
+                      storeFile file(System.getenv("SW_KEYSTORE"))
+                      storePassword System.getenv("SW_STORE_PASSWORD")
+                      keyAlias System.getenv("SW_KEY_ALIAS")
+                      keyPassword System.getenv("SW_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.sketchwareArena
+                  }
+              }
+          }
+          EOF
+          fi
+          echo "Release signing configured (alias $IN_KEY_ALIAS)"
+
       - name: Build APK
-        run: gradle assembleDebug --console=plain --stacktrace
+        run: gradle ${SW_TASK:-assembleDebug} --console=plain --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/*/*.apk
           if-no-files-found: error
           retention-days: 1

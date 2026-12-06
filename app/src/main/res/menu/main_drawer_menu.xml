@@ -16,6 +16,11 @@
         android:title="@string/strings_translate_title" />
 
     <item
+        android:id="@+id/drive_backup"
+        android:icon="@drawable/ic_mtrl_cloud_upload"
+        android:title="@string/drive_backup_title" />
+
+    <item
         android:id="@+id/about_team"
         android:icon="@drawable/ic_mtrl_team"
         android:title="@string/msg_about_the_team" />

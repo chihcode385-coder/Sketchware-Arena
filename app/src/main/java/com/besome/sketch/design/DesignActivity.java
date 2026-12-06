@@ -387,6 +387,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     /**
      * Opens the debug APK to install.
      */
+    /** Install / emulator run of a GitHub Actions build that finished while Sketchware was in the background. */
+    private Runnable pendingGithubAction;
+
     private void installBuiltApk() {
         RemoteDebugSettings settings = new RemoteDebugSettings(this);
         if (settings.isRemote(sc_id)) {
@@ -842,6 +845,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
         maybeOfferTerminalBuildOutput();
 
+        if (pendingGithubAction != null) {
+            Runnable action = pendingGithubAction;
+            pendingGithubAction = null;
+            pro.sketchware.activities.github.GitHubBuildNotifier.cancel(this);
+            SketchwareUtil.toast(Helper.getResString(R.string.build_system_github_done));
+            action.run();
+        }
+
         if (fProgress != null) {
             fProgress.stop();
         }
@@ -1123,6 +1134,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             GradleBuildMode.setGradle(sc_id, true);
             SketchwareUtil.toast(getString(R.string.build_system_now, getString(R.string.build_system_gradle)));
             btnRun.performClick();
+        });
+        sheet.githubSigning.setVisibility(github ? View.VISIBLE : View.GONE);
+        sheet.githubSigning.setText(pro.sketchware.activities.github.GitHubSigning.load(this, sc_id).enabled
+                ? R.string.github_signing_title_on : R.string.github_signing_title);
+        sheet.githubSigning.setOnClickListener(v -> {
+            dialog.dismiss();
+            pro.sketchware.activities.github.GitHubSigning.showDialog(this, sc_id);
         });
         sheet.openBuildLog.setOnClickListener(v -> {
             dialog.dismiss();
@@ -1624,11 +1642,21 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     applyOutput = apk;
                     activity.runOnUiThread(() -> {
                         if (activity.isFinishing() || activity.isDestroyed()) return;
-                        SketchwareUtil.toast(Helper.getResString(R.string.build_system_github_done));
-                        if (runInEmulator) {
-                            activity.openBuiltApkInEmulator();
+                        Runnable action = () -> {
+                            if (runInEmulator) {
+                                activity.openBuiltApkInEmulator();
+                            } else {
+                                activity.installBuiltApk(runTarget);
+                            }
+                        };
+                        if (activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                            SketchwareUtil.toast(Helper.getResString(R.string.build_system_github_done));
+                            action.run();
                         } else {
-                            activity.installBuiltApk(runTarget);
+                            // Sketchware is in the background: notify, install when the user comes back / taps "Install"
+                            activity.pendingGithubAction = action;
+                            pro.sketchware.activities.github.GitHubBuildNotifier.apkReady(activity.getApplicationContext(),
+                                    activity.q.applicationName, apk, activity.getIntent());
                         }
                     });
                     isBuildFinished = true;
@@ -1806,6 +1834,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 });
             } catch (GitHubActionsBuild.BuildFailedException e) {
                 isBuildFinished = true;
+                if (!activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    pro.sketchware.activities.github.GitHubBuildNotifier.failed(activity.getApplicationContext(),
+                            activity.q.applicationName, activity.getIntent());
+                }
                 activity.saveCompileLog(e.getMessage());
                 activity.runOnUiThread(activity::showCompileErrorSnackbar);
             } catch (java.util.concurrent.CancellationException e) {
@@ -2042,6 +2074,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.d(sc_id).f();
                 jC.d(sc_id).g();
                 jC.d(sc_id).e();
+                pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.h();
@@ -2073,6 +2106,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.c(sc_id).l();
                 jC.d(sc_id).h();
                 activity.saveVersionCodeInformationToProject();
+                pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.h();

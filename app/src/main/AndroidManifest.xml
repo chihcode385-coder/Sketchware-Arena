@@ -261,6 +261,10 @@
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name="pro.sketchware.backup.DriveBackupActivity"
+            android:configChanges="orientation|screenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="pro.sketchware.activities.logcat.LogcatActivity"
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />

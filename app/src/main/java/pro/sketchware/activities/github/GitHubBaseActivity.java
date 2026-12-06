@@ -118,12 +118,18 @@ public abstract class GitHubBaseActivity extends BaseAppCompatActivity implement
         }, file -> SketchwareUtil.toast(getString(R.string.github_downloaded_to, file.getAbsolutePath())));
     }
 
+    /** Downloads the repository and imports it as a Sketchware project (.swb backup or Android project). */
+    protected void importAsProject(JSONObject repo) {
+        GitHubProjectImport.start(this, client, repo.optString("full_name"), repo.optString("default_branch", null));
+    }
+
     /** Sheet of a repository found in the search (read only). */
     protected void showReadOnlyRepoSheet(JSONObject repo) {
         new OptionsBottomSheet(this)
                 .setTitle(repo.optString("full_name"))
                 .setSubtitle(text(repo, "description").isEmpty() ? null : text(repo, "description"))
                 .addOption(R.drawable.ic_mtrl_download, getString(R.string.github_download_zip), null, () -> downloadRepoZip(repo))
+                .addOption(R.drawable.ic_sketchware_24, getString(R.string.github_import_project), getString(R.string.github_import_project_desc), () -> importAsProject(repo))
                 .addOption(R.drawable.ic_mtrl_folder, getString(R.string.github_browse), null, () -> openBrowser(repo, true))
                 .addOption(R.drawable.ic_mtrl_web, getString(R.string.github_open_on_github), null, () -> openUrl(repo.optString("html_url")))
                 .show();

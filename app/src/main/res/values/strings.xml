@@ -1408,4 +1408,61 @@ ACTION_VIEW
     <string name="code_import_replace_message">The blocks of the existing events and More Blocks with the same name will be replaced by the imported ones.</string>
     <string name="code_import_no_screen">Open a screen first</string>
     <string name="code_import_done">Imported %1$d events / More Blocks</string>
+
+    <!-- GitHub project import -->
+    <string name="github_import_project">Import as Sketchware project</string>
+    <string name="github_import_project_desc">Restores the .swb backups of the repository or converts the Android project</string>
+    <string name="github_import_nothing">%1$s has no Sketchware backup (.swb) and no Android project.</string>
+    <string name="github_import_restore_backup">Restore backup %1$s</string>
+    <string name="github_import_android_project">Import the Android project</string>
+    <string name="github_import_location">Imported from GitHub into: Projects</string>
+    <string name="github_import_done">Project imported. Open the Projects tab to see it.</string>
+
+    <!-- GitHub Actions build notifications -->
+    <string name="github_build_notification_channel">GitHub Actions builds</string>
+    <string name="github_build_notification_channel_desc">Shown when a cloud build finishes while Sketchware is in the background</string>
+    <string name="github_build_notification_ready">%1$s: APK ready</string>
+    <string name="github_build_notification_ready_text">The GitHub Actions build finished. Install it?</string>
+    <string name="github_build_notification_install">Install</string>
+    <string name="github_build_notification_failed">%1$s: build failed</string>
+    <string name="github_build_notification_failed_text">Tap to open the project. The error is in Run ▾ → Show last compile error</string>
+
+    <!-- GitHub release signing -->
+    <string name="github_signing_title">GitHub release signing</string>
+    <string name="github_signing_title_on">GitHub release signing: on</string>
+    <string name="github_signing_enabled">Build a signed release APK</string>
+    <string name="github_signing_desc">GitHub Actions builds assembleRelease signed with this keystore. The keystore and passwords stay on this device and are sent only to the temporary private build repository (as masked workflow inputs, never committed). A copy of the APK is saved in the GitHub downloads folder.</string>
+    <string name="github_signing_keystore">Keystore file</string>
+    <string name="github_signing_store_password">Keystore password</string>
+    <string name="github_signing_alias">Key alias</string>
+    <string name="github_signing_key_password">Key password (empty = keystore password)</string>
+    <string name="github_signing_on">GitHub builds are now signed release builds</string>
+    <string name="github_signing_off">GitHub builds are debug builds</string>
+
+    <!-- Drive auto-backup -->
+    <string name="drive_backup_title">Drive auto-backup</string>
+    <string name="drive_backup_signed_in">Signed in: %1$s</string>
+    <string name="drive_backup_signed_out">Not signed in to Google Drive</string>
+    <string name="drive_backup_status_none">No backup yet. Backups go to the Drive folder \"Sketchware Arena Backups\" (one .swb per project, older versions stay in the file history).</string>
+    <string name="drive_backup_sign_in">Sign in with Google</string>
+    <string name="drive_backup_sign_out">Sign out</string>
+    <string name="drive_backup_sign_in_first">Sign in with Google first</string>
+    <string name="drive_backup_sign_in_done">Google Drive connected, auto-backup is on</string>
+    <string name="drive_backup_enabled">Back up projects automatically after saving</string>
+    <string name="drive_backup_interval">At most</string>
+    <string name="drive_backup_every_save">Every save</string>
+    <string name="drive_backup_hourly">Hourly</string>
+    <string name="drive_backup_every_6h">Every 6 hours</string>
+    <string name="drive_backup_daily">Daily</string>
+    <string name="drive_backup_now">Back up all projects now</string>
+    <string name="drive_backup_done">%1$d projects backed up (%2$s)</string>
+    <string name="drive_backup_failed">Backup failed: %1$s</string>
+    <string name="drive_backup_client_title">Google OAuth client</string>
+    <string name="drive_backup_client_help">Google requires an OAuth client to use Drive. Once: console.cloud.google.com → new project → enable \"Google Drive API\" → OAuth consent screen (External, add yourself as test user) → Credentials → Create OAuth client ID → type \"TVs and Limited Input devices\" → paste the client ID and secret here. Only the drive.file permission is requested: Sketchware sees only the backups it created.</string>
+    <string name="drive_backup_client_id">Client ID</string>
+    <string name="drive_backup_client_secret">Client secret</string>
+    <string name="drive_backup_client_missing">Enter the Google OAuth client ID and secret first</string>
+    <string name="drive_backup_enter_code">Open %1$s, sign in and enter this code (copied):</string>
+    <string name="drive_backup_code_copied">Code copied</string>
+    <string name="drive_backup_code_expired">The code expired, try again</string>
 </resources>

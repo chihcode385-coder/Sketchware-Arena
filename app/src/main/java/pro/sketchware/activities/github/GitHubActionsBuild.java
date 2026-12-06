@@ -14,6 +14,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -79,7 +80,26 @@ public final class GitHubActionsBuild {
         if (!changes.containsKey("settings.gradle") && !changes.containsKey("settings.gradle.kts")) {
             throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
         }
-        changes.put(WORKFLOW_PATH, GitHubClient.Change.content(readAsset(context, WORKFLOW_ASSET)));
+        GitHubSigning signing = GitHubSigning.load(context, projectId);
+        boolean release = signing.enabled;
+        JSONObject signingInputs = null;
+        byte[] workflow = readAsset(context, WORKFLOW_ASSET);
+        if (release) {
+            String problem = signing.validate();
+            if (problem != null) {
+                throw new IOException("Release signing: " + problem + ". Long press Run → GitHub release signing.");
+            }
+            signingInputs = new JSONObject()
+                    .put("keystore", signing.keystoreBase64())
+                    .put("store_password", signing.storePassword)
+                    .put("key_alias", signing.alias)
+                    .put("key_password", signing.effectiveKeyPassword());
+            /* Signed builds are started with workflow_dispatch (the signing data travels as inputs and is
+             * never committed), so the commit itself must not start a second, unsigned build */
+            String text = new String(workflow, StandardCharsets.UTF_8).replace("  push:\n", "");
+            workflow = text.getBytes(StandardCharsets.UTF_8);
+        }
+        changes.put(WORKFLOW_PATH, GitHubClient.Change.content(workflow));
 
         String repoName = "sketchware-build-" + sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
         listener.onProgress("GitHub: creating the temporary repository " + repoName);
@@ -105,6 +125,22 @@ public final class GitHubActionsBuild {
                 throw e;
             }
             if (sha == null) throw new IOException("GitHub didn't return the build commit");
+
+            if (release) {
+                listener.onProgress("GitHub Actions: starting the signed release build");
+                String workflowFile = WORKFLOW_PATH.substring(WORKFLOW_PATH.lastIndexOf('/') + 1);
+                for (int attempt = 0; ; attempt++) {
+                    checkCanceled(listener);
+                    try {
+                        client.dispatchWorkflow(fullName, workflowFile, branch, signingInputs);
+                        break;
+                    } catch (GitHubClient.ApiException e) {
+                        /* The workflow of a brand-new commit is registered with a small delay */
+                        if (attempt >= 10 || (e.code != 404 && e.code != 422)) throw e;
+                        Thread.sleep(3000);
+                    }
+                }
+            }
 
             listener.onProgress("GitHub Actions: waiting for the build to start");
             long runId = -1;
@@ -160,6 +196,19 @@ public final class GitHubActionsBuild {
             } finally {
                 //noinspection ResultOfMethodCallIgnored
                 zip.delete();
+            }
+            if (release) {
+                try {
+                    File copy = new File(GitHubClient.downloadsFolder(), sanitizeName(projectId) + "-release-signed.apk");
+                    File parent = copy.getParentFile();
+                    if (parent != null) parent.mkdirs();
+                    try (InputStream in = new FileInputStream(outputApk); OutputStream out = new FileOutputStream(copy)) {
+                        copy(in, out);
+                    }
+                    listener.onProgress("Signed release APK saved to " + copy.getAbsolutePath());
+                } catch (IOException e) {
+                    Log.w(TAG, "Couldn't copy the signed APK", e);
+                }
             }
             return outputApk;
         } finally {

@@ -93,7 +93,8 @@ public class GitHubReposActivity extends GitHubBaseActivity {
                 .setTitle(repo.optString("full_name"))
                 .setSubtitle(text(repo, "description").isEmpty() ? null : text(repo, "description"))
                 .addOption(R.drawable.ic_mtrl_folder, getString(R.string.github_browse), null, () -> openBrowser(repo, false))
-                .addOption(R.drawable.ic_mtrl_download, getString(R.string.github_download_zip), null, () -> downloadRepoZip(repo));
+                .addOption(R.drawable.ic_mtrl_download, getString(R.string.github_download_zip), null, () -> downloadRepoZip(repo))
+                .addOption(R.drawable.ic_sketchware_24, getString(R.string.github_import_project), getString(R.string.github_import_project_desc), () -> importAsProject(repo));
         if (admin) {
             sheet.addOption(R.drawable.ic_mtrl_edit, getString(R.string.github_rename), null, () -> renameRepo(repo));
             sheet.addOption(R.drawable.ic_mtrl_delete, getString(R.string.github_delete), null, () -> deleteRepo(repo));

@@ -62,6 +62,14 @@ public class GitHubBrowserActivity extends GitHubBaseActivity {
             binding.fab.setText(R.string.github_add);
             binding.fab.setOnClickListener(v -> showAddSheet());
         }
+        binding.toolbar.getMenu().add(android.view.Menu.NONE, 0x5157, android.view.Menu.NONE, R.string.github_import_project);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 0x5157) {
+                GitHubProjectImport.start(this, client, repo, branch);
+                return true;
+            }
+            return false;
+        });
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
