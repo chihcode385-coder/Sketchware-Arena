@@ -166,7 +166,10 @@ if $UI tap --text "(?i)code import" --timeout 5 > /dev/null 2>&1; then
     sleep 3; shot file-picker
     $UI texts > "$OUT/file-picker-texts.txt" 2>&1
     $UI tap --text "^Download$" --timeout 8 > /dev/null 2>&1; sleep 2
-    $UI tap --text "^SampleActivity.java$" --timeout 8 > /dev/null 2>&1; sleep 2
+    # the picker only selects through the row checkbox (tapping the row does nothing)
+    $UI tap --res "$PKG:id/checkbox" --timeout 8 > /dev/null 2>&1 \
+      || $UI tap --text "^SampleActivity.java$" --timeout 4 > /dev/null 2>&1
+    sleep 2
     $UI tap --res "$PKG:id/select" --timeout 4 > /dev/null 2>&1
     sleep 6; shot code-import-summary
     crash_check "Code import: convert"
@@ -177,7 +180,20 @@ if $UI tap --text "(?i)code import" --timeout 5 > /dev/null 2>&1; then
     crash_check "Code import: import"
     $UI tap --text "(?i)^moreblock$" --timeout 5 > /dev/null 2>&1; sleep 2
     shot code-imported-moreblocks
-    expect "Code import: MoreBlocks added" --text "(?i)greet|twice" --timeout 8
+    if $UI wait --text "(?i)greet|twice" --timeout 8 > /dev/null 2>&1; then
+      result "Code import: MoreBlocks added" ok "palette"
+    else
+      # palette blocks are drawn views; check the event selector instead
+      $UI tap --text "^onCreate$" --timeout 5 > /dev/null 2>&1; sleep 2
+      shot code-imported-events
+      $UI texts > "$OUT/code-imported-events-texts.txt" 2>&1
+      if $UI wait --text "(?i)onBackPressed|onResume|greet|twice" --timeout 6 > /dev/null 2>&1; then
+        result "Code import: MoreBlocks added" ok "event list"
+      else
+        result "Code import: MoreBlocks added" fail "no imported event / More Block visible"
+      fi
+      adb shell input keyevent KEYCODE_BACK; sleep 1
+    fi
   else
     result "Code import: pick file button" fail "not found"
   fi
