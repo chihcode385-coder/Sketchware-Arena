@@ -118,6 +118,10 @@ public class ProjectBuilder {
     private long timestampResourceCompilationStarted;
     /** Set when the shrinker could not run, so D8 and local-library DEX files take over. */
     public boolean shrinkerSkipped;
+    /** Extra JARs for the compile classpath ("Gradle Android" build: app/libs of the Gradle project). */
+    public final ArrayList<String> extraClasspathJars = new ArrayList<>();
+    /** Extra pre-dexed library files ("Gradle Android" build). */
+    public final ArrayList<File> extraDexFiles = new ArrayList<>();
 
     public ProjectBuilder(Context context, yq yqVar) {
         /* Detect some bad behaviour of the app */
@@ -323,6 +327,10 @@ public class ProjectBuilder {
         String path = SketchwarePaths.getRootPath() + "/data/" + yq.sc_id + "/files/classpath/";
         ArrayList<String> jars = FileUtil.listFiles(path, "jar");
         classpath.append(":").append(TextUtils.join(":", jars));
+
+        for (String extraJar : extraClasspathJars) {
+            classpath.append(":").append(extraJar);
+        }
 
         return classpath.toString();
     }
@@ -700,6 +708,7 @@ public class ProjectBuilder {
         for (String file : FileUtil.listFiles(yq.binDirectoryPath + File.separator + "dex", "dex")) {
             dexes.add(new File(file));
         }
+        dexes.addAll(extraDexFiles);
 
         LogUtil.d(TAG, "Will merge these " + dexes.size() + " DEX files to classes.dex: " + dexes);
 

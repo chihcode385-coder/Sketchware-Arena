@@ -1221,4 +1221,18 @@ ACTION_VIEW
     <string name="side_app_run_failed">Couldn\'t open the emulator: %1$s</string>
     <string name="design_run_as_emulator">Run As Emulator</string>
     <string name="design_run_as_emulator_building">Building the project first, then opening it in the emulator…</string>
+    <string name="build_system_title">Build with</string>
+    <string name="build_system_sketchware">Sketchware Default</string>
+    <string name="build_system_sketchware_desc">Sketchware\'s own build of the project</string>
+    <string name="build_system_gradle">Gradle Android</string>
+    <string name="build_system_gradle_desc">Converts the project once to an Android Studio project in mysc/ID-gradle, then builds it and shows the build log</string>
+    <string name="build_system_open_log">Open last build log</string>
+    <string name="build_system_reset_gradle">Re-convert Gradle project</string>
+    <string name="build_system_reset_confirm">Delete %1$s? It will be generated again from the Sketchware project on the next Gradle build. Your edits in that folder are lost.</string>
+    <string name="build_system_reset_done">Gradle project deleted</string>
+    <string name="build_system_now">Build system: %1$s</string>
+    <string name="gradle_build_log_title">Gradle build log</string>
+    <string name="gradle_build_log_copy">Copy</string>
+    <string name="gradle_build_log_copied">Log copied</string>
+    <string name="gradle_build_log_empty">No Gradle build yet. Long press Run and pick Gradle Android.</string>
 </resources>

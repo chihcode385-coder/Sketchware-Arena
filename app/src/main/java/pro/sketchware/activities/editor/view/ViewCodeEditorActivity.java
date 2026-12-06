@@ -113,7 +113,7 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         editor.setTypefaceText(EditorUtils.getTypeface(this));
         editor.setTextSize(14);
         editor.setText(content);
-        EditorUtils.loadXmlConfig(editor);
+        EditorUtils.loadXmlConfig(editor, sc_id, null);
         if (projectFile.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
                 && projectLibrary.isEnabled()) {
             setNote(getString(R.string.view_code_editor_use_appcompat_manager_note));
@@ -171,7 +171,7 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
                 return true;
             }
             case 4 -> {
-                EditorUtils.loadXmlConfig(binding.editor);
+                EditorUtils.loadXmlConfig(binding.editor, sc_id, null);
                 return true;
             }
             case 5 -> {

@@ -1,5 +1,11 @@
 package com.besome.sketch.design;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import pro.sketchware.gradle.GradleBuildLog;
+import pro.sketchware.gradle.GradleBuildLogActivity;
+import pro.sketchware.gradle.GradleBuildMode;
+import pro.sketchware.gradle.GradleProjectSync;
+import pro.sketchware.databinding.BottomSheetBuildSystemBinding;
 import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -553,6 +559,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             currentBuildTask = buildTask;
             buildTask.execute();
         });
+        btnRun.setOnLongClickListener(v -> {
+            if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+                return false;
+            }
+            showBuildSystemSheet();
+            return true;
+        });
 
         btnOptions = binding.btnOptions;
         btnOptions.setOnClickListener(v -> bottomPopupMenu.show());
@@ -1015,6 +1028,49 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      * Opens the project's APK in the BlackBox emulator side app, building it first if it wasn't
      * built yet or the project changed since the last build.
      */
+    /**
+     * Long press on Run: pick the build system (Sketchware Default / Gradle Android) and build.
+     */
+    private void showBuildSystemSheet() {
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        BottomSheetBuildSystemBinding sheet = BottomSheetBuildSystemBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheet.getRoot());
+        boolean gradle = GradleBuildMode.isGradle(sc_id);
+        sheet.checkSketchware.setVisibility(gradle ? View.INVISIBLE : View.VISIBLE);
+        sheet.checkGradle.setVisibility(gradle ? View.VISIBLE : View.INVISIBLE);
+        sheet.buildSketchware.setOnClickListener(v -> {
+            dialog.dismiss();
+            GradleBuildMode.setGradle(sc_id, false);
+            SketchwareUtil.toast(getString(R.string.build_system_now, getString(R.string.build_system_sketchware)));
+            btnRun.performClick();
+        });
+        sheet.buildGradle.setOnClickListener(v -> {
+            dialog.dismiss();
+            GradleBuildMode.setGradle(sc_id, true);
+            SketchwareUtil.toast(getString(R.string.build_system_now, getString(R.string.build_system_gradle)));
+            btnRun.performClick();
+        });
+        sheet.openBuildLog.setOnClickListener(v -> {
+            dialog.dismiss();
+            startActivity(new Intent(this, GradleBuildLogActivity.class));
+        });
+        File gradleDir = GradleBuildMode.getGradleProjectDir(sc_id);
+        sheet.resetGradle.setVisibility(gradleDir.exists() ? View.VISIBLE : View.GONE);
+        sheet.resetGradle.setOnClickListener(v -> {
+            dialog.dismiss();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.build_system_reset_gradle)
+                    .setMessage(getString(R.string.build_system_reset_confirm, gradleDir.getAbsolutePath()))
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .setPositiveButton(R.string.common_word_delete, (d, w) -> {
+                        FileUtil.deleteFile(gradleDir.getAbsolutePath());
+                        SketchwareUtil.toast(getString(R.string.build_system_reset_done));
+                    })
+                    .show();
+        });
+        dialog.show();
+    }
+
     private void runAsEmulator() {
         if (!SideApps.ensureBlackBox(this)) return;
         if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
@@ -1235,6 +1291,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
          * Open the APK in the BlackBox emulator instead of installing it ("Run As Emulator").
          */
         volatile boolean runInEmulator;
+        /** "Gradle Android" build: builds the Android Studio project in mysc/<sc_id>-gradle. */
+        private final boolean gradleMode;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
         private static final String CHANNEL_ID = "build_notification_channel";
         private final ExecutorService executorService = Executors.newSingleThreadExecutor();
@@ -1261,9 +1319,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             progressText = activity.binding.progressText;
             progressBar = activity.binding.progress;
             fProgress = activity.fProgress;
+            gradleMode = GradleBuildMode.isGradle(DesignActivity.sc_id);
         }
 
         public void execute() {
+            if (gradleMode) {
+                GradleBuildLog.start("Gradle Android build of " + DesignActivity.sc_id
+                        + " (" + GradleBuildMode.getGradleProjectDir(DesignActivity.sc_id).getAbsolutePath() + ")");
+            }
             onPreExecute();
             executorService.execute(this::doInBackground);
         }
@@ -1278,6 +1341,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
                 maybeShowNotification();
+
+                if (gradleMode) {
+                    activity.startActivity(new Intent(activity, GradleBuildLogActivity.class));
+                }
             });
         }
 
@@ -1327,6 +1394,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
                 q.f();
                 q.e();
+
+                if (gradleMode) {
+                    onProgress("Syncing Gradle project", 3);
+                    GradleProjectSync.prepare(q, builder);
+                    if (canceled) {
+                        return;
+                    }
+                }
 
                 builder.maybeExtractAapt2();
                 if (canceled) {
@@ -1399,6 +1474,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
 
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, true));
+                if (gradleMode) {
+                    GradleBuildLog.finish(GradleBuildLog.State.SUCCESS, "APK: " + q.finalToInstallApkPath);
+                }
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (runInEmulator) {
@@ -1411,6 +1489,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             } catch (MissingFileException e) {
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
+                if (gradleMode) {
+                    GradleBuildLog.finish(GradleBuildLog.State.FAILED, "Missing " + e.getMissingFile().getAbsolutePath());
+                }
                 activity.runOnUiThread(() -> {
                     boolean isMissingDirectory = e.isMissingDirectory();
 
@@ -1434,12 +1515,18 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             } catch (zy zy) {
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
+                if (gradleMode) {
+                    GradleBuildLog.finish(GradleBuildLog.State.FAILED, zy.getMessage());
+                }
                 activity.saveCompileLog(zy.getMessage());
                 activity.runOnUiThread(activity::showCompileErrorSnackbar);
             } catch (Throwable tr) {
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
                 LogUtil.e("DesignActivity$BuildTask", "Failed to build project", tr);
+                if (gradleMode) {
+                    GradleBuildLog.finish(GradleBuildLog.State.FAILED, Log.getStackTraceString(tr));
+                }
                 activity.saveCompileLog(Log.getStackTraceString(tr));
                 activity.runOnUiThread(activity::showCompileErrorSnackbar);
             } finally {
@@ -1450,6 +1537,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         @Override
         public void onProgress(String progress, int step) {
             int totalSteps = 20;
+            if (gradleMode) {
+                GradleBuildLog.append(step > 0 ? "[" + step + "/" + totalSteps + "] " + progress : progress);
+            }
 
             DesignActivity activity = getActivity();
             if (activity == null) return;
@@ -1469,6 +1559,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
 
         private void onPostExecute() {
+            if (gradleMode) {
+                GradleBuildLog.finish(canceled ? GradleBuildLog.State.CANCELED : GradleBuildLog.State.FAILED, null);
+            }
             DesignActivity activity = getActivity();
             if (activity == null) return;
             fProgress.stop();

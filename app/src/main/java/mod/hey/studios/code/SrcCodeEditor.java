@@ -1,5 +1,6 @@
 package mod.hey.studios.code;
 
+import pro.sketchware.editor.codeassist.CodeAssistLanguages;
 import static pro.sketchware.utility.GsonUtils.getGson;
 
 import android.app.Activity;
@@ -179,21 +180,25 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         sp.edit().putInt("act_theme", remapped).putBoolean("act_theme_migrated", true).apply();
     }
 
+    /** Project / file of the open editor, for CodeAssist completion when switching language. */
+    private static String completionScId;
+    private static File completionFile;
+
     public static void selectLanguage(CodeEditor ed, int which) {
         switch (which) {
             default:
             case 0:
-                ed.setEditorLanguage(new JavaLanguage());
+                ed.setEditorLanguage(CodeAssistLanguages.java(completionScId, completionFile, false));
                 languageId = 0;
                 break;
 
             case 1:
-                ed.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN));
+                ed.setEditorLanguage(CodeAssistLanguages.kotlin(completionScId, completionFile));
                 languageId = 1;
                 break;
 
             case 2:
-                ed.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML));
+                ed.setEditorLanguage(CodeAssistLanguages.xml(completionScId, completionFile));
                 languageId = 2;
                 break;
         }
@@ -385,15 +390,19 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         binding.editor.setText(beforeContent);
 
         boolean textMateLanguage = false;
+        // CodeAssist completion (Java / Kotlin / XML by file type) on top of the highlighting
+        String editedPath = fromAndroidManifest ? null : getIntent().getStringExtra("content");
+        completionScId = scId;
+        completionFile = editedPath != null ? new File(editedPath) : (title != null ? new File(title) : null);
         if (title.endsWith(".java")) {
-            binding.editor.setEditorLanguage(new JavaLanguage());
+            binding.editor.setEditorLanguage(CodeAssistLanguages.java(scId, completionFile, fromAndroidManifest));
             languageId = 0;
         } else if (title.endsWith(".kt")) {
-            binding.editor.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN));
+            binding.editor.setEditorLanguage(CodeAssistLanguages.kotlin(scId, completionFile));
             languageId = 1;
             textMateLanguage = true;
         } else if (title.endsWith(".xml")) {
-            binding.editor.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML));
+            binding.editor.setEditorLanguage(CodeAssistLanguages.xml(scId, completionFile));
             languageId = 2;
             textMateLanguage = true;
         }

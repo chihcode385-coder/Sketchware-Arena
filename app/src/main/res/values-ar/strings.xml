@@ -199,4 +199,18 @@
     <string name="side_app_run_failed">معرفناش نفتح المحاكي: %1$s</string>
     <string name="design_run_as_emulator">Run As Emulator</string>
     <string name="design_run_as_emulator_building">جاري بناء المشروع الأول، وبعدين هيفتح في المحاكي…</string>
+    <string name="build_system_title">البناء باستخدام</string>
+    <string name="build_system_sketchware">Sketchware Default</string>
+    <string name="build_system_sketchware_desc">البناء الأساسي بتاع سكتشوير</string>
+    <string name="build_system_gradle">Gradle Android</string>
+    <string name="build_system_gradle_desc">بيحوّل المشروع مرة واحدة لمشروع أندرويد ستوديو في mysc/رقم المشروع-gradle وبعدها يبني منه ويعرض سجل البناء</string>
+    <string name="build_system_open_log">فتح سجل آخر بناء</string>
+    <string name="build_system_reset_gradle">إعادة تحويل مشروع Gradle</string>
+    <string name="build_system_reset_confirm">حذف %1$s؟ هيتعمل تاني من مشروع سكتشوير في بناء Gradle الجاي، وأي تعديلات عملتها في المجلد ده هتضيع.</string>
+    <string name="build_system_reset_done">تم حذف مشروع Gradle</string>
+    <string name="build_system_now">طريقة البناء: %1$s</string>
+    <string name="gradle_build_log_title">سجل بناء Gradle</string>
+    <string name="gradle_build_log_copy">نسخ</string>
+    <string name="gradle_build_log_copied">تم نسخ السجل</string>
+    <string name="gradle_build_log_empty">مفيش بناء Gradle لسه. اضغط مطولاً على Run واختار Gradle Android.</string>
 </resources>

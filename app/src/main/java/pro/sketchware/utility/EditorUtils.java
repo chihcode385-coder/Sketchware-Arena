@@ -1,5 +1,7 @@
 package pro.sketchware.utility;
 
+import java.io.File;
+import pro.sketchware.editor.codeassist.CodeAssistLanguages;
 import static pro.sketchware.utility.ThemeUtils.isDarkThemeEnabled;
 
 import android.content.Context;
@@ -60,6 +62,21 @@ public class EditorUtils {
 
     public static void loadXmlConfig(CodeEditor editor) {
         loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML), true);
+    }
+
+    /** Java with CodeAssist completion; {@code snippet} = code of a block (no class around it). */
+    public static void loadJavaConfig(CodeEditor editor, String scId, File file, boolean snippet) {
+        loadConfigByLanguage(editor, CodeAssistLanguages.java(scId, file, snippet), false);
+    }
+
+    /** Kotlin with CodeAssist completion. */
+    public static void loadKotlinConfig(CodeEditor editor, String scId, File file) {
+        loadConfigByLanguage(editor, CodeAssistLanguages.kotlin(scId, file), true);
+    }
+
+    /** Android XML with CodeAssist completion. */
+    public static void loadXmlConfig(CodeEditor editor, String scId, File file) {
+        loadConfigByLanguage(editor, CodeAssistLanguages.xml(scId, file), true);
     }
 
     // todo: use dynamic color scheme for textmate language too

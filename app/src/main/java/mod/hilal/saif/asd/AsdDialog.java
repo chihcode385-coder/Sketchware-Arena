@@ -50,7 +50,7 @@ public class AsdDialog extends Dialog implements DialogInterface.OnDismissListen
         binding.editor.setText(content);
         binding.editor.setWordwrap(false);
 
-        EditorUtils.loadJavaConfig(binding.editor);
+        EditorUtils.loadJavaConfig(binding.editor, act.getIntent() != null ? act.getIntent().getStringExtra("sc_id") : null, null, true);
         SrcCodeEditor.loadCESettings(act, binding.editor, "dlg");
         pref = SrcCodeEditor.pref;
 
