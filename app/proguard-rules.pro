@@ -245,3 +245,5 @@
 -keepclasseswithmembers class * {
     @top.niunaijun.blackreflection.annotation.* <methods>;
 }
+# Bcore's consumer rules keep com.android.** (sdklib's repository code references JAXB, not on Android)
+-dontwarn javax.xml.bind.**
