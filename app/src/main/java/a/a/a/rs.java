@@ -247,6 +247,11 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
         paletteView = parent.findViewById(R.id.palette);
         paletteView.setOnItemSelectedListener(
                 item -> {
+                    if (item.getItemId() == R.id.code_import) {
+                        // Not a category: opens the Java -> blocks importer
+                        pro.sketchware.importer.CodeImportSheet.show(this, sc_id, currentActivity, this::refreshEvents);
+                        return false;
+                    }
                     initializeEvents(events.get(getPaletteIndex(item.getItemId())));
                     if (getPaletteIndex(item.getItemId()) == 4) {
                         importMoreBlockFromCollection.setVisibility(View.VISIBLE);

@@ -253,3 +253,8 @@
 -keep class com.example.ubuntuterminal.** { *; }
 # Terminal's app lock uses FingerprintManager (still on devices, gone from compileSdk 37's android.jar)
 -dontwarn android.hardware.fingerprint.**
+
+# Shizuku (Logcat Android): newProcess is called by reflection
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn rikka.shizuku.**

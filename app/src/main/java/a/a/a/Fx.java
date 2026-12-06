@@ -705,7 +705,7 @@ public class Fx {
                 opcode = String.format("%s.setTimeInMillis((long)(%s));", params.get(0), params.get(1));
                 break;
             case "setVisible":
-                opcode = String.format("%s.setVisibility(View.%s);", params.get(0), params.get(1));
+                opcode = String.format("%s.setVisibility(%s);", params.get(0), visibilityArgument(params.get(1)));
                 break;
             case "setClickable":
                 opcode = String.format("%s.setClickable(%s);", params.get(0), params.get(1));
@@ -1521,5 +1521,15 @@ public class Fx {
         }
 
         return blockType;
+    }
+
+    /** "GONE", "\"GONE\"" (a quoted menu value), "View.GONE" or an int expression -> a valid setVisibility argument. */
+    static String visibilityArgument(String param) {
+        String value = param == null ? "" : param.trim();
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) value = value.substring(1, value.length() - 1).trim();
+        if (value.startsWith("View.")) value = value.substring(5);
+        String upper = value.toUpperCase(java.util.Locale.ROOT);
+        if (upper.equals("VISIBLE") || upper.equals("INVISIBLE") || upper.equals("GONE")) return "View." + upper;
+        return value.isEmpty() ? "View.VISIBLE" : value;
     }
 }

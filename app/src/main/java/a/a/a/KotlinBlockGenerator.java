@@ -762,7 +762,7 @@ public class KotlinBlockGenerator {
                 opcode = String.format("%s.setTimeInMillis(%s)", params.get(0), toLong(params.get(1)));
                 break;
             case "setVisible":
-                opcode = String.format("%s.setVisibility(View.%s)", params.get(0), params.get(1));
+                opcode = String.format("%s.setVisibility(%s)", params.get(0), Fx.visibilityArgument(params.get(1)));
                 break;
             case "setClickable":
                 opcode = String.format("%s.setClickable(%s)", params.get(0), params.get(1));

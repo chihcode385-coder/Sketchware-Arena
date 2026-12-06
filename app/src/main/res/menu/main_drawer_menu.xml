@@ -6,6 +6,16 @@
         android:title="@string/github_title" />
 
     <item
+        android:id="@+id/logcat_android"
+        android:icon="@drawable/ic_mtrl_bug_report"
+        android:title="@string/logcat_title" />
+
+    <item
+        android:id="@+id/strings_translate"
+        android:icon="@drawable/ic_mtrl_translate"
+        android:title="@string/strings_translate_title" />
+
+    <item
         android:id="@+id/about_team"
         android:icon="@drawable/ic_mtrl_team"
         android:title="@string/msg_about_the_team" />
