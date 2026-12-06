@@ -1,22 +1,19 @@
 package com.besome.sketch.common;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.BaseAdapter;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
 
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
-
 import com.besome.sketch.beans.SrcCodeBean;
-import com.besome.sketch.ctrls.CommonSpinnerItem;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
 
@@ -29,51 +26,55 @@ import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
 import pro.sketchware.databinding.SrcViewerBinding;
 import pro.sketchware.utility.EditorUtils;
+import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.UI;
 
+/**
+ * "Show Source Code": the generated files of the project in the CodeAssist editor (syntax
+ * highlighting per file type, line numbers), one tab per file.
+ */
 public class SrcViewerActivity extends BaseAppCompatActivity {
+
+    private static final int MENU_COPY = 1;
+    private static final int MENU_FONT_SIZE = 2;
+    private static final int MENU_WORD_WRAP = 3;
 
     private SrcViewerBinding binding;
     private String sc_id;
     private ArrayList<SrcCodeBean> sourceCodeBeans;
 
     private String currentFileName;
-    private int editorFontSize = 12;
+    private int editorFontSize = 13;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        enableEdgeToEdgeNoContrast();
         super.onCreate(savedInstanceState);
         binding = SrcViewerBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         currentFileName = getIntent().hasExtra("current") ? getIntent().getStringExtra("current") : "";
+        if (currentFileName == null) currentFileName = "";
         sc_id = savedInstanceState != null ? savedInstanceState.getString("sc_id") : getIntent().getStringExtra("sc_id");
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(v.getPaddingLeft(), systemBars.top, v.getPaddingRight(), systemBars.bottom);
-            return insets;
-        });
+        binding.toolbar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
+        setupMenu();
+        UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
+        UI.addSystemWindowInsetToMargin(binding.editor, true, false, true, true);
 
         configureEditor();
 
-        binding.changeFontSize.setOnClickListener(v -> showChangeFontSizeDialog());
-
-        binding.filesListSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        binding.fileTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                SrcCodeBean bean = sourceCodeBeans.get(position);
-                binding.editor.setText(bean.source);
-                currentFileName = bean.srcFileName;
-                if (currentFileName.endsWith(".xml")) {
-                    EditorUtils.loadXmlConfig(binding.editor);
-                } else if (currentFileName.endsWith(".kt")) {
-                    EditorUtils.loadKotlinConfig(binding.editor);
-                } else {
-                    EditorUtils.loadJavaConfig(binding.editor);
-                }
+            public void onTabSelected(TabLayout.Tab tab) {
+                showFile(tab.getPosition());
             }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) {
+            public void onTabUnselected(TabLayout.Tab tab) {
+            }
+
+            @Override
+            public void onTabReselected(TabLayout.Tab tab) {
             }
         });
 
@@ -92,19 +93,22 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
             try {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    if (sourceCodeBeans == null) {
+                    h(); // hide loading
+                    if (sourceCodeBeans == null || sourceCodeBeans.isEmpty()) {
                         bB.b(getApplicationContext(), Helper.getResString(R.string.common_error_unknown), bB.TOAST_NORMAL).show();
-                    } else {
-                        binding.filesListSpinner.setAdapter(new FilesListSpinnerAdapter());
-                        for (SrcCodeBean src : sourceCodeBeans) {
-                            if (src.srcFileName.equals(currentFileName)) {
-                                binding.filesListSpinner.setSelection(sourceCodeBeans.indexOf(src));
-                                break;
-                            }
-                        }
-                        binding.editor.setText(sourceCodeBeans.get(binding.filesListSpinner.getSelectedItemPosition()).source);
-                        h(); // hide loading
+                        return;
                     }
+                    int selected = 0;
+                    for (int i = 0; i < sourceCodeBeans.size(); i++) {
+                        SrcCodeBean src = sourceCodeBeans.get(i);
+                        binding.fileTabs.addTab(binding.fileTabs.newTab().setText(src.srcFileName), false);
+                        if (src.srcFileName.equals(currentFileName)) selected = i;
+                    }
+                    TabLayout.Tab tab = binding.fileTabs.getTabAt(selected);
+                    if (tab != null) tab.select();
+                    showFile(selected);
+                    int finalSelected = selected;
+                    binding.fileTabs.post(() -> binding.fileTabs.setScrollPosition(finalSelected, 0f, true));
                 });
             } catch (Exception ignored) {
                 // May occur if the activity is killed
@@ -112,18 +116,60 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         }).start();
     }
 
+    private void setupMenu() {
+        Menu menu = binding.toolbar.getMenu();
+        menu.add(Menu.NONE, MENU_COPY, Menu.NONE, R.string.common_word_copy);
+        menu.add(Menu.NONE, MENU_FONT_SIZE, Menu.NONE, R.string.compile_log_select_font_size)
+                .setIcon(R.drawable.ic_mtrl_formattext)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, MENU_WORD_WRAP, Menu.NONE, R.string.common_word_word_wrap).setCheckable(true);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == MENU_COPY) {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(currentFileName, binding.editor.getText().toString()));
+                    SketchwareUtil.toast(getString(R.string.common_word_copy) + ": " + currentFileName);
+                }
+                return true;
+            } else if (id == MENU_FONT_SIZE) {
+                showChangeFontSizeDialog();
+                return true;
+            } else if (id == MENU_WORD_WRAP) {
+                item.setChecked(!item.isChecked());
+                binding.editor.setWordwrap(item.isChecked());
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void showFile(int position) {
+        if (sourceCodeBeans == null || position < 0 || position >= sourceCodeBeans.size()) return;
+        SrcCodeBean bean = sourceCodeBeans.get(position);
+        currentFileName = bean.srcFileName;
+        binding.toolbar.setSubtitle(currentFileName);
+        loadLanguage();
+        binding.editor.setText(bean.source);
+    }
+
     private void configureEditor() {
         binding.editor.setTypefaceText(EditorUtils.getTypeface(this));
         binding.editor.setEditable(false);
         binding.editor.setTextSize(editorFontSize);
         binding.editor.setPinLineNumber(true);
+        binding.editor.setLineNumberEnabled(true);
+        loadLanguage();
+    }
 
+    /** CodeAssist language of the current file (highlighting; the viewer is read-only). */
+    private void loadLanguage() {
         if (currentFileName.endsWith(".xml")) {
-            EditorUtils.loadXmlConfig(binding.editor);
+            EditorUtils.loadXmlConfig(binding.editor, sc_id, null);
         } else if (currentFileName.endsWith(".kt")) {
-            EditorUtils.loadKotlinConfig(binding.editor);
+            EditorUtils.loadKotlinConfig(binding.editor, sc_id, null);
         } else {
-            EditorUtils.loadJavaConfig(binding.editor);
+            EditorUtils.loadJavaConfig(binding.editor, sc_id, null, false);
         }
     }
 
@@ -156,41 +202,5 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
-    }
-
-    public class FilesListSpinnerAdapter extends BaseAdapter {
-
-        private View getCustomSpinnerView(int position, View view, boolean isCurrentlyViewingFile) {
-            CommonSpinnerItem spinnerItem = view != null ? (CommonSpinnerItem) view :
-                    new CommonSpinnerItem(SrcViewerActivity.this);
-            spinnerItem.a(sourceCodeBeans.get(position).srcFileName, isCurrentlyViewingFile);
-            return spinnerItem;
-        }
-
-        @Override
-        public int getCount() {
-            return sourceCodeBeans.size();
-        }
-
-        @Override
-        public View getDropDownView(int position, View convertView, ViewGroup parent) {
-            boolean isCheckmarkVisible = binding.filesListSpinner.getSelectedItemPosition() == position;
-            return getCustomSpinnerView(position, convertView, isCheckmarkVisible);
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return sourceCodeBeans.get(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            return getCustomSpinnerView(position, convertView, false);
-        }
     }
 }

@@ -45,7 +45,7 @@ class VncActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_vnc)
+        setContentView(R.layout.ut_activity_vnc)
 
         view = findViewById(R.id.vnc_view)
         status = findViewById(R.id.vnc_status)

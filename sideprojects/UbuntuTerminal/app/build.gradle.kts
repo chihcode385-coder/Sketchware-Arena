@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application")
+    id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
 
@@ -8,16 +8,12 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.ubuntuterminal"
+        // Built as a library (AAR) and embedded in Sketchware Arena ("Terminal Android").
+        // ⚠️ The host app's targetSdk must stay <= 28: since Android 10, apps targeting
+        // SDK 29+ can't execute binaries from their data directory (SELinux W^X), which
+        // PRoot needs (same reason Termux / UserLAnd / AnLinux target SDK 28).
         minSdk = 24
-        // ⚠️ IMPORTANT: targetSdk must stay <= 28.
-        // Since Android 10, apps targeting SDK 29+ are forbidden from executing
-        // binaries stored in their app-data directory (SELinux W^X policy).
-        // Running the Ubuntu rootfs through PRoot requires exactly that,
-        // which is why Termux / UserLAnd / AnLinux also target SDK 28.
-        targetSdk = 28
-        versionCode = 37
-        versionName = "1.30"
+        consumerProguardFiles("consumer-rules.pro")
 
         ndk {
             // Architectures that have both a Termux PRoot build and an
@@ -26,13 +22,8 @@ android {
         }
     }
 
-    packaging {
-        jniLibs {
-            // Must be true: the PRoot binaries bundled under jniLibs have to be
-            // EXTRACTED to disk (nativeLibraryDir) so we can exec() them.
-            useLegacyPackaging = true
-        }
-    }
+    // The host app must package jniLibs with useLegacyPackaging = true: the PRoot binaries
+    // bundled under jniLibs have to be EXTRACTED to nativeLibraryDir so they can be exec()'d.
 
     buildTypes {
         release {

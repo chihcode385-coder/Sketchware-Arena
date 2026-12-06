@@ -76,7 +76,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        UbuntuApp.onAppCreate(this) // embedded in Sketchware: no UbuntuApp Application
+        setContentView(R.layout.ut_activity_main)
 
         // Android 13+: make sure notification permission is actually granted
         // (needed by the command-finished alerts)
@@ -121,7 +122,7 @@ class MainActivity : AppCompatActivity() {
                 terminalView.mTouchMouseEnabled = on
                 Toast.makeText(
                     this,
-                    if (on) R.string.mouse_mode_on else R.string.mouse_mode_off,
+                    if (on) R.string.ut_mouse_mode_on else R.string.ut_mouse_mode_off,
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -170,7 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setBusyUi(busy: Boolean) {
         btnInstall.isEnabled = !busy
-        btnInstall.text = getString(if (busy) R.string.stage_downloading else R.string.btn_install)
+        btnInstall.text = getString(if (busy) R.string.ut_stage_downloading else R.string.ut_btn_install)
         progressBar.visibility = if (busy) View.VISIBLE else View.GONE
         progressBar.isIndeterminate = false
         progressBar.progress = 0
@@ -242,10 +243,10 @@ class MainActivity : AppCompatActivity() {
             override fun onStage(stage: Installer.Stage) {
                 runOnUiThread {
                     tvStatus.text = when (stage) {
-                        Installer.Stage.DOWNLOAD -> getString(R.string.stage_downloading)
-                        Installer.Stage.EXTRACT -> getString(R.string.stage_extracting)
-                        Installer.Stage.CONFIGURE -> getString(R.string.stage_configuring)
-                        Installer.Stage.DONE -> getString(R.string.stage_done)
+                        Installer.Stage.DOWNLOAD -> getString(R.string.ut_stage_downloading)
+                        Installer.Stage.EXTRACT -> getString(R.string.ut_stage_extracting)
+                        Installer.Stage.CONFIGURE -> getString(R.string.ut_stage_configuring)
+                        Installer.Stage.DONE -> getString(R.string.ut_stage_done)
                     }
                 }
             }
@@ -271,11 +272,11 @@ class MainActivity : AppCompatActivity() {
                 setBusyUi(false)
                 tvError.visibility = View.VISIBLE
                 tvError.text = if (e is Installer.UnsupportedArchitectureException) {
-                    getString(R.string.error_unsupported_arch, e.message)
+                    getString(R.string.ut_error_unsupported_arch, e.message)
                 } else {
-                    getString(R.string.install_failed) + "\n" + (e.message ?: e.javaClass.simpleName)
+                    getString(R.string.ut_install_failed) + "\n" + (e.message ?: e.javaClass.simpleName)
                 }
-                btnInstall.text = getString(R.string.btn_retry)
+                btnInstall.text = getString(R.string.ut_btn_retry)
             }
         }
     }
@@ -314,14 +315,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 RootfsDoctor.Status.BLOCKED -> {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle(R.string.exec_blocked_title)
-                        .setMessage(getString(R.string.exec_blocked_msg, report))
+                        .setTitle(R.string.ut_exec_blocked_title)
+                        .setMessage(getString(R.string.ut_exec_blocked_msg, report))
                         .setPositiveButton(android.R.string.ok, null)
                         .show()
                     return@launch
                 }
                 RootfsDoctor.Status.REPAIRED ->
-                    Toast.makeText(this@MainActivity, R.string.repair_applied, Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, R.string.ut_repair_applied, Toast.LENGTH_LONG).show()
                 RootfsDoctor.Status.OK -> Unit // healthy
             }
             attachSessionView()
@@ -421,11 +422,11 @@ class MainActivity : AppCompatActivity() {
     private fun showAllSessionsEndedDialog() {
         if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this)
-            .setTitle(R.string.session_ended)
-            .setPositiveButton(R.string.btn_restart_session) { _, _ ->
+            .setTitle(R.string.ut_session_ended)
+            .setPositiveButton(R.string.ut_btn_restart_session) { _, _ ->
                 showTerminal()
             }
-            .setNegativeButton(R.string.btn_back_to_setup) { _, _ ->
+            .setNegativeButton(R.string.ut_btn_back_to_setup) { _, _ ->
                 showSetup()
             }
             .setCancelable(false)
@@ -446,7 +447,7 @@ class MainActivity : AppCompatActivity() {
         if (!isFinishing && !isDestroyed && TerminalManager.entries.isNotEmpty()) {
             Toast.makeText(
                 this,
-                getString(R.string.session_ended_toast_fmt, removed.title),
+                getString(R.string.ut_session_ended_toast_fmt, removed.title),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -490,7 +491,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(12), dp(6), dp(4), dp(6))
                 background = ContextCompat.getDrawable(
                     this@MainActivity,
-                    if (isActive) R.drawable.key_bg_active else R.drawable.key_bg
+                    if (isActive) R.drawable.ut_key_bg_active else R.drawable.ut_key_bg
                 )
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -554,7 +555,7 @@ class MainActivity : AppCompatActivity() {
         val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
         Toast.makeText(
             this,
-            if (ok) R.string.storage_granted_toast else R.string.storage_denied_toast,
+            if (ok) R.string.ut_storage_granted_toast else R.string.ut_storage_denied_toast,
             Toast.LENGTH_LONG
         ).show()
         if (!ok) showStorageDialog() // offer the "All files access" route as plan B
@@ -562,18 +563,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showStorageDialog() {
         val granted = hasStorageAccess()
-        val msg = getString(R.string.storage_msg) + "\n\n" +
-            getString(if (granted) R.string.storage_status_granted else R.string.storage_status_denied)
+        val msg = getString(R.string.ut_storage_msg) + "\n\n" +
+            getString(if (granted) R.string.ut_storage_status_granted else R.string.ut_storage_status_denied)
         val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.storage_title)
+            .setTitle(R.string.ut_storage_title)
             .setMessage(msg)
-            .setPositiveButton(if (granted) android.R.string.ok else R.string.btn_grant) { d, _ ->
+            .setPositiveButton(if (granted) android.R.string.ok else R.string.ut_btn_grant) { d, _ ->
                 if (!granted) ActivityCompat.requestPermissions(this, STORAGE_PERMISSIONS, REQ_STORAGE)
                 d.dismiss()
             }
-            .setNegativeButton(R.string.btn_later, null)
+            .setNegativeButton(R.string.ut_btn_later, null)
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            dialog.setNeutralButton(R.string.btn_all_files) { _, _ ->
+            dialog.setNeutralButton(R.string.ut_btn_all_files) { _, _ ->
                 startActivity(
                     Intent(
                         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -590,14 +591,14 @@ class MainActivity : AppCompatActivity() {
     fun copyToClipboard(text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
-        Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.ut_copied, Toast.LENGTH_SHORT).show()
     }
 
     fun pasteIntoSession(session: TerminalSession) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
         if (text.isNullOrBlank()) {
-            Toast.makeText(this, R.string.nothing_to_paste, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.ut_nothing_to_paste, Toast.LENGTH_SHORT).show()
             return
         }
         // terminals expect CR as the line terminator
@@ -608,10 +609,10 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- settings
 
     fun readSetting(key: String, default: String): String =
-        getSharedPreferences("settings", MODE_PRIVATE).getString(key, default) ?: default
+        getSharedPreferences("ut_settings", MODE_PRIVATE).getString(key, default) ?: default
 
     fun saveSetting(key: String, value: String) {
-        getSharedPreferences("settings", MODE_PRIVATE).edit().putString(key, value).apply()
+        getSharedPreferences("ut_settings", MODE_PRIVATE).edit().putString(key, value).apply()
     }
 
     private fun applyCurrentTheme() {
@@ -625,51 +626,51 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTerminalMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(R.string.menu_settings).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_settings).setOnMenuItemClickListener {
             startActivity(android.content.Intent(this, SettingsActivity::class.java))
             true
         }
-        menu.menu.add(R.string.menu_monitor).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_monitor).setOnMenuItemClickListener {
             startActivity(android.content.Intent(this, MonitorActivity::class.java))
             true
         }
-        menu.menu.add(R.string.menu_files).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_files).setOnMenuItemClickListener {
             startActivity(android.content.Intent(this, FileManagerActivity::class.java))
             true
         }
-        menu.menu.add(R.string.menu_sessions).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_sessions).setOnMenuItemClickListener {
             openSessionsDrawer()
             true
         }
-        menu.menu.add(R.string.menu_paste).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_paste).setOnMenuItemClickListener {
             TerminalManager.activeSession?.let(::pasteIntoSession)
             true
         }
-        menu.menu.add(R.string.menu_restart).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_restart).setOnMenuItemClickListener {
             restartActiveSession()
             true
         }
-        menu.menu.add(R.string.menu_screenfix).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_screenfix).setOnMenuItemClickListener {
             confirmScreenFix()
             true
         }
-        menu.menu.add(R.string.menu_storage).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_storage).setOnMenuItemClickListener {
             showStorageDialog()
             true
         }
-        menu.menu.add(R.string.menu_reinstall).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_reinstall).setOnMenuItemClickListener {
             confirmReinstall()
             true
         }
-        menu.menu.add(R.string.menu_diagnose).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_diagnose).setOnMenuItemClickListener {
             runDiagnostics()
             true
         }
-        menu.menu.add(R.string.menu_about).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_about).setOnMenuItemClickListener {
             showAbout()
             true
         }
-        menu.menu.add(R.string.menu_exit).setOnMenuItemClickListener {
+        menu.menu.add(R.string.ut_menu_exit).setOnMenuItemClickListener {
             TerminalManager.reset()
             TerminalService.stop(this)
             finish()
@@ -707,8 +708,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmScreenFix() {
         AlertDialog.Builder(this)
-            .setTitle(R.string.screenfix_title)
-            .setMessage(R.string.screenfix_msg)
+            .setTitle(R.string.ut_screenfix_title)
+            .setMessage(R.string.ut_screenfix_msg)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 TerminalManager.activeSession?.write(
                     "\u001B[?1000l\u001B[?1002l\u001B[?1003l\u001B[?1006l\u001B[?1015l" +
@@ -725,19 +726,19 @@ class MainActivity : AppCompatActivity() {
      */
     private fun runDiagnostics() {
         val collecting = AlertDialog.Builder(this)
-            .setTitle(R.string.diag_title)
+            .setTitle(R.string.ut_diag_title)
             .setView(ProgressBar(this))
             .setCancelable(true)
             .show()
         scope.launch {
             val report = withContext(Dispatchers.IO) {
                 RootfsDoctor.fullReport(this@MainActivity) + "\n\n" +
-                    getString(R.string.diag_bridge_fmt, bridgeSelfTest())
+                    getString(R.string.ut_diag_bridge_fmt, bridgeSelfTest())
             }
             collecting.dismiss()
             if (isFinishing || isDestroyed) return@launch
             AlertDialog.Builder(this@MainActivity)
-                .setTitle(R.string.diag_title)
+                .setTitle(R.string.ut_diag_title)
                 .setMessage(report)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
@@ -746,13 +747,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmReinstall() {
         AlertDialog.Builder(this)
-            .setTitle(R.string.confirm_reinstall_title)
-            .setMessage(getString(R.string.confirm_reinstall_msg) +
+            .setTitle(R.string.ut_confirm_reinstall_title)
+            .setMessage(getString(R.string.ut_confirm_reinstall_msg) +
                 "\n\nسيتم أخذ نسخة احتياطية تلقائية (ملفاتك + قايمة البرامج) في مجلد UbuntuTerminal قبل المسح.")
-            .setPositiveButton(R.string.dialog_yes) { _, _ ->
+            .setPositiveButton(R.string.ut_dialog_yes) { _, _ ->
                 setBusyUi(true)
                 tvStatus.visibility = View.VISIBLE
-                tvStatus.setText(R.string.stage_configuring)
+                tvStatus.setText(R.string.ut_stage_configuring)
                 scope.launch(Dispatchers.IO) {
                     TerminalManager.reset()
                     // v1.29: never delete without a backup.
@@ -768,7 +769,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            .setNegativeButton(R.string.dialog_no, null)
+            .setNegativeButton(R.string.ut_dialog_no, null)
             .show()
     }
 
@@ -778,8 +779,8 @@ class MainActivity : AppCompatActivity() {
             packageManager.getPackageInfo(packageName, 0).versionName
         }.getOrNull() ?: "?"
         AlertDialog.Builder(this)
-            .setTitle(R.string.about_title)
-            .setMessage(getString(R.string.about_text) + "\n\n" + getString(R.string.app_version_fmt, ver))
+            .setTitle(R.string.ut_about_title)
+            .setMessage(getString(R.string.ut_about_text) + "\n\n" + getString(R.string.ut_app_version_fmt, ver))
             .setPositiveButton(android.R.string.ok, null)
             .show()
     }

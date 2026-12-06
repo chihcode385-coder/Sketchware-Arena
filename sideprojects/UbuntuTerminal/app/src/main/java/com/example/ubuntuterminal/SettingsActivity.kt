@@ -232,10 +232,10 @@ class SettingsActivity : Activity() {
     }
 
     private fun readSetting(key: String, default: String): String =
-        getSharedPreferences("settings", MODE_PRIVATE).getString(key, default) ?: default
+        getSharedPreferences("ut_settings", MODE_PRIVATE).getString(key, default) ?: default
 
     private fun saveSetting(key: String, value: String) {
-        getSharedPreferences("settings", MODE_PRIVATE).edit().putString(key, value).apply()
+        getSharedPreferences("ut_settings", MODE_PRIVATE).edit().putString(key, value).apply()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

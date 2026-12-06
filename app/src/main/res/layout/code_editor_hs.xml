@@ -25,9 +25,36 @@
             app:dividerColor="?attr/colorSurfaceContainerHighest" />
     </com.google.android.material.appbar.AppBarLayout>
 
-    <io.github.rosemoe.sora.widget.CodeEditor
-        android:id="@+id/editor"
+    <LinearLayout
+        android:id="@+id/editor_container"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <io.github.rosemoe.sora.widget.CodeEditor
+            android:id="@+id/editor"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- CodeAssist-style symbol bar: Tab and the characters that are hard to type on a phone -->
+        <com.google.android.material.divider.MaterialDivider
+            android:id="@+id/symbol_divider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:dividerColor="?attr/colorSurfaceContainerHighest" />
+
+        <HorizontalScrollView
+            android:id="@+id/symbol_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:scrollbars="none">
+
+            <io.github.rosemoe.sora.widget.SymbolInputView
+                android:id="@+id/symbol_input"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent" />
+        </HorizontalScrollView>
+    </LinearLayout>
 
 </LinearLayout>

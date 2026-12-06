@@ -13,19 +13,33 @@ import java.io.File
 class UbuntuApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        AndroidApiBridge.start(this)
+        onAppCreate(this)
+    }
 
-        // v1.29: a crashed format used to leave a partition-sized sparse
-        // image (60+ GB apparent size) inside the app's DATA dir - storage
-        // cleaners misread that as enormous app data and some of them wiped
-        // the app's data (the user then lost their whole Ubuntu). Images now
-        // live in cacheDir (never counted as user data); kill any strays,
-        // including legacy ones from v1.28 and older.
-        runCatching {
-            val stale = File(cacheDir, "fmt/fmt.img")
-            if (stale.isFile && System.currentTimeMillis() - stale.lastModified() > 30 * 60 * 1000L)
-                stale.delete()
-            File(Installer.rootfsDir(this), "tmp/fmt.img").delete()
+    companion object {
+        @Volatile
+        private var started = false
+
+        /**
+         * Embedded in Sketchware there's no UbuntuApp: the terminal's MainActivity / service
+         * call this instead (once per process).
+         */
+        @JvmStatic
+        fun onAppCreate(app: android.content.Context) {
+            if (started) return
+            started = true
+            val ctx = app.applicationContext
+            AndroidApiBridge.start(ctx)
+            cleanStaleImages(ctx)
+        }
+
+        private fun cleanStaleImages(ctx: android.content.Context) {
+            runCatching {
+                val stale = File(ctx.cacheDir, "fmt/fmt.img")
+                if (stale.isFile && System.currentTimeMillis() - stale.lastModified() > 30 * 60 * 1000L)
+                    stale.delete()
+                File(Installer.rootfsDir(ctx), "tmp/fmt.img").delete()
+            }
         }
     }
 }

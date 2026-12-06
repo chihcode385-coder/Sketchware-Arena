@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/term_bg">
+    android:background="@color/ut_term_bg">
 
     <!-- ============ Setup pane (first launch) ============ -->
     <ScrollView
@@ -22,15 +22,15 @@
                 android:layout_width="112dp"
                 android:layout_height="112dp"
                 android:layout_marginTop="32dp"
-                android:contentDescription="@string/app_name"
-                android:src="@mipmap/ic_launcher_round" />
+                android:contentDescription="@string/ut_app_name"
+                android:src="@mipmap/ut_ic_launcher_round" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="@string/setup_title"
-                android:textColor="@color/white"
+                android:text="@string/ut_setup_title"
+                android:textColor="@color/ut_white"
                 android:textSize="26sp"
                 android:textStyle="bold" />
 
@@ -38,8 +38,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="@string/setup_subtitle"
-                android:textColor="@color/ubuntu_orange"
+                android:text="@string/ut_setup_subtitle"
+                android:textColor="@color/ut_ubuntu_orange"
                 android:textSize="14sp" />
 
             <TextView
@@ -48,7 +48,7 @@
                 android:layout_marginTop="20dp"
                 android:gravity="center"
                 android:lineSpacingExtra="3dp"
-                android:text="@string/setup_desc"
+                android:text="@string/ut_setup_desc"
                 android:textColor="#CFCFCF"
                 android:textSize="14sp" />
 
@@ -59,7 +59,7 @@
                 android:layout_marginTop="28dp"
                 android:minWidth="260dp"
                 android:padding="12dp"
-                android:text="@string/btn_install"
+                android:text="@string/ut_btn_install"
                 android:textSize="15sp" />
 
             <ProgressBar
@@ -86,7 +86,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:textColor="@color/white"
+                android:textColor="@color/ut_white"
                 android:textSize="14sp"
                 android:visibility="gone" />
 
@@ -105,7 +105,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="28dp"
                 android:layout_marginBottom="24dp"
-                android:text="@string/setup_note"
+                android:text="@string/ut_setup_note"
                 android:textColor="#7A7A7A"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -125,7 +125,7 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="@color/term_bg"
+            android:background="@color/ut_term_bg"
             android:focusable="true"
             android:focusableInTouchMode="true" />
 
@@ -186,8 +186,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:padding="16dp"
-            android:text="@string/drawer_title"
-            android:textColor="@color/ubuntu_orange"
+            android:text="@string/ut_drawer_title"
+            android:textColor="@color/ut_ubuntu_orange"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -211,7 +211,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_margin="12dp"
-            android:text="@string/new_session"
+            android:text="@string/ut_new_session"
             android:textSize="15sp" />
     </LinearLayout>
 

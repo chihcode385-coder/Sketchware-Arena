@@ -124,7 +124,6 @@ import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
-import pro.sketchware.sideapps.SideApps;
 import pro.sketchware.blackbox.EmbeddedBlackBox;
 import pro.sketchware.blackbox.EmulatorAppsActivity;
 import pro.sketchware.project.ProjectLanguage;
@@ -1020,10 +1019,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     /**
-     * Opens the Ubuntu terminal side app, asks to install the bundled one if it's missing.
+     * Opens the Ubuntu terminal embedded in Sketchware (sideprojects/UbuntuTerminal, built as a library).
      */
     void toTerminalAndroid() {
-        SideApps.openTerminal(this);
+        startActivity(new Intent(this, com.example.ubuntuterminal.MainActivity.class));
     }
 
     /**

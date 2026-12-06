@@ -20,47 +20,44 @@
     <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="27" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
-    <application
-        android:name=".UbuntuApp"
-        android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="@string/app_name"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.UbuntuTerminal">
+    <!-- Embedded in Sketchware Arena (library): no application attributes, no launcher entry.
+         Every activity sets the terminal theme itself. -->
+    <application>
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
+            android:theme="@style/UtTheme.UbuntuTerminal"
+            android:exported="false"
+            android:label="@string/ut_app_name"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
         </activity>
 
         <activity
             android:name=".SettingsActivity"
+            android:theme="@style/UtTheme.UbuntuTerminal"
             android:exported="false"
-            android:label="@string/menu_settings"
+            android:label="@string/ut_menu_settings"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
 
         <activity
             android:name=".MonitorActivity"
+            android:theme="@style/UtTheme.UbuntuTerminal"
             android:exported="false"
-            android:label="@string/menu_monitor"
+            android:label="@string/ut_menu_monitor"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
 
         <activity
             android:name=".FileManagerActivity"
+            android:theme="@style/UtTheme.UbuntuTerminal"
             android:exported="false"
-            android:label="@string/menu_files"
+            android:label="@string/ut_menu_files"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
 
         <activity
             android:name=".VncActivity"
+            android:theme="@style/UtTheme.UbuntuTerminal"
             android:exported="false"
             android:label="Ubuntu Desktop (VNC)"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale" />
@@ -69,13 +66,13 @@
             android:name=".TerminalService"
             android:exported="false" />
         <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="com.example.ubuntuterminal.fileprovider"
+            android:name=".UtFileProvider"
+            android:authorities="${applicationId}.ubuntuterminal.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
+                android:resource="@xml/ut_file_paths" />
         </provider>
     </application>
 

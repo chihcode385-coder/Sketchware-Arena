@@ -51,7 +51,7 @@ class TerminalService : Service() {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    getString(R.string.notif_channel),
+                    getString(R.string.ut_notif_channel),
                     NotificationManager.IMPORTANCE_LOW
                 )
             )
@@ -72,9 +72,9 @@ class TerminalService : Service() {
                 (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_terminal_notify)
-            .setContentTitle(getString(R.string.notif_title))
-            .setContentText(getString(R.string.notif_text_fmt, count))
+            .setSmallIcon(R.drawable.ut_ic_terminal_notify)
+            .setContentTitle(getString(R.string.ut_notif_title))
+            .setContentText(getString(R.string.ut_notif_text_fmt, count))
             .setContentIntent(pi)
             .setOngoing(true)
             .setShowWhen(false)

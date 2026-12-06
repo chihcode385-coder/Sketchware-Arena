@@ -226,7 +226,7 @@ class CompletionEngine(private val activity: MainActivity) {
                 t.textSize = 13f
                 t.maxLines = 1
                 t.setPadding(dp(12), dp(6), dp(12), dp(6))
-                t.background = ContextCompat.getDrawable(activity, R.drawable.chip_bg)
+                t.background = ContextCompat.getDrawable(activity, R.drawable.ut_chip_bg)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

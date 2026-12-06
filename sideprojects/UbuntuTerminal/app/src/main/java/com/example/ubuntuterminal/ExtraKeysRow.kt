@@ -95,7 +95,7 @@ class ExtraKeysRow(
             key.textSize = 13f
             key.typeface = Typeface.DEFAULT_BOLD
             key.setTextColor(0xFFF2F2F2.toInt())
-            key.background = ContextCompat.getDrawable(activity, R.drawable.key_bg)
+            key.background = ContextCompat.getDrawable(activity, R.drawable.ut_key_bg)
             if (repeat) {
                 // press-and-hold auto-repeat: fire once, wait, then keep firing
                 key.setOnTouchListener { v, ev ->
@@ -137,7 +137,7 @@ class ExtraKeysRow(
 
         addKey("☰") { onSessions() }
         mouseButton = addKey("🖱") { toggleMouse() }
-        mouseButton?.background = ContextCompat.getDrawable(activity, R.drawable.key_bg_active) // ON by default
+        mouseButton?.background = ContextCompat.getDrawable(activity, R.drawable.ut_key_bg_active) // ON by default
         addKey("⋮") { v -> onMenu(v) }
         addKey("ESC") { onWrite("\u001B") }
         addKey("TAB", repeat = true) { onWrite("\t") }
@@ -174,7 +174,7 @@ class ExtraKeysRow(
         isMouseActive = !isMouseActive
         onToggleMouse(isMouseActive)
         mouseButton?.background = ContextCompat.getDrawable(
-            activity, if (isMouseActive) R.drawable.key_bg_active else R.drawable.key_bg
+            activity, if (isMouseActive) R.drawable.ut_key_bg_active else R.drawable.ut_key_bg
         )
     }
 
@@ -226,13 +226,13 @@ class ExtraKeysRow(
 
     private fun refreshToggles() {
         ctrlButton?.background = ContextCompat.getDrawable(
-            activity, if (isCtrlActive) R.drawable.key_bg_active else R.drawable.key_bg
+            activity, if (isCtrlActive) R.drawable.ut_key_bg_active else R.drawable.ut_key_bg
         )
         altButton?.background = ContextCompat.getDrawable(
-            activity, if (isAltActive) R.drawable.key_bg_active else R.drawable.key_bg
+            activity, if (isAltActive) R.drawable.ut_key_bg_active else R.drawable.ut_key_bg
         )
         shiftButton?.background = ContextCompat.getDrawable(
-            activity, if (isShiftActive) R.drawable.key_bg_active else R.drawable.key_bg
+            activity, if (isShiftActive) R.drawable.ut_key_bg_active else R.drawable.ut_key_bg
         )
     }
 }

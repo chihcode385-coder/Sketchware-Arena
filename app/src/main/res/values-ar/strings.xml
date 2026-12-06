@@ -186,7 +186,7 @@
     <string name="project_language_locked">مينفعش تغيّر اللغة بعد إنشاء المشروع</string>
     <string name="project_language_blocks_hidden">البلوكات مخفية في مشاريع Kotlin حالياً. اكتب كود Kotlin في ملفات السورس - بلوكات Kotlin قريباً.</string>
     <string name="side_app_terminal_name">Terminal Android</string>
-    <string name="side_app_terminal_subtitle">طرفية أوبونتو (تطبيق جانبي)</string>
+    <string name="side_app_terminal_subtitle">طرفية أوبونتو جوه سكتشوير</string>
     <string name="side_app_terminal_install_message">%1$s (طرفية أوبونتو) تطبيق جانبي منفصل جاي مع Sketchware Arena. تثبّته دلوقتي؟</string>
     <string name="side_app_blackbox_name">محاكي BlackBox</string>
     <string name="side_app_blackbox_install_message">Run As Emulator بيفتح تطبيقك جوه %1$s، وده تطبيق جانبي منفصل جاي مع Sketchware Arena. تثبّته دلوقتي؟</string>

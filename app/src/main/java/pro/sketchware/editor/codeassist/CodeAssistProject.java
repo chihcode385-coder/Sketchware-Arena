@@ -105,7 +105,18 @@ public final class CodeAssistProject {
         return new CodeAssistProject(jars, sourceRoots, resDirectories);
     }
 
+    private static final java.util.regex.Pattern PROJECT_IN_PATH =
+            java.util.regex.Pattern.compile("/(?:data|mysc|bak)/(\\d{3,})(?:-gradle)?(?:/|$)");
+
+    /** Project id from a path inside .sketchware (data/&lt;id&gt;/..., mysc/&lt;id&gt;/...), or null. */
+    public static String projectIdOf(File file) {
+        if (file == null) return null;
+        java.util.regex.Matcher matcher = PROJECT_IN_PATH.matcher(file.getAbsolutePath());
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
     public static synchronized CodeAssistProject get(String scId, File editedFile) {
+        if (scId == null || scId.isEmpty()) scId = projectIdOf(editedFile);
         String key = scId + "|" + (editedFile == null || editedFile.getParentFile() == null ? "" : editedFile.getParent());
         CodeAssistProject project = CACHE.get(key);
         if (project == null) {
@@ -123,7 +134,7 @@ public final class CodeAssistProject {
             synchronized (this) {
                 current = index;
                 if (current == null) {
-                    if (scId != null && !jars.isEmpty() && !jars.get(0).isFile()) {
+                    if (!jars.isEmpty() && !jars.get(0).isFile() && jars.get(0).getPath().startsWith(BuiltInLibraries.EXTRACTED_COMPILE_ASSETS_PATH.getPath())) {
                         try {
                             // android.jar is extracted by the first build, do it now for completion
                             BuiltInLibraries.extractCompileAssets();

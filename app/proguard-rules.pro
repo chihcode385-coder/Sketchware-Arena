@@ -247,3 +247,7 @@
 }
 # Bcore's consumer rules keep com.android.** (sdklib's repository code references JAXB, not on Android)
 -dontwarn javax.xml.bind.**
+
+# Embedded Terminal Android (JNI callbacks from libtermux, reflection-free but keep it whole)
+-keep class com.termux.** { *; }
+-keep class com.example.ubuntuterminal.** { *; }

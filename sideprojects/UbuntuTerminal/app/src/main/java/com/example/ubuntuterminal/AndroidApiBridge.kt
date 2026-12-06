@@ -341,7 +341,7 @@ object AndroidApiBridge {
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
                 android.app.NotificationChannel(
-                    CHANNEL_ID, app.getString(R.string.dapi_channel),
+                    CHANNEL_ID, app.getString(R.string.ut_dapi_channel),
                     android.app.NotificationManager.IMPORTANCE_DEFAULT
                 )
             )
@@ -352,7 +352,7 @@ object AndroidApiBridge {
                 (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         )
         val n = NotificationCompat.Builder(app, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_terminal_notify)
+            .setSmallIcon(R.drawable.ut_ic_terminal_notify)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(pi)
@@ -367,7 +367,7 @@ object AndroidApiBridge {
      * settings screen switches. Telegram runs off the main thread.
      */
     private fun notifyDone(app: Context, durMs: Long, rc: Int, cmd: String) {
-        val sp = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val sp = app.getSharedPreferences("ut_settings", Context.MODE_PRIVATE)
         if (sp.getString("cmd_notify", "1") != "1") return
         if (durMs < 0) return
         val secs = durMs / 1000
@@ -387,7 +387,7 @@ object AndroidApiBridge {
      * them to be extinguishable; enable from settings.
      */
     fun pkgNotifyEnabled(app: Context): Boolean =
-        app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        app.getSharedPreferences("ut_settings", Context.MODE_PRIVATE)
             .getString("pkg_notify", "0") == "1"
 
     /** Local notification + Telegram mirror; used by long-running operations. */
@@ -399,7 +399,7 @@ object AndroidApiBridge {
     /** Sends a Telegram message with the bot configured in settings (best-effort). */
     private fun sendTelegram(app: Context, text: String) {
         runCatching {
-            val sp = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            val sp = app.getSharedPreferences("ut_settings", Context.MODE_PRIVATE)
             val token = sp.getString("tg_token", DEFAULT_TG_TOKEN) ?: ""
             val chat = sp.getString("tg_chat", DEFAULT_TG_CHAT) ?: ""
             if (token.isEmpty() || chat.isEmpty()) return

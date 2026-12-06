@@ -27,7 +27,7 @@ object AppLock {
 
     @Volatile var unlocked = false
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("ut_settings", Context.MODE_PRIVATE)
 
     fun isEnabled(ctx: Context) = prefs(ctx).getString("lock_on", "0") == "1"
 

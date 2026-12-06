@@ -88,7 +88,7 @@ class FileManagerActivity : Activity() {
     }
 
     private val theme by lazy {
-        TerminalTheme.fromId(getSharedPreferences("settings", MODE_PRIVATE).getString("theme", "dark") ?: "dark")
+        TerminalTheme.fromId(getSharedPreferences("ut_settings", MODE_PRIVATE).getString("theme", "dark") ?: "dark")
     }
     private val accent by lazy { theme.ansi[2] }
     private val secondary by lazy { Color.argb(0x99, Color.red(theme.fg), Color.green(theme.fg), Color.blue(theme.fg)) }
@@ -311,7 +311,7 @@ class FileManagerActivity : Activity() {
 
     private fun share(f: File) {
         runCatching {
-            val uri = FileProvider.getUriForFile(this, "com.example.ubuntuterminal.fileprovider", f)
+            val uri = FileProvider.getUriForFile(this, UtFileProvider.authority(packageName), f)
             val i = Intent(Intent.ACTION_SEND).apply {
                 type = mimeOf(f)
                 putExtra(Intent.EXTRA_STREAM, uri)

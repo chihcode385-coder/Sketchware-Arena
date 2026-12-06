@@ -483,6 +483,8 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             intent.putExtra("java", "");
             intent.putExtra("title", getFileName(position));
             intent.putExtra("content", getItem(position));
+            // project for CodeAssist completion (its sources, libraries, resources)
+            intent.putExtra("sc_id", sc_id);
 
             startActivity(intent);
         }

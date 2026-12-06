@@ -421,6 +421,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             applyEditorTheme(false, hsce.getInt("act_theme", 1));
         }
         loadToolbar();
+        setupSymbolBar();
 
         UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
         // This activity is edge-to-edge, so its window is not resized when the soft keyboard
@@ -428,7 +429,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         // above the keyboard; otherwise Sora's auto-completion popup, which is clamped to
         // the editor's bounds, would render over the keyboard (the ASd editor dialog avoids
         // this because its window resizes with the keyboard).
-        UI.addSystemWindowInsetToMargin(binding.editor, true, false, true, true, true);
+        UI.addSystemWindowInsetToMargin(binding.editorContainer, true, false, true, true, true);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -678,6 +679,18 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         startActivity(intent);
     }
 
+    private static final String[] SYMBOLS = {"→", "{", "}", "(", ")", ";", "=", "\"", "'", ".", ",", "<", ">", "[", "]", "+", "-", "*", "/", "!", "&", "|", "?", ":", "@", "_", "$", "#", "%"};
+    private static final String[] SYMBOL_INSERTS = {"\t", "{", "}", "(", ")", ";", "=", "\"", "'", ".", ",", "<", ">", "[", "]", "+", "-", "*", "/", "!", "&", "|", "?", ":", "@", "_", "$", "#", "%"};
+
+    /** Symbol bar under the editor (Tab + symbols), like CodeAssist's editor. */
+    private void setupSymbolBar() {
+        binding.symbolInput.removeSymbols();
+        binding.symbolInput.addSymbols(SYMBOLS, SYMBOL_INSERTS);
+        binding.symbolInput.bindEditor(binding.editor);
+        EditorColorScheme scheme = binding.editor.getColorScheme();
+        binding.symbolInput.setTextColor(scheme.getColor(EditorColorScheme.TEXT_NORMAL));
+    }
+
     /**
      * Applies a theme to the editor and recolors the editor region to match it.
      * Sora only draws the scheme's background inside the editor's canvas; without this,
@@ -694,6 +707,9 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         int bg = scheme.getColor(EditorColorScheme.WHOLE_BACKGROUND);
         binding.getRoot().setBackgroundColor(bg);
         binding.editor.setBackgroundColor(bg);
+        binding.symbolScroll.setBackgroundColor(bg);
+        binding.symbolInput.setBackgroundColor(bg);
+        binding.symbolInput.setTextColor(scheme.getColor(EditorColorScheme.TEXT_NORMAL));
 
         // The TextMate path of Sora does not set the line number colors; the default
         // gray (0xFF505050) is unreadable on dark backgrounds.

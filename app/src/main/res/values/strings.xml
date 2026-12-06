@@ -1208,7 +1208,7 @@ ACTION_VIEW
     <string name="project_language_locked">The language can\'t be changed after the project is created</string>
     <string name="project_language_blocks_hidden">Blocks are hidden in Kotlin projects for now. Write your Kotlin code in the source files - Kotlin blocks are coming soon.</string>
     <string name="side_app_terminal_name">Terminal Android</string>
-    <string name="side_app_terminal_subtitle">Ubuntu terminal (side app)</string>
+    <string name="side_app_terminal_subtitle">Ubuntu terminal inside Sketchware</string>
     <string name="side_app_terminal_install_message">%1$s (Ubuntu terminal) is a separate side app bundled with Sketchware Arena. Install it now?</string>
     <string name="side_app_blackbox_name">BlackBox Emulator</string>
     <string name="side_app_blackbox_install_message">Run As Emulator opens your app inside %1$s, a separate side app bundled with Sketchware Arena. Install it now?</string>

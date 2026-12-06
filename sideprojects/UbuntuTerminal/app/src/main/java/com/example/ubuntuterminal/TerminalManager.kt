@@ -55,13 +55,13 @@ object TerminalManager {
         val n = counter.incrementAndGet()
         val entry = Entry(
             session = buildSession(context.applicationContext, client),
-            title = context.getString(R.string.session_name_fmt, n)
+            title = context.getString(R.string.ut_session_name_fmt, n)
         )
         _entries += entry
         // apply the selected color theme to the fresh session
         runCatching {
             val theme = TerminalTheme.fromId(
-                context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                context.getSharedPreferences("ut_settings", Context.MODE_PRIVATE)
                     .getString("theme", "dark") ?: "dark"
             )
             theme.applyTo(entry.session)

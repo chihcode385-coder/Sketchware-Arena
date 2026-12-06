@@ -1,36 +1,43 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
-    <LinearLayout
+    <com.google.android.material.appbar.AppBarLayout
+        android:id="@+id/app_bar_layout"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer">
 
-        <Spinner
-            android:id="@+id/files_list_spinner"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:spinnerMode="dialog" />
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:navigationIcon="?attr/homeAsUpIndicator"
+            app:title="@string/design_drawer_menu_title_source_code"
+            tools:subtitle="MainActivity.java" />
 
-        <ImageView
-            android:id="@+id/change_font_size"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_margin="8dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="4dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_mtrl_formattext" />
-    </LinearLayout>
-    
+        <!-- One tab per generated file, like the open-file tabs of CodeAssist -->
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/file_tabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorSurfaceContainer"
+            app:tabGravity="start"
+            app:tabMode="scrollable"
+            app:tabTextAppearance="?attr/textAppearanceLabelLarge" />
+
+        <com.google.android.material.divider.MaterialDivider
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:dividerColor="?attr/colorSurfaceContainerHighest" />
+    </com.google.android.material.appbar.AppBarLayout>
+
     <io.github.rosemoe.sora.widget.CodeEditor
         android:id="@+id/editor"
-        style="@style/AppTheme.Et"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 </LinearLayout>
