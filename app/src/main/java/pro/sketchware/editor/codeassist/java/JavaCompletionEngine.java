@@ -68,6 +68,8 @@ public final class JavaCompletionEngine implements CompletionEngine {
         offset = Math.max(0, Math.min(offset, text.length()));
         String prefix = identifierPrefix(text, offset);
         if (inCommentOrString(text, offset - prefix.length())) return Collections.emptyList();
+        List<CodeAssistItem> declaredName = typeDeclarationName(text, offset, prefix);
+        if (declaredName != null) return declaredName;
         ClasspathIndex index = project.index();
         List<CodeAssistItem> best = Collections.emptyList();
         int bestRank = -1;
@@ -160,6 +162,31 @@ public final class JavaCompletionEngine implements CompletionEngine {
             CodeAssistItem qualified = new CodeAssistItem(item.label.toString(), item.desc == null ? null : item.desc.toString(),
                     item.kind, item.prefixLength, fqn).score(item.score);
             out.add(qualified);
+        }
+        return out;
+    }
+
+    private static final Pattern TYPE_DECLARATION = Pattern.compile("\\b(?:class|interface|enum|record)\\s+(\\w*)$");
+
+    /**
+     * Right after {@code class} / {@code interface} / {@code enum}: a new name is being typed, so offer
+     * the file's name (the public type must be named like the file) instead of existing types.
+     */
+    private List<CodeAssistItem> typeDeclarationName(String text, int offset, String prefix) {
+        if (snippet) return null;
+        int lineStart = text.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
+        Matcher matcher = TYPE_DECLARATION.matcher(text.substring(lineStart, offset));
+        if (!matcher.find()) return null;
+        List<CodeAssistItem> out = new ArrayList<>();
+        if (file != null) {
+            String name = file.getName();
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) name = name.substring(0, dot);
+            if (!name.isEmpty() && name.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT))) {
+                out.add(new CodeAssistItem(name, "file name", CompletionItemKind.Class, prefix.length(), name));
+                out.add(new CodeAssistItem(name + " {}", "class body", CompletionItemKind.Snippet, prefix.length(),
+                        name + " {\n    \n}").caret(name.length() + 7));
+            }
         }
         return out;
     }

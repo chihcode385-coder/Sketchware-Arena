@@ -96,5 +96,6 @@ public class EditorUtils {
         }
         editor.setColorScheme(getMaterialStyledScheme(editor));
         editor.setPinLineNumber(true);
+        pro.sketchware.editor.codeassist.CodeAssistCompletion.attach(editor);
     }
 }

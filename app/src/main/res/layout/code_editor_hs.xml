@@ -44,17 +44,35 @@
             android:layout_height="wrap_content"
             app:dividerColor="?attr/colorSurfaceContainerHighest" />
 
-        <HorizontalScrollView
-            android:id="@+id/symbol_scroll"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="40dp"
-            android:scrollbars="none">
+            android:orientation="horizontal">
 
-            <io.github.rosemoe.sora.widget.SymbolInputView
-                android:id="@+id/symbol_input"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent" />
-        </HorizontalScrollView>
+            <!-- Shows the completion list on demand (like Ctrl+Space) -->
+            <TextView
+                android:id="@+id/complete_button"
+                android:layout_width="48dp"
+                android:layout_height="match_parent"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/common_word_auto_complete"
+                android:gravity="center"
+                android:text="💡"
+                android:textSize="18sp" />
+
+            <HorizontalScrollView
+                android:id="@+id/symbol_scroll"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:scrollbars="none">
+
+                <io.github.rosemoe.sora.widget.SymbolInputView
+                    android:id="@+id/symbol_input"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent" />
+            </HorizontalScrollView>
+        </LinearLayout>
     </LinearLayout>
 
 </LinearLayout>

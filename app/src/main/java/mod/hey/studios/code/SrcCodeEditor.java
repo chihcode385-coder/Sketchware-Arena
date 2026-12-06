@@ -1,5 +1,6 @@
 package mod.hey.studios.code;
 
+import pro.sketchware.editor.codeassist.CodeAssistCompletion;
 import pro.sketchware.editor.codeassist.CodeAssistLanguages;
 import static pro.sketchware.utility.GsonUtils.getGson;
 
@@ -202,7 +203,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                 languageId = 2;
                 break;
         }
-
+        CodeAssistCompletion.attach(ed);
     }
 
     public static String prettifyXml(String xml, int indentAmount, Intent extras) {
@@ -422,6 +423,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         }
         loadToolbar();
         setupSymbolBar();
+        CodeAssistCompletion.attach(binding.editor);
 
         UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
         // This activity is edge-to-edge, so its window is not resized when the soft keyboard
@@ -687,6 +689,11 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         binding.symbolInput.removeSymbols();
         binding.symbolInput.addSymbols(SYMBOLS, SYMBOL_INSERTS);
         binding.symbolInput.bindEditor(binding.editor);
+        binding.completeButton.setOnClickListener(v -> {
+            CodeAssistCompletion completion = CodeAssistCompletion.install(binding.editor);
+            completion.setEnabled(true);
+            completion.requireCompletion();
+        });
         EditorColorScheme scheme = binding.editor.getColorScheme();
         binding.symbolInput.setTextColor(scheme.getColor(EditorColorScheme.TEXT_NORMAL));
     }
@@ -709,6 +716,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         binding.editor.setBackgroundColor(bg);
         binding.symbolScroll.setBackgroundColor(bg);
         binding.symbolInput.setBackgroundColor(bg);
+        binding.completeButton.setBackgroundColor(bg);
         binding.symbolInput.setTextColor(scheme.getColor(EditorColorScheme.TEXT_NORMAL));
 
         // The TextMate path of Sora does not set the line number colors; the default

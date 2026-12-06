@@ -51,7 +51,31 @@ public class CodeAssistLanguage implements Language {
 
     @Override
     public int getInterruptionLevel() {
-        return INTERRUPTION_LEVEL_STRONG;
+        // No Thread.interrupt(): it can break file reads of the name environment mid-way
+        return INTERRUPTION_LEVEL_NORMAL;
+    }
+
+    private volatile boolean warmedUp;
+
+    /**
+     * Builds the classpath index and loads the compiler in the background, so the first completion
+     * request after opening the editor is not slowed down by it.
+     */
+    public void warmUp(String text) {
+        if (warmedUp) return;
+        warmedUp = true;
+        Thread thread = new Thread(() -> {
+            long start = System.currentTimeMillis();
+            try {
+                String content = text == null ? "" : text;
+                engine.complete(content, content.length());
+            } catch (Throwable t) {
+                Log.w(TAG, "Warm-up failed", t);
+            }
+            Log.d(TAG, "Warm-up took " + (System.currentTimeMillis() - start) + " ms");
+        }, "CodeAssistWarmUp");
+        thread.setPriority(Thread.MIN_PRIORITY);
+        thread.start();
     }
 
     @Override
@@ -59,6 +83,7 @@ public class CodeAssistLanguage implements Language {
                                     @NonNull CompletionPublisher publisher, @NonNull Bundle extraArguments)
             throws CompletionCancelledException {
         List<CodeAssistItem> items = null;
+        long start = System.currentTimeMillis();
         try {
             String text = content.getReference().toString();
             int offset = content.getCharIndex(position.line, position.column);
@@ -68,6 +93,8 @@ public class CodeAssistLanguage implements Language {
         } catch (Throwable t) {
             Log.w(TAG, "Completion failed", t);
         }
+        Log.d(TAG, "Completion: " + (items == null ? "failed" : items.size() + " items") + " in "
+                + (System.currentTimeMillis() - start) + " ms");
         if (items == null || items.isEmpty()) {
             base.requireAutoComplete(content, position, publisher, extraArguments);
             return;
