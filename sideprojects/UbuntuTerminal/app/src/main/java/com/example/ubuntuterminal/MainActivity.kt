@@ -64,7 +64,12 @@ class MainActivity : AppCompatActivity() {
     lateinit var completion: CompletionEngine
     private var sessionClient: TermSessionClient? = null
 
+    /** Command sent by the host app (Sketchware "Terminal Android" build) to run in a new session. */
+    private var pendingRunCommand: String? = null
+
     companion object {
+        /** Extra: a shell command to run in a new terminal session once Ubuntu is ready. */
+        const val EXTRA_RUN_COMMAND = "com.example.ubuntuterminal.extra.RUN_COMMAND"
         private const val REQ_STORAGE = 100
         private val STORAGE_PERMISSIONS = arrayOf(
             Manifest.permission.READ_EXTERNAL_STORAGE,
@@ -78,6 +83,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         UbuntuApp.onAppCreate(this) // embedded in Sketchware: no UbuntuApp Application
         setContentView(R.layout.ut_activity_main)
+        pendingRunCommand = intent?.getStringExtra(EXTRA_RUN_COMMAND)
 
         // Android 13+: make sure notification permission is actually granted
         // (needed by the command-finished alerts)
@@ -358,6 +364,42 @@ class MainActivity : AppCompatActivity() {
         TerminalService.start(this, TerminalManager.entries.size)
         AndroidApiBridge.start(this) // dapi bridge – independent of the service
         maybeAutoRequestStorage()
+        runPendingCommand()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val command = intent.getStringExtra(EXTRA_RUN_COMMAND) ?: return
+        pendingRunCommand = command
+        if (sessionClient != null && terminalPane.visibility == View.VISIBLE) runPendingCommand()
+    }
+
+    /** Runs the command from the host app in a fresh session (typed in, so its output stays visible). */
+    private fun runPendingCommand() {
+        val command = pendingRunCommand ?: return
+        pendingRunCommand = null
+        val client = sessionClient ?: return
+        val entry = TerminalManager.createSession(this, client)
+        TerminalManager.activate(entry)
+        terminalView.attachSession(entry.session)
+        terminalView.requestFocus()
+        refreshSessionsUi()
+        TerminalService.start(this, TerminalManager.entries.size)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var tries = 0
+        val writer = object : Runnable {
+            override fun run() {
+                if (entry.session.pid > 0 || tries >= 75) {
+                    // give bash a moment to print its prompt
+                    handler.postDelayed({ entry.session.write(command + "\r") }, 800)
+                } else {
+                    tries++
+                    handler.postDelayed(this, 200)
+                }
+            }
+        }
+        handler.postDelayed(writer, 300)
     }
 
     /** Attaches the (new) active session to the view. */

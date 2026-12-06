@@ -71,6 +71,24 @@ public final class GradleProjectSync {
         new GradleProjectSync(q, builder).run();
     }
 
+    /**
+     * "Terminal Android" build: converts / syncs the Android Studio project in {@code mysc/<sc_id>-gradle}
+     * only (real Gradle builds it inside the Ubuntu terminal). @return the Gradle project folder
+     */
+    public static File prepareForTerminal(yq q, ProjectBuilder builder) throws IOException {
+        GradleProjectSync sync = new GradleProjectSync(q, builder);
+        q.generateGradleFiles();
+        sync.loadState();
+        if (!GradleBuildMode.isConverted(q.sc_id)) {
+            sync.convert();
+        } else {
+            sync.syncMain();
+            sync.syncLibraries();
+        }
+        sync.saveState();
+        return sync.gradleDir;
+    }
+
     private void run() throws IOException {
         long started = System.currentTimeMillis();
         q.generateGradleFiles();

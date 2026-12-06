@@ -139,17 +139,7 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
                                     refresh();
                                     return null;
                                 }))
-                .addOption(R.drawable.ic_mtrl_file, R.string.manager_create_file, 0, () ->
-                        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.manager_create_file),
-                                getString(R.string.manager_file_name), null, false, name -> {
-                                    String trimmed = name.trim();
-                                    if (trimmed.isEmpty() || trimmed.contains("/")) return getString(R.string.manage_assets_invalid_name);
-                                    File file = new File(current_path, trimmed);
-                                    if (file.exists()) return getString(R.string.manage_assets_invalid_name);
-                                    FileUtil.writeFile(file.getAbsolutePath(), "");
-                                    refresh();
-                                    return null;
-                                }))
+                .addOption(R.drawable.ic_mtrl_file, R.string.manager_create_file, 0, this::showCreateDialog)
                 .addOption(R.drawable.ic_mtrl_upload, R.string.manager_import_files_phone, R.string.manager_import_files_phone_desc,
                         () -> phoneImporter.pickFiles())
                 .addOption(R.drawable.ic_mtrl_folder_code, R.string.manager_import_folder_phone, R.string.manager_import_folder_phone_desc,

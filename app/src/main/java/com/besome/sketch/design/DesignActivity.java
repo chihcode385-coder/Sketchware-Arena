@@ -4,6 +4,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import pro.sketchware.gradle.GradleBuildLog;
 import pro.sketchware.gradle.GradleBuildLogActivity;
 import pro.sketchware.gradle.GradleBuildMode;
+import pro.sketchware.gradle.TerminalBuild;
 import pro.sketchware.gradle.GradleProjectSync;
 import pro.sketchware.databinding.BottomSheetBuildSystemBinding;
 import android.app.Activity;
@@ -77,6 +78,7 @@ import pro.sketchware.utility.AnalyticsHelper;
 import com.topjohnwu.superuser.Shell;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -835,6 +837,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             warnAboutInsufficientStorageSpace();
         }
 
+        maybeOfferTerminalBuildOutput();
+
         if (fProgress != null) {
             fProgress.stop();
         }
@@ -1052,16 +1056,46 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         startActivity(new Intent(this, EmulatorAppsActivity.class));
     }
 
+    /** Started time of the last "Terminal Android" build (0 = none pending). */
+    private long terminalBuildStartedAt;
+
+    /** Back from the terminal: offer to install the APK the Terminal Android build produced. */
+    private void maybeOfferTerminalBuildOutput() {
+        if (terminalBuildStartedAt == 0 || q == null) return;
+        File apk = TerminalBuild.outputApk(sc_id);
+        if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
+        terminalBuildStartedAt = 0;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.build_system_terminal_done)
+                .setMessage(getString(R.string.build_system_terminal_done_message, apk.getAbsolutePath()))
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .setNeutralButton(R.string.design_run_as_emulator, (d, w) -> {
+                    if (TerminalBuild.adoptOutput(sc_id, q) && EmbeddedBlackBox.checkAllFilesAccess(this)) openBuiltApkInEmulator();
+                })
+                .setPositiveButton(R.string.build_system_terminal_install, (d, w) -> {
+                    if (TerminalBuild.adoptOutput(sc_id, q)) installBuiltApk(null);
+                })
+                .show();
+    }
+
     /**
-     * Long press on Run: pick the build system (Sketchware Default / Gradle Android) and build.
+     * Long press on Run: pick the build system (Sketchware Default / Gradle Android / Terminal Android) and build.
      */
     private void showBuildSystemSheet() {
         BottomSheetDialog dialog = new BottomSheetDialog(this);
         BottomSheetBuildSystemBinding sheet = BottomSheetBuildSystemBinding.inflate(getLayoutInflater());
         dialog.setContentView(sheet.getRoot());
         boolean gradle = GradleBuildMode.isGradle(sc_id);
-        sheet.checkSketchware.setVisibility(gradle ? View.INVISIBLE : View.VISIBLE);
+        boolean terminal = GradleBuildMode.isTerminal(sc_id);
+        sheet.checkSketchware.setVisibility(gradle || terminal ? View.INVISIBLE : View.VISIBLE);
         sheet.checkGradle.setVisibility(gradle ? View.VISIBLE : View.INVISIBLE);
+        sheet.checkTerminal.setVisibility(terminal ? View.VISIBLE : View.INVISIBLE);
+        sheet.buildTerminal.setOnClickListener(v -> {
+            dialog.dismiss();
+            GradleBuildMode.setBuildSystem(sc_id, GradleBuildMode.BUILD_SYSTEM_TERMINAL);
+            SketchwareUtil.toast(getString(R.string.build_system_now, getString(R.string.build_system_terminal)));
+            btnRun.performClick();
+        });
         sheet.buildSketchware.setOnClickListener(v -> {
             dialog.dismiss();
             GradleBuildMode.setGradle(sc_id, false);
@@ -1417,6 +1451,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         private volatile File applyOutput;
         /** "Gradle Android" build: builds the Android Studio project in mysc/<sc_id>-gradle. */
         private final boolean gradleMode;
+        /** "Terminal Android" build: real Gradle in the embedded Ubuntu terminal. */
+        private final boolean terminalMode;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
         private static final String CHANNEL_ID = "build_notification_channel";
         private final ExecutorService executorService = Executors.newSingleThreadExecutor();
@@ -1444,6 +1480,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             progressBar = activity.binding.progress;
             fProgress = activity.fProgress;
             gradleMode = GradleBuildMode.isGradle(DesignActivity.sc_id);
+            terminalMode = GradleBuildMode.isTerminal(DesignActivity.sc_id);
         }
 
         public void execute() {
@@ -1522,6 +1559,27 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
                 q.f();
                 q.e();
+
+                if (terminalMode && applyMode == null) {
+                    onProgress(Helper.getResString(R.string.build_system_terminal_preparing), 3);
+                    builder.maybeExtractAapt2();
+                    File gradleDir = GradleProjectSync.prepareForTerminal(q, builder);
+                    if (!TerminalBuild.isReachableFromTerminal(gradleDir)) {
+                        throw new IOException("The project folder " + gradleDir.getAbsolutePath()
+                                + " is not on the shared storage, the Ubuntu terminal can't reach it."
+                                + " Choose a Sketchware location on the internal storage (Settings).");
+                    }
+                    String command = TerminalBuild.prepare(activity.getApplicationContext(), q, gradleDir,
+                            new File(activity.getCacheDir(), "aapt2"));
+                    isBuildFinished = true;
+                    activity.runOnUiThread(() -> {
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        activity.terminalBuildStartedAt = System.currentTimeMillis();
+                        SketchwareUtil.toast(Helper.getResString(R.string.build_system_terminal_started));
+                        TerminalBuild.launch(activity, command);
+                    });
+                    return;
+                }
 
                 if (applyBuild) {
                     ApplyChanges.injectAgent(activity.getApplicationContext(), q);
