@@ -109,7 +109,13 @@ start com.besome.sketch.projects.MyProjectSettingActivity
 sleep 5
 shot new-project
 crash_check "New project screen"
-if $UI tap --res "$PKG:id/ok_button" --timeout 10 > /dev/null 2>&1; then sleep 6; fi
+if $UI tap --res "$PKG:id/et_app_name" --timeout 10 > /dev/null 2>&1; then
+  adb shell input text "SmokeApp"; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1   # hide the keyboard
+fi
+shot new-project-filled
+if $UI tap --res "$PKG:id/ok_button" --timeout 10 > /dev/null 2>&1; then sleep 8; fi
+shot new-project-created
 SC_ID=$(adb shell ls /sdcard/.sketchware/mysc/list 2>/dev/null | tr -d '\r' | grep -E '^[0-9]+$' | sort -n | tail -1)
 if [ -n "$SC_ID" ]; then result "Create project" ok "#$SC_ID"; else result "Create project" fail "no project in .sketchware/mysc/list"; SC_ID=601; fi
 
@@ -161,7 +167,7 @@ if $UI tap --text "(?i)code import" --timeout 5 > /dev/null 2>&1; then
     $UI texts > "$OUT/file-picker-texts.txt" 2>&1
     $UI tap --text "^Download$" --timeout 8 > /dev/null 2>&1; sleep 2
     $UI tap --text "^SampleActivity.java$" --timeout 8 > /dev/null 2>&1; sleep 2
-    $UI tap --text "(?i)^(select|ok|done|choose)$" --timeout 3 > /dev/null 2>&1
+    $UI tap --res "$PKG:id/select" --timeout 4 > /dev/null 2>&1
     sleep 6; shot code-import-summary
     crash_check "Code import: convert"
     $UI texts > "$OUT/code-import-texts.txt" 2>&1
