@@ -251,3 +251,5 @@
 # Embedded Terminal Android (JNI callbacks from libtermux, reflection-free but keep it whole)
 -keep class com.termux.** { *; }
 -keep class com.example.ubuntuterminal.** { *; }
+# Terminal's app lock uses FingerprintManager (still on devices, gone from compileSdk 37's android.jar)
+-dontwarn android.hardware.fingerprint.**
