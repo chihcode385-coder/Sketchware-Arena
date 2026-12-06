@@ -52,7 +52,7 @@ public class CodeAssistLanguage implements Language {
     @Override
     public int getInterruptionLevel() {
         // No Thread.interrupt(): it can break file reads of the name environment mid-way
-        return INTERRUPTION_LEVEL_NORMAL;
+        return INTERRUPTION_LEVEL_SLIGHT;
     }
 
     private volatile boolean warmedUp;
