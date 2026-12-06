@@ -19,6 +19,7 @@ import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.theme.ThemeManager;
 import pro.sketchware.utility.SketchwarePaths;
 import pro.sketchware.translation.TranslationOverrides;
+import pro.sketchware.blackbox.EmbeddedBlackBox;
 
 public class SketchApplication extends Application {
     private static final String SHRINKER_PREFS = "shrinker_failure";
@@ -38,11 +39,24 @@ public class SketchApplication extends Application {
 
     @Override
     protected void attachBaseContext(Context base) {
+        if (EmbeddedBlackBox.isEngineProcess(base)) {
+            // Process of the embedded BlackBox engine ("Run As Emulator"): no Sketchware setup here
+            super.attachBaseContext(base);
+            EmbeddedBlackBox.attachBaseContext(this, base);
+            return;
+        }
         super.attachBaseContext(TranslationOverrides.wrapApplication(LanguageManager.wrap(base)));
+        EmbeddedBlackBox.attachBaseContext(this, base);
     }
 
     @Override
     public void onCreate() {
+        if (EmbeddedBlackBox.isEngineProcess(this)) {
+            mApplicationContext = getApplicationContext();
+            super.onCreate();
+            EmbeddedBlackBox.onCreate();
+            return;
+        }
         mApplicationContext = getApplicationContext();
         TranslationOverrides.init(this);
         SharedPreferences prefs = getSharedPreferences(SHRINKER_PREFS, MODE_PRIVATE);

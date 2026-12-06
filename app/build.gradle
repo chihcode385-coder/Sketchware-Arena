@@ -39,6 +39,8 @@ android {
     }
 
     packaging {
+        // Embedded BlackBox engine: its native library must be extracted to the lib dir
+        jniLibs.useLegacyPackaging = true
         resources.excludes += "license/*"
         resources.excludes += "META-INF/DEPENDENCIES"
         resources.pickFirsts += "api_database/*"
@@ -88,6 +90,11 @@ configurations.configureEach { configuration ->
 
 dependencies {
     implementation fileTree(dir: "libs", include: ["*.jar", "*.aar"])
+
+    // Embedded BlackBox engine ("Run As Emulator"). CI builds sideprojects/NewBlackbox's Bcore
+    // module into libs/blackbox-core.aar + libs/black-reflection.jar; these are its other deps.
+    implementation "com.moandjiezana.toml:toml4j:0.7.2"
+    implementation "com.github.tiann:FreeReflection:3.2.2"
 
     implementation libs.bundles.ui
 

@@ -31,7 +31,7 @@ jobs:
 
       # ---------------------------------------------------------------- side apps
       # Side projects (sideprojects/) are separate Android apps bundled into
-      # assets/sideapps: Terminal Android (UbuntuTerminal) and BlackBox (Run As Emulator).
+      # assets/sideapps: Terminal Android (UbuntuTerminal).
       # Each one is cached by its sources; a failing side app doesn't block the main build.
       - name: Restore Terminal Android APK
         id: terminal-cache
@@ -63,39 +63,44 @@ jobs:
           path: sideapps-out/UbuntuTerminal.apk
           key: sideapp-terminal-${{ hashFiles('sideprojects/UbuntuTerminal/**', 'testkey.keystore') }}
 
-      - name: Restore BlackBox APK
+      # The BlackBox engine is embedded in Sketchware (not a side app): its Bcore module is
+      # built into an AAR with the side project's own Gradle/AGP and added to app/libs.
+      - name: Restore BlackBox engine (Bcore AAR)
         id: blackbox-cache
         uses: actions/cache/restore@v4
         with:
-          path: sideapps-out/BlackBox.apk
-          key: sideapp-blackbox-${{ hashFiles('sideprojects/NewBlackbox/**', 'testkey.keystore') }}
+          path: blackbox-out
+          key: blackbox-core-${{ hashFiles('sideprojects/NewBlackbox/Bcore/**', 'sideprojects/NewBlackbox/black-reflection/**', 'sideprojects/NewBlackbox/compiler/**', 'sideprojects/NewBlackbox/*.gradle', 'sideprojects/NewBlackbox/gradle/**', 'sideprojects/NewBlackbox/gradle.properties') }}
 
-      - name: Build BlackBox (NewBlackbox)
+      - name: Build BlackBox engine (Bcore AAR)
         id: blackbox-build
         if: steps.blackbox-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
         run: |
           set -e
-          mkdir -p sideapps-out
+          mkdir -p blackbox-out
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "ndk;29.0.13846066" > /dev/null
           cd sideprojects/NewBlackbox
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :Bcore:assembleRelease :black-reflection:jar --no-daemon --stacktrace
           cd ../..
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          APK=$(ls sideprojects/NewBlackbox/app/build/outputs/apk/release/*universal*.apk | head -1)
-          cp "$APK" sideapps-out/BlackBox.apk
-          "$BT/apksigner" sign --ks testkey.keystore --ks-pass pass:testkey --ks-key-alias testkey --key-pass pass:testkey sideapps-out/BlackBox.apk
+          cp sideprojects/NewBlackbox/Bcore/build/outputs/aar/Bcore-release.aar blackbox-out/blackbox-core.aar
+          cp sideprojects/NewBlackbox/black-reflection/build/libs/black-reflection.jar blackbox-out/black-reflection.jar
+          unzip -l blackbox-out/blackbox-core.aar | grep -E "classes.jar|\.so$" || true
           rm -rf sideprojects/NewBlackbox/*/build sideprojects/NewBlackbox/build
 
-      - name: Save BlackBox APK
+      - name: Save BlackBox engine (Bcore AAR)
         if: steps.blackbox-build.outcome == 'success'
         uses: actions/cache/save@v4
         with:
-          path: sideapps-out/BlackBox.apk
-          key: sideapp-blackbox-${{ hashFiles('sideprojects/NewBlackbox/**', 'testkey.keystore') }}
+          path: blackbox-out
+          key: blackbox-core-${{ hashFiles('sideprojects/NewBlackbox/Bcore/**', 'sideprojects/NewBlackbox/black-reflection/**', 'sideprojects/NewBlackbox/compiler/**', 'sideprojects/NewBlackbox/*.gradle', 'sideprojects/NewBlackbox/gradle/**', 'sideprojects/NewBlackbox/gradle.properties') }}
+
+      - name: Embed BlackBox engine
+        run: |
+          cp blackbox-out/blackbox-core.aar blackbox-out/black-reflection.jar app/libs/
+          ls -la app/libs
 
       - name: Bundle side apps
         run: |

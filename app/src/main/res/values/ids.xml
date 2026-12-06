@@ -21,5 +21,6 @@
     <item name="item_xml_command_manager" type="id" />
     <item name="item_logcat_reader" type="id" />
     <item name="item_terminal_android" type="id" />
+    <item name="item_emulator_apps" type="id" />
     <item name="item_collection_manager" type="id" />
 </resources>

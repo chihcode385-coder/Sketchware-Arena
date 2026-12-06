@@ -27,21 +27,15 @@ import pro.sketchware.utility.SketchwareUtil;
 
 /**
  * Side apps bundled with Sketchware Arena (built from /sideprojects by CI and packed into
- * assets/sideapps): Ubuntu terminal ("Terminal Android") and the BlackBox virtual engine
- * ("Run As Emulator").
+ * assets/sideapps): the Ubuntu terminal ("Terminal Android").
  * <p>
- * Both are separate apps on purpose: they need targetSdk 28 behaviors (executing PRoot binaries,
- * hosting other apps' components) and their own process / manifest stubs.
+ * The BlackBox engine ("Run As Emulator") isn't a side app anymore: it's embedded, see
+ * {@link pro.sketchware.blackbox.EmbeddedBlackBox}.
  */
 public final class SideApps {
 
     public static final SideApp TERMINAL = new SideApp(
             "com.example.ubuntuterminal", "sideapps/UbuntuTerminal.apk", R.string.side_app_terminal_name);
-    public static final SideApp BLACKBOX = new SideApp(
-            "top.niunaijun.blackbox", "sideapps/BlackBox.apk", R.string.side_app_blackbox_name);
-
-    private static final String BLACKBOX_RUN_ACTION = "top.niunaijun.blackbox.action.RUN_APK";
-    private static final String BLACKBOX_RUN_ACTIVITY = "top.niunaijun.blackboxa.view.main.RunApkActivity";
 
     private SideApps() {
     }
@@ -82,47 +76,6 @@ public final class SideApps {
             }
         }
         askToInstall(activity, TERMINAL, R.string.side_app_terminal_install_message);
-    }
-
-    // ------------------------------------------------------------------ Run As Emulator
-
-    /**
-     * @return Whether an installed BlackBox can receive "run APK" requests (the BlackBox build from
-     * Sketchware Arena's side projects, the upstream app doesn't have that entry point).
-     */
-    public static boolean canRunInBlackBox(Context context) {
-        Intent intent = new Intent(BLACKBOX_RUN_ACTION);
-        intent.setComponent(new ComponentName(BLACKBOX.packageName(), BLACKBOX_RUN_ACTIVITY));
-        return context.getPackageManager().resolveActivity(intent, 0) != null;
-    }
-
-    /**
-     * Asks to install the bundled BlackBox if it's missing / an incompatible version.
-     *
-     * @return true if BlackBox is ready to run APKs
-     */
-    public static boolean ensureBlackBox(Activity activity) {
-        if (canRunInBlackBox(activity)) return true;
-        askToInstall(activity, BLACKBOX, isInstalled(activity, BLACKBOX)
-                ? R.string.side_app_blackbox_update_message
-                : R.string.side_app_blackbox_install_message);
-        return false;
-    }
-
-    public static void runInBlackBox(Activity activity, File apk) {
-        if (!ensureBlackBox(activity)) return;
-        try {
-            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".provider", apk);
-            Intent intent = new Intent(BLACKBOX_RUN_ACTION);
-            intent.setComponent(new ComponentName(BLACKBOX.packageName(), BLACKBOX_RUN_ACTIVITY));
-            intent.setDataAndType(uri, "application/vnd.android.package-archive");
-            intent.putExtra("apk_path", apk.getAbsolutePath());
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.grantUriPermission(BLACKBOX.packageName(), uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            activity.startActivity(intent);
-        } catch (Exception e) {
-            SketchwareUtil.toastError(activity.getString(R.string.side_app_run_failed, e.getMessage()));
-        }
     }
 
     // ------------------------------------------------------------------ installing

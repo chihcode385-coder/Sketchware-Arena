@@ -26,7 +26,8 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
+            // The AAR is embedded in Sketchware Arena, which shrinks it with consumer-rules.pro
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

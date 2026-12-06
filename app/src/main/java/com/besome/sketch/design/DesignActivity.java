@@ -125,6 +125,8 @@ import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
 import pro.sketchware.sideapps.SideApps;
+import pro.sketchware.blackbox.EmbeddedBlackBox;
+import pro.sketchware.blackbox.EmulatorAppsActivity;
 import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.debug.RemoteDebugActivity;
 import pro.sketchware.core.debug.RemoteDebugManager;
@@ -1025,9 +1027,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     /**
-     * Opens the project's APK in the BlackBox emulator side app, building it first if it wasn't
-     * built yet or the project changed since the last build.
+     * Apps installed in the embedded BlackBox engine.
      */
+    void toEmulatorApps() {
+        startActivity(new Intent(this, EmulatorAppsActivity.class));
+    }
+
     /**
      * Long press on Run: pick the build system (Sketchware Default / Gradle Android) and build.
      */
@@ -1071,8 +1076,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         dialog.show();
     }
 
+    /**
+     * Opens the project's APK in the BlackBox engine embedded in Sketchware, building it first if it
+     * wasn't built yet or the project changed since the last build.
+     */
     private void runAsEmulator() {
-        if (!SideApps.ensureBlackBox(this)) return;
+        if (!EmbeddedBlackBox.checkAllFilesAccess(this)) return;
         if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
             SketchwareUtil.toast(getString(R.string.design_run_as_emulator_building));
             currentBuildTask.runInEmulator = true;
@@ -1091,7 +1100,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void openBuiltApkInEmulator() {
-        SideApps.runInBlackBox(this, new File(q.finalToInstallApkPath));
+        EmbeddedBlackBox.runApk(this, new File(q.finalToInstallApkPath));
     }
 
     /**

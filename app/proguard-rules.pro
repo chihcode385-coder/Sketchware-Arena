@@ -229,3 +229,19 @@
 -dontwarn org.jetbrains.org.objectweb.asm.**
 -dontwarn org.picocontainer.**
 -dontwarn it.unimi.dsi.fastutil.**
+
+# Embedded BlackBox engine (reflection on its own classes and on framework mirrors)
+-keep class top.niunaijun.** { *; }
+-keep class black.** { *; }
+-keep class mirror.** { *; }
+-keep class me.weishu.reflection.** { *; }
+-keep class com.moandjiezana.toml.** { *; }
+-keep @top.niunaijun.blackreflection.annotation.BClass class * { *; }
+-keep @top.niunaijun.blackreflection.annotation.BClassName class * { *; }
+-dontwarn top.niunaijun.**
+-dontwarn black.**
+-dontwarn mirror.**
+-keep @top.niunaijun.blackreflection.annotation.BClassNameNotProcess class * { *; }
+-keepclasseswithmembers class * {
+    @top.niunaijun.blackreflection.annotation.* <methods>;
+}

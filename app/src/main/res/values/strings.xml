@@ -1235,4 +1235,17 @@ ACTION_VIEW
     <string name="gradle_build_log_copy">Copy</string>
     <string name="gradle_build_log_copied">Log copied</string>
     <string name="gradle_build_log_empty">No Gradle build yet. Long press Run and pick Gradle Android.</string>
+    <string name="emulator_title">BlackBox Emulator</string>
+    <string name="emulator_subtitle">Apps running inside Sketchware</string>
+    <string name="emulator_empty">No apps yet. Use Run ▾ → Run As Emulator, or install an APK.</string>
+    <string name="emulator_install_apk">Install APK</string>
+    <string name="emulator_starting">Starting the emulator…</string>
+    <string name="emulator_installing">Installing in the emulator…</string>
+    <string name="emulator_no_apk">Build the project first</string>
+    <string name="emulator_engine_failed">The BlackBox engine couldn\'t start on this device (it supports ARM devices only).</string>
+    <string name="emulator_install_failed">Couldn\'t install the app in the emulator:\n%1$s</string>
+    <string name="emulator_launch_failed">Couldn\'t launch %1$s in the emulator</string>
+    <string name="emulator_uninstall_confirm">Remove %1$s and its data from the emulator?</string>
+    <string name="emulator_all_files_access">The emulator needs \"All files access\" to run apps. Allow it for Sketchware, then try again.</string>
+    <string name="emulator_grant">Allow</string>
 </resources>

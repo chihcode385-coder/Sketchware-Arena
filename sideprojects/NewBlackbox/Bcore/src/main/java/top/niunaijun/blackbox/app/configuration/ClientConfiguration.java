@@ -36,6 +36,11 @@ public abstract class ClientConfiguration {
     }
 
     
+    /** Continuously save the host process logcat to Downloads/logs (off when embedded in another app). */
+    public boolean isEnableLogcat() {
+        return true;
+    }
+
     public String getLogSenderChatId() {
         return "-1003719573856";
     }

@@ -213,4 +213,17 @@
     <string name="gradle_build_log_copy">نسخ</string>
     <string name="gradle_build_log_copied">تم نسخ السجل</string>
     <string name="gradle_build_log_empty">مفيش بناء Gradle لسه. اضغط مطولاً على Run واختار Gradle Android.</string>
+    <string name="emulator_title">محاكي BlackBox</string>
+    <string name="emulator_subtitle">تطبيقات شغالة جوه سكتشوير</string>
+    <string name="emulator_empty">مفيش تطبيقات لسه. استخدم Run ▾ ← Run As Emulator أو ثبّت APK.</string>
+    <string name="emulator_install_apk">تثبيت APK</string>
+    <string name="emulator_starting">جاري تشغيل المحاكي…</string>
+    <string name="emulator_installing">جاري التثبيت في المحاكي…</string>
+    <string name="emulator_no_apk">ابني المشروع الأول</string>
+    <string name="emulator_engine_failed">محرك BlackBox مقدرش يشتغل على الجهاز ده (بيدعم أجهزة ARM بس).</string>
+    <string name="emulator_install_failed">مقدرتش أثبّت التطبيق في المحاكي:\n%1$s</string>
+    <string name="emulator_launch_failed">مقدرتش أشغّل %1$s في المحاكي</string>
+    <string name="emulator_uninstall_confirm">حذف %1$s وبياناته من المحاكي؟</string>
+    <string name="emulator_all_files_access">المحاكي محتاج صلاحية \"الوصول لكل الملفات\" عشان يشغّل التطبيقات. اسمح بيها لسكتشوير وجرّب تاني.</string>
+    <string name="emulator_grant">سماح</string>
 </resources>
