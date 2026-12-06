@@ -237,4 +237,20 @@
     <string name="emulator_uninstall_confirm">حذف %1$s وبياناته من المحاكي؟</string>
     <string name="emulator_all_files_access">المحاكي محتاج صلاحية \"الوصول لكل الملفات\" عشان يشغّل التطبيقات. اسمح بيها لسكتشوير وجرّب تاني.</string>
     <string name="emulator_grant">سماح</string>
+    <string name="manager_create_folder">إنشاء مجلد</string>
+    <string name="manager_folder_name">اسم المجلد</string>
+    <string name="manager_file_name">اسم الملف (مع الامتداد)</string>
+    <string name="manager_create_file">إنشاء ملف</string>
+    <string name="manager_create_file_java_desc">كلاس أو أكتيفيتي Java / Kotlin</string>
+    <string name="manager_import_files_phone">استيراد ملفات من الهاتف</string>
+    <string name="manager_import_files_phone_desc">اختر ملفًا واحدًا أو عدة ملفات مرة واحدة</string>
+    <string name="manager_import_folder_phone">استيراد مجلد من الهاتف</string>
+    <string name="manager_import_folder_phone_desc">ينسخ المجلد بكل محتوياته</string>
+    <string name="manager_import_sketchware_picker">استيراد بمستعرض ملفات سكتشوير</string>
+    <string name="manager_imported_files">تم استيراد %1$d ملف</string>
+    <string name="manager_skipped_not_audio">تم تخطي %1$d ملف ليس صوتًا</string>
+    <string name="manager_create_sound">إضافة صوت</string>
+    <string name="manager_create_sound_desc">اختيار صوت ومعاينته بطريقة سكتشوير</string>
+    <string name="manager_import_sounds_phone_desc">اختر عدة أصوات مرة واحدة</string>
+    <string name="manager_import_sound_folder_desc">يستورد كل ملفات الصوت داخل المجلد</string>
 </resources>

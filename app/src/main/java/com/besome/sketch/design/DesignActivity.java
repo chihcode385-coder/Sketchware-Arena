@@ -127,6 +127,7 @@ import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
 import pro.sketchware.blackbox.EmbeddedBlackBox;
 import pro.sketchware.core.apply.ApplyChanges;
+import pro.sketchware.core.apply.IncrementalCompiler;
 import pro.sketchware.blackbox.EmulatorAppsActivity;
 import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.debug.RemoteDebugActivity;
@@ -1175,8 +1176,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         return false;
     }
 
-    private void deliverAppliedChanges(ApplyChanges.Mode mode, RemoteDeviceTarget target) {
-        File apk = new File(q.finalToInstallApkPath);
+    private void deliverAppliedChanges(ApplyChanges.Mode mode, RemoteDeviceTarget target, File output) {
+        File apk = output != null ? output : new File(q.finalToInstallApkPath);
+        boolean isPatch = !apk.getAbsolutePath().equals(new File(q.finalToInstallApkPath).getAbsolutePath());
         switch (mode) {
             case EMULATOR -> EmbeddedBlackBox.hotSwap(this, apk, ApplyChanges.EXTRA_RESTORE);
             case ADB -> {
@@ -1195,7 +1197,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 ApplyChanges.instantRun(this, apk, q.packageName, reason -> {
                     if (isFinishing() || isDestroyed()) return;
                     SketchwareUtil.toast(getString(R.string.apply_changes_needs_install, reason), Toast.LENGTH_LONG);
-                    installBuiltApk(null);
+                    if (isPatch) {
+                        /* The patch can't be applied: package a full APK (everything is cached, so it's quick) and install it */
+                        BuildTask buildTask = new BuildTask(this, null);
+                        buildTask.applyMode = ApplyChanges.Mode.INSTANT;
+                        buildTask.fullApkInstall = true;
+                        currentBuildTask = buildTask;
+                        buildTask.execute();
+                    } else {
+                        installBuiltApk(null);
+                    }
                 });
             }
         }
@@ -1400,6 +1411,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile boolean runInEmulator;
         /** Apply Changes ⚡ build (null = normal Run). */
         volatile ApplyChanges.Mode applyMode;
+        /** Apply Changes build that must produce and install a full APK (Instant Run fallback). */
+        volatile boolean fullApkInstall;
+        /** The file that is delivered for Apply Changes (full APK, or the small Instant Run patch). */
+        private volatile File applyOutput;
         /** "Gradle Android" build: builds the Android Studio project in mysc/<sc_id>-gradle. */
         private final boolean gradleMode;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
@@ -1464,7 +1479,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             try {
                 var q = activity.q;
                 var sc_id = DesignActivity.sc_id;
-                onProgress(Helper.getResString(R.string.design_progress_deleting_temp_files), 1);
+                boolean applyBuild = applyMode != null && !gradleMode;
+                /* Instant Run to an app that is already installed: only a small patch is built (no full APK, no signing) */
+                boolean instantPatch = applyBuild && applyMode == ApplyChanges.Mode.INSTANT && !fullApkInstall
+                        && ApplyChanges.isInstalled(activity.getApplicationContext(), q.packageName);
+                onProgress(applyBuild ? "⚡ Instant Run: preparing changes" : Helper.getResString(R.string.design_progress_deleting_temp_files), 1);
                 FileUtil.deleteFile(q.projectMyscPath);
 
                 q.c(activity.getApplicationContext());
@@ -1504,7 +1523,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 q.f();
                 q.e();
 
-                boolean applyBuild = applyMode != null && !gradleMode;
                 if (applyBuild) {
                     ApplyChanges.injectAgent(activity.getApplicationContext(), q);
                     builder.applyChangesBuild = true;
@@ -1559,13 +1577,18 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
-                if (canceled) {
-                    return;
-                }
+                if (applyBuild) {
+                    /* Only the changed sources are compiled, against the classes of the previous Apply Changes build */
+                    IncrementalCompiler.compile(activity.getApplicationContext(), builder, this);
+                } else {
+                    KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
+                    if (canceled) {
+                        return;
+                    }
 
-                onProgress(Helper.getResString(R.string.design_progress_java_compiling), 13);
-                builder.compileJavaCode();
+                    onProgress(Helper.getResString(R.string.design_progress_java_compiling), 13);
+                    builder.compileJavaCode();
+                }
                 if (canceled) {
                     return;
                 }
@@ -1602,20 +1625,26 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                onProgress(Helper.getResString(R.string.design_progress_merging_dex), 18);
-                builder.getDexFilesReady();
-                if (canceled) {
-                    return;
-                }
+                if (instantPatch) {
+                    onProgress("⚡ Packing the Instant Run patch", 20);
+                    applyOutput = ApplyChanges.buildPatchApk(builder);
+                } else {
+                    onProgress(Helper.getResString(R.string.design_progress_merging_dex), 18);
+                    builder.getDexFilesReady();
+                    if (canceled) {
+                        return;
+                    }
 
-                onProgress(Helper.getResString(R.string.design_progress_building_apk), 19);
-                builder.buildApk();
-                if (canceled) {
-                    return;
-                }
+                    onProgress(Helper.getResString(R.string.design_progress_building_apk), 19);
+                    builder.buildApk();
+                    if (canceled) {
+                        return;
+                    }
 
-                onProgress(Helper.getResString(R.string.design_progress_signing_apk), 20);
-                builder.signDebugApk();
+                    onProgress(Helper.getResString(R.string.design_progress_signing_apk), 20);
+                    builder.signDebugApk();
+                    applyOutput = new File(q.finalToInstallApkPath);
+                }
                 if (canceled) {
                     return;
                 }
@@ -1626,8 +1655,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
-                    if (applyMode != null) {
-                        activity.deliverAppliedChanges(applyMode, runTarget);
+                    if (applyMode != null && fullApkInstall) {
+                        activity.installBuiltApk(null);
+                    } else if (applyMode != null) {
+                        activity.deliverAppliedChanges(applyMode, runTarget, applyOutput);
                     } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
                     } else {

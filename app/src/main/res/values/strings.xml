@@ -1259,4 +1259,20 @@ ACTION_VIEW
     <string name="emulator_uninstall_confirm">Remove %1$s and its data from the emulator?</string>
     <string name="emulator_all_files_access">The emulator needs \"All files access\" to run apps. Allow it for Sketchware, then try again.</string>
     <string name="emulator_grant">Allow</string>
+    <string name="manager_create_folder">Create folder</string>
+    <string name="manager_folder_name">Folder name</string>
+    <string name="manager_file_name">File name (with extension)</string>
+    <string name="manager_create_file">Create file</string>
+    <string name="manager_create_file_java_desc">Java / Kotlin class or activity</string>
+    <string name="manager_import_files_phone">Import files from phone</string>
+    <string name="manager_import_files_phone_desc">Pick one or several files at once</string>
+    <string name="manager_import_folder_phone">Import folder from phone</string>
+    <string name="manager_import_folder_phone_desc">Copies the folder with everything inside it</string>
+    <string name="manager_import_sketchware_picker">Import with Sketchware file picker</string>
+    <string name="manager_imported_files">Imported %1$d file(s)</string>
+    <string name="manager_skipped_not_audio">Skipped %1$d non-audio file(s)</string>
+    <string name="manager_create_sound">Add sound</string>
+    <string name="manager_create_sound_desc">Pick and preview a sound, the Sketchware way</string>
+    <string name="manager_import_sounds_phone_desc">Pick several sounds at once</string>
+    <string name="manager_import_sound_folder_desc">Imports every audio file inside the folder</string>
 </resources>

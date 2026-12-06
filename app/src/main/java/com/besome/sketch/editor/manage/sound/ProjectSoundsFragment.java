@@ -86,6 +86,86 @@ public class ProjectSoundsFragment extends qA {
                 }
             });
 
+    private final pro.sketchware.utility.PhoneImporter phoneImporter = new pro.sketchware.utility.PhoneImporter(this,
+            this::requireContext, this::newImportFolder, null, this::onPhoneFilesImported);
+    private File importFolder;
+
+    private File newImportFolder() {
+        importFolder = new File(requireContext().getCacheDir(), "sound_import" + File.separator + System.currentTimeMillis());
+        importFolder.mkdirs();
+        return importFolder;
+    }
+
+    private static final java.util.Set<String> JAVA_KEYWORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue",
+            "default", "do", "double", "else", "enum", "extends", "final", "finally", "float", "for", "goto", "if",
+            "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "package", "private",
+            "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+            "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false", "null", "var", "record"));
+
+    private static final String[] AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".mid", ".midi", ".amr", ".3gp", ".opus", ".wma"};
+
+    private static boolean isAudioFile(File file) {
+        String name = file.getName().toLowerCase(Locale.ROOT);
+        for (String extension : AUDIO_EXTENSIONS) {
+            if (name.endsWith(extension)) return true;
+        }
+        return false;
+    }
+
+    /** Turns a file name into a valid resource name (a-z, 0-9, _ ; starts with a letter; unique). */
+    private String toResourceName(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        String base = (dot > 0 ? fileName.substring(0, dot) : fileName).toLowerCase(Locale.ROOT);
+        StringBuilder sb = new StringBuilder();
+        for (char c : base.toCharArray()) {
+            sb.append((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ? c : '_');
+        }
+        String name = sb.toString().replaceAll("_+", "_");
+        if (name.isEmpty() || !(name.charAt(0) >= 'a' && name.charAt(0) <= 'z')) name = "sound_" + name;
+        if (JAVA_KEYWORDS.contains(name)) name = name + "_sound";
+        ArrayList<String> taken = getSoundsNames();
+        String candidate = name;
+        int i = 1;
+        while (taken.contains(candidate)) candidate = name + "_" + i++;
+        return candidate;
+    }
+
+    private void onPhoneFilesImported(java.util.List<File> files, java.util.List<String> errors) {
+        if (binding == null) return;
+        int added = 0;
+        int skipped = 0;
+        for (File file : files) {
+            if (!isAudioFile(file)) {
+                skipped++;
+                continue;
+            }
+            ProjectResourceBean bean = new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE,
+                    toResourceName(file.getName()), file.getAbsolutePath());
+            bean.isNew = true;
+            sounds.add(bean);
+            added++;
+        }
+        adapter.notifyDataSetChanged();
+        updateNoSoundsTextVisibility();
+        String message = getString(R.string.manager_imported_files, added);
+        if (skipped > 0) message += "\n" + getString(R.string.manager_skipped_not_audio, skipped);
+        SketchwareUtil.toast(message);
+        if (!errors.isEmpty()) SketchwareUtil.toastError(String.join("\n", errors));
+    }
+
+    /** FAB: add a sound the Sketchware way, or import several sounds / a whole folder of sounds from the phone. */
+    private void showAddSheet() {
+        new pro.sketchware.utility.OptionsBottomSheet(requireContext())
+                .setTitle(getString(R.string.design_drawer_menu_title_sound))
+                .addOption(R.drawable.ic_mtrl_add, R.string.manager_create_sound, R.string.manager_create_sound_desc, this::addSound)
+                .addOption(R.drawable.ic_mtrl_upload, R.string.manager_import_files_phone, R.string.manager_import_sounds_phone_desc,
+                        () -> phoneImporter.pickFiles("audio/*", "application/ogg"))
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.manager_import_folder_phone, R.string.manager_import_sound_folder_desc,
+                        phoneImporter::pickFolder)
+                .show();
+    }
+
     private void updateNoSoundsTextVisibility() {
         if (sounds.isEmpty()) {
             binding.tvGuide.setVisibility(View.VISIBLE);
@@ -186,7 +266,8 @@ public class ProjectSoundsFragment extends qA {
         actBinding.fab.setOnClickListener(v -> {
             if (!UiUtils.a()) {
                 setSelecting(false);
-                addSound();
+                stopPlayback();
+                showAddSheet();
             }
         });
         return binding.getRoot();

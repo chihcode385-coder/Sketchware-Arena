@@ -84,6 +84,37 @@ class KotlinCompiler(
         }
     }
 
+    /**
+     * Instant Run: compiles only [sources] (changed `.kt` files, plus changed `.java` files for
+     * interop) into [destination], with [destination] (the previous build's classes) on the classpath.
+     */
+    @Throws(Throwable::class)
+    fun compileFiles(sources: List<File>, destination: File) {
+        if (sources.none { it.name.endsWith(".kt") }) return
+        val mKotlinHome = File(KotlinCompilerBridge.getKotlinHome(workspace)).apply { mkdirs() }
+        destination.mkdirs()
+        val compiler = K2JVMCompiler()
+        val collector = DiagnosticCollector()
+        val plugins = getCompilerPlugins(workspace).map(File::getAbsolutePath).toTypedArray()
+        val args = K2JVMCompilerArguments().apply {
+            compileJava = false
+            includeRuntime = false
+            noJdk = true
+            noReflect = true
+            noStdlib = true
+            kotlinHome = mKotlinHome.absolutePath
+            this.destination = destination.absolutePath
+            pluginClasspaths = plugins
+            this.classpath = destination.absolutePath + ":" + builder.getClasspath()
+            freeArgs = sources.map { it.absolutePath }
+        }
+        compiler.exec(collector, Services.EMPTY, args)
+        File(destination, "META-INF").deleteRecursively()
+        if (collector.hasErrors()) {
+            throw Exception(collector.getDiagnostics(areWarningsEnabled()))
+        }
+    }
+
     private fun areWarningsEnabled(): Boolean {
         return builder.build_settings.getValue(
             BuildSettings.SETTING_NO_WARNINGS,

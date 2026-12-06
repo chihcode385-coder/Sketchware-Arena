@@ -57,6 +57,7 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
     private String sc_id;
 
     private ManageFileBinding binding;
+    private pro.sketchware.utility.PhoneImporter phoneImporter;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -67,6 +68,12 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
 
         sc_id = getIntent().getStringExtra("sc_id");
         Helper.fixFileprovider();
+        phoneImporter = new pro.sketchware.utility.PhoneImporter(this, () -> this, () -> new File(current_path), null,
+                (files, errors) -> {
+                    refresh();
+                    SketchwareUtil.toast(getString(R.string.manager_imported_files, files.size()));
+                    if (!errors.isEmpty()) SketchwareUtil.toastError(String.join("\n", errors));
+                });
         setupUI();
 
         fpu = new FilePathUtil();
@@ -92,7 +99,8 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
 
     private void setupUI() {
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
-        binding.showOptionsButton.setOnClickListener(view -> hideShowOptionsButton(false));
+        binding.optionsLayout.setVisibility(View.GONE);
+        binding.showOptionsButton.setOnClickListener(view -> showAddSheet());
         binding.closeButton.setOnClickListener(view -> hideShowOptionsButton(true));
         binding.createNewButton.setOnClickListener(v -> {
             showCreateDialog();
@@ -115,6 +123,39 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
                 .translationY(isHide ? 0 : 300)
                 .alpha(isHide ? 1 : 0)
                 .setInterpolator(new OvershootInterpolator());
+    }
+
+    /** FAB: create folder / create file / import files or a folder from the phone. */
+    private void showAddSheet() {
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(getString(R.string.text_title_menu_assets))
+                .addOption(R.drawable.ic_mtrl_folder, R.string.manager_create_folder, 0, () ->
+                        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.manager_create_folder),
+                                getString(R.string.manager_folder_name), null, false, name -> {
+                                    String trimmed = name.trim();
+                                    if (trimmed.isEmpty() || trimmed.contains("/")) return getString(R.string.manage_assets_invalid_name);
+                                    File folder = new File(current_path, trimmed);
+                                    if (folder.exists() || !folder.mkdirs()) return getString(R.string.manage_assets_invalid_name);
+                                    refresh();
+                                    return null;
+                                }))
+                .addOption(R.drawable.ic_mtrl_file, R.string.manager_create_file, 0, () ->
+                        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.manager_create_file),
+                                getString(R.string.manager_file_name), null, false, name -> {
+                                    String trimmed = name.trim();
+                                    if (trimmed.isEmpty() || trimmed.contains("/")) return getString(R.string.manage_assets_invalid_name);
+                                    File file = new File(current_path, trimmed);
+                                    if (file.exists()) return getString(R.string.manage_assets_invalid_name);
+                                    FileUtil.writeFile(file.getAbsolutePath(), "");
+                                    refresh();
+                                    return null;
+                                }))
+                .addOption(R.drawable.ic_mtrl_upload, R.string.manager_import_files_phone, R.string.manager_import_files_phone_desc,
+                        () -> phoneImporter.pickFiles())
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.manager_import_folder_phone, R.string.manager_import_folder_phone_desc,
+                        () -> phoneImporter.pickFolder())
+                .addOption(R.drawable.ic_mtrl_file_present, R.string.manager_import_sketchware_picker, 0, this::showImportDialog)
+                .show();
     }
 
     @SuppressLint("SetTextI18n")

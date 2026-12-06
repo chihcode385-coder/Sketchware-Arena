@@ -56,7 +56,19 @@ final class RemoteAdbClient extends AbsAdbConnectionManager {
             cert.setNotAfter(new Date(System.currentTimeMillis() + 10L * 365 * 86400000));
             cert.setPublicKey(pair.getPublic());
             cert.setSignatureAlgorithm("SHA256withRSA");
-            certificate = cert.generate(privateKey, "SC");
+            // SpongyCastle formats the certificate dates with the default locale: with Arabic (or any
+            // locale with non-ASCII digits) the date becomes unparseable ("Invalid date string").
+            java.util.Locale previousLocale = java.util.Locale.getDefault();
+            Certificate generated;
+            synchronized (RemoteAdbClient.class) {
+                try {
+                    java.util.Locale.setDefault(java.util.Locale.US);
+                    generated = cert.generate(privateKey, "SC");
+                } finally {
+                    java.util.Locale.setDefault(previousLocale);
+                }
+            }
+            certificate = generated;
             FileOutputStream file = identity.startWrite();
             try {
                 DataOutputStream output = new DataOutputStream(file);

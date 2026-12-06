@@ -52,6 +52,11 @@ public class OptionsBottomSheet {
         return this;
     }
 
+    public OptionsBottomSheet addOption(@DrawableRes int icon, @NonNull CharSequence title, @Nullable CharSequence description, @NonNull Runnable action) {
+        options.add(new Option(icon, title.toString(), description == null ? null : description.toString(), action));
+        return this;
+    }
+
     public void show() {
         BottomSheetDialog dialog = new BottomSheetDialog(context);
         BottomSheetOptionsBinding binding = BottomSheetOptionsBinding.inflate(LayoutInflater.from(context));

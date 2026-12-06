@@ -168,7 +168,8 @@ public class SketchApplyAgent extends ContentProvider {
         Map<String, Long> newEntries = entries(patch);
         Map<String, Long> oldEntries = entries(base);
         if (!same(newEntries, oldEntries, "AndroidManifest.xml", true)) return "AndroidManifest.xml changed";
-        if (!same(newEntries, oldEntries, "lib/", false)) return "native libraries changed";
+        // Instant Run patches carry no native libraries (they still come from the installed APK)
+        if (hasPrefix(newEntries, "lib/") && !same(newEntries, oldEntries, "lib/", false)) return "native libraries changed";
         if (Build.VERSION.SDK_INT < 30) {
             if (!same(newEntries, oldEntries, "resources.arsc", true)
                     || !same(newEntries, oldEntries, "res/", false)
@@ -177,6 +178,11 @@ public class SketchApplyAgent extends ContentProvider {
             }
         }
         return null;
+    }
+
+    private static boolean hasPrefix(Map<String, Long> entries, String prefix) {
+        for (String name : entries.keySet()) if (name.startsWith(prefix)) return true;
+        return false;
     }
 
     private static boolean same(Map<String, Long> a, Map<String, Long> b, String key, boolean exact) {

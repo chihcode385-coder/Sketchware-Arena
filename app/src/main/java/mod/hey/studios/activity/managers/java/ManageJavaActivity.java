@@ -104,6 +104,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             """;
 
     private final ArrayList<String> currentTree = new ArrayList<>();
+    private pro.sketchware.utility.PhoneImporter phoneImporter;
     ManageFileBinding binding;
     private String current_path;
     private FilePathUtil fpu;
@@ -120,6 +121,21 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
 
         sc_id = getIntent().getStringExtra("sc_id");
         Helper.fixFileprovider();
+        phoneImporter = new pro.sketchware.utility.PhoneImporter(this, () -> this, () -> new File(current_path),
+                (target, content) -> {
+                    String name = target.getName();
+                    if (!name.endsWith(".java") && !name.endsWith(".kt")) return content;
+                    String text = new String(content, java.nio.charset.StandardCharsets.UTF_8);
+                    if (!text.contains("package ")) return content;
+                    text = text.replaceFirst(PACKAGE_DECL_REGEX, "package " + packageOfDirectory(target.getParent())
+                            + (name.endsWith(".java") ? ";" : "") + "\n");
+                    return text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                },
+                (files, errors) -> {
+                    refresh();
+                    SketchwareUtil.toast(getString(R.string.manager_imported_files, files.size()));
+                    if (!errors.isEmpty()) SketchwareUtil.toastError(String.join("\n", errors));
+                });
         setupUI();
         frc = new FileResConfig(sc_id);
         fpu = new FilePathUtil();
@@ -143,7 +159,8 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
     private void setupUI() {
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
         binding.topAppBar.setTitle(R.string.text_title_menu_java);
-        binding.showOptionsButton.setOnClickListener(view -> hideShowOptionsButton(false));
+        binding.optionsLayout.setVisibility(View.GONE);
+        binding.showOptionsButton.setOnClickListener(view -> showAddSheet());
         binding.closeButton.setOnClickListener(view -> hideShowOptionsButton(true));
         binding.createNewButton.setOnClickListener(v -> {
             showCreateDialog();
@@ -162,12 +179,41 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         binding.showOptionsButton.animate().translationY(isHide ? 0 : 300).alpha(isHide ? 1 : 0).setInterpolator(new OvershootInterpolator());
     }
 
+    /** FAB: create folder / create file / import files or a folder from the phone. */
+    private void showAddSheet() {
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(getString(R.string.text_title_menu_java))
+                .addOption(R.drawable.ic_mtrl_folder, R.string.manager_create_folder, 0, () ->
+                        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.manager_create_folder),
+                                getString(R.string.manager_folder_name), null, false, name -> {
+                                    String trimmed = name.trim();
+                                    if (trimmed.isEmpty() || trimmed.contains("/")) return getString(R.string.manage_java_invalid_file_name);
+                                    File folder = new File(current_path, trimmed);
+                                    if (folder.exists()) return getString(R.string.manage_java_folder_already_exists);
+                                    if (!folder.mkdirs()) return getString(R.string.manage_java_failed_to_create_folder);
+                                    refresh();
+                                    return null;
+                                }))
+                .addOption(R.drawable.ic_mtrl_file, R.string.manager_create_file, R.string.manager_create_file_java_desc, this::showCreateDialog)
+                .addOption(R.drawable.ic_mtrl_upload, R.string.manager_import_files_phone, R.string.manager_import_files_phone_desc,
+                        () -> phoneImporter.pickFiles())
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.manager_import_folder_phone, R.string.manager_import_folder_phone_desc,
+                        () -> phoneImporter.pickFolder())
+                .addOption(R.drawable.ic_mtrl_file_present, R.string.manager_import_sketchware_picker, 0, this::showImportDialog)
+                .show();
+    }
+
     private String getCurrentPkgName() {
+        return packageOfDirectory(current_path);
+    }
+
+    /** Package name of a folder inside the project's java folder. */
+    private String packageOfDirectory(String directory) {
         String pkgName = getIntent().getStringExtra("pkgName");
 
         try {
             String trimmedPath = Helper.trimPath(fpu.getPathJava(sc_id));
-            String substring = current_path.substring(current_path.indexOf(trimmedPath) + trimmedPath.length());
+            String substring = directory.substring(directory.indexOf(trimmedPath) + trimmedPath.length());
 
             if (substring.endsWith("/")) {
                 substring = substring.substring(0, substring.length() - 1);

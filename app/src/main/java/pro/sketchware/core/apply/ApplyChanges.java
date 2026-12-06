@@ -281,6 +281,69 @@ public final class ApplyChanges {
                 .build());
     }
 
+    // ------------------------------------------------------------------ Instant Run patch
+
+    /**
+     * Instant Run: a small unsigned "patch APK" with only the project's own DEX files and the linked
+     * resources. Library DEX files, native libraries and signing are skipped: the agent puts the patch
+     * in front of the installed APK, so everything else still comes from the installed app.
+     */
+    public static File buildPatchApk(ProjectBuilder builder) throws IOException {
+        yq q = builder.yq;
+        File patch = new File(q.binDirectoryPath, "instant-patch.apk");
+        patch.delete();
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(new FileOutputStream(patch))) {
+            out.setLevel(java.util.zip.Deflater.BEST_SPEED);
+            Set<String> written = new HashSet<>();
+            List<File> dexFiles = FileUtil.listFilesRecursively(new File(q.binDirectoryPath, "dex"), ".dex");
+            dexFiles.sort((a, b) -> dexIndex(a.getName()) - dexIndex(b.getName()));
+            int index = 1;
+            for (File dex : dexFiles) {
+                String name = index == 1 ? "classes.dex" : "classes" + index + ".dex";
+                index++;
+                out.putNextEntry(new java.util.zip.ZipEntry(name));
+                try (InputStream in = new FileInputStream(dex)) {
+                    pipe(in, out);
+                }
+                out.closeEntry();
+                written.add(name);
+            }
+            File resources = new File(q.resourcesApkPath);
+            if (resources.isFile()) {
+                try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(resources)) {
+                    java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        java.util.zip.ZipEntry entry = entries.nextElement();
+                        if (entry.isDirectory() || !written.add(entry.getName())) continue;
+                        java.util.zip.ZipEntry copy = new java.util.zip.ZipEntry(entry.getName());
+                        out.putNextEntry(copy);
+                        try (InputStream in = zip.getInputStream(entry)) {
+                            pipe(in, out);
+                        }
+                        out.closeEntry();
+                    }
+                }
+            }
+        }
+        return patch;
+    }
+
+    private static void pipe(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[64 * 1024];
+        int read;
+        while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+    }
+
+    private static int dexIndex(String name) {
+        String digits = name.replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) return 1;
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
+        }
+    }
+
     // ------------------------------------------------------------------ delivery
 
     public interface Fallback {
@@ -415,7 +478,7 @@ public final class ApplyChanges {
 
     private static String hex(byte[] bytes) {
         StringBuilder builder = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) builder.append(String.format("%02x", b & 0xff));
+        for (byte b : bytes) builder.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
         return builder.toString();
     }
 
