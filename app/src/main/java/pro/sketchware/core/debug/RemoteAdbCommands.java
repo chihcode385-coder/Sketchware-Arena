@@ -74,6 +74,11 @@ public final class RemoteAdbCommands {
     }
 
     public void launch(String packageName, int user) throws Exception {
+        launch(packageName, user, false);
+    }
+
+    /** @param restoreActivity ask the Apply Changes agent to reopen the Activity that was on screen */
+    public void launch(String packageName, int user, boolean restoreActivity) throws Exception {
         validatePackage(packageName);
         String output = shell("cmd package resolve-activity --brief --user " + user
                 + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " + packageName);
@@ -83,7 +88,9 @@ public final class RemoteAdbCommands {
             if (line.matches("[a-zA-Z0-9_.$]+/[a-zA-Z0-9_.$]+") && line.startsWith(packageName + "/")) component = line;
         }
         if (component == null) throw new IOException("No launcher activity: " + output);
-        String result = shell("am start --user " + user + " -S -n '" + component + "'");
+        String result = shell("am start --user " + user + " -S"
+                + (restoreActivity ? " --ez pro.sketchware.extra.APPLY_RESTORE true" : "")
+                + " -n '" + component + "'");
         if (result.contains("Error:") || result.contains("Exception")) throw new IOException(result);
     }
 

@@ -24,6 +24,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.util.Pair;
 import android.view.Menu;
+import android.view.SubMenu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
@@ -125,6 +126,7 @@ import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.R;
 import pro.sketchware.blackbox.EmbeddedBlackBox;
+import pro.sketchware.core.apply.ApplyChanges;
 import pro.sketchware.blackbox.EmulatorAppsActivity;
 import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.debug.RemoteDebugActivity;
@@ -584,6 +586,23 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         bottomMenu.add(Menu.NONE, 10, Menu.NONE, R.string.design_run_as_emulator).setOnMenuItemClickListener(item -> {
             runAsEmulator();
+            return true;
+        });
+        SubMenu applyChangesMenu = bottomMenu.addSubMenu(Menu.NONE, 11, Menu.NONE, R.string.apply_changes_title);
+        applyChangesMenu.add(Menu.NONE, 12, Menu.NONE, R.string.apply_changes_auto).setOnMenuItemClickListener(item -> {
+            applyChanges(ApplyChanges.Mode.AUTO);
+            return true;
+        });
+        applyChangesMenu.add(Menu.NONE, 13, Menu.NONE, R.string.apply_changes_emulator).setOnMenuItemClickListener(item -> {
+            applyChanges(ApplyChanges.Mode.EMULATOR);
+            return true;
+        });
+        applyChangesMenu.add(Menu.NONE, 14, Menu.NONE, R.string.apply_changes_adb).setOnMenuItemClickListener(item -> {
+            applyChanges(ApplyChanges.Mode.ADB);
+            return true;
+        });
+        applyChangesMenu.add(Menu.NONE, 15, Menu.NONE, R.string.apply_changes_instant).setOnMenuItemClickListener(item -> {
+            applyChanges(ApplyChanges.Mode.INSTANT);
             return true;
         });
         bottomMenu.add(Menu.NONE, 2, Menu.NONE, R.string.design_clean_temp_files).setVisible(false).setOnMenuItemClickListener(item -> {
@@ -1102,6 +1121,86 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         EmbeddedBlackBox.runApk(this, new File(q.finalToInstallApkPath));
     }
 
+    /** Apply Changes ⚡: quick incremental build, then deploy and reopen the same Activity. */
+    private void applyChanges(ApplyChanges.Mode mode) {
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.apply_changes_busy));
+            return;
+        }
+        if (q == null) return;
+        RemoteDebugSettings settings = new RemoteDebugSettings(this);
+        if (mode == ApplyChanges.Mode.AUTO) {
+            if (settings.isRemote(sc_id)) {
+                mode = ApplyChanges.Mode.ADB;
+            } else if (!ApplyChanges.isInstalled(this, q.packageName) && isInstalledInEmulator(q.packageName)) {
+                mode = ApplyChanges.Mode.EMULATOR;
+            } else {
+                mode = ApplyChanges.Mode.INSTANT;
+            }
+        }
+        if (mode == ApplyChanges.Mode.EMULATOR && !EmbeddedBlackBox.checkAllFilesAccess(this)) return;
+        RemoteDeviceTarget target = null;
+        if (mode == ApplyChanges.Mode.ADB) {
+            if (RemoteDebugManager.get(this).isBusy()) {
+                SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+                return;
+            }
+            try {
+                target = settings.getTarget();
+            } catch (IllegalArgumentException missingDevice) {
+                SketchwareUtil.toast(getString(R.string.remote_debug_configure));
+                toRemoteDebug();
+                return;
+            }
+        }
+        int modeName = switch (mode) {
+            case EMULATOR -> R.string.apply_changes_emulator;
+            case ADB -> R.string.apply_changes_adb;
+            default -> R.string.apply_changes_instant;
+        };
+        SketchwareUtil.toast(getString(R.string.apply_changes_building, getString(modeName)));
+        BuildTask buildTask = new BuildTask(this, target);
+        buildTask.applyMode = mode;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
+    private static boolean isInstalledInEmulator(String packageName) {
+        try {
+            for (android.content.pm.ApplicationInfo info : EmbeddedBlackBox.installedApps()) {
+                if (packageName.equals(info.packageName)) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private void deliverAppliedChanges(ApplyChanges.Mode mode, RemoteDeviceTarget target) {
+        File apk = new File(q.finalToInstallApkPath);
+        switch (mode) {
+            case EMULATOR -> EmbeddedBlackBox.hotSwap(this, apk, ApplyChanges.EXTRA_RESTORE);
+            case ADB -> {
+                if (target == null) {
+                    SketchwareUtil.toast(getString(R.string.remote_debug_configure));
+                    toRemoteDebug();
+                    return;
+                }
+                if (!RemoteDebugManager.get(this).deploy(target, apk, q.packageName, true)) {
+                    SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+                }
+                toRemoteDebug();
+            }
+            default -> {
+                SketchwareUtil.toast(getString(R.string.apply_changes_sending));
+                ApplyChanges.instantRun(this, apk, q.packageName, reason -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    SketchwareUtil.toast(getString(R.string.apply_changes_needs_install, reason), Toast.LENGTH_LONG);
+                    installBuiltApk(null);
+                });
+            }
+        }
+    }
+
     /**
      * @return true if the last built APK exists and no project file was saved after it
      */
@@ -1299,6 +1398,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
          * Open the APK in the BlackBox emulator instead of installing it ("Run As Emulator").
          */
         volatile boolean runInEmulator;
+        /** Apply Changes ⚡ build (null = normal Run). */
+        volatile ApplyChanges.Mode applyMode;
         /** "Gradle Android" build: builds the Android Studio project in mysc/<sc_id>-gradle. */
         private final boolean gradleMode;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
@@ -1403,6 +1504,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 q.f();
                 q.e();
 
+                boolean applyBuild = applyMode != null && !gradleMode;
+                if (applyBuild) {
+                    ApplyChanges.injectAgent(activity.getApplicationContext(), q);
+                    builder.applyChangesBuild = true;
+                }
+
                 if (gradleMode) {
                     onProgress("Syncing Gradle project", 3);
                     GradleProjectSync.prepare(q, builder);
@@ -1422,8 +1529,26 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                onProgress(Helper.getResString(R.string.design_progress_aapt2_running), 8);
-                builder.compileResources();
+                String resourcesKey = null;
+                boolean resourcesReused = false;
+                if (applyBuild) {
+                    try {
+                        resourcesKey = ApplyChanges.resourcesKey(builder);
+                        resourcesReused = ApplyChanges.restoreResources(activity.getApplicationContext(), builder, resourcesKey);
+                    } catch (Exception e) {
+                        LogUtil.e("DesignActivity$BuildTask", "Apply Changes: resource cache unavailable", e);
+                        resourcesKey = null;
+                    }
+                }
+                if (resourcesReused) {
+                    onProgress("⚡ Resources unchanged, reusing AAPT2 output", 8);
+                } else {
+                    onProgress(Helper.getResString(R.string.design_progress_aapt2_running), 8);
+                    builder.compileResources();
+                    if (resourcesKey != null) {
+                        ApplyChanges.storeResources(activity.getApplicationContext(), builder, resourcesKey);
+                    }
+                }
                 if (canceled) {
                     return;
                 }
@@ -1445,20 +1570,34 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                StringfogHandler stringfogHandler = new StringfogHandler(sc_id);
-                stringfogHandler.start(this, builder);
-                if (canceled) {
-                    return;
-                }
+                if (applyBuild) {
+                    /* Apply Changes is a quick debug deploy: no StringFog, no R8/ProGuard */
+                    builder.shrinkerSkipped = true;
+                } else {
+                    StringfogHandler stringfogHandler = new StringfogHandler(sc_id);
+                    stringfogHandler.start(this, builder);
+                    if (canceled) {
+                        return;
+                    }
 
-                ProguardHandler proguardHandler = new ProguardHandler(sc_id);
-                proguardHandler.start(this, builder);
+                    ProguardHandler proguardHandler = new ProguardHandler(sc_id);
+                    proguardHandler.start(this, builder);
+                }
                 if (canceled) {
                     return;
                 }
 
                 onProgress(builder.getDxRunningText(), 17);
-                builder.createDexFilesFromClasses();
+                if (applyBuild) {
+                    try {
+                        ApplyChanges.dexIncremental(activity.getApplicationContext(), builder, this);
+                    } catch (Throwable e) {
+                        LogUtil.e("DesignActivity$BuildTask", "Apply Changes: incremental D8 failed, dexing everything", e);
+                        builder.createDexFilesFromClasses();
+                    }
+                } else {
+                    builder.createDexFilesFromClasses();
+                }
                 if (canceled) {
                     return;
                 }
@@ -1487,7 +1626,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
-                    if (runInEmulator) {
+                    if (applyMode != null) {
+                        activity.deliverAppliedChanges(applyMode, runTarget);
+                    } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
                     } else {
                         activity.installBuiltApk(runTarget);

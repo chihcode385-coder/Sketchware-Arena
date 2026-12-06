@@ -247,6 +247,66 @@ public final class EmbeddedBlackBox {
         }, "EmulatorInstall").start();
     }
 
+    /**
+     * Apply Changes: updates the APK inside the engine (the old instance is killed, its data is kept)
+     * and starts it again; the app's Apply Changes agent reopens the Activity that was on screen.
+     */
+    public static void hotSwap(Activity activity, File apk, String restoreExtra) {
+        if (!checkAllFilesAccess(activity)) return;
+        if (!apk.isFile()) {
+            pro.sketchware.utility.SketchwareUtil.toastError(activity.getString(R.string.emulator_no_apk));
+            return;
+        }
+        if (!ensureMainInitialized()) {
+            pro.sketchware.utility.SketchwareUtil.toastError(activity.getString(R.string.emulator_engine_failed));
+            return;
+        }
+        pro.sketchware.utility.SketchwareUtil.toast(activity.getString(R.string.apply_changes_emulator_swapping));
+        new Thread(() -> {
+            String error = null;
+            String packageName = null;
+            try {
+                File copy = new File(activity.getCacheDir(), "emulator/run.apk");
+                File parent = copy.getParentFile();
+                if (parent != null) parent.mkdirs();
+                try (InputStream in = new FileInputStream(apk); OutputStream out = new FileOutputStream(copy)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                }
+                InstallResult result = BlackBoxCore.get().installPackageAsUser(copy, USER_ID);
+                if (result != null && result.success) {
+                    packageName = result.packageName;
+                    Intent launch = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(packageName, USER_ID);
+                    if (launch == null) {
+                        error = activity.getString(R.string.emulator_launch_failed, packageName);
+                    } else {
+                        launch.putExtra(restoreExtra, true);
+                        BlackBoxCore.get().startActivity(launch, USER_ID);
+                    }
+                } else {
+                    error = result != null && result.msg != null ? result.msg : "Install failed";
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "Hot swap failed", t);
+                error = t.toString();
+            }
+            String finalError = error;
+            mainHandler.post(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (finalError != null) {
+                    new MaterialAlertDialogBuilder(activity)
+                            .setTitle(R.string.emulator_title)
+                            .setMessage(finalError)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                } else {
+                    pro.sketchware.utility.SketchwareUtil.toast(activity.getString(R.string.apply_changes_applied));
+                }
+            });
+        }, "EmulatorHotSwap").start();
+    }
+
     /** @return null on success, or an error message */
     @Nullable
     public static String launch(Context context, String packageName) {

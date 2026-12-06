@@ -198,6 +198,17 @@
     <string name="side_app_signature_conflict">لو التثبيت فشل، امسح %1$s القديم الأول</string>
     <string name="side_app_run_failed">معرفناش نفتح المحاكي: %1$s</string>
     <string name="design_run_as_emulator">Run As Emulator</string>
+    <string name="apply_changes_title">⚡ تطبيق التعديلات (Apply Changes)</string>
+    <string name="apply_changes_auto">⚡ تطبيق التعديلات (تلقائي)</string>
+    <string name="apply_changes_emulator">⚡ تطبيق التعديلات ← المحاكي (BlackBox)</string>
+    <string name="apply_changes_adb">⚡ تطبيق التعديلات ← Wireless debugging</string>
+    <string name="apply_changes_instant">⚡ Instant Run (بدون إعادة تثبيت)</string>
+    <string name="apply_changes_building">بناء سريع لـ %1$s…</string>
+    <string name="apply_changes_busy">فيه بناء شغال بالفعل.</string>
+    <string name="apply_changes_sending">⚡ جاري إرسال التعديلات للتطبيق…</string>
+    <string name="apply_changes_applied">⚡ تم تطبيق التعديلات</string>
+    <string name="apply_changes_needs_install">محتاج تثبيت كامل (%1$s)</string>
+    <string name="apply_changes_emulator_swapping">⚡ جاري تحديث التطبيق في المحاكي…</string>
     <string name="design_run_as_emulator_building">جاري بناء المشروع الأول، وبعدين هيفتح في المحاكي…</string>
     <string name="build_system_title">البناء باستخدام</string>
     <string name="build_system_sketchware">Sketchware Default</string>

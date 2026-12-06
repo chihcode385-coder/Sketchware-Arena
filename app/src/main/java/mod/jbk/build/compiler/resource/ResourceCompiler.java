@@ -313,6 +313,25 @@ public class ResourceCompiler {
                 if (localLibraryDirectory != null) {
                     compilingAssertDirectoryExists(localLibraryResDirectory);
 
+                    /* Apply Changes: reuse the compiled resources of unchanged local libraries */
+                    File compiledTarget = new File(outputPath, localLibraryDirectory.getName() + ".zip");
+                    File cachedCompiled = null;
+                    if (buildHelper.applyChangesBuild) {
+                        String key = pro.sketchware.core.apply.ApplyChanges.signature(localLibraryResDirectory);
+                        if (key != null) {
+                            cachedCompiled = pro.sketchware.core.apply.ApplyChanges.localLibraryResCache(
+                                    SketchApplication.getContext(), key + "-" + aapt2.length());
+                            if (cachedCompiled.isFile()) {
+                                try {
+                                    pro.sketchware.core.apply.ApplyChanges.copy(cachedCompiled, compiledTarget);
+                                    continue;
+                                } catch (java.io.IOException e) {
+                                    LogUtil.e(TAG, "Failed to reuse compiled resources of " + localLibraryDirectory.getName(), e);
+                                }
+                            }
+                        }
+                    }
+
                     ArrayList<String> commands = new ArrayList<>();
                     commands.add(aapt2.getAbsolutePath());
                     commands.add("compile");
@@ -327,6 +346,13 @@ public class ResourceCompiler {
                     if (!executor.execute().isEmpty()) {
                         LogUtil.e(TAG, executor.getLog());
                         throw new zy(executor.getLog());
+                    }
+                    if (cachedCompiled != null && compiledTarget.isFile()) {
+                        try {
+                            pro.sketchware.core.apply.ApplyChanges.copy(compiledTarget, cachedCompiled);
+                        } catch (java.io.IOException e) {
+                            LogUtil.e(TAG, "Failed to cache compiled resources of " + localLibraryDirectory.getName(), e);
+                        }
                     }
                 }
             }

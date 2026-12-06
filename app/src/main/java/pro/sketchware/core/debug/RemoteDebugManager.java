@@ -175,6 +175,11 @@ public final class RemoteDebugManager {
     }
 
     public boolean deploy(RemoteDeviceTarget target, File apk, String packageName) {
+        return deploy(target, apk, packageName, false);
+    }
+
+    /** @param restoreActivity Apply Changes: reopen the Activity that was on screen after installing */
+    public boolean deploy(RemoteDeviceTarget target, File apk, String packageName, boolean restoreActivity) {
         RemoteAdbCommands.validatePackage(packageName);
         allowAutoReconnect = true;
         return execute(240, () -> {
@@ -193,7 +198,7 @@ public final class RemoteDebugManager {
             // even if logcat's subprocess is not scheduled until after am start.
             startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
             setStatus(text(R.string.remote_debug_starting));
-            commands.launch(packageName, user);
+            commands.launch(packageName, user, restoreActivity);
             checkCancelled();
             setStatus(context.getString(R.string.remote_debug_running, packageName));
         });

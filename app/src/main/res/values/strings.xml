@@ -1221,6 +1221,17 @@ ACTION_VIEW
     <string name="side_app_run_failed">Couldn\'t open the emulator: %1$s</string>
     <string name="design_run_as_emulator">Run As Emulator</string>
     <string name="design_run_as_emulator_building">Building the project first, then opening it in the emulator…</string>
+    <string name="apply_changes_title">⚡ Apply Changes</string>
+    <string name="apply_changes_auto">⚡ Apply Changes (automatic)</string>
+    <string name="apply_changes_emulator">⚡ Apply Changes → Emulator (BlackBox)</string>
+    <string name="apply_changes_adb">⚡ Apply Changes → Wireless debugging</string>
+    <string name="apply_changes_instant">⚡ Instant Run (no reinstall)</string>
+    <string name="apply_changes_building">Quick build for %1$s…</string>
+    <string name="apply_changes_busy">A build is already running.</string>
+    <string name="apply_changes_sending">⚡ Sending the changes to the app…</string>
+    <string name="apply_changes_applied">⚡ Changes applied</string>
+    <string name="apply_changes_needs_install">A full install is needed (%1$s)</string>
+    <string name="apply_changes_emulator_swapping">⚡ Updating the app in the emulator…</string>
     <string name="build_system_title">Build with</string>
     <string name="build_system_sketchware">Sketchware Default</string>
     <string name="build_system_sketchware_desc">Sketchware\'s own build of the project</string>

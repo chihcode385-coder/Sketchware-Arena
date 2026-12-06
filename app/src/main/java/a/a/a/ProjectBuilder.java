@@ -118,6 +118,8 @@ public class ProjectBuilder {
     private long timestampResourceCompilationStarted;
     /** Set when the shrinker could not run, so D8 and local-library DEX files take over. */
     public boolean shrinkerSkipped;
+    /** "Apply Changes" build: reuse cached compiled resources of local libraries. */
+    public boolean applyChangesBuild;
     /** Extra JARs for the compile classpath ("Gradle Android" build: app/libs of the Gradle project). */
     public final ArrayList<String> extraClasspathJars = new ArrayList<>();
     /** Extra pre-dexed library files ("Gradle Android" build). */
