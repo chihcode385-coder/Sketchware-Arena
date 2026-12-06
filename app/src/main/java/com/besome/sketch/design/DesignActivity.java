@@ -5,6 +5,9 @@ import pro.sketchware.gradle.GradleBuildLog;
 import pro.sketchware.gradle.GradleBuildLogActivity;
 import pro.sketchware.gradle.GradleBuildMode;
 import pro.sketchware.gradle.TerminalBuild;
+import pro.sketchware.activities.github.GitHubActionsBuild;
+import pro.sketchware.activities.github.GitHubClient;
+import pro.sketchware.activities.github.GitHubActivity;
 import pro.sketchware.gradle.GradleProjectSync;
 import pro.sketchware.databinding.BottomSheetBuildSystemBinding;
 import android.app.Activity;
@@ -1087,9 +1090,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         dialog.setContentView(sheet.getRoot());
         boolean gradle = GradleBuildMode.isGradle(sc_id);
         boolean terminal = GradleBuildMode.isTerminal(sc_id);
-        sheet.checkSketchware.setVisibility(gradle || terminal ? View.INVISIBLE : View.VISIBLE);
+        sheet.checkSketchware.setVisibility(gradle || terminal || GradleBuildMode.isGitHub(sc_id) ? View.INVISIBLE : View.VISIBLE);
         sheet.checkGradle.setVisibility(gradle ? View.VISIBLE : View.INVISIBLE);
+        boolean github = GradleBuildMode.isGitHub(sc_id);
         sheet.checkTerminal.setVisibility(terminal ? View.VISIBLE : View.INVISIBLE);
+        sheet.checkGithub.setVisibility(github ? View.VISIBLE : View.INVISIBLE);
+        sheet.buildGithub.setOnClickListener(v -> {
+            dialog.dismiss();
+            GradleBuildMode.setBuildSystem(sc_id, GradleBuildMode.BUILD_SYSTEM_GITHUB);
+            SketchwareUtil.toast(getString(R.string.build_system_now, getString(R.string.build_system_github)));
+            if (!GitHubClient.get(this).isSignedIn()) {
+                SketchwareUtil.toast(getString(R.string.build_system_github_sign_in));
+                startActivity(new Intent(this, GitHubActivity.class));
+                return;
+            }
+            btnRun.performClick();
+        });
         sheet.buildTerminal.setOnClickListener(v -> {
             dialog.dismiss();
             GradleBuildMode.setBuildSystem(sc_id, GradleBuildMode.BUILD_SYSTEM_TERMINAL);
@@ -1453,6 +1469,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         private final boolean gradleMode;
         /** "Terminal Android" build: real Gradle in the embedded Ubuntu terminal. */
         private final boolean terminalMode;
+        /** "GitHub Actions" build: real Gradle on GitHub's servers (temporary repository). */
+        private final boolean githubMode;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
         private static final String CHANNEL_ID = "build_notification_channel";
         private final ExecutorService executorService = Executors.newSingleThreadExecutor();
@@ -1481,6 +1499,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             fProgress = activity.fProgress;
             gradleMode = GradleBuildMode.isGradle(DesignActivity.sc_id);
             terminalMode = GradleBuildMode.isTerminal(DesignActivity.sc_id);
+            githubMode = GradleBuildMode.isGitHub(DesignActivity.sc_id);
         }
 
         public void execute() {
@@ -1578,6 +1597,41 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         SketchwareUtil.toast(Helper.getResString(R.string.build_system_terminal_started));
                         TerminalBuild.launch(activity, command);
                     });
+                    return;
+                }
+
+                if (githubMode && applyMode == null) {
+                    onProgress(Helper.getResString(R.string.build_system_github_preparing), 3);
+                    File gradleDir = GradleProjectSync.prepareForTerminal(q, builder);
+                    if (canceled) {
+                        return;
+                    }
+                    File apk = GitHubActionsBuild.build(activity.getApplicationContext(), sc_id, gradleDir,
+                            new File(q.finalToInstallApkPath), new GitHubActionsBuild.Listener() {
+                                @Override
+                                public void onProgress(String message) {
+                                    BuildTask.this.onProgress(message, 4);
+                                }
+
+                                @Override
+                                public boolean isCanceled() {
+                                    return canceled;
+                                }
+                            });
+                    if (canceled) {
+                        return;
+                    }
+                    applyOutput = apk;
+                    activity.runOnUiThread(() -> {
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        SketchwareUtil.toast(Helper.getResString(R.string.build_system_github_done));
+                        if (runInEmulator) {
+                            activity.openBuiltApkInEmulator();
+                        } else {
+                            activity.installBuiltApk(runTarget);
+                        }
+                    });
+                    isBuildFinished = true;
                     return;
                 }
 
@@ -1750,6 +1804,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     dialog.setPositiveButton(R.string.common_word_dismiss, null);
                     if (!activity.isFinishing() && !activity.isDestroyed()) dialog.show();
                 });
+            } catch (GitHubActionsBuild.BuildFailedException e) {
+                isBuildFinished = true;
+                activity.saveCompileLog(e.getMessage());
+                activity.runOnUiThread(activity::showCompileErrorSnackbar);
+            } catch (java.util.concurrent.CancellationException e) {
+                isBuildFinished = true;
             } catch (zy zy) {
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;

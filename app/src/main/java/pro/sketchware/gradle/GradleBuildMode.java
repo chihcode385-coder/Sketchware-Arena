@@ -16,6 +16,8 @@ public final class GradleBuildMode {
     public static final String BUILD_SYSTEM_GRADLE = "gradle";
     /** "Terminal Android": real Gradle + Android SDK inside the embedded Ubuntu terminal. */
     public static final String BUILD_SYSTEM_TERMINAL = "terminal";
+    /** "GitHub Actions": the Gradle project is built on GitHub's servers in a temporary repository. */
+    public static final String BUILD_SYSTEM_GITHUB = "github";
 
     private GradleBuildMode() {
     }
@@ -26,6 +28,10 @@ public final class GradleBuildMode {
 
     public static boolean isTerminal(String scId) {
         return BUILD_SYSTEM_TERMINAL.equals(new ProjectSettings(scId).getValue(SETTING_BUILD_SYSTEM, BUILD_SYSTEM_SKETCHWARE));
+    }
+
+    public static boolean isGitHub(String scId) {
+        return BUILD_SYSTEM_GITHUB.equals(new ProjectSettings(scId).getValue(SETTING_BUILD_SYSTEM, BUILD_SYSTEM_SKETCHWARE));
     }
 
     public static void setBuildSystem(String scId, String buildSystem) {

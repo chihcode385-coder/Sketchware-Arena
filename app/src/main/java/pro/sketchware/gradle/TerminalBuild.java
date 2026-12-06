@@ -145,16 +145,27 @@ public final class TerminalBuild {
                   yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null 2>&1
                   touch "$SDK/.licenses-accepted"
                 fi
-                if [ ! -d "$SDK/platforms/android-$COMPILE_SDK" ]; then
-                  step "Installing SDK platform android-$COMPILE_SDK"
-                  "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-$COMPILE_SDK" \\
-                    || echo "(platform android-$COMPILE_SDK not available, the Android Gradle Plugin will try to download it)"
+                SDK_LIST=""
+                sdk_list() { [ -z "$SDK_LIST" ] && SDK_LIST=$("$SDKMANAGER" --sdk_root="$SDK" --list 2>/dev/null); printf '%s\n' "$SDK_LIST"; }
+                # API 37+ platforms have a minor version: "platforms;android-37.0" (not "android-37")
+                if ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK" "$SDK"/platforms/android-"$COMPILE_SDK".* >/dev/null 2>&1 \
+                   && ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK".* >/dev/null 2>&1 \
+                   && ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK" >/dev/null 2>&1; then
+                  PLAT=$(sdk_list | grep -oE "platforms;android-$COMPILE_SDK(\\.[0-9]+)?([[:space:]]|\\|)" | tr -d ' \\t|' \
+                         | sort -u | sort -t- -k2 -V | head -1)
+                  [ -z "$PLAT" ] && PLAT="platforms;android-$COMPILE_SDK.0"
+                  step "Installing SDK $PLAT"
+                  "$SDKMANAGER" --sdk_root="$SDK" "$PLAT" \
+                    || echo "(couldn't install $PLAT, the Android Gradle Plugin will try to download it)"
                 fi
                 if ! ls -d "$SDK"/build-tools/* >/dev/null 2>&1; then
-                  BT=$("$SDKMANAGER" --sdk_root="$SDK" --list 2>/dev/null | grep -o 'build-tools;[0-9][0-9.]*' | sort -t';' -k2 -V | tail -1)
-                  [ -z "$BT" ] && BT="build-tools;36.0.0"
+                  # newest STABLE build-tools not newer than compileSdk (skip -rc / beta)
+                  BT=$(sdk_list | grep -oE 'build-tools;[0-9]+\\.[0-9]+\\.[0-9]+[^[:space:]|]*' | grep -vE 'rc|beta|alpha|preview' \
+                       | awk -F'[;.]' -v max="$COMPILE_SDK" '$2 <= max' | sort -u | sort -t';' -k2 -V | tail -1)
+                  [ -z "$BT" ] && BT="build-tools;$COMPILE_SDK.0.0"
                   step "Installing $BT"
-                  "$SDKMANAGER" --sdk_root="$SDK" "$BT" || fail "sdkmanager failed"
+                  "$SDKMANAGER" --sdk_root="$SDK" "$BT" \
+                    || echo "(couldn't install $BT, the Android Gradle Plugin will try to download what it needs)"
                 fi
                 # Google's aapt2 is x86 only: use Sketchware's static ARM aapt2
                 mkdir -p "$SDK/sketchware"

@@ -190,7 +190,7 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
      * into one table and rejects a style declared in more than one file, so declarations of the same
      * name are merged into one style while keeping the higher-precedence item values.
      */
-    private static void deduplicateValuesStyles(File resDirectory) {
+    public static void deduplicateValuesStyles(File resDirectory) {
         File[] entries = resDirectory.listFiles();
         if (entries == null) return;
 

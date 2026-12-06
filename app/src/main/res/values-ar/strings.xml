@@ -312,4 +312,22 @@
     <string name="build_system_terminal_done">تم بناء APK في التيرمنال</string>
     <string name="build_system_terminal_done_message">انتهى البناء في Terminal Android:\n%1$s</string>
     <string name="build_system_terminal_install">تثبيت</string>
+    <string name="build_system_github">GitHub Actions</string>
+    <string name="build_system_github_desc">Gradle حقيقي على سيرفرات GitHub: يتعمل مستودع مؤقت، يتبني، ينزل الـ APK وبعدين المستودع يتمسح (محتاج تسجيل دخول GitHub)</string>
+    <string name="build_system_github_preparing">تجهيز البناء على GitHub Actions</string>
+    <string name="build_system_github_done">تم تنزيل الـ APK من GitHub Actions ومسح المستودع المؤقت</string>
+    <string name="build_system_github_sign_in">سجل دخول GitHub الأول وبعدين دوس تشغيل</string>
+    <string name="project_upload_github">رفع المشروع إلى GitHub</string>
+    <string name="project_upload_github_repo">اسم المستودع</string>
+    <string name="project_upload_github_type">ارفعه كـ</string>
+    <string name="project_upload_github_sketchware">مشروع Sketchware</string>
+    <string name="project_upload_github_sketchware_desc">ملفات مشروع Sketchware + نسخة .swb تقدر تستعيدها في Sketchware</string>
+    <string name="project_upload_github_android">مشروع Android</string>
+    <string name="project_upload_github_android_desc">سورس كود Android Studio (Gradle)</string>
+    <string name="project_upload_github_private">مستودع خاص</string>
+    <string name="project_upload_github_upload">رفع</string>
+    <string name="project_upload_github_uploading">جاري الرفع إلى GitHub…</string>
+    <string name="project_upload_github_done">تم الرفع إلى %1$s</string>
+    <string name="project_upload_github_open">فتح</string>
+    <string name="project_upload_github_failed">فشل الرفع</string>
 </resources>

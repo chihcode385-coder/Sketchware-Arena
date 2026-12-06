@@ -5,20 +5,15 @@ import android.util.AtomicFile;
 
 import androidx.annotation.NonNull;
 
-import org.spongycastle.jce.X509Principal;
-import org.spongycastle.jce.provider.BouncyCastleProvider;
-import org.spongycastle.x509.X509V3CertificateGenerator;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.math.BigInteger;
 import java.security.KeyFactory;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
-import java.security.Security;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -32,48 +27,37 @@ final class RemoteAdbClient extends AbsAdbConnectionManager {
     private final PrivateKey privateKey;
     private final Certificate certificate;
 
-    @SuppressWarnings("deprecation")
     RemoteAdbClient(Context context) throws Exception {
         AtomicFile identity = new AtomicFile(new File(context.getNoBackupFilesDir(), "remote-adb-identity"));
+        PrivateKey loadedKey = null;
+        Certificate loadedCertificate = null;
         if (identity.getBaseFile().exists()) {
             try (DataInputStream input = new DataInputStream(identity.openRead())) {
-                privateKey = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(readBytes(input)));
-                certificate = CertificateFactory.getInstance("X.509")
+                loadedKey = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(readBytes(input)));
+                loadedCertificate = CertificateFactory.getInstance("X.509")
                         .generateCertificate(new java.io.ByteArrayInputStream(readBytes(input)));
+                checkCertificate(loadedCertificate);
+            } catch (Exception broken) {
+                // e.g. an identity made by an older version under the Arabic locale, whose dates were written
+                // with Arabic digits ("Invalid date string"): throw it away and make a new one (pair again).
+                android.util.Log.w("RemoteAdbClient", "Discarding unusable ADB identity", broken);
+                loadedKey = null;
+                loadedCertificate = null;
+                identity.delete();
             }
-        } else {
+        }
+        if (loadedKey == null) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048, new SecureRandom());
             var pair = generator.generateKeyPair();
-            privateKey = pair.getPrivate();
-            Security.addProvider(new BouncyCastleProvider());
-            X509V3CertificateGenerator cert = new X509V3CertificateGenerator();
-            X509Principal name = new X509Principal("CN=Sketchware Pro Wireless Debugging");
-            cert.setSerialNumber(new BigInteger(128, new SecureRandom()).add(BigInteger.ONE));
-            cert.setIssuerDN(name);
-            cert.setSubjectDN(name);
-            cert.setNotBefore(new Date(System.currentTimeMillis() - 86400000L));
-            cert.setNotAfter(new Date(System.currentTimeMillis() + 10L * 365 * 86400000));
-            cert.setPublicKey(pair.getPublic());
-            cert.setSignatureAlgorithm("SHA256withRSA");
-            // SpongyCastle formats the certificate dates with the default locale: with Arabic (or any
-            // locale with non-ASCII digits) the date becomes unparseable ("Invalid date string").
-            java.util.Locale previousLocale = java.util.Locale.getDefault();
-            Certificate generated;
-            synchronized (RemoteAdbClient.class) {
-                try {
-                    java.util.Locale.setDefault(java.util.Locale.US);
-                    generated = cert.generate(privateKey, "SC");
-                } finally {
-                    java.util.Locale.setDefault(previousLocale);
-                }
-            }
-            certificate = generated;
+            loadedKey = pair.getPrivate();
+            loadedCertificate = SelfSignedCertificate.create(pair, "Sketchware Pro Wireless Debugging");
+            checkCertificate(loadedCertificate);
             FileOutputStream file = identity.startWrite();
             try {
                 DataOutputStream output = new DataOutputStream(file);
-                writeBytes(output, privateKey.getEncoded());
-                writeBytes(output, certificate.getEncoded());
+                writeBytes(output, loadedKey.getEncoded());
+                writeBytes(output, loadedCertificate.getEncoded());
                 output.flush();
                 identity.finishWrite(file);
             } catch (Exception error) {
@@ -81,10 +65,21 @@ final class RemoteAdbClient extends AbsAdbConnectionManager {
                 throw error;
             }
         }
+        privateKey = loadedKey;
+        certificate = loadedCertificate;
         // This is the minimum supported REMOTE version, not the version of the programming phone.
         setApi(30);
         setTimeout(15, TimeUnit.SECONDS);
         setThrowOnUnauthorised(true);
+    }
+
+    /** Throws if the certificate's dates can't be read (and makes sure they are parsed now, not during pairing). */
+    private static void checkCertificate(Certificate certificate) throws Exception {
+        java.security.cert.X509Certificate x509 = (java.security.cert.X509Certificate) certificate;
+        if (x509.getNotBefore() == null || x509.getNotAfter() == null) throw new IllegalStateException("No validity");
+        x509.checkValidity(new Date());
+        // Round trip through the platform parser, like the TLS stack does
+        CertificateFactory.getInstance("X.509").generateCertificate(new java.io.ByteArrayInputStream(x509.getEncoded()));
     }
 
     private static byte[] readBytes(DataInputStream input) throws java.io.IOException {

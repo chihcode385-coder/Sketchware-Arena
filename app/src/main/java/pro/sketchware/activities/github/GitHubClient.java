@@ -39,7 +39,7 @@ public final class GitHubClient {
 
     /** OAuth App client ID (device flow, no client secret needed). */
     public static final String CLIENT_ID = "Ov23lidRRosu70RaZoHN";
-    public static final String SCOPES = "repo delete_repo read:user";
+    public static final String SCOPES = "repo delete_repo read:user workflow";
     private static final String API = "https://api.github.com";
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final String PREFS = "github_account";
@@ -285,9 +285,10 @@ public final class GitHubClient {
      * Commits several file changes at once (one commit) to {@code branch}.
      * Works on empty repositories too (the first file is created with the contents API).
      */
-    public void commit(String fullName, String branch, Map<String, Change> changes, String message,
-                       @Nullable Progress progress) throws IOException, JSONException {
-        if (changes.isEmpty()) return;
+    @Nullable
+    public String commit(String fullName, String branch, Map<String, Change> changes, String message,
+                         @Nullable Progress progress) throws IOException, JSONException {
+        if (changes.isEmpty()) return null;
         String headSha;
         try {
             JSONObject ref = new JSONObject(request("GET", "/repos/" + fullName + "/git/ref/heads/" + encodePath(branch), null));
@@ -307,11 +308,12 @@ public final class GitHubClient {
                     .put("message", message)
                     .put("content", Base64.encodeToString(first.getValue().content, Base64.NO_WRAP))
                     .put("branch", branch);
-            request("PUT", "/repos/" + fullName + "/contents/" + encodePath(first.getKey()), body.toString());
+            JSONObject created = new JSONObject(request("PUT", "/repos/" + fullName + "/contents/" + encodePath(first.getKey()), body.toString()));
             Map<String, Change> rest = new LinkedHashMap<>(changes);
             rest.remove(first.getKey());
-            if (!rest.isEmpty()) commit(fullName, branch, rest, message, progress);
-            return;
+            if (!rest.isEmpty()) return commit(fullName, branch, rest, message, progress);
+            JSONObject createdCommit = created.optJSONObject("commit");
+            return createdCommit == null ? null : createdCommit.optString("sha", null);
         }
         JSONObject headCommit = new JSONObject(request("GET", "/repos/" + fullName + "/git/commits/" + headSha, null));
         String baseTree = headCommit.getJSONObject("tree").getString("sha");
@@ -343,6 +345,77 @@ public final class GitHubClient {
                 .put("parents", new JSONArray().put(headSha)).toString()));
         request("PATCH", "/repos/" + fullName + "/git/refs/heads/" + encodePath(branch),
                 new JSONObject().put("sha", newCommit.getString("sha")).toString());
+        return newCommit.getString("sha");
+    }
+
+    /** @return the commit sha the branch points to, or null if the branch doesn't exist (yet) */
+    @Nullable
+    public String getBranchSha(String fullName, String branch) throws IOException, JSONException {
+        try {
+            JSONObject ref = new JSONObject(request("GET", "/repos/" + fullName + "/git/ref/heads/" + encodePath(branch), null));
+            return ref.getJSONObject("object").getString("sha");
+        } catch (ApiException e) {
+            if (e.code == 404 || e.code == 409) return null;
+            throw e;
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    /**
+     * Scopes of the signed-in OAuth token (header X-OAuth-Scopes), or null when GitHub doesn't report them
+     * (fine-grained tokens).
+     */
+    @Nullable
+    public String fetchTokenScopes() throws IOException {
+        Request.Builder builder = new Request.Builder()
+                .url(API + "/user")
+                .header("Accept", "application/vnd.github+json");
+        String token = getToken();
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        try (Response response = http.newCall(builder.build()).execute()) {
+            if (!response.isSuccessful()) throw new ApiException(response.code(), "HTTP " + response.code());
+            return response.header("X-OAuth-Scopes");
+        }
+    }
+
+    /** Workflow runs started for the commit {@code headSha}. */
+    public List<JSONObject> listWorkflowRuns(String fullName, String headSha) throws IOException, JSONException {
+        JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/actions/runs?per_page=20&head_sha=" + Uri.encode(headSha), null));
+        List<JSONObject> list = new ArrayList<>();
+        JSONArray runs = body.optJSONArray("workflow_runs");
+        if (runs != null) for (int i = 0; i < runs.length(); i++) list.add(runs.getJSONObject(i));
+        return list;
+    }
+
+    public JSONObject getWorkflowRun(String fullName, long runId) throws IOException, JSONException {
+        return new JSONObject(request("GET", "/repos/" + fullName + "/actions/runs/" + runId, null));
+    }
+
+    public List<JSONObject> listRunJobs(String fullName, long runId) throws IOException, JSONException {
+        JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/actions/runs/" + runId + "/jobs", null));
+        List<JSONObject> list = new ArrayList<>();
+        JSONArray jobs = body.optJSONArray("jobs");
+        if (jobs != null) for (int i = 0; i < jobs.length(); i++) list.add(jobs.getJSONObject(i));
+        return list;
+    }
+
+    public List<JSONObject> listRunArtifacts(String fullName, long runId) throws IOException, JSONException {
+        JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/actions/runs/" + runId + "/artifacts", null));
+        List<JSONObject> list = new ArrayList<>();
+        JSONArray artifacts = body.optJSONArray("artifacts");
+        if (artifacts != null) for (int i = 0; i < artifacts.length(); i++) list.add(artifacts.getJSONObject(i));
+        return list;
+    }
+
+    /** Plain-text log of a job. */
+    public String getJobLog(String fullName, long jobId) throws IOException {
+        return request("GET", "/repos/" + fullName + "/actions/jobs/" + jobId + "/logs", null);
+    }
+
+    /** Downloads an authenticated API URL (e.g. an artifact's archive_download_url) to {@code target}. */
+    public void downloadApiUrl(String url, File target) throws IOException {
+        download(url, target);
     }
 
     // ------------------------------------------------------------------ HTTP

@@ -1334,4 +1334,22 @@ ACTION_VIEW
     <string name="build_system_terminal_done">APK built in the terminal</string>
     <string name="build_system_terminal_done_message">The Terminal Android build finished:\n%1$s</string>
     <string name="build_system_terminal_install">Install</string>
+    <string name="build_system_github">GitHub Actions</string>
+    <string name="build_system_github_desc">Real Gradle on GitHub\'s servers: a temporary repository is created, built, the APK is downloaded, then the repository is deleted (needs GitHub sign-in)</string>
+    <string name="build_system_github_preparing">Preparing the GitHub Actions build</string>
+    <string name="build_system_github_done">APK downloaded from GitHub Actions, temporary repository deleted</string>
+    <string name="build_system_github_sign_in">Sign in to GitHub first, then press Run</string>
+    <string name="project_upload_github">Upload project to GitHub</string>
+    <string name="project_upload_github_repo">Repository name</string>
+    <string name="project_upload_github_type">Upload as</string>
+    <string name="project_upload_github_sketchware">Sketchware project</string>
+    <string name="project_upload_github_sketchware_desc">Sketchware\'s project files + a .swb backup that can be restored in Sketchware</string>
+    <string name="project_upload_github_android">Android project</string>
+    <string name="project_upload_github_android_desc">Android Studio (Gradle) source code</string>
+    <string name="project_upload_github_private">Private repository</string>
+    <string name="project_upload_github_upload">Upload</string>
+    <string name="project_upload_github_uploading">Uploading to GitHub…</string>
+    <string name="project_upload_github_done">Uploaded to %1$s</string>
+    <string name="project_upload_github_open">Open</string>
+    <string name="project_upload_github_failed">Upload failed</string>
 </resources>

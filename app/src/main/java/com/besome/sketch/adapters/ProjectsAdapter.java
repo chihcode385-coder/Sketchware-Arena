@@ -307,6 +307,12 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             projectsFragment.showMoveProjectDialog(projectMap);
         });
 
+        binding.uploadToGithub.setOnClickListener(v -> {
+            projectOptionsBSD.dismiss();
+            pro.sketchware.activities.github.GitHubProjectUploader.show(activity, MapUtils.c(projectMap, "sc_id"),
+                    MapUtils.c(projectMap, "my_ws_name"), MapUtils.c(projectMap, "my_sc_pkg_name"));
+        });
+
         binding.exportSign.setOnClickListener(v -> {
             toExportProjectActivity(projectMap);
             projectOptionsBSD.dismiss();
