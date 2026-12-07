@@ -19,6 +19,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -81,6 +85,26 @@ public final class AgentWorkspace {
     }
 
     /** Creates the workspace. Call from a background thread. */
+    /**
+     * History snapshots hash and copy the whole project, which takes a while on big projects. They run one after
+     * another on this thread, so leaving the agent doesn't wait for the "AI Agent: …" version to be written.
+     */
+    private static final ExecutorService SNAPSHOTS = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "ai-agent-history");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static Future<?> snapshotLater(Context context, String scId, String label, boolean afterChange) {
+        Context app = context.getApplicationContext();
+        return SNAPSHOTS.submit(() -> {
+            try {
+                ProjectHistory.snapshot(app, scId, label, false, afterChange);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     public static AgentWorkspace prepare(Context context, String scId, Mode mode) throws IOException {
         if (mode == Mode.GRADLE) {
             File d = gradleDir(scId);
@@ -107,8 +131,9 @@ public final class AgentWorkspace {
         AgentWorkspace ws = new AgentWorkspace(scId, mode, d);
         write(new File(d, "README.md"), ws.readme());
         // A version in the history: the files of the Java / Resource managers are edited in place
+        // (waits for an "AI Agent: …" version that is still being written: the agent edits these files in place)
         try {
-            ProjectHistory.snapshot(context, scId, "Before AI Agent", false, false);
+            snapshotLater(context, scId, "Before AI Agent", false).get(3, TimeUnit.MINUTES);
         } catch (Exception ignored) {
         }
         return ws;
@@ -320,10 +345,7 @@ public final class AgentWorkspace {
         }
         // unsaved editor copies would be loaded over the new files
         deleteRecursive(new File(wq.a(scId)));
-        try {
-            ProjectHistory.snapshot(context, scId, "AI Agent: " + String.join(", ", changed), false, true);
-        } catch (Exception ignored) {
-        }
+        snapshotLater(context, scId, "AI Agent: " + String.join(", ", changed), true);
         return changed;
     }
 

@@ -42,7 +42,7 @@ import pro.sketchware.utility.SketchwareUtil;
 
 /**
  * Run ▾ → "Run on Cloud Emulator": uploads the app to GitHub Actions, boots an emulator there and shows
- * its screen (ws-scrcpy, H.264 over WebSocket) right here in a WebView. Taps, swipes and typing go to the
+ * its screen (scrcpy-server H.264 at full resolution over WebSocket, WebCodecs) right here in a WebView. Taps, swipes and typing go to the
  * cloud device. The session keeps running when this screen is closed, until it's stopped or times out.
  */
 public class CloudEmulatorActivity extends BaseAppCompatActivity {
@@ -54,7 +54,12 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     public static final String EXTRA_NAME = "name";
 
     private static final String PREFS = "cloud_emulator";
-    private static final String[] API_LEVELS = {"30", "33", "34", "35"};
+    /** Every Android version with an emulator image: 4.0.3 (API 15) to 17 (API 37). There's no image for API 20. */
+    private static final String[] API_LEVELS = {"37", "36", "35", "34", "33", "32", "31", "30", "29", "28", "27", "26",
+            "25", "24", "23", "22", "21", "19", "18", "17", "16", "15"};
+    private static final String[] ANDROID_NAMES = {"17", "16", "15", "14", "13", "12L", "12", "11", "10", "9", "8.1", "8.0",
+            "7.1", "7.0", "6.0", "5.1", "5.0", "4.4 KitKat", "4.3 Jelly Bean", "4.2 Jelly Bean", "4.1 Jelly Bean",
+            "4.0.3 Ice Cream Sandwich"};
     private static final int[] MINUTES = {15, 30, 60, 120, 180};
 
     private static final int MENU_RELOAD = 1;
@@ -269,7 +274,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 case MENU_RUN -> openUrl(session != null ? session.runUrl() : "https://github.com");
                 case MENU_PLAYER -> {
                     webCodecs = !webCodecs;
-                    SketchwareUtil.toast(webCodecs ? "WebCodecs" : "MSE");
+                    SketchwareUtil.toast(webCodecs ? "H.264 (WebCodecs)" : "Screenshots (JPEG)");
                     if (session != null && session.url != null) showStream();
                 }
                 case MENU_SETTINGS -> showSettingsDialog(null);
@@ -306,7 +311,11 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         android.widget.Spinner api = view.findViewById(R.id.api);
         android.widget.Spinner minutes = view.findViewById(R.id.minutes);
         android.widget.CheckBox dontAsk = view.findViewById(R.id.dont_ask);
-        String[] apiLabels = {"Android 11 (API 30)", "Android 13 (API 33)", "Android 14 (API 34)", "Android 15 (API 35)"};
+        String[] apiLabels = new String[API_LEVELS.length];
+        for (int i = 0; i < API_LEVELS.length; i++) {
+            apiLabels[i] = "Android " + ANDROID_NAMES[i] + " (API " + API_LEVELS[i] + ")"
+                    + (Integer.parseInt(API_LEVELS[i]) < 21 ? " · screenshots" : "");
+        }
         String[] minuteLabels = new String[MINUTES.length];
         for (int i = 0; i < MINUTES.length; i++) minuteLabels[i] = getString(R.string.cloud_emulator_minutes, MINUTES[i]);
         api.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, apiLabels));

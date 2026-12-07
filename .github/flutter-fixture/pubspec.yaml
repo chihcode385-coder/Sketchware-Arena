@@ -13,6 +13,9 @@ dependencies:
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.3.3
   webview_flutter: ^4.10.0
+  audioplayers: ^6.5.0
+  flutter_tts: ^4.2.0
+  http: ^1.4.0
 
 dev_dependencies:
   flutter_test:
@@ -22,3 +25,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/sounds/

@@ -53,8 +53,19 @@ import pro.sketchware.utility.SketchwareUtil;
 /**
  * "File Manager Sketchware": browse, search and manage the Sketchware folder (.sketchware or the
  * location chosen in settings) and the app's own private data folder.
+ * <p>
+ * With {@link #EXTRA_SC_ID} (Design drawer → File Manager) it shows the content of one project: generated source
+ * code, project data (the encrypted files are shown decrypted), images, sounds, fonts, icons and the Gradle / Flutter
+ * projects.
  */
 public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
+
+    /** String extra: show the files of this project only. */
+    public static final String EXTRA_SC_ID = "sc_id";
+    /** Top level of project mode: the project's folders. */
+    private static final File PROJECT_ROOT = new File("/:project");
+    private static final List<String> ENCRYPTED_DATA = Arrays.asList("view", "logic", "file", "library", "resource", "project");
+    private static final List<String> IMAGE_EXTENSIONS = Arrays.asList("png", "jpg", "jpeg", "webp", "gif", "bmp");
 
     private static final String STATE_DIR = "current_dir";
     private static final String STATE_APP_DATA = "app_data";
@@ -75,6 +86,10 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     private boolean showingAppData;
     private String query = "";
     private Runnable pendingSearch;
+    @Nullable
+    private String scId;
+    /** Project mode: folder → label */
+    private final java.util.LinkedHashMap<File, String> projectRoots = new java.util.LinkedHashMap<>();
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -88,12 +103,20 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
         binding.filesList.setLayoutManager(new LinearLayoutManager(this));
         binding.filesList.setAdapter(adapter);
 
-        showingAppData = savedInstanceState != null && savedInstanceState.getBoolean(STATE_APP_DATA);
-        root = getRootFor(showingAppData);
+        scId = getIntent().getStringExtra(EXTRA_SC_ID);
+        if (scId != null) {
+            setupProjectRoots(scId);
+            binding.rootSwitch.setVisibility(View.GONE);
+            binding.toolbar.setTitle(R.string.file_manager_project_title);
+        }
+        showingAppData = scId == null && savedInstanceState != null && savedInstanceState.getBoolean(STATE_APP_DATA);
+        root = scId != null ? PROJECT_ROOT : getRootFor(showingAppData);
         currentDir = root;
         if (savedInstanceState != null) {
             String saved = savedInstanceState.getString(STATE_DIR);
-            if (saved != null && SketchwarePaths.isSameOrInside(new File(saved), root)) {
+            if (saved != null && scId == null && SketchwarePaths.isSameOrInside(new File(saved), root)) {
+                currentDir = new File(saved);
+            } else if (saved != null && scId != null && projectRootOf(new File(saved)) != null) {
                 currentDir = new File(saved);
             }
         }
@@ -133,7 +156,10 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
                 if (!query.isEmpty()) {
                     clearSearch();
                     load();
-                } else if (!SketchwarePaths.samePath(currentDir.getAbsolutePath(), root.getAbsolutePath()) && currentDir.getParentFile() != null) {
+                } else if (scId != null && !isProjectTop(currentDir)) {
+                    currentDir = isProjectRoot(currentDir) || currentDir.getParentFile() == null ? PROJECT_ROOT : currentDir.getParentFile();
+                    load();
+                } else if (scId == null && !SketchwarePaths.samePath(currentDir.getAbsolutePath(), root.getAbsolutePath()) && currentDir.getParentFile() != null) {
                     currentDir = currentDir.getParentFile();
                     load();
                 } else {
@@ -166,6 +192,107 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
         executor.shutdownNow();
     }
 
+    // ------------------------------------------------------------------ project mode
+
+    private void setupProjectRoots(String id) {
+        projectRoots.put(new File(a.a.a.wq.d(id)), getString(R.string.file_manager_project_source));
+        projectRoots.put(new File(a.a.a.wq.b(id)), getString(R.string.file_manager_project_data));
+        projectRoots.put(new File(a.a.a.wq.g(), id), getString(R.string.file_manager_project_images));
+        projectRoots.put(new File(a.a.a.wq.t(), id), getString(R.string.file_manager_project_sounds));
+        projectRoots.put(new File(a.a.a.wq.d(), id), getString(R.string.file_manager_project_fonts));
+        projectRoots.put(new File(a.a.a.wq.e(), id), getString(R.string.file_manager_project_icons));
+        projectRoots.put(pro.sketchware.gradle.GradleBuildMode.getGradleProjectDir(id), getString(R.string.file_manager_project_gradle));
+        projectRoots.put(new File(a.a.a.wq.d(id) + "-flutter"), getString(R.string.file_manager_project_flutter));
+        try {
+            java.util.HashMap<String, Object> info = a.a.a.lC.b(id);
+            Object name = info == null ? null : info.get("my_ws_name");
+            if (name != null) binding.toolbar.setSubtitle(name.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static boolean isProjectTop(File dir) {
+        return dir.getAbsolutePath().equals(PROJECT_ROOT.getAbsolutePath());
+    }
+
+    private boolean isProjectRoot(File dir) {
+        for (File r : projectRoots.keySet()) {
+            if (SketchwarePaths.samePath(r.getAbsolutePath(), dir.getAbsolutePath())) return true;
+        }
+        return false;
+    }
+
+    @Nullable
+    private File projectRootOf(File file) {
+        for (File r : projectRoots.keySet()) {
+            if (SketchwarePaths.isSameOrInside(file, r)) return r;
+        }
+        return null;
+    }
+
+    /** The project's data files are encrypted: shows a decrypted, read-only copy. */
+    private boolean isEncryptedData(File file) {
+        return scId != null && ENCRYPTED_DATA.contains(file.getName()) && file.getParentFile() != null
+                && SketchwarePaths.samePath(file.getParentFile().getAbsolutePath(), a.a.a.wq.b(scId));
+    }
+
+    private void openDecrypted(File file) {
+        binding.progress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            String text = null;
+            try {
+                text = pro.sketchware.history.ProjectHistory.decrypt(java.nio.file.Files.readAllBytes(file.toPath()));
+            } catch (Exception ignored) {
+            }
+            File copy = new File(getCacheDir(), "project-files/" + scId + "/" + file.getName() + ".txt");
+            boolean ok = text != null;
+            if (ok) {
+                //noinspection ResultOfMethodCallIgnored
+                copy.getParentFile().mkdirs();
+                FileUtil.writeFile(copy.getAbsolutePath(), text);
+            }
+            handler.post(() -> {
+                if (isFinishing()) return;
+                binding.progress.setVisibility(View.GONE);
+                if (!ok) {
+                    SketchwareUtil.toastError(getString(R.string.file_manager_decrypt_failed));
+                    return;
+                }
+                SketchwareUtil.toast(getString(R.string.file_manager_decrypted_copy));
+                openInEditor(copy);
+            });
+        });
+    }
+
+    private void showImage(File file) {
+        android.widget.ImageView image = new android.widget.ImageView(this);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int pad = (int) SketchwareUtil.getDip(16);
+        image.setPadding(pad, pad, pad, pad);
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+        int sample = 1;
+        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2;
+        opts.inSampleSize = sample;
+        android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+        if (bitmap == null) {
+            openExternally(file, getExtension(file.getName()));
+            return;
+        }
+        image.setImageBitmap(bitmap);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(file.getName())
+                .setMessage(bounds.outWidth + " × " + bounds.outHeight + " · "
+                        + Formatter.formatShortFileSize(this, file.length()))
+                .setView(image)
+                .setPositiveButton(R.string.common_word_close, null)
+                .setNeutralButton(R.string.file_manager_open_with, (d, w) -> openExternally(file, getExtension(file.getName())))
+                .show();
+    }
+
     @NonNull
     private File getRootFor(boolean appData) {
         if (appData) {
@@ -195,11 +322,18 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
         binding.progress.setVisibility(View.VISIBLE);
         executor.execute(() -> {
             List<File> result = new ArrayList<>();
-            if (!dir.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                dir.mkdirs();
-            }
-            if (search.isEmpty()) {
+            if (scId != null && isProjectTop(dir)) {
+                for (File r : projectRoots.keySet()) {
+                    if (!r.isDirectory()) continue;
+                    if (search.isEmpty()) result.add(r);
+                    else searchRecursive(r, search.toLowerCase(Locale.ROOT), result, generation);
+                }
+                if (!search.isEmpty()) sort(result);
+            } else if (search.isEmpty()) {
+                if (!dir.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    dir.mkdirs();
+                }
                 File[] files = dir.listFiles();
                 if (files != null) Collections.addAll(result, files);
                 sort(result);
@@ -210,6 +344,10 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             handler.post(() -> {
                 if (generation != loadGeneration.get() || isFinishing()) return;
                 binding.progress.setVisibility(View.GONE);
+                if (scId != null) {
+                    if (isProjectTop(dir)) binding.fab.hide();
+                    else binding.fab.show();
+                }
                 adapter.setFiles(result, !search.isEmpty());
                 binding.emptyView.setText(search.isEmpty() ? R.string.file_manager_empty : R.string.file_manager_no_results);
                 binding.emptyView.setVisibility(result.isEmpty() ? View.VISIBLE : View.GONE);
@@ -237,6 +375,16 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     }
 
     private void updatePathLabel(File dir, File rootDir, String search) {
+        if (scId != null) {
+            File r = projectRootOf(dir);
+            String path = getString(R.string.file_manager_project_title);
+            if (r != null) {
+                String rel = relativePath(dir, r);
+                path = projectRoots.get(r) + (rel.isEmpty() ? "" : "/" + rel);
+            }
+            binding.currentPath.setText(search.isEmpty() ? path : getString(R.string.file_manager_searching_in, path));
+            return;
+        }
         String rootLabel = showingAppData ? getString(R.string.file_manager_root_app_data) : rootDir.getName();
         String rel = relativePath(dir, rootDir);
         String path = rel.isEmpty() ? rootLabel : rootLabel + "/" + rel;
@@ -263,6 +411,14 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             return;
         }
         String extension = getExtension(file.getName());
+        if (isEncryptedData(file)) {
+            openDecrypted(file);
+            return;
+        }
+        if (IMAGE_EXTENSIONS.contains(extension) && !showingAppData) {
+            showImage(file);
+            return;
+        }
         if (TEXT_EXTENSIONS.contains(extension) || file.length() == 0) {
             openInEditor(file);
             return;
@@ -277,6 +433,10 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
                     .show();
             return;
         }
+        openExternally(file, extension);
+    }
+
+    private void openExternally(File file, String extension) {
         try {
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".provider", file);
             String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
@@ -305,6 +465,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     // ------------------------------------------------------------------ item options
 
     private void showItemOptions(File file) {
+        if (scId != null && isProjectRoot(file)) return; // the project's folders themselves stay
         new OptionsBottomSheet(this)
                 .setTitle(file.getName())
                 .setSubtitle(file.getAbsolutePath())
@@ -478,10 +639,17 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             File file = files.get(position);
             boolean dir = file.isDirectory();
             holder.binding.icon.setImageResource(dir ? R.drawable.ic_mtrl_folder : iconFor(file.getName()));
-            holder.binding.name.setText(file.getName());
+            String label = scId != null && isProjectTop(currentDir) && !searchResults ? projectRoots.get(file) : null;
+            holder.binding.name.setText(label != null ? label : file.getName());
 
             String info;
-            if (searchResults) {
+            if (searchResults && scId != null) {
+                File parent = file.getParentFile() == null ? file : file.getParentFile();
+                File r = projectRootOf(parent);
+                info = r == null ? parent.getAbsolutePath() : projectRoots.get(r) + "/" + relativePath(parent, r);
+            } else if (label != null) {
+                info = file.getAbsolutePath();
+            } else if (searchResults) {
                 String rel = relativePath(file.getParentFile() == null ? file : file.getParentFile(), root);
                 info = rel.isEmpty() ? "/" : rel;
             } else if (dir) {

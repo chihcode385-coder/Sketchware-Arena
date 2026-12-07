@@ -68,6 +68,8 @@ public class DesignDrawer extends LinearLayout {
             designActivity.toCodeShrinkingManager();
         } else if (id == R.id.item_show_src) {
             designActivity.toSourceCodeViewer();
+        } else if (id == R.id.item_file_manager) {
+            designActivity.toProjectFileManager();
         } else if (id == R.id.item_xml_command_manager) {
             designActivity.toXMLCommandManager();
         } else if (id == R.id.item_logcat_reader) {
@@ -146,6 +148,7 @@ public class DesignDrawer extends LinearLayout {
         addDrawerItem(R.id.item_used_custom_blocks, R.drawable.ic_mtrl_block, R.string.design_drawer_menu_customblocks, R.string.design_drawer_menu_customblocks_subtitle, content);
         addDrawerItem(R.id.item_code_shrinking_manager, R.drawable.ic_mtrl_shield_lock, R.string.design_drawer_menu_proguard, R.string.design_drawer_menu_proguard_subtitle, content);
         addDrawerItem(R.id.item_show_src, R.drawable.ic_mtrl_frame_source, R.string.design_drawer_menu_title_source_code, R.string.design_drawer_menu_description_source_code, content);
+        addDrawerItem(R.id.item_file_manager, R.drawable.ic_mtrl_folder_open, R.string.design_drawer_menu_file_manager, R.string.design_drawer_menu_file_manager_subtitle, content);
         addDrawerItem(R.id.item_xml_command_manager, R.drawable.ic_mtrl_code, R.string.design_drawer_menu_title_xml_command, R.string.design_drawer_menu_description_xml_command, content);
         addDrawerItem(R.id.item_strings_translator, R.drawable.ic_mtrl_translate, R.string.strings_translate_title, R.string.design_drawer_menu_strings_translator_subtitle, content);
         addDrawerItem(R.id.item_logcat_reader, R.drawable.ic_mtrl_article, R.string.design_drawer_menu_title_logcat_reader, R.string.design_drawer_menu_subtitle_logcat_reader, content);

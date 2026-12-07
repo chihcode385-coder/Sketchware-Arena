@@ -1552,7 +1552,7 @@ ACTION_VIEW
     <string name="cloud_emulator_copied">Copied</string>
     <string name="cloud_emulator_open_browser">Open in browser</string>
     <string name="cloud_emulator_not_ready">The emulator isn\'t online yet</string>
-    <string name="cloud_emulator_player">Switch video player</string>
+    <string name="cloud_emulator_player">Switch screen mode (video / screenshots)</string>
     <string name="cloud_emulator_settings">Emulator settings</string>
     <string name="cloud_emulator_start">Start</string>
     <string name="cloud_emulator_minutes">%1$d minutes</string>
@@ -1916,4 +1916,45 @@ ACTION_VIEW
         <item quantity="one">%d step</item>
         <item quantity="other">%d steps</item>
     </plurals>
+    <!-- File Manager of a project (Design drawer) -->
+    <string name="design_drawer_menu_file_manager">File Manager</string>
+    <string name="design_drawer_menu_file_manager_subtitle">Browse all the files of this project</string>
+    <string name="file_manager_project_title">Project files</string>
+    <string name="file_manager_project_source">Source code (last build)</string>
+    <string name="file_manager_project_data">Project data</string>
+    <string name="file_manager_project_images">Images</string>
+    <string name="file_manager_project_sounds">Sounds</string>
+    <string name="file_manager_project_fonts">Fonts</string>
+    <string name="file_manager_project_icons">App icon</string>
+    <string name="file_manager_project_gradle">Gradle project</string>
+    <string name="file_manager_project_flutter">Flutter project</string>
+    <string name="file_manager_decrypt_failed">Couldn\'t read this project file</string>
+    <string name="file_manager_decrypted_copy">Decrypted copy (read-only): edit the project in the editor</string>
+    <string name="file_manager_open_with">Open with…</string>
+    <!-- AI: new app / AI Builder -->
+    <string name="ai_new_app_option">Create with AI</string>
+    <string name="ai_new_app_option_desc">Describe your app, the AI writes it and keeps adding features</string>
+    <string name="ai_new_app_title">Create an app with AI</string>
+    <string name="ai_new_app_subtitle">Describe what the app should do. A new project is created and opened, then the AI builds it in the background while you watch or keep working.</string>
+    <string name="ai_new_app_idea_hint">Describe your app (screens, features, look)</string>
+    <string name="ai_new_app_idea_short">Describe the app in a few more words</string>
+    <string name="ai_new_app_name_hint">App name (optional)</string>
+    <string name="ai_new_app_rounds">After the first version</string>
+    <string name="ai_new_app_rounds_none">Stop</string>
+    <string name="ai_new_app_rounds_3">+3 features</string>
+    <string name="ai_new_app_rounds_6">+6 features</string>
+    <string name="ai_new_app_rounds_forever">Keep adding</string>
+    <string name="ai_new_app_create">Create and build</string>
+    <string name="ai_builder_title">AI Builder</string>
+    <string name="ai_builder_hint">Runs in the background: the editor reloads after every round. Edits you make while a round is running are replaced by it.</string>
+    <string name="ai_builder_message_hint">Ask for a feature or a change…</string>
+    <string name="ai_builder_send">Send</string>
+    <string name="ai_builder_background">Run in background</string>
+    <string name="ai_builder_continue">Continue</string>
+    <string name="ai_builder_round">Round %1$d/%2$s</string>
+    <string name="ai_builder_idle">idle</string>
+    <string name="ai_builder_stop_question">Stop the AI Builder? The current round is discarded, applied rounds stay.</string>
+    <string name="ai_builder_close_question">Close the AI Builder of this project? Its chat is cleared, the app stays as it is.</string>
+    <string name="ai_builder_changes_ready">The AI Builder applied a round: reload when the build finishes</string>
+    <string name="ai_builder_reload">Reload</string>
 </resources>

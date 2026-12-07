@@ -598,6 +598,97 @@ final class FlutterBlockGenerator {
                 return "if (" + d + "Context != null) {\n  Navigator.pop(" + d + "Context!);\n}";
             }
 
+            case "mediaplayerCreate": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                String asset = gen.soundAsset(p.get(1));
+                if (mp == null || asset == null) return null;
+                return mp + "Position = Duration.zero;\n"
+                        + mp + "Ready = " + mp + ".setSource(AssetSource(" + FlutterGenerator.str(asset) + "));";
+            }
+            case "mediaplayerStart": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + "Ready.then((_) => " + mp + ".resume());";
+            }
+            case "mediaplayerPause": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".pause();";
+            }
+            case "mediaplayerSeek": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".seek(Duration(milliseconds: " + toInt(p.get(1)) + "));";
+            }
+            case "mediaplayerGetCurrent": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + "Position.inMilliseconds";
+            }
+            case "mediaplayerGetDuration": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + "Duration.inMilliseconds";
+            }
+            case "mediaplayerReset": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".stop();";
+            }
+            case "mediaplayerRelease": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".release();";
+            }
+            case "mediaplayerIsPlaying": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".state == PlayerState.playing";
+            }
+            case "mediaplayerSetLooping": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".setReleaseMode(" + p.get(1) + " ? ReleaseMode.loop : ReleaseMode.stop);";
+            }
+            case "mediaplayerIsLooping": {
+                String mp = gen.mediaPlayerVar(p.get(0));
+                return mp == null ? null : mp + ".releaseMode == ReleaseMode.loop";
+            }
+            case "requestnetworkSetParams": {
+                String rn = gen.requestNetworkVar(p.get(0));
+                if (rn == null) return null;
+                String type = unquote(p.get(2)).trim();
+                return rn + "Params = " + var(p.get(1)) + ";\n"
+                        + rn + "ParamsAsBody = " + type.endsWith("REQUEST_BODY") + ";";
+            }
+            case "requestnetworkSetHeaders": {
+                String rn = gen.requestNetworkVar(p.get(0));
+                return rn == null ? null : rn + "Headers = " + var(p.get(1)) + ";";
+            }
+            case "requestnetworkStartRequestNetwork": {
+                String rn = gen.requestNetworkVar(p.get(0));
+                if (rn == null) return null;
+                String method = unquote(p.get(1)).trim().toUpperCase(Locale.ROOT);
+                if (method.isEmpty()) method = "GET";
+                return rn + "Start(" + FlutterGenerator.str(method) + ", " + p.get(2) + ", " + p.get(3) + ");";
+            }
+            case "textToSpeechSetPitch": {
+                String tts = gen.ttsVar(p.get(0));
+                return tts == null ? null : tts + ".setPitch(" + recv(p.get(1)) + ".toDouble());";
+            }
+            case "textToSpeechSetSpeechRate": {
+                /* Android: 1.0 is the normal rate, flutter_tts (Android): 0.5 */
+                String tts = gen.ttsVar(p.get(0));
+                return tts == null ? null : tts + ".setSpeechRate((" + p.get(1) + " * 0.5).toDouble());";
+            }
+            case "textToSpeechSpeak": {
+                String tts = gen.ttsVar(p.get(0));
+                return tts == null ? null : tts + ".speak(" + p.get(1) + ");";
+            }
+            case "textToSpeechIsSpeaking": {
+                String tts = gen.ttsVar(p.get(0));
+                return tts == null ? null : tts + "Speaking";
+            }
+            case "textToSpeechStop", "textToSpeechShutdown": {
+                String tts = gen.ttsVar(p.get(0));
+                return tts == null ? null : tts + ".stop();\n" + tts + "Speaking = false;";
+            }
+            case "datePickerDialogShow":
+                return gen.showDatePickerCode();
+            case "timePickerDialogShow":
+                return gen.showTimePickerCode(p.isEmpty() ? null : p.get(0));
+
             /* ---------------- widgets */
             case "setText", "getText", "setEnable", "getEnable", "setVisible", "setChecked", "getChecked",
                  "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint",
@@ -624,11 +715,28 @@ final class FlutterBlockGenerator {
         String name = FlutterGenerator.ident(v.id);
         boolean input = FlutterGenerator.isTextInput(v);
         if (gen.inItem()) {
-            /* ListView item (onBindCustomView): only properties kept in local variables */
-            if ((op.equals("setText") || op.equals("getText")) && input) return null;
-            if (List.of("setChecked", "getChecked", "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax",
-                    "seekBarGetMax", "setHint").contains(op)) {
-                return null;
+            /* ListView item (onBindCustomView): the properties are local variables of the item */
+            switch (op) {
+                case "setText":
+                    if (input) return gen.itemInputTextField(v) + " = " + p.get(1) + ";";
+                    break;
+                case "getText":
+                    if (input) return gen.itemInputTextField(v);
+                    break;
+                case "setChecked":
+                    return FlutterGenerator.isCheckable(v) ? gen.checkedField(v) + " = " + p.get(1) + ";" : null;
+                case "getChecked":
+                    return FlutterGenerator.isCheckable(v) ? gen.checkedField(v) : null;
+                case "seekBarSetProgress":
+                    if (!FlutterGenerator.isSeekBar(v)) return null;
+                    return gen.progressField(v) + " = " + recv(p.get(1)) + ".toDouble();";
+                case "seekBarGetProgress":
+                    return FlutterGenerator.isSeekBar(v) ? gen.progressField(v) : null;
+                case "seekBarSetMax":
+                    if (!FlutterGenerator.isSeekBar(v)) return null;
+                    return gen.seekBarMaxField(v) + " = " + recv(p.get(1)) + ".toDouble();";
+                default:
+                    break;
             }
         }
         switch (op) {

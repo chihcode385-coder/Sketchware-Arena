@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sketchware Arena "Run on Cloud Emulator" (generated file, updated automatically by the app).
 #
-#   emulator (headless, KVM, 720p) --scrcpy H.264--> ws-scrcpy (WebCodecs in the browser / WebView)
-#   --> Caddy (password / cookie) --> public tunnel (Cloudflare, localhost.run or pinggy)
+#   emulator (headless, KVM, 720p, Android 4.0.3 - 17) --scrcpy-server H.264, full resolution--> screen.py
+#   (WebSocket; WebCodecs in the browser / WebView; Android 4.x: screenshots) --> Caddy (password / cookie)
+#   --> public tunnel (Cloudflare, localhost.run or pinggy)
 #
 # Usage: live.sh status <pending|success|failure|error> <description> [url]
 #        live.sh boot             (starts the emulator in the background)
@@ -12,9 +13,14 @@
 set -uo pipefail
 
 API="${LIVE_API:-30}"
+case "$API" in ''|*[!0-9]*) API=30 ;; esac
+[ "$API" -lt 15 ] && API=15
+[ "$API" -eq 20 ] && API=21
+[ "$API" -gt 37 ] && API=37
 PKG="${LIVE_PACKAGE:-}"
 LOG="$HOME/live-logs"
-WS_DIST="${WS_SCRCPY_DIST:-$HOME/ws-scrcpy-dist}"
+SCRCPY_VERSION="3.3.4"
+SCREEN_PY="$(cd "$(dirname "$0")" && pwd)/screen.py"
 mkdir -p "$LOG"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
@@ -73,11 +79,44 @@ open_tunnel() { # open_tunnel <local port>
   return 1
 }
 
+# Android version name of an API level (for the status messages)
+android_name() {
+  case "$1" in
+    15) echo "4.0.3" ;; 16) echo "4.1" ;; 17) echo "4.2" ;; 18) echo "4.3" ;; 19) echo "4.4" ;;
+    21) echo "5.0" ;; 22) echo "5.1" ;; 23) echo "6.0" ;; 24) echo "7.0" ;; 25) echo "7.1" ;;
+    26) echo "8.0" ;; 27) echo "8.1" ;; 28) echo "9" ;; 29) echo "10" ;; 30) echo "11" ;; 31) echo "12" ;;
+    32) echo "12L" ;; 33) echo "13" ;; 34) echo "14" ;; 35) echo "15" ;; 36) echo "16" ;; 37) echo "17" ;;
+    *) echo "API $1" ;;
+  esac
+}
+
+# System images to try, best first (x86_64 from Android 5.0, x86 for Android 4.x; Android 17 is "android-37.0")
+image_candidates() {
+  local p="android-$API"
+  [ "$API" -ge 37 ] && p="android-$API.0"
+  if [ "$API" -ge 21 ]; then
+    echo "system-images;$p;google_apis;x86_64"
+    echo "system-images;$p;default;x86_64"
+    [ "$API" -le 30 ] && echo "system-images;$p;google_apis;x86"
+  else
+    echo "system-images;$p;google_apis;x86"
+    echo "system-images;$p;default;x86"
+  fi
+}
+
 boot() {
-  status pending "Booting the Android $API emulator"
-  IMG="system-images;android-$API;google_apis;x86_64"
+  status pending "Booting the Android $(android_name "$API") emulator"
   yes | sdkmanager --licenses > /dev/null 2>&1 || true
-  sdkmanager --install emulator platform-tools "$IMG" > "$LOG/sdkmanager.txt" 2>&1 || { tail -n 20 "$LOG/sdkmanager.txt"; status failure "Couldn't install the emulator"; exit 1; }
+  sdkmanager --install emulator platform-tools > "$LOG/sdkmanager.txt" 2>&1 || { tail -n 20 "$LOG/sdkmanager.txt"; status failure "Couldn't install the emulator"; exit 1; }
+  IMG=""
+  for c in $(image_candidates); do
+    if yes | sdkmanager --install "$c" >> "$LOG/sdkmanager.txt" 2>&1 && [ -d "$SDK/$(echo "$c" | tr ';' '/')" ]; then IMG="$c"; break; fi
+  done
+  [ -n "$IMG" ] || { tail -n 20 "$LOG/sdkmanager.txt"; status failure "No Android $(android_name "$API") system image could be installed"; exit 1; }
+  echo "system image: $IMG"
+  RAM=4096
+  [ "$API" -lt 21 ] && RAM=1536
+  case "$IMG" in *";x86") [ "$RAM" -gt 2048 ] && RAM=2048 ;; esac
   echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 -p "$ANDROID_AVD_HOME/live.avd" --force > /dev/null 2>&1
   if [ ! -f "$ANDROID_AVD_HOME/live.ini" ]; then
     INI=$(find "$HOME" -maxdepth 5 -name live.ini 2>/dev/null | head -1)
@@ -92,7 +131,7 @@ boot() {
     echo "hw.lcd.height=$LCD_H"
     echo "hw.lcd.density=$LCD_DPI"
     echo "hw.cpu.ncore=$(( NCPU > 4 ? 4 : NCPU ))"
-    echo "hw.ramSize=4096"
+    echo "hw.ramSize=$RAM"
     echo "vm.heapSize=512"
     echo "hw.keyboard=yes"
     echo "disk.dataPartition.size=6000M"
@@ -110,8 +149,10 @@ boot() {
   echo $! > "$HOME/emulator.pid"
   sleep 8
   if ! kill -0 "$(cat "$HOME/emulator.pid")" 2>/dev/null; then
-    nohup emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
-      -accel on -netfast > "$LOG/emulator.txt" 2>&1 &
+    RETRY_GPU=swiftshader_indirect
+    [ "$API" -lt 21 ] && RETRY_GPU=guest
+    nohup emulator -avd live -no-window -gpu "$RETRY_GPU" -noaudio -no-boot-anim -no-snapshot \
+      -accel on > "$LOG/emulator.txt" 2>&1 &
     echo $! > "$HOME/emulator.pid"
   fi
 }
@@ -127,11 +168,14 @@ device_ready() {
   done
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard > /dev/null 2>&1 || adb shell input keyevent 82
-  adb shell settings put global window_animation_scale 0
-  adb shell settings put global transition_animation_scale 0
-  adb shell settings put global animator_duration_scale 0
-  adb shell settings put system screen_off_timeout 2147483647
-  adb shell svc power stayon true
+  if [ "$API" -ge 17 ]; then
+    adb shell settings put global window_animation_scale 0
+    adb shell settings put global transition_animation_scale 0
+    adb shell settings put global animator_duration_scale 0
+  fi
+  adb shell settings put system screen_off_timeout 2147483647 > /dev/null 2>&1 || true
+  adb shell svc power stayon true > /dev/null 2>&1 || true
+  [ "$API" -lt 21 ] && adb shell input keyevent 82 > /dev/null 2>&1
   for p in com.google.android.apps.youtube.music com.google.android.youtube com.google.android.projection.gearhead \
            com.google.android.apps.maps com.google.android.gm com.google.android.apps.photos com.google.android.apps.docs \
            com.google.android.videos com.google.android.music com.google.android.apps.tachyon \
@@ -164,6 +208,24 @@ tests() {
   return "$RC"
 }
 
+# Screen streamer: screen.py (aiohttp) + scrcpy-server (Android 5.0+) on localhost:8000
+start_screen() {
+  if [ ! -x "$HOME/screen-venv/bin/python" ]; then
+    python3 -m venv "$HOME/screen-venv" > "$LOG/screen-venv.txt" 2>&1 || return 1
+    "$HOME/screen-venv/bin/pip" install -q aiohttp pillow >> "$LOG/screen-venv.txt" 2>&1 || return 1
+  fi
+  if [ "$API" -ge 21 ] && [ ! -s "$HOME/scrcpy-server" ]; then
+    curl -fsSL -o "$HOME/scrcpy-server" \
+      "https://github.com/Genymobile/scrcpy/releases/download/v$SCRCPY_VERSION/scrcpy-server-v$SCRCPY_VERSION" \
+      || echo "couldn't download scrcpy-server, using screenshots"
+  fi
+  [ -f "$SCREEN_PY" ] || return 1
+  SCREEN_PORT=8000 LIVE_API="$API" SCRCPY_SERVER="$HOME/scrcpy-server" SCRCPY_VERSION="$SCRCPY_VERSION" \
+    nohup "$HOME/screen-venv/bin/python" "$SCREEN_PY" >> "$LOG/screen.txt" 2>&1 &
+  for _ in $(seq 1 30); do curl -fs -o /dev/null http://localhost:8000/health && return 0; sleep 1; done
+  return 1
+}
+
 start() {
   device_ready
 
@@ -171,7 +233,10 @@ start() {
   [ -f "$APK" ] || { status failure "No APK to install"; exit 1; }
   detect_package "$APK"
   status pending "Installing the app"
-  if ! adb install -r -g -t "$APK" > "$LOG/install.txt" 2>&1; then
+  INSTALL_FLAGS=(-r)
+  [ "$API" -ge 21 ] && INSTALL_FLAGS+=(-t)
+  [ "$API" -ge 23 ] && INSTALL_FLAGS+=(-g)
+  if ! adb install "${INSTALL_FLAGS[@]}" "$APK" > "$LOG/install.txt" 2>&1; then
     cat "$LOG/install.txt"
     status failure "Installing the APK failed: $(tail -n 1 "$LOG/install.txt")"
     exit 1
@@ -183,17 +248,7 @@ start() {
   fi
 
   status pending "Starting the screen stream"
-  [ -f "$WS_DIST/index.js" ] || { status failure "ws-scrcpy is missing"; exit 1; }
-  cat > "$HOME/ws-scrcpy.yaml" <<'EOF'
-runGoogTracker: true
-runApplTracker: false
-server:
-  - secure: false
-    port: 8000
-EOF
-  ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" nohup node index.js ) > "$LOG/ws-scrcpy.txt" 2>&1 &
-  for _ in $(seq 1 30); do curl -fs -o /dev/null http://localhost:8000/ && break; sleep 1; done
-  curl -fs -o /dev/null http://localhost:8000/ || { tail -n 30 "$LOG/ws-scrcpy.txt"; status failure "The screen streamer didn't start"; exit 1; }
+  start_screen || { tail -n 30 "$LOG/screen.txt"; status failure "The screen streamer didn't start"; exit 1; }
 
   PW="${LIVE_PASSWORD:?}"
   KEY=$(python3 -c 'import sys,hashlib; print(hashlib.sha256(("arena:"+sys.argv[1]).encode()).hexdigest()[:32])' "$PW")
@@ -244,11 +299,16 @@ keep() {
     sleep 20
     adb get-state > /dev/null 2>&1 || { echo "::warning::Emulator went offline"; break; }
     pgrep -f "cloudflared tunnel|localhost.run|pinggy.io" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
-    if ! curl -fs -o /dev/null http://localhost:8000/; then
-      ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" nohup node index.js ) >> "$LOG/ws-scrcpy.txt" 2>&1 &
+    if ! curl -fs -o /dev/null http://localhost:8000/health; then
+      echo "the screen streamer stopped, restarting"
+      start_screen || true
     fi
     if [ -n "$PKG" ]; then
-      N=$(adb logcat -b crash -d 2>/dev/null | grep -c "Process: $PKG" || true)
+      if [ "$API" -ge 21 ]; then
+        N=$(adb logcat -b crash -d 2>/dev/null | grep -c "Process: $PKG" || true)
+      else
+        N=$(adb logcat -d -s AndroidRuntime:E 2>/dev/null | grep -c "Process: $PKG" || true)
+      fi
       if [ "${N:-0}" -gt "$CRASHES" ]; then
         CRASHES=$N
         status success "The app crashed ($N) - see the crash screen · online until $(date -u -d "@$END" '+%H:%M') UTC" "$URL"

@@ -546,6 +546,27 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             dialog.dismiss();
             toProjectSettingsActivity();
         });
+        sheetBinding.createWithAi.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!ensureStoragePermission()) return;
+            String targetFolder = currentFolderId;
+            AiNewAppSheet.show(requireActivity(), (scId, idea, featureRounds) -> {
+                if (!isAdded()) return;
+                foldersManager.setProjectFolder(scId, targetFolder);
+                Intent intent = new Intent(requireContext(), DesignActivity.class);
+                ProjectTracker.setScId(scId);
+                intent.putExtra("sc_id", scId);
+                intent.putExtra(DesignActivity.EXTRA_AI_BUILD_IDEA, idea);
+                intent.putExtra(DesignActivity.EXTRA_AI_BUILD_ROUNDS, featureRounds);
+                intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                requireActivity().startActivity(intent);
+                if (targetFolder.equals(currentFolderId)) {
+                    addProject(scId);
+                } else {
+                    refreshProjectsList();
+                }
+            });
+        });
         dialog.show();
     }
 

@@ -762,8 +762,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private void stopAgent() {
         if (!running) return;
         stopped = true;
-        if (client != null) client.cancel();
-        if (shell != null) shell.stop();
+        AiClient c = client;
+        AgentShell sh = shell;
+        // killing PRoot / closing the connection can take a moment: never on the main thread (leaving felt stuck)
+        new Thread(() -> {
+            if (c != null) c.cancel();
+            if (sh != null) sh.stop();
+        }, "ai-agent-stop").start();
         decisions.offer(false);
         replies.offer("");
     }

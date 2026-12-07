@@ -154,7 +154,7 @@ import pro.sketchware.utility.ThemeUtils;
 import pro.sketchware.utility.apk.ApkSignatures;
 import pro.sketchware.utility.SketchwarePaths;
 
-public class DesignActivity extends BaseAppCompatActivity implements View.OnClickListener {
+public class DesignActivity extends BaseAppCompatActivity implements View.OnClickListener, pro.sketchware.ai.agent.AiBuilder.Host {
 
     @Override
     protected void attachBaseContext(android.content.Context newBase) {
@@ -418,6 +418,147 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     public static final String EXTRA_AI_FIX = "ai_fix";
     /** Boolean extra (internal): the AI agent changed the project, build again to check its fix. */
     private static final String EXTRA_AI_FIX_BUILD = "ai_fix_build";
+    /** String extra: start the AI Builder with this app description once the project is loaded. */
+    public static final String EXTRA_AI_BUILD_IDEA = "ai_build_idea";
+    /** Int extra: feature rounds of the AI Builder after the first version (-1 = until stopped). */
+    public static final String EXTRA_AI_BUILD_ROUNDS = "ai_build_rounds";
+    /** Boolean extra (internal): reopen the AI Builder chat after reloading its changes. */
+    private static final String EXTRA_AI_BUILD_SHEET = "ai_build_sheet";
+
+    private com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton aiBuilderChip;
+    private pro.sketchware.ai.agent.AiBuilderSheet aiBuilderSheet;
+    private int loadedAiVersion;
+    private boolean projectLoaded;
+    private Snackbar aiReloadSnackbar;
+
+    // ------------------------------------------------------------------ AI Builder (AiBuilder.Host)
+
+    private void maybeStartAiBuilder() {
+        Intent pending = getIntent();
+        String idea = pending.getStringExtra(EXTRA_AI_BUILD_IDEA);
+        if (idea != null) {
+            int rounds = pending.getIntExtra(EXTRA_AI_BUILD_ROUNDS, 3);
+            pending.removeExtra(EXTRA_AI_BUILD_IDEA);
+            pending.removeExtra(EXTRA_AI_BUILD_ROUNDS);
+            pro.sketchware.ai.agent.AiBuilder builder = pro.sketchware.ai.agent.AiBuilder.start(this, sc_id, idea, rounds);
+            builder.setHost(this);
+            loadedAiVersion = 0;
+            showAiBuilderSheet();
+        } else if (pending.getBooleanExtra(EXTRA_AI_BUILD_SHEET, false)) {
+            pending.removeExtra(EXTRA_AI_BUILD_SHEET);
+            showAiBuilderSheet();
+        }
+        updateAiBuilderChip();
+    }
+
+    private void showAiBuilderSheet() {
+        pro.sketchware.ai.agent.AiBuilder builder = pro.sketchware.ai.agent.AiBuilder.forProject(sc_id);
+        if (builder == null || isFinishing()) return;
+        if (aiBuilderSheet != null && aiBuilderSheet.isShowing()) return;
+        aiBuilderSheet = pro.sketchware.ai.agent.AiBuilderSheet.show(this, builder);
+    }
+
+    private void updateAiBuilderChip() {
+        if (coordinatorLayout == null) return;
+        pro.sketchware.ai.agent.AiBuilder builder = pro.sketchware.ai.agent.AiBuilder.forProject(sc_id);
+        if (builder == null) {
+            if (aiBuilderChip != null) aiBuilderChip.setVisibility(View.GONE);
+            return;
+        }
+        if (aiBuilderChip == null) {
+            aiBuilderChip = new com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton(this);
+            aiBuilderChip.setIconResource(R.drawable.ic_mtrl_ai);
+            aiBuilderChip.setOnClickListener(v -> showAiBuilderSheet());
+            aiBuilderChip.setOnLongClickListener(v -> {
+                pro.sketchware.ai.agent.AiBuilder b = pro.sketchware.ai.agent.AiBuilder.forProject(sc_id);
+                if (b == null) return false;
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.ai_builder_title)
+                        .setMessage(b.isRunning() ? R.string.ai_builder_stop_question : R.string.ai_builder_close_question)
+                        .setPositiveButton(b.isRunning() ? R.string.ai_agent_stop : R.string.common_word_close, (d, w) -> {
+                            if (b.isRunning()) {
+                                b.stop();
+                            } else {
+                                pro.sketchware.ai.agent.AiBuilder.close(sc_id);
+                                updateAiBuilderChip();
+                            }
+                        })
+                        .setNegativeButton(R.string.common_word_cancel, null)
+                        .show();
+                return true;
+            });
+            androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams lp = new androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+            lp.bottomMargin = (int) SketchwareUtil.getDip(96);
+            coordinatorLayout.addView(aiBuilderChip, lp);
+        }
+        aiBuilderChip.setVisibility(View.VISIBLE);
+        String text;
+        if (builder.isRunning()) {
+            text = getString(R.string.ai_builder_round, builder.round(),
+                    builder.maxRounds() >= pro.sketchware.ai.agent.AiBuilder.MAX_ROUNDS ? "∞" : String.valueOf(builder.maxRounds()));
+        } else {
+            text = getString(R.string.ai_builder_idle);
+        }
+        aiBuilderChip.setText("AI · " + text);
+    }
+
+    @Override
+    public void saveForAiBuilder(Runnable then) {
+        if (!projectLoaded || isFinishing() || isDestroyed() || B) {
+            then.run();
+            return;
+        }
+        new Thread(() -> {
+            try {
+                jC.d(sc_id).a();
+                jC.b(sc_id).m();
+                jC.a(sc_id).j();
+                jC.d(sc_id).x();
+                saveVersionCodeInformationToProject();
+                jC.d(sc_id).f();
+                jC.d(sc_id).g();
+                jC.d(sc_id).e();
+            } catch (Exception e) {
+                LogUtil.e("DesignActivity", "Saving for the AI Builder failed", e);
+            }
+            then.run();
+        }, "save-for-ai-builder").start();
+    }
+
+    @Override
+    public void reloadForAiBuilder() {
+        if (!getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            return; // onResume reloads (the applied version changed)
+        }
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            if (aiReloadSnackbar != null && aiReloadSnackbar.isShown()) return;
+            aiReloadSnackbar = Snackbar.make(coordinatorLayout, R.string.ai_builder_changes_ready, Snackbar.LENGTH_INDEFINITE)
+                    .setAction(R.string.ai_builder_reload, v -> reloadForAiBuilder());
+            aiReloadSnackbar.show();
+            return;
+        }
+        boolean sheetOpen = aiBuilderSheet != null && aiBuilderSheet.isShowing();
+        if (aiBuilderSheet != null) aiBuilderSheet.dismiss();
+        Intent reopen = new Intent(getIntent());
+        reopen.removeExtra(EXTRA_AI_BUILD_IDEA);
+        reopen.removeExtra(EXTRA_AI_BUILD_ROUNDS);
+        reopen.removeExtra(EXTRA_AI_FIX);
+        reopen.removeExtra(EXTRA_OPEN_BLOCK);
+        reopen.removeExtra(EXTRA_OPEN_LOCATION);
+        reopen.putExtra("sc_id", sc_id);
+        if (sheetOpen) reopen.putExtra(EXTRA_AI_BUILD_SHEET, true);
+        B = true;
+        finish();
+        startActivity(reopen);
+        overridePendingTransition(0, 0);
+    }
+
+    @Override
+    public void onAiBuilderStateChanged() {
+        updateAiBuilderChip();
+    }
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -547,7 +688,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 LogUtil.e("DesignActivity", "Saving before the AI agent failed", e);
             }
             runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) then.run();
+                if (isFinishing() || isDestroyed()) return;
+                // the progress shown while saving must not stay over Design when the user comes back
+                h();
+                then.run();
             });
         }, "save-before-agent").start();
     }
@@ -1081,6 +1225,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     @Override
     public void onDestroy() {
         super.onDestroy();
+        pro.sketchware.ai.agent.AiBuilder aiBuilder = pro.sketchware.ai.agent.AiBuilder.forProject(sc_id);
+        if (aiBuilder != null) aiBuilder.clearHost(this);
+        if (aiBuilderSheet != null && aiBuilderSheet.isShowing()) aiBuilderSheet.dismiss();
         if (buildCancelReceiverRegistered) {
             unregisterReceiver(buildCancelReceiver);
             buildCancelReceiverRegistered = false;
@@ -1158,6 +1305,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         super.onPostCreate(savedInstanceState);
         k();
 
+        loadedAiVersion = pro.sketchware.ai.agent.AiBuilder.appliedVersion(sc_id);
         HashMap<String, Object> projectInfo = lC.b(sc_id);
         getSupportActionBar().setTitle(MapUtils.c(projectInfo, "my_ws_name"));
         q = new yq(getApplicationContext(), wq.d(sc_id), projectInfo);
@@ -1199,6 +1347,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         if (fProgress != null) {
             fProgress.stop();
         }
+
+        pro.sketchware.ai.agent.AiBuilder aiBuilder = pro.sketchware.ai.agent.AiBuilder.forProject(sc_id);
+        if (aiBuilder != null) {
+            aiBuilder.setHost(this);
+            if (projectLoaded && pro.sketchware.ai.agent.AiBuilder.appliedVersion(sc_id) > loadedAiVersion) {
+                reloadForAiBuilder();
+                return;
+            }
+        }
+        updateAiBuilderChip();
     }
 
     @Override
@@ -1872,6 +2030,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         launchActivity(SrcViewerActivity.class, null, new Pair<>("current", Helper.getText(fileName)));
     }
 
+    /** Drawer → File Manager: the files of this project (sources, data, resources, Gradle / Flutter projects). */
+    void toProjectFileManager() {
+        Intent intent = new Intent(getApplicationContext(), pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.class);
+        intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_SC_ID, sc_id);
+        startActivity(intent);
+    }
+
     /**
      * Opens {@link ManageXMLCommandActivity}.
      */
@@ -2535,7 +2700,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     if (savedInstanceState == null) {
                         activity.checkForUnsavedProjectData();
                     }
+                    activity.projectLoaded = true;
                     activity.maybeOpenPendingBlock();
+                    activity.maybeStartAiBuilder();
                 });
             }
         }

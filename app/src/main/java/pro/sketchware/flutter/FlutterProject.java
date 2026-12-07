@@ -116,6 +116,15 @@ public final class FlutterProject {
         } catch (Exception ignored) {
         }
         try {
+            for (String name : resources.p()) {
+                String path = resources.i(name);
+                if (path == null) continue;
+                File f = new File(path);
+                if (f.isFile()) p.sounds.put(name, name + extension(f.getName(), ".mp3"));
+            }
+        } catch (Exception ignored) {
+        }
+        try {
             for (FlutterGenerator.Screen s : p.screens) {
                 collectFonts(resources, s.views, p.fonts);
                 if (s.drawerViews != null) collectFonts(resources, s.drawerViews, p.fonts);
@@ -225,6 +234,18 @@ public final class FlutterProject {
                 String path = resources.f(e.getKey());
                 if (path != null && new File(path).isFile()) {
                     Files.copy(new File(path).toPath(), new File(images, e.getValue()).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        File sounds = new File(dir, "assets/sounds");
+        deleteRecursively(sounds);
+        if (!generator.usedSounds().isEmpty()) {
+            sounds.mkdirs();
+            for (String sound : generator.usedSounds()) {
+                String path = resources.i(sound);
+                String file = project.sounds.get(sound);
+                if (path != null && file != null && new File(path).isFile()) {
+                    Files.copy(new File(path).toPath(), new File(sounds, file).toPath(), StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }

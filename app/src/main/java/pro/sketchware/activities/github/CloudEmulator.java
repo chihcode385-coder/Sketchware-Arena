@@ -20,7 +20,7 @@ import java.util.concurrent.CancellationException;
 
 /**
  * "Run on Cloud Emulator": runs the user's app on an Android emulator inside GitHub Actions (in the
- * user's own private repository {@value #REPO_NAME}) and streams the screen with ws-scrcpy.
+ * user's own private repository {@value #REPO_NAME}) and streams the screen (scrcpy-server H.264 → WebCodecs).
  * <p>
  * Every session is a branch {@code run-…}: it carries either the APK ({@code run/app.apk}) or the
  * Gradle project ({@code run/project}, built in the cloud while the emulator boots). The workflow
@@ -34,6 +34,7 @@ public final class CloudEmulator {
     private static final String WORKFLOW_PATH = ".github/workflows/" + WORKFLOW_FILE;
     private static final String SCRIPT_PATH = ".github/emulator/live.sh";
     private static final String REPLAY_PATH = ".github/emulator/replay.py";
+    private static final String SCREEN_PATH = ".github/emulator/screen.py";
     private static final String STATUS_CONTEXT = "cloud-emulator";
 
     public interface Listener {
@@ -66,14 +67,12 @@ public final class CloudEmulator {
             this.minutes = minutes;
         }
 
-        /** Page that shows only the device screen (the password travels as ?k=, Caddy then sets a cookie). */
+        /**
+         * Page that shows only the device screen (the password travels as ?k=, Caddy then sets a cookie).
+         * {@code webCodecs}: sharp H.264 video drawn with WebCodecs; otherwise JPEG screenshots (old WebViews).
+         */
         public String streamUrl(boolean webCodecs) {
-            Uri base = Uri.parse(url);
-            String host = base.getHost();
-            String ws = "wss://" + host + "/?action=proxy-adb&remote=tcp%3A8886&udid=emulator-5554";
-            return url.replaceAll("/+$", "") + "/?k=" + Uri.encode(password)
-                    + "#!action=stream&udid=emulator-5554&player=" + (webCodecs ? "webcodecs" : "mse")
-                    + "&fitToScreen=1&ws=" + Uri.encode(ws);
+            return url.replaceAll("/+$", "") + "/?k=" + Uri.encode(password) + "&mode=" + (webCodecs ? "h264" : "jpeg");
         }
 
         /** Address to share: opens the device list (password asked by the browser, user "arena"). */
@@ -220,6 +219,11 @@ public final class CloudEmulator {
         String remoteReplay = client.getFileText(repo, REPLAY_PATH, defaultBranch);
         if (!new String(replay, StandardCharsets.UTF_8).equals(remoteReplay)) {
             setup.put(REPLAY_PATH, GitHubClient.Change.content(replay));
+        }
+        byte[] screen = readAsset(context, "github/cloud-screen.py");
+        String remoteScreen = client.getFileText(repo, SCREEN_PATH, defaultBranch);
+        if (!new String(screen, StandardCharsets.UTF_8).equals(remoteScreen)) {
+            setup.put(SCREEN_PATH, GitHubClient.Change.content(screen));
         }
         if (!setup.isEmpty()) {
             listener.onProgress("GitHub: updating the emulator workflow");

@@ -129,27 +129,6 @@ jobs:
           sudo systemctl stop caddy 2>/dev/null || true
           sudo systemctl disable caddy 2>/dev/null || true
 
-      - name: Cache ws-scrcpy
-        if: ${{ inputs.tests != 'yes' }}
-        id: wscache
-        uses: actions/cache@v4
-        with:
-          path: ~/ws-scrcpy-dist
-          key: ws-scrcpy-cd6cea6ebde17af6685c2b325183fc24bef9d52b-v1
-
-      - name: Build ws-scrcpy (first run only, then cached)
-        if: ${{ inputs.tests != 'yes' && steps.wscache.outputs.cache-hit != 'true' }}
-        run: |
-          bash .github/emulator/live.sh status pending "Preparing the screen streamer (first run only)"
-          git clone -q https://github.com/NetrisTV/ws-scrcpy.git ~/ws-src
-          cd ~/ws-src
-          git checkout -q cd6cea6ebde17af6685c2b325183fc24bef9d52b
-          echo '{"INCLUDE_ADB_SHELL": false, "INCLUDE_DEV_TOOLS": false, "USE_QVH_SERVER": false, "INCLUDE_APPL": false}' > build.config.override.json
-          npm ci --no-audit --no-fund > ~/ws-npm.txt 2>&1 || { tail -40 ~/ws-npm.txt; exit 1; }
-          npm run dist > ~/ws-dist.txt 2>&1 || { tail -40 ~/ws-dist.txt; exit 1; }
-          cd dist && npm install --omit=dev --no-audit --no-fund > /dev/null
-          mv ~/ws-src/dist ~/ws-scrcpy-dist
-
       - name: Start the app and publish the link
         if: ${{ inputs.tests != 'yes' }}
         timeout-minutes: 30

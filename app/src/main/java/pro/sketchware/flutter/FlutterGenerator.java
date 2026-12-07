@@ -86,7 +86,8 @@ public final class FlutterGenerator {
 
     /** A component of the Logic editor. */
     public static final class Component {
-        public static final int INTENT = 1, SHAREDPREF = 2, CALENDAR = 3, VIBRATOR = 4, TIMERTASK = 5, DIALOG = 7;
+        public static final int INTENT = 1, SHAREDPREF = 2, CALENDAR = 3, VIBRATOR = 4, TIMERTASK = 5, DIALOG = 7,
+                MEDIAPLAYER = 8, REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, DATE_PICKER = 24, TIME_PICKER = 25;
         public int type;
         public String name;
         /** SharedPreferences: the file name */
@@ -155,12 +156,15 @@ public final class FlutterGenerator {
         public Map<String, String> images = new LinkedHashMap<>();
         /** font name → file name in assets/fonts (with extension) */
         public Map<String, String> fonts = new LinkedHashMap<>();
+        /** sound resource name → file name in assets/sounds (with extension) */
+        public Map<String, String> sounds = new LinkedHashMap<>();
     }
 
     private final Project project;
     private boolean usesWebView;
     private boolean usesPlaceholder;
     private final Set<String> usedFonts = new HashSet<>();
+    private final Set<String> usedSounds = new HashSet<>();
     /** text color of the widget being generated when a setTextColor block changes it */
     private String colorOverride;
 
@@ -168,6 +172,10 @@ public final class FlutterGenerator {
     private Screen screen;
     private LinkedHashMap<String, String> fields;
     private List<String> disposals;
+    /** statements of initState (listeners of components), before initializeLogic */
+    private List<String> inits;
+    /** "component:event" of the component events of the screen that are converted */
+    private final Set<String> componentEvents = new HashSet<>();
     private LinkedHashMap<String, String> methods;
     private Map<String, List<ViewBean>> children;
     private Map<String, ViewBean> byId;
@@ -215,6 +223,9 @@ public final class FlutterGenerator {
         if (imports.contains("services")) out.append("import 'package:flutter/services.dart';\n");
         if (helpers.contains("prefs")) out.append("import 'package:shared_preferences/shared_preferences.dart';\n");
         if (usesWebView) out.append("import 'package:webview_flutter/webview_flutter.dart';\n");
+        if (helpers.contains("audio")) out.append("import 'package:audioplayers/audioplayers.dart';\n");
+        if (helpers.contains("tts")) out.append("import 'package:flutter_tts/flutter_tts.dart';\n");
+        if (helpers.contains("requestNetwork")) out.append("import 'package:http/http.dart' as http;\n");
         if (helpers.contains("prefs")) {
             out.append("""
 
@@ -270,6 +281,39 @@ public final class FlutterGenerator {
 
                     void prefRemove(String file, String key) {
                       sketchPrefs.remove('$file/$key');
+                    }
+                    """);
+        }
+        if (helpers.contains("requestNetwork")) {
+            out.append("""
+
+                    /// Sketchware's RequestNetwork: the params go in the URL (GET / DELETE), as a form (REQUEST_PARAM)
+                    /// or as a JSON body (REQUEST_BODY).
+                    Future<http.Response> requestNetwork(String method, String url, Map<String, dynamic> headers,
+                        Map<String, dynamic> params, bool paramsAsBody) {
+                      var uri = Uri.parse(url);
+                      final requestHeaders = headers.map((key, value) => MapEntry(key, value.toString()));
+                      Object? body;
+                      if (params.isNotEmpty) {
+                        if (method == 'GET' || (method == 'DELETE' && !paramsAsBody)) {
+                          uri = uri.replace(queryParameters: {
+                            ...uri.queryParameters,
+                            ...params.map((key, value) => MapEntry(key, value.toString())),
+                          });
+                        } else if (paramsAsBody) {
+                          body = jsonEncode(params);
+                          requestHeaders.putIfAbsent('Content-Type', () => 'application/json');
+                        } else {
+                          body = params.map((key, value) => MapEntry(key, value.toString()));
+                        }
+                      }
+                      final Future<http.Response> request = switch (method) {
+                        'POST' => http.post(uri, headers: requestHeaders, body: body),
+                        'PUT' => http.put(uri, headers: requestHeaders, body: body),
+                        'DELETE' => http.delete(uri, headers: requestHeaders, body: body),
+                        _ => http.get(uri, headers: requestHeaders),
+                      };
+                      return request.timeout(const Duration(seconds: 30));
                     }
                     """);
         }
@@ -429,13 +473,19 @@ public final class FlutterGenerator {
                 .append("  cupertino_icons: ^1.0.8\n");
         if (helpers.contains("prefs")) out.append("  shared_preferences: ^2.3.3\n");
         if (usesWebView) out.append("  webview_flutter: ^4.10.0\n");
+        if (helpers.contains("audio")) out.append("  audioplayers: ^6.5.0\n");
+        if (helpers.contains("tts")) out.append("  flutter_tts: ^4.2.0\n");
+        if (helpers.contains("requestNetwork")) out.append("  http: ^1.4.0\n");
         out.append("\ndev_dependencies:\n")
                 .append("  flutter_test:\n")
                 .append("    sdk: flutter\n\n")
                 .append("flutter:\n")
                 .append("  uses-material-design: true\n");
-        if (!project.images.isEmpty()) {
-            out.append("  assets:\n    - assets/images/\n");
+        boolean sounds = !usedSounds().isEmpty();
+        if (!project.images.isEmpty() || sounds) {
+            out.append("  assets:\n");
+            if (!project.images.isEmpty()) out.append("    - assets/images/\n");
+            if (sounds) out.append("    - assets/sounds/\n");
         }
         List<String> fonts = new ArrayList<>();
         for (String font : usedFonts) {
@@ -451,6 +501,13 @@ public final class FlutterGenerator {
             }
         }
         return out.toString();
+    }
+
+    /** Sounds (resource names) played by MediaPlayer blocks (assets/sounds must contain them). */
+    public Set<String> usedSounds() {
+        Set<String> out = new HashSet<>();
+        for (String sound : usedSounds) if (project.sounds.containsKey(sound)) out.add(sound);
+        return out;
     }
 
     /** Fonts used by the generated code (assets/fonts must contain them). */
@@ -501,6 +558,7 @@ public final class FlutterGenerator {
         screen = s;
         fields = new LinkedHashMap<>();
         disposals = new ArrayList<>();
+        inits = new ArrayList<>();
         methods = new LinkedHashMap<>();
         generateLogic(s);
 
@@ -548,12 +606,15 @@ public final class FlutterGenerator {
             out.append("  ").append(field).append('\n');
         }
         if (!fields.isEmpty()) out.append('\n');
-        if (initializeLogic != null) {
+        if (initializeLogic != null || !inits.isEmpty()) {
             out.append("  @override\n  void initState() {\n")
-                    .append("    super.initState();\n")
-                    .append("    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)\n")
-                    .append("    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());\n")
-                    .append("  }\n\n");
+                    .append("    super.initState();\n");
+            for (String init : inits) out.append(indent(init, "    ")).append('\n');
+            if (initializeLogic != null) {
+                out.append("    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)\n")
+                        .append("    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());\n");
+            }
+            out.append("  }\n\n");
         }
         if (!disposals.isEmpty() || onDestroy != null) {
             out.append("  @override\n  void dispose() {\n");
@@ -675,9 +736,13 @@ public final class FlutterGenerator {
 
         /* which events have a Flutter equivalent (the widgets are generated after this) */
         List<Event> events = new ArrayList<>(s.events);
+        componentEvents.clear();
         for (Event e : events) {
             if ((e.type == Event.VIEW || e.type == Event.DRAWER_VIEW) && eventSuffix(e.eventName) != null) {
                 wired.add(viewIdOf(e.targetId) + ":" + e.eventName);
+            }
+            if (e.type == Event.COMPONENT && componentEventParams(e.targetId, e.eventName) != null) {
+                componentEvents.add(e.targetId + ":" + e.eventName);
             }
         }
         for (Event e : events) {
@@ -716,6 +781,10 @@ public final class FlutterGenerator {
                     bindBlocks.put(list.id, blocks);
                     continue;
                 }
+            }
+            if (e.type == Event.COMPONENT && componentEvents.contains(e.targetId + ":" + e.eventName)) {
+                componentEvent(e, code);
+                continue;
             }
             String suffix = eventSuffix(e.eventName);
             if ((e.type != Event.VIEW && e.type != Event.DRAWER_VIEW) || suffix == null) {
@@ -769,6 +838,41 @@ public final class FlutterGenerator {
 
     private static String stateBody(String code) {
         return "  setState(() {\n" + indent(code, "    ") + "\n  });\n";
+    }
+
+    /**
+     * Parameters of a component event that is converted (RequestNetwork, MediaPlayer, Date/TimePickerDialog),
+     * or null. The names are those of the event's parameter blocks.
+     */
+    private String componentEventParams(String componentId, String eventName) {
+        Component c = screen == null ? null : component(componentId);
+        if (c == null || eventName == null) return null;
+        return switch (eventName) {
+            case "onResponse" -> c.type == Component.REQUEST_NETWORK ? "String tag, String response, Map<String, dynamic> responseHeaders" : null;
+            case "onErrorResponse" -> c.type == Component.REQUEST_NETWORK ? "String tag, String message" : null;
+            case "onCompletion" -> c.type == Component.MEDIAPLAYER ? "" : null;
+            case "onDateSet" -> c.type == Component.DATE_PICKER ? "int year, int month, int day" : null;
+            case "onTimeSet" -> c.type == Component.TIME_PICKER ? "int hour, int minute" : null;
+            default -> null;
+        };
+    }
+
+    private String componentEventMethod(String componentId, String eventName) {
+        return "on" + capitalize(ident(componentId)) + capitalize(eventName.substring(2));
+    }
+
+    private void componentEvent(Event e, String code) {
+        String name = componentEventMethod(e.targetId, e.eventName);
+        methods.put(name, "/// " + e.targetId + " " + e.eventName + "\n"
+                + "void " + name + "(" + componentEventParams(e.targetId, e.eventName) + ") {\n"
+                + (code.isEmpty() ? "  // Called on " + e.eventName + " of " + e.targetId + ".\n" : stateBody(code))
+                + "}");
+    }
+
+    /** Call of a component event method if the screen has that event, else null. */
+    private String componentEventCall(String componentId, String eventName, String args) {
+        if (!componentEvents.contains(componentId + ":" + eventName)) return null;
+        return componentEventMethod(componentId, eventName) + "(" + args + ");";
     }
 
     /** An event that has no Flutter equivalent yet: its converted blocks are kept as a comment. */
@@ -991,6 +1095,22 @@ public final class FlutterGenerator {
         return ident(parent != null ? parent.id : v.id) + "Value";
     }
 
+    /** Checked state of a CheckBox/Switch in a ListView item (a local variable of the item). */
+    String checkedField(ViewBean v) {
+        return dynamic(v, "checked", "Checked", "bool", String.valueOf(v.checked == 1));
+    }
+
+    /** Progress of a SeekBar in a ListView item. */
+    String progressField(ViewBean v) {
+        double max = v.max > 0 ? v.max : 100;
+        return dynamic(v, "progress", "Progress", "double", num(Math.max(0, Math.min(v.progress, max))));
+    }
+
+    /** Text of an EditText in a ListView item. */
+    String itemInputTextField(ViewBean v) {
+        return dynamic(v, "text", "Text", "String", str(v.text == null || v.text.text == null ? "" : v.text.text));
+    }
+
     String seekBarMaxField(ViewBean v) {
         return dynamic(v, "max", "Max", "double", num(v.max > 0 ? v.max : 100));
     }
@@ -1122,6 +1242,122 @@ public final class FlutterGenerator {
 
     String dialogDisplayMethod(String name) {
         return "display" + capitalize(ident(name));
+    }
+
+    /** A component of the screen of the given type, or null. */
+    private boolean isComponent(String name, int type) {
+        Component c = component(name == null ? "" : name.trim());
+        return c != null && c.type == type;
+    }
+
+    /** The first component of a type (blocks like "DatePickerDialog show" don't select one). */
+    private Component firstComponent(int type) {
+        for (Component c : screen.components) if (c.type == type && c.name != null) return c;
+        return null;
+    }
+
+    /** Fields + listeners of a MediaPlayer component (audioplayers); null if it isn't one. */
+    String mediaPlayerVar(String name) {
+        if (!isComponent(name, Component.MEDIAPLAYER)) return null;
+        helpers.add("audio");
+        String mp = ident(name.trim());
+        if (!fields.containsKey(mp)) {
+            field(mp, "final AudioPlayer " + mp + " = AudioPlayer();");
+            field(mp + "Ready", "Future<void> " + mp + "Ready = Future.value();");
+            field(mp + "Position", "Duration " + mp + "Position = Duration.zero;");
+            field(mp + "Duration", "Duration " + mp + "Duration = Duration.zero;");
+            inits.add(mp + ".setReleaseMode(ReleaseMode.stop);");
+            inits.add(mp + ".onPositionChanged.listen((position) => " + mp + "Position = position);");
+            inits.add(mp + ".onDurationChanged.listen((duration) => " + mp + "Duration = duration);");
+            String completion = componentEventCall(name.trim(), "onCompletion", "");
+            if (completion != null) {
+                inits.add(mp + ".onPlayerComplete.listen((_) {\n  if (mounted) " + completion + "\n});");
+            }
+            disposals.add(mp + ".dispose();");
+        }
+        return mp;
+    }
+
+    /** Asset path (in assets/, for AssetSource) of a sound resource, or null if the project has no such sound. */
+    String soundAsset(String resName) {
+        if (resName == null) return null;
+        String name = resName.trim();
+        if (name.startsWith("'") && name.endsWith("'") && name.length() >= 2) name = name.substring(1, name.length() - 1);
+        if (name.startsWith("R.raw.")) name = name.substring(6);
+        String file = project.sounds.get(name);
+        if (file == null) return null;
+        usedSounds.add(name);
+        return "sounds/" + file;
+    }
+
+    /** Fields of a TextToSpeech component (flutter_tts); null if it isn't one. */
+    String ttsVar(String name) {
+        if (!isComponent(name, Component.TEXT_TO_SPEECH)) return null;
+        helpers.add("tts");
+        String tts = ident(name.trim());
+        if (!fields.containsKey(tts)) {
+            field(tts, "final FlutterTts " + tts + " = FlutterTts();");
+            field(tts + "Speaking", "bool " + tts + "Speaking = false;");
+            inits.add(tts + ".setQueueMode(1); // QUEUE_ADD (Android)");
+            inits.add(tts + ".setStartHandler(() => " + tts + "Speaking = true);");
+            inits.add(tts + ".setCompletionHandler(() => " + tts + "Speaking = false);");
+            inits.add(tts + ".setCancelHandler(() => " + tts + "Speaking = false);");
+            inits.add(tts + ".setErrorHandler((message) => " + tts + "Speaking = false);");
+            disposals.add(tts + ".stop();");
+        }
+        return tts;
+    }
+
+    /** Fields + send method of a RequestNetwork component (http); null if it isn't one. */
+    String requestNetworkVar(String name) {
+        if (!isComponent(name, Component.REQUEST_NETWORK)) return null;
+        helpers.add("requestNetwork");
+        imports.add("convert");
+        String rn = ident(name.trim());
+        if (!fields.containsKey(rn + "Headers")) {
+            field(rn + "Headers", "Map<String, dynamic> " + rn + "Headers = {};");
+            field(rn + "Params", "Map<String, dynamic> " + rn + "Params = {};");
+            field(rn + "ParamsAsBody", "bool " + rn + "ParamsAsBody = false;");
+            String onResponse = componentEventCall(name.trim(), "onResponse",
+                    "tag, response.body, Map<String, dynamic>.from(response.headers)");
+            String onError = componentEventCall(name.trim(), "onErrorResponse", "tag, error.toString()");
+            methods.put(rn + "Start", "/// Sends a request (RequestNetwork " + name.trim() + "): the answer goes to its onResponse /"
+                    + " onErrorResponse event.\n"
+                    + "Future<void> " + rn + "Start(String method, String url, String tag) async {\n"
+                    + "  try {\n"
+                    + "    final response = await requestNetwork(method, url, " + rn + "Headers, " + rn + "Params, " + rn + "ParamsAsBody);\n"
+                    + "    if (!mounted) return;\n"
+                    + (onResponse != null ? "    " + onResponse + "\n" : "    debugPrint('" + rn + ": ${response.statusCode}');\n")
+                    + "  } catch (error) {\n"
+                    + "    if (!mounted) return;\n"
+                    + (onError != null ? "    " + onError + "\n" : "    debugPrint('" + rn + ": $error');\n")
+                    + "  }\n"
+                    + "}");
+        }
+        return rn;
+    }
+
+    /** "DatePickerDialog show": a date picker; the date goes to onDateSet (month 0-11 like Android). */
+    String showDatePickerCode() {
+        Component c = firstComponent(Component.DATE_PICKER);
+        String then = c == null ? null : componentEventCall(c.name, "onDateSet", "date.year, date.month - 1, date.day");
+        String show = "showDatePicker(\n"
+                + "  context: context,\n"
+                + "  initialDate: DateTime.now(),\n"
+                + "  firstDate: DateTime(1900),\n"
+                + "  lastDate: DateTime(2100),\n"
+                + ")";
+        if (then == null) return show + ";";
+        return show + ".then((date) {\n  if (date == null || !mounted) return;\n  " + then + "\n});";
+    }
+
+    /** "TimePickerDialog show": a time picker; the time goes to onTimeSet. */
+    String showTimePickerCode(String name) {
+        if (!isComponent(name, Component.TIME_PICKER)) return null;
+        String then = componentEventCall(name.trim(), "onTimeSet", "time.hour, time.minute");
+        String show = "showTimePicker(context: context, initialTime: TimeOfDay.now())";
+        if (then == null) return show + ";";
+        return show + ".then((time) {\n  if (time == null || !mounted) return;\n  " + then + "\n});";
     }
 
     // ---- colors, images, list data
@@ -1681,7 +1917,7 @@ public final class FlutterGenerator {
                 String value;
                 String onChanged;
                 if (ctx.item) {
-                    value = v.checked == 1 ? "true" : "false";
+                    value = dyn(ctx, "checked", v.id) ? id + "Checked" : v.checked == 1 ? "true" : "false";
                     onChanged = "(value) {}";
                 } else {
                     field(id, "bool " + id + " = " + (v.checked == 1) + ";");
@@ -1715,7 +1951,13 @@ public final class FlutterGenerator {
             }
             case SEEKBAR -> {
                 double max = v.max > 0 ? v.max : 100;
-                if (ctx.item) return "Slider(value: " + num(Math.min(v.progress, max)) + ", max: " + num(max) + ", onChanged: (value) {})";
+                if (ctx.item) {
+                    String itemMax = dyn(ctx, "max", v.id) ? id + "Max" : num(max);
+                    String itemValue = dyn(ctx, "progress", v.id) ? id + "Progress.clamp(0.0, " + itemMax + ")"
+                            : num(Math.max(0, Math.min(v.progress, max)));
+                    if (dyn(ctx, "max", v.id) && !dyn(ctx, "progress", v.id)) itemValue = itemValue + ".toDouble().clamp(0.0, " + itemMax + ")";
+                    return "Slider(value: " + itemValue + ", max: " + itemMax + ", onChanged: (value) {})";
+                }
                 field(id, "double " + id + " = " + num(Math.max(0, Math.min(v.progress, max))) + ";");
                 String onChanged = isWired(v.id, "onProgressChanged")
                         ? "(value) {\n  setState(() => " + id + " = value);\n  " + eventMethodName(v.id, "ProgressChanged") + "(value);\n}"
@@ -1902,6 +2144,16 @@ public final class FlutterGenerator {
         if (dyn(ctx, "enabled", v.id)) args.add("enabled: " + id + "Enabled");
         else if (v.enabled == 0) args.add("enabled: false");
         if (!ctx.item && isWired(v.id, "onTextChanged")) args.add("onChanged: " + eventMethodName(v.id, "TextChanged"));
+        if (ctx.item) {
+            /* ListView item: no controller; the text set by onBindCustomView (or of the designer) is the initial value */
+            boolean dynText = dyn(ctx, "text", v.id);
+            String initial = dynText ? id + "Text" : t.text == null || t.text.isEmpty() ? null : str(t.text);
+            if (initial != null) {
+                if (dynText) args.add(0, "key: ValueKey(" + id + "Text)");
+                args.add(dynText ? 1 : 0, "initialValue: " + initial);
+                return call("TextFormField", args.toArray(new String[0]));
+            }
+        }
         return call("TextField", args.toArray(new String[0]));
     }
 

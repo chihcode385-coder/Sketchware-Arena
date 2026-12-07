@@ -10,6 +10,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:http/http.dart' as http;
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
@@ -36,6 +39,7 @@ class SketchwareApp extends StatelessWidget {
       routes: {
         '/': (context) => const MainScreen(),
         '/second': (context) => const SecondScreen(),
+        '/media': (context) => const MediaScreen(),
       },
     );
   }
@@ -689,11 +693,22 @@ class _MainScreenState extends State<MainScreen> {
     String iimageImage = 'assets/images/logo.png';
     String icheckVisibility = 'VISIBLE';
     Color? itextTextColor;
+    bool icheckChecked = false;
+    double iseekMax = 100;
+    double iseekProgress = 20;
+    String ieditText = '';
+    String ieditHint = 'note';
+    bool iseekEnabled = true;
     itextText = rows[position.toInt()]['k'].toString();
     iimageImage = 'assets/images/logo.png';
     icheckVisibility = 'GONE';
     itextTextColor = const Color(0xFF0000FF);
-    // TODO: block "icheck setChecked true" (setChecked) isn't converted to Dart yet
+    icheckChecked = true;
+    iseekMax = (50).toDouble();
+    iseekProgress = position.toDouble();
+    ieditText = 'Row';
+    ieditHint = 'type here';
+    iseekEnabled = icheckChecked;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -721,7 +736,21 @@ class _MainScreenState extends State<MainScreen> {
                 maintainState: true,
                 maintainAnimation: true,
                 maintainSize: icheckVisibility == 'INVISIBLE',
-                child: Checkbox(value: false, onChanged: (value) {}),
+                child: Checkbox(value: icheckChecked, onChanged: (value) {}),
+              ),
+              Container(
+                width: 80,
+                child: Slider(value: iseekProgress.clamp(0.0, iseekMax), max: iseekMax, onChanged: (value) {}),
+              ),
+              Container(
+                width: 80,
+                child: TextFormField(
+                  key: ValueKey(ieditText),
+                  initialValue: ieditText,
+                  decoration: InputDecoration(hintText: ieditHint),
+                  style: TextStyle(fontSize: 12),
+                  maxLines: null,
+                ),
               ),
             ],
           ),
@@ -785,6 +814,166 @@ class _SecondScreenState extends State<SecondScreen> {
   }
 }
 
+/// media.xml (MediaActivity)
+class MediaScreen extends StatefulWidget {
+  const MediaScreen({super.key});
+
+  @override
+  State<MediaScreen> createState() => _MediaScreenState();
+}
+
+class _MediaScreenState extends State<MediaScreen> {
+  Map<String, dynamic> params = {};
+  String result = '';
+  bool speaking = false;
+  final AudioPlayer mp = AudioPlayer();
+  Future<void> mpReady = Future.value();
+  Duration mpPosition = Duration.zero;
+  Duration mpDuration = Duration.zero;
+  String statusText = '...';
+  Map<String, dynamic> rnHeaders = {};
+  Map<String, dynamic> rnParams = {};
+  bool rnParamsAsBody = false;
+  final FlutterTts tts = FlutterTts();
+  bool ttsSpeaking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    mp.setReleaseMode(ReleaseMode.stop);
+    mp.onPositionChanged.listen((position) => mpPosition = position);
+    mp.onDurationChanged.listen((duration) => mpDuration = duration);
+    mp.onPlayerComplete.listen((_) {
+      if (mounted) onMpCompletion();
+    });
+    tts.setQueueMode(1); // QUEUE_ADD (Android)
+    tts.setStartHandler(() => ttsSpeaking = true);
+    tts.setCompletionHandler(() => ttsSpeaking = false);
+    tts.setCancelHandler(() => ttsSpeaking = false);
+    tts.setErrorHandler((message) => ttsSpeaking = false);
+  }
+
+  @override
+  void dispose() {
+    mp.dispose();
+    tts.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Media'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(statusText, style: TextStyle(fontSize: 12)),
+              ElevatedButton(
+                onPressed: onPlayClick,
+                child: Text('Play', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Sends a request (RequestNetwork rn): the answer goes to its onResponse / onErrorResponse event.
+  Future<void> rnStart(String method, String url, String tag) async {
+    try {
+      final response = await requestNetwork(method, url, rnHeaders, rnParams, rnParamsAsBody);
+      if (!mounted) return;
+      onRnResponse(tag, response.body, Map<String, dynamic>.from(response.headers));
+    } catch (error) {
+      if (!mounted) return;
+      onRnErrorResponse(tag, error.toString());
+    }
+  }
+
+  /// play onClick
+  void onPlayClick() {
+    setState(() {
+      mpPosition = Duration.zero;
+      mpReady = mp.setSource(AssetSource('sounds/beep.mp3'));
+      mp.setReleaseMode(false ? ReleaseMode.loop : ReleaseMode.stop);
+      mpReady.then((_) => mp.resume());
+      statusText = mpDuration.inMilliseconds.toInt().toString();
+      mp.seek(Duration(milliseconds: 0));
+      if (mp.state == PlayerState.playing) {
+        mp.pause();
+      }
+      params['q'] = 'flutter';
+      rnHeaders = params;
+      rnParams = params;
+      rnParamsAsBody = false;
+      rnStart('GET', 'https://example.com/', 'A');
+      tts.setPitch((1).toDouble());
+      tts.setSpeechRate((1.2 * 0.5).toDouble());
+      tts.speak('Hello');
+      showDatePicker(
+        context: context,
+        initialDate: DateTime.now(),
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2100),
+      ).then((date) {
+        if (date == null || !mounted) return;
+        onDpDateSet(date.year, date.month - 1, date.day);
+      });
+      showTimePicker(context: context, initialTime: TimeOfDay.now()).then((time) {
+        if (time == null || !mounted) return;
+        onTpTimeSet(time.hour, time.minute);
+      });
+      speaking = ttsSpeaking;
+    });
+  }
+
+  /// rn onResponse
+  void onRnResponse(String tag, String response, Map<String, dynamic> responseHeaders) {
+    setState(() {
+      result = response;
+      statusText = tag;
+    });
+  }
+
+  /// rn onErrorResponse
+  void onRnErrorResponse(String tag, String message) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    });
+  }
+
+  /// mp onCompletion
+  void onMpCompletion() {
+    setState(() {
+      mp.release();
+      tts.stop();
+      ttsSpeaking = false;
+    });
+  }
+
+  /// dp onDateSet
+  void onDpDateSet(int year, int month, int day) {
+    setState(() {
+      statusText = year.toInt().toString();
+    });
+  }
+
+  /// tp onTimeSet
+  void onTpTimeSet(int hour, int minute) {
+    setState(() {
+      statusText = minute.toInt().toString();
+    });
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -794,6 +983,35 @@ void prefSet(String file, String key, String value) {
 
 void prefRemove(String file, String key) {
   sketchPrefs.remove('$file/$key');
+}
+
+/// Sketchware's RequestNetwork: the params go in the URL (GET / DELETE), as a form (REQUEST_PARAM)
+/// or as a JSON body (REQUEST_BODY).
+Future<http.Response> requestNetwork(String method, String url, Map<String, dynamic> headers,
+    Map<String, dynamic> params, bool paramsAsBody) {
+  var uri = Uri.parse(url);
+  final requestHeaders = headers.map((key, value) => MapEntry(key, value.toString()));
+  Object? body;
+  if (params.isNotEmpty) {
+    if (method == 'GET' || (method == 'DELETE' && !paramsAsBody)) {
+      uri = uri.replace(queryParameters: {
+        ...uri.queryParameters,
+        ...params.map((key, value) => MapEntry(key, value.toString())),
+      });
+    } else if (paramsAsBody) {
+      body = jsonEncode(params);
+      requestHeaders.putIfAbsent('Content-Type', () => 'application/json');
+    } else {
+      body = params.map((key, value) => MapEntry(key, value.toString()));
+    }
+  }
+  final Future<http.Response> request = switch (method) {
+    'POST' => http.post(uri, headers: requestHeaders, body: body),
+    'PUT' => http.put(uri, headers: requestHeaders, body: body),
+    'DELETE' => http.delete(uri, headers: requestHeaders, body: body),
+    _ => http.get(uri, headers: requestHeaders),
+  };
+  return request.timeout(const Duration(seconds: 30));
 }
 
 /// Sketchware's Calendar "add" block (Calendar.YEAR, MONTH, DAY_OF_MONTH, HOUR, MINUTE, ...).
