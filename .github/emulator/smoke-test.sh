@@ -217,7 +217,14 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 start com.besome.sketch.design.DesignActivity --es sc_id "$SC_ID"
 sleep 10
 # the BACKs above may have opened the "Exit project" dialog: stay in the project
-$UI tap --text "^Cancel$" --timeout 3 > /dev/null 2>&1 && sleep 1
+# ("Exit project" → Cancel) and the restart may ask to restore unsaved data ("Restore project data" → No)
+for i in 1 2 3; do
+  if $UI exists --text "^(Exit project|Restore project data)$" > /dev/null 2>&1; then
+    $UI tap --text "^(Cancel|No)$" --timeout 3 > /dev/null 2>&1; sleep 2
+  else
+    break
+  fi
+done
 $UI texts > "$OUT/design-before-drawer-texts.txt" 2>&1
 open_design_drawer() {
   $UI tap --desc "(?i)design drawer" --timeout 8 > /dev/null 2>&1 && return 0
