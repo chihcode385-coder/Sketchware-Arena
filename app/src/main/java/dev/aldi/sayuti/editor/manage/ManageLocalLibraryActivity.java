@@ -189,20 +189,9 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
         });
 
         binding.downloadLibraryButton.setOnClickListener(v -> {
-            if (getSupportFragmentManager().findFragmentByTag("library_downloader_dialog") != null) {
-                return;
-            }
-
-            Bundle bundle = new Bundle();
-            bundle.putBoolean("notAssociatedWithProject", notAssociatedWithProject);
-            bundle.putSerializable("buildSettings", buildSettings);
-            bundle.putString("localLibFile", getLocalLibFile(scId).getAbsolutePath());
-            bundle.putInt("minSdk", new ProjectSettings(scId).getMinSdkVersion());
-
-            LibraryDownloaderDialogFragment fragment = new LibraryDownloaderDialogFragment();
-            fragment.setArguments(bundle);
-            fragment.setOnLibraryDownloadedTask(this::runLoadLocalLibrariesTask);
-            fragment.show(getSupportFragmentManager(), "library_downloader_dialog");
+            ArrayList<String> installed = new ArrayList<>();
+            for (LocalLibrary library : getAdapterLocalLibraries()) installed.add(library.getName());
+            mavenSearchLauncher.launch(pro.sketchware.libraries.MavenSearchActivity.intent(this, installed));
         });
 
         binding.searchView.getEditText().addTextChangedListener(new TextWatcher() {
@@ -238,6 +227,37 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
                 }
             }
         });
+    }
+
+    private final androidx.activity.result.ActivityResultLauncher<android.content.Intent> mavenSearchLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != RESULT_OK || result.getData() == null) return;
+                android.content.Intent data = result.getData();
+                String dependency = data.getStringExtra(pro.sketchware.libraries.MavenSearchActivity.RESULT_DEPENDENCY);
+                if (dependency != null || data.getBooleanExtra(pro.sketchware.libraries.MavenSearchActivity.RESULT_MANUAL, false)) {
+                    openLibraryDownloader(dependency, data.getBooleanExtra(pro.sketchware.libraries.MavenSearchActivity.RESULT_SKIP_DEPENDENCIES, false));
+                }
+            });
+
+    private void openLibraryDownloader(@Nullable String dependency, boolean skipDependencies) {
+        if (getSupportFragmentManager().findFragmentByTag("library_downloader_dialog") != null) {
+            return;
+        }
+
+        Bundle bundle = new Bundle();
+        bundle.putBoolean("notAssociatedWithProject", notAssociatedWithProject);
+        bundle.putSerializable("buildSettings", buildSettings);
+        bundle.putString("localLibFile", getLocalLibFile(scId).getAbsolutePath());
+        bundle.putInt("minSdk", new ProjectSettings(scId).getMinSdkVersion());
+        if (dependency != null) {
+            bundle.putString("dependency", dependency);
+            bundle.putBoolean("skipDependencies", skipDependencies);
+        }
+
+        LibraryDownloaderDialogFragment fragment = new LibraryDownloaderDialogFragment();
+        fragment.setArguments(bundle);
+        fragment.setOnLibraryDownloadedTask(this::runLoadLocalLibrariesTask);
+        fragment.show(getSupportFragmentManager(), "library_downloader_dialog");
     }
 
     private void runLoadLocalLibrariesTask() {

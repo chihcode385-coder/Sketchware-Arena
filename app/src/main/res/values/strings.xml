@@ -1631,4 +1631,34 @@ ACTION_VIEW
         <item quantity="one">%d usage</item>
         <item quantity="other">%d usages</item>
     </plurals>
+    <!-- Maven library search -->
+    <string name="maven_title">Add library</string>
+    <string name="maven_search_hint">Search Maven Central and Google Maven</string>
+    <string name="maven_search_helper">e.g. glide, retrofit, lottie or group:artifact:version</string>
+    <string name="maven_manual">Enter dependency manually</string>
+    <string name="maven_popular">Popular libraries</string>
+    <string name="maven_no_results">Nothing found for \"%1$s\"</string>
+    <string name="maven_loading_versions">Loading versions…</string>
+    <string name="maven_no_versions">No versions found</string>
+    <string name="maven_version">Version %1$s ▾</string>
+    <string name="maven_choose_version">Choose a version</string>
+    <string name="maven_dependencies">Dependencies</string>
+    <string name="maven_no_dependencies">No dependencies</string>
+    <string name="maven_transitive">%1$d libraries in total (%2$d indirect). Tap to see all.</string>
+    <string name="maven_all_dependencies">All dependencies (%1$d)</string>
+    <string name="maven_pom_failed">Couldn\'t read the dependencies: %1$s</string>
+    <string name="maven_skip_dependencies">Skip sub-dependencies (only this library)</string>
+    <string name="maven_copy_gradle">Copy Gradle line</string>
+    <string name="maven_copied">Copied</string>
+    <string name="maven_add">Add to project</string>
+    <string name="maven_add_again">Add again</string>
+    <string name="maven_website">Open website</string>
+    <plurals name="maven_results">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
+    <plurals name="maven_versions">
+        <item quantity="one">%d version</item>
+        <item quantity="other">%d versions</item>
+    </plurals>
 </resources>

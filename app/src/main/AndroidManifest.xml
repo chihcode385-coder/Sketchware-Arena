@@ -296,6 +296,9 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity android:name="pro.sketchware.refactor.BlockRefactorActivity" />
         <activity
+            android:name="pro.sketchware.libraries.MavenSearchActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="pro.sketchware.activities.logcat.LogcatActivity"
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />

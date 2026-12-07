@@ -96,6 +96,20 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
 
         binding.btnDownload.setOnClickListener(v -> initDownloadFlow());
 
+        /* Coming from the Maven search screen: the library and its version were already chosen */
+        String preset = getArguments().getString("dependency");
+        if (preset != null) {
+            binding.dependencyInput.setText(preset);
+            binding.cbSkipSubdependencies.setChecked(getArguments().getBoolean("skipDependencies", false));
+            String[] parts = preset.split(":");
+            if (parts.length == 3) {
+                dependencyName = preset;
+                view.post(() -> {
+                    if (isAdded() && binding != null) startDownloadProcess(parts[0], parts[1], parts[2]);
+                });
+            }
+        }
+
         connectivityManager = (ConnectivityManager) requireContext().getSystemService(Context.CONNECTIVITY_SERVICE);
         registerNetworkCallback();
     }
