@@ -45,7 +45,7 @@ open_tunnel() { # open_tunnel <local port>
   local port="$1" u
   curl -fsSL -o "$HOME/cloudflared" \
     https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x "$HOME/cloudflared"
-  for try in 1 2 3; do
+  for try in 1 2; do
     "$HOME/cloudflared" tunnel --no-autoupdate --protocol http2 --url "http://localhost:$port" \
       > "$LOG/tunnel-cloudflare-$try.txt" 2>&1 &
     local pid=$!
@@ -54,7 +54,7 @@ open_tunnel() { # open_tunnel <local port>
     fi
     kill "$pid" 2>/dev/null
     echo "cloudflare try $try failed: $(grep -m1 -i 'fail\|error' "$LOG/tunnel-cloudflare-$try.txt")" >&2
-    sleep $(( try * 15 ))
+    sleep 20
   done
 
   mkdir -p "$HOME/.ssh"
@@ -62,15 +62,17 @@ open_tunnel() { # open_tunnel <local port>
   local SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes"
 
   # shellcheck disable=SC2086
-  ( sleep infinity | ssh -tt $SSH_OPTS -R "80:localhost:$port" nokey@localhost.run ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
-  if u=$(wait_url "$LOG/tunnel-localhostrun.txt" 'https://[a-z0-9-]+\.lhr\.life' 40); then
-    echo "$u"; return 0
+  # no tty: localhost.run prints plain text / JSON instead of its full-screen UI
+  ( sleep infinity | ssh -T $SSH_OPTS -R "80:localhost:$port" nokey@localhost.run -- --output json ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
+  if u=$(wait_url "$LOG/tunnel-localhostrun.txt" '[a-z0-9]+\.lhr\.(life|pro)' 40); then
+    echo "https://$u"; return 0
   fi
   echo "localhost.run failed" >&2
 
   # shellcheck disable=SC2086
   ( sleep infinity | ssh -tt -p 443 $SSH_OPTS "-R0:localhost:$port" free@a.pinggy.io ) > "$LOG/tunnel-pinggy.txt" 2>&1 &
-  if u=$(wait_url "$LOG/tunnel-pinggy.txt" 'https://[a-z0-9.-]+\.pinggy\.(link|online)' 40); then
+  # free URLs look like https://abcde-1-2-3-4.free.pinggy.net (contain the runner IP)
+  if u=$(wait_url "$LOG/tunnel-pinggy.txt" 'https://[a-z0-9]+-[0-9]+-[0-9]+-[0-9]+-[0-9]+\.[a-z0-9.-]+' 40); then
     echo "$u"; return 0
   fi
   echo "pinggy failed" >&2
@@ -83,8 +85,8 @@ start() {
   echo "::group::SDK packages (API $API)"
   IMG="system-images;android-$API;google_apis;x86_64"
   yes | sdkmanager --licenses > /dev/null 2>&1 || true
-  sdkmanager --install emulator platform-tools "$IMG" > "$LOG/sdkmanager.txt" 2>&1 || { tail -20 "$LOG/sdkmanager.txt"; exit 1; }
-  echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 -p "$ANDROID_AVD_HOME/live.avd" --force 2>&1 | tail -5
+  sdkmanager --install emulator platform-tools "$IMG" > "$LOG/sdkmanager.txt" 2>&1 || { tail -n 20 "$LOG/sdkmanager.txt"; exit 1; }
+  echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 -p "$ANDROID_AVD_HOME/live.avd" --force 2>&1 | tail -n 5
   if [ ! -f "$ANDROID_AVD_HOME/live.ini" ]; then
     INI=$(find "$HOME" -maxdepth 5 -name live.ini 2>/dev/null | head -1)
     [ -n "$INI" ] && cp "$INI" "$ANDROID_AVD_HOME/live.ini"
@@ -127,9 +129,9 @@ start() {
     sleep 10
     kill -0 "$EMU_PID" 2>/dev/null || { echo "::error::Emulator exited"; cat "$LOG/emulator.txt"; exit 1; }
   fi
-  timeout 300 adb wait-for-device || { echo "::error::Emulator not reachable by adb"; tail -40 "$LOG/emulator.txt"; exit 1; }
+  timeout 300 adb wait-for-device || { echo "::error::Emulator not reachable by adb"; tail -n 40 "$LOG/emulator.txt"; exit 1; }
   for i in $(seq 1 120); do
-    kill -0 "$EMU_PID" 2>/dev/null || { echo "::error::Emulator crashed"; tail -40 "$LOG/emulator.txt"; exit 1; }
+    kill -0 "$EMU_PID" 2>/dev/null || { echo "::error::Emulator crashed"; tail -n 40 "$LOG/emulator.txt"; exit 1; }
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
     sleep 5
   done
@@ -171,7 +173,7 @@ server:
 EOF
   ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" node index.js ) > "$LOG/ws-scrcpy.txt" 2>&1 &
   for i in $(seq 1 30); do curl -fs -o /dev/null http://localhost:8000/ && break; sleep 1; done
-  curl -fs -o /dev/null http://localhost:8000/ || { echo "::error::ws-scrcpy did not start"; tail -30 "$LOG/ws-scrcpy.txt"; exit 1; }
+  curl -fs -o /dev/null http://localhost:8000/ || { echo "::error::ws-scrcpy did not start"; tail -n 30 "$LOG/ws-scrcpy.txt"; exit 1; }
   echo "::endgroup::"
 
   echo "::group::Password gate (Caddy)"
@@ -205,13 +207,13 @@ EOF
   caddy run --config "$HOME/Caddyfile" --adapter caddyfile > "$LOG/caddy.txt" 2>&1 &
   for i in $(seq 1 15); do curl -s -o /dev/null http://localhost:8080/ && break; sleep 1; done
   CODE=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)
-  [ "$CODE" = "401" ] || { echo "::error::Password gate not working (HTTP $CODE)"; tail -30 "$LOG/caddy.txt"; exit 1; }
+  [ "$CODE" = "401" ] || { echo "::error::Password gate not working (HTTP $CODE)"; tail -n 30 "$LOG/caddy.txt"; exit 1; }
   echo "::endgroup::"
 
   echo "::group::Public tunnel"
   URL=$(open_tunnel 8080)
   echo "::endgroup::"
-  [ -n "$URL" ] || { echo "::error::No tunnel could be opened"; tail -20 "$LOG"/tunnel-*.txt; exit 1; }
+  [ -n "$URL" ] || { echo "::error::No tunnel could be opened"; tail -n 20 "$LOG"/tunnel-*.txt; exit 1; }
 
   HOST="${URL#https://}"
   UDID="emulator-5554"
@@ -263,7 +265,7 @@ keep() {
   while [ "$(date +%s)" -lt "$END" ]; do
     sleep 60
     if ! adb get-state > /dev/null 2>&1; then
-      echo "::warning::Emulator went offline"; tail -30 "$LOG/emulator.txt"; break
+      echo "::warning::Emulator went offline"; tail -n 30 "$LOG/emulator.txt"; break
     fi
     pgrep -f "cloudflared tunnel|localhost.run|pinggy.io" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
     if ! curl -fs -o /dev/null http://localhost:8000/; then
