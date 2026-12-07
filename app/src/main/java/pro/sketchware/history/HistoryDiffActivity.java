@@ -145,7 +145,7 @@ public class HistoryDiffActivity extends BaseAppCompatActivity {
                     tv.setTypeface(Typeface.DEFAULT_BOLD);
                     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                     tv.setPadding(h, (int) (16 * density), h, (int) (6 * density));
-                    tv.setTextColor(MaterialColors.getColor(tv, com.google.android.material.R.attr.colorPrimary));
+                    tv.setTextColor(MaterialColors.getColor(tv, androidx.appcompat.R.attr.colorPrimary));
                     tv.setText(line.text);
                 }
                 case SECTION -> {
