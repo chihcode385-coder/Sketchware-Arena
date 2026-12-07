@@ -8,6 +8,7 @@
 #        live.sh boot             (starts the emulator in the background)
 #        live.sh start            (waits for boot, installs run/app.apk, publishes the link)
 #        live.sh keep <minutes>
+#        live.sh tests            (waits for boot, replays the recorded tests in run/tests with replay.py)
 set -uo pipefail
 
 API="${LIVE_API:-30}"
@@ -115,7 +116,7 @@ boot() {
   fi
 }
 
-start() {
+device_ready() {
   EMU_PID=$(cat "$HOME/emulator.pid" 2>/dev/null)
   status pending "Waiting for Android to finish booting"
   timeout 300 adb wait-for-device || { tail -n 40 "$LOG/emulator.txt"; status failure "The emulator didn't start"; exit 1; }
@@ -137,13 +138,38 @@ start() {
            com.google.android.apps.wellbeing com.google.android.apps.googleassistant; do
     adb shell pm disable-user --user 0 "$p" > /dev/null 2>&1 || true
   done
+}
+
+detect_package() {
+  if [ -z "$PKG" ]; then
+    AAPT=$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
+    [ -n "$AAPT" ] && PKG=$("$AAPT" dump badging "$1" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+  fi
+}
+
+tests() {
+  device_ready
+  APK=run/app.apk
+  [ -f "$APK" ] || { status failure "No APK to test"; exit 1; }
+  detect_package "$APK"
+  N=$(ls run/tests/*.json 2>/dev/null | wc -l)
+  [ "$N" -gt 0 ] || { status failure "No recorded tests were uploaded"; exit 1; }
+  RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
+  status pending "Running $N recorded test(s)" "$RUN_URL"
+  OUT="${GITHUB_WORKSPACE:-$PWD}/test-report"
+  python3 .github/emulator/replay.py --apk "$APK" ${PKG:+--package "$PKG"} --tests run/tests --out "$OUT"
+  RC=$?
+  LINE=$(cat "$OUT/summary.txt" 2>/dev/null || echo "The test runner failed (see the run log)")
+  if [ "$RC" -eq 0 ]; then status success "$LINE" "$RUN_URL"; else status failure "$LINE" "$RUN_URL"; fi
+  return "$RC"
+}
+
+start() {
+  device_ready
 
   APK=run/app.apk
   [ -f "$APK" ] || { status failure "No APK to install"; exit 1; }
-  if [ -z "$PKG" ]; then
-    AAPT=$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
-    [ -n "$AAPT" ] && PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-  fi
+  detect_package "$APK"
   status pending "Installing the app"
   if ! adb install -r -g -t "$APK" > "$LOG/install.txt" 2>&1; then
     cat "$LOG/install.txt"
@@ -236,5 +262,6 @@ case "${1:-}" in
   boot) boot ;;
   start) start ;;
   keep) keep "${2:-30}" ;;
-  *) echo "usage: $0 status|boot|start|keep"; exit 2 ;;
+  tests) tests; exit $? ;;
+  *) echo "usage: $0 status|boot|start|keep|tests"; exit 2 ;;
 esac

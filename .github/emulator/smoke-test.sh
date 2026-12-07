@@ -215,6 +215,27 @@ for screen in \
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done
 
+# ------------------------------------------------------------------ recorded UI tests (replay.py of the cloud emulator)
+REPLAY=app/src/main/assets/github/replay.py
+python3 "$REPLAY" --apk "$APK" --package "$PKG" --tests .github/emulator/replay-pass.json --out "$OUT/replay-pass" > "$OUT/replay-pass.txt" 2>&1
+RC=$?
+if [ ! -f "$OUT/replay-pass/results.json" ]; then
+  result "Recorded tests: replay runs" fail "no results.json ($(tail -1 "$OUT/replay-pass.txt"))"; cat "$OUT/replay-pass.txt"
+elif [ "$RC" -eq 0 ]; then
+  result "Recorded tests: replay runs" ok "$(cat "$OUT/replay-pass/summary.txt")"
+else
+  result "Recorded tests: replay runs" warn "$(cat "$OUT/replay-pass/summary.txt" | tr '|' '/')"
+fi
+ls "$OUT"/replay-pass/01-*/ 2>/dev/null | grep -q '01.png' && result "Recorded tests: step screenshots" ok || result "Recorded tests: step screenshots" fail "none"
+python3 "$REPLAY" --apk "$APK" --package "$PKG" --tests .github/emulator/replay-fail.json --out "$OUT/replay-fail" --no-reinstall > "$OUT/replay-fail.txt" 2>&1
+RC=$?
+if [ "$RC" -eq 1 ] && grep -q "not found on the screen" "$OUT/replay-fail/summary.txt" 2>/dev/null; then
+  result "Recorded tests: a missing text fails the test" ok
+else
+  result "Recorded tests: a missing text fails the test" fail "exit $RC: $(tail -1 "$OUT/replay-fail.txt")"
+fi
+find "$OUT"/replay-* -name '*.mp4' -size +3M -delete 2>/dev/null
+
 # ------------------------------------------------------------------ done
 kill "$LOGCAT_PID" 2>/dev/null
 grep -E "FATAL EXCEPTION|ANR in $PKG" -A30 "$OUT/logcat.txt" > "$OUT/fatal.txt" 2>/dev/null || true

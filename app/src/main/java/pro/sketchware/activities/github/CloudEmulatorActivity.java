@@ -15,8 +15,10 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.TextView;
 import android.webkit.CookieManager;
 import android.webkit.HttpAuthHandler;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -61,6 +63,34 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private static final int MENU_PLAYER = 4;
     private static final int MENU_SETTINGS = 5;
     private static final int MENU_STOP = 6;
+    private static final int MENU_RECORD = 7;
+    private static final int MENU_TESTS = 8;
+
+    /**
+     * Hooks the page's WebSocket.send: the scrcpy control messages (touch, key, text, scroll) the page
+     * sends to the device are passed to {@link RecorderBridge} while recording a UI test. Also adds
+     * helpers that type text / press a key on the device through the same connection.
+     */
+    private static final String RECORDER_JS = ""
+            + "(function(){\n"
+            + "if(window.__arenaHooked)return;window.__arenaHooked=true;\n"
+            + "var send=WebSocket.prototype.send;\n"
+            + "WebSocket.prototype.send=function(d){\n"
+            + "try{var b=null;\n"
+            + "if(d instanceof ArrayBuffer)b=new Uint8Array(d);\n"
+            + "else if(ArrayBuffer.isView(d))b=new Uint8Array(d.buffer,d.byteOffset,d.byteLength);\n"
+            + "if(b&&b.length>0&&b[0]<=11){window.__arenaWs=this;\n"
+            + "if(window.__arenaRecording&&window.ArenaRec){var v=new DataView(b.buffer,b.byteOffset,b.byteLength),t=b[0];\n"
+            + "if(t===2&&b.length>=29)ArenaRec.touch(b[1],v.getUint32(6),v.getUint32(10),v.getUint32(14),v.getUint16(18),v.getUint16(20));\n"
+            + "else if(t===0&&b.length>=14)ArenaRec.key(b[1],v.getInt32(2),v.getInt32(6));\n"
+            + "else if(t===1&&b.length>=5){var n=v.getUint32(1);ArenaRec.text(new TextDecoder().decode(b.subarray(5,5+n)));}\n"
+            + "else if(t===3&&b.length>=21)ArenaRec.scroll(v.getUint32(1),v.getUint32(5),v.getUint16(9),v.getUint16(11),v.getInt32(13),v.getInt32(17));\n"
+            + "else if(t===4)ArenaRec.key(0,4,0);}}\n"
+            + "}catch(e){}\n"
+            + "return send.apply(this,arguments);};\n"
+            + "window.__arenaSendText=function(s){var ws=window.__arenaWs;if(!ws||ws.readyState!==1)return false;var u=new TextEncoder().encode(s);var b=new Uint8Array(5+u.length);new DataView(b.buffer).setUint32(1,u.length);b[0]=1;b.set(u,5);ws.send(b);return true;};\n"
+            + "window.__arenaSendKey=function(c){var ws=window.__arenaWs;if(!ws||ws.readyState!==1)return false;[0,1].forEach(function(a){var b=new Uint8Array(14);var v=new DataView(b.buffer);b[0]=0;b[1]=a;v.setInt32(2,c);ws.send(b);});return true;};\n"
+            + "})();\n";
 
     /** The running session survives this screen: reopening Run on Cloud Emulator can reconnect to it. */
     @Nullable
@@ -76,6 +106,13 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private String apkPath;
     private String gradleDir;
     private String packageName;
+    /** Recording a UI test (null when not recording) */
+    @Nullable
+    private volatile pro.sketchware.tests.TestRecorder recorder;
+    @Nullable
+    private View recordPanel;
+    @Nullable
+    private TextView recordStatus;
 
     /** Starts a new session for a freshly built APK (or a Gradle project when {@code apk} is null). */
     public static void launch(Activity activity, String scId, @Nullable String projectName, @Nullable File apk,
@@ -133,6 +170,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new RecorderBridge(), "ArenaRec");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -148,6 +186,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript(RECORDER_JS + "window.__arenaRecording=" + (recorder != null) + ";", null);
                 /* Old WebViews have no WebCodecs: fall back to the MSE player */
                 if (webCodecs) {
                     view.evaluateJavascript("typeof VideoDecoder", value -> {
@@ -184,6 +223,8 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 finish();
                 return;
             }
+            if (scId == null) scId = session.projectId;
+            if (packageName == null) packageName = session.packageName;
             if (session.url != null) showStream();
             else waitForLink(session);
         } else if (savedInstanceState == null) {
@@ -209,8 +250,11 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         Menu menu = binding.toolbar.getMenu();
         menu.add(Menu.NONE, MENU_RELOAD, Menu.NONE, R.string.cloud_emulator_reload)
                 .setIcon(R.drawable.ic_mtrl_refresh).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, MENU_RECORD, Menu.NONE, R.string.tests_record)
+                .setIcon(R.drawable.ic_mtrl_record).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         menu.add(Menu.NONE, MENU_STOP, Menu.NONE, R.string.cloud_emulator_stop)
                 .setIcon(R.drawable.ic_mtrl_stop).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, MENU_TESTS, Menu.NONE, R.string.tests_title);
         menu.add(Menu.NONE, MENU_SHARE, Menu.NONE, R.string.cloud_emulator_share);
         menu.add(Menu.NONE, MENU_RUN, Menu.NONE, R.string.cloud_emulator_open_run);
         menu.add(Menu.NONE, MENU_PLAYER, Menu.NONE, R.string.cloud_emulator_player);
@@ -230,6 +274,11 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 }
                 case MENU_SETTINGS -> showSettingsDialog(null);
                 case MENU_STOP -> stopSession(true);
+                case MENU_RECORD -> {
+                    if (recorder == null) startRecording();
+                    else stopRecording();
+                }
+                case MENU_TESTS -> openTests();
                 default -> {
                     return false;
                 }
@@ -374,6 +423,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         binding.web.loadUrl(session.streamUrl(webCodecs));
         binding.toolbar.setSubtitle(session.lastStatus);
         scheduleStatusPoll();
+        if (recorder != null) tickRecordStatus();
     }
 
     /** Shows the workflow's notices (e.g. "The app crashed") while streaming. */
@@ -407,6 +457,10 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     }
 
     private void askLeave() {
+        if (recorder != null) {
+            stopRecording();
+            return;
+        }
         if (current == null) {
             finish();
             return;
@@ -458,5 +512,250 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         } catch (Exception e) {
             SketchwareUtil.toast(url);
         }
+    }
+
+    // ------------------------------------------------------------------ recording UI tests
+
+    /** Receives the device input of the page while recording (called on a WebView thread). */
+    private final class RecorderBridge {
+        @JavascriptInterface
+        public void touch(int action, long pointerId, int x, int y, int w, int h) {
+            pro.sketchware.tests.TestRecorder r = recorder;
+            if (r != null) r.onTouch(action, pointerId, x, y, w, h);
+        }
+
+        @JavascriptInterface
+        public void key(int action, int keyCode, int repeat) {
+            pro.sketchware.tests.TestRecorder r = recorder;
+            if (r != null) r.onKey(action, keyCode, repeat);
+        }
+
+        @JavascriptInterface
+        public void text(String text) {
+            pro.sketchware.tests.TestRecorder r = recorder;
+            if (r != null) r.onText(text);
+        }
+
+        @JavascriptInterface
+        public void scroll(int x, int y, int w, int h, int hScroll, int vScroll) {
+            pro.sketchware.tests.TestRecorder r = recorder;
+            if (r != null) r.onScroll(x, y, w, h, hScroll, vScroll);
+        }
+    }
+
+    private void startRecording() {
+        CloudEmulator.Session session = current;
+        if (session == null || session.url == null || binding.web.getVisibility() != View.VISIBLE) {
+            SketchwareUtil.toast(getString(R.string.cloud_emulator_not_ready));
+            return;
+        }
+        if (scId == null) scId = session.projectId;
+        if (scId == null) {
+            SketchwareUtil.toastError(getString(R.string.tests_no_project));
+            return;
+        }
+        recorder = new pro.sketchware.tests.TestRecorder();
+        binding.web.evaluateJavascript(RECORDER_JS + "window.__arenaRecording=true;", null);
+        showRecordPanel();
+        MenuItem item = binding.toolbar.getMenu().findItem(MENU_RECORD);
+        if (item != null) item.setTitle(R.string.tests_stop_recording).setIcon(R.drawable.ic_mtrl_stop);
+        if (!prefs().getBoolean("record_hint_shown", false)) {
+            prefs().edit().putBoolean("record_hint_shown", true).apply();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.tests_record)
+                    .setMessage(R.string.tests_record_hint)
+                    .setPositiveButton(R.string.common_word_ok, null)
+                    .show();
+        }
+    }
+
+    private void showRecordPanel() {
+        android.view.ViewGroup parent = (android.view.ViewGroup) binding.web.getParent();
+        if (recordPanel != null) parent.removeView(recordPanel);
+        com.google.android.material.card.MaterialCardView card = new com.google.android.material.card.MaterialCardView(this);
+        android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM);
+        int margin = dp(8);
+        params.setMargins(margin, margin, margin, margin);
+        card.setLayoutParams(params);
+        card.setCardElevation(dp(6));
+
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(2), dp(4), dp(2));
+        card.addView(row);
+
+        TextView status = new TextView(this);
+        status.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
+        status.setTextColor(0xFFD32F2F);
+        row.addView(status, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        recordStatus = status;
+
+        row.addView(panelButton(R.drawable.ic_mtrl_edittext, R.string.tests_type_text, v -> askTypeText()));
+        row.addView(panelButton(R.drawable.ic_mtrl_check, R.string.tests_add_check, v -> askAddCheck()));
+        row.addView(panelButton(R.drawable.ic_mtrl_undo, R.string.tests_undo_step, v -> {
+            pro.sketchware.tests.TestRecorder r = recorder;
+            if (r != null && r.removeLast()) SketchwareUtil.toast(getString(R.string.tests_step_removed));
+            updateRecordStatus();
+        }));
+        row.addView(panelButton(R.drawable.ic_mtrl_stop, R.string.tests_stop_recording, v -> stopRecording()));
+
+        parent.addView(card);
+        recordPanel = card;
+        updateRecordStatus();
+        tickRecordStatus();
+    }
+
+    private View panelButton(int icon, int description, View.OnClickListener listener) {
+        android.widget.ImageButton button = new android.widget.ImageButton(this);
+        button.setImageResource(icon);
+        button.setContentDescription(getString(description));
+        button.setTooltipText(getString(description));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+        button.setBackgroundResource(ripple.resourceId);
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private void tickRecordStatus() {
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (recorder == null || isFinishing()) return;
+                updateRecordStatus();
+                handler.postDelayed(this, 500);
+            }
+        }, 500);
+    }
+
+    private void updateRecordStatus() {
+        pro.sketchware.tests.TestRecorder r = recorder;
+        if (r == null || recordStatus == null) return;
+        long seconds = r.elapsedMs() / 1000;
+        recordStatus.setText(getString(R.string.tests_recording_status, seconds / 60, seconds % 60, r.size()));
+    }
+
+    private void askTypeText() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint(R.string.tests_type_text_hint);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(input);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.tests_type_text)
+                .setView(box)
+                .setPositiveButton(R.string.tests_send, (d, w) -> {
+                    String text = input.getText().toString();
+                    if (text.isEmpty()) return;
+                    binding.web.evaluateJavascript("window.__arenaSendText ? window.__arenaSendText("
+                            + org.json.JSONObject.quote(text) + ") : false", value -> {
+                        if (!"true".equals(value)) SketchwareUtil.toast(getString(R.string.tests_tap_first));
+                    });
+                })
+                .setNeutralButton(R.string.tests_press_enter, (d, w) -> binding.web.evaluateJavascript(
+                        "window.__arenaSendKey ? window.__arenaSendKey(66) : false", null))
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private void askAddCheck() {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint(R.string.tests_check_hint);
+        box.addView(input);
+        android.widget.CheckBox regex = new android.widget.CheckBox(this);
+        regex.setText(R.string.tests_check_regex);
+        box.addView(regex);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.tests_add_check)
+                .setMessage(R.string.tests_check_message)
+                .setView(box)
+                .setPositiveButton(R.string.common_word_add, (d, w) -> {
+                    pro.sketchware.tests.TestRecorder r = recorder;
+                    String text = input.getText().toString().trim();
+                    if (r == null || text.isEmpty()) return;
+                    if (regex.isChecked()) {
+                        try {
+                            java.util.regex.Pattern.compile(text);
+                        } catch (Exception e) {
+                            SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                            return;
+                        }
+                    }
+                    r.addAssertText(text, regex.isChecked(), 10000);
+                    updateRecordStatus();
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private void stopRecording() {
+        pro.sketchware.tests.TestRecorder r = recorder;
+        recorder = null;
+        binding.web.evaluateJavascript("window.__arenaRecording=false;", null);
+        if (recordPanel != null) {
+            ((android.view.ViewGroup) recordPanel.getParent()).removeView(recordPanel);
+            recordPanel = null;
+            recordStatus = null;
+        }
+        MenuItem item = binding.toolbar.getMenu().findItem(MENU_RECORD);
+        if (item != null) item.setTitle(R.string.tests_record).setIcon(R.drawable.ic_mtrl_record);
+        if (r == null) return;
+        if (r.size() == 0) {
+            SketchwareUtil.toast(getString(R.string.tests_nothing_recorded));
+            return;
+        }
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setText(pro.sketchware.tests.RecordedTests.suggestName(scId));
+        input.selectAll();
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(input);
+        String message = getResources().getQuantityString(R.plurals.tests_steps, r.size(), r.size())
+                + (r.ignoredPointers() > 0 ? "\n" + getString(R.string.tests_multitouch_ignored) : "");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.tests_save_title)
+                .setMessage(message)
+                .setView(box)
+                .setCancelable(false)
+                .setPositiveButton(R.string.common_word_save, (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) name = pro.sketchware.tests.RecordedTests.suggestName(scId);
+                    try {
+                        pro.sketchware.tests.RecordedTests.save(scId, r.toJson(name, packageName));
+                        com.google.android.material.snackbar.Snackbar.make(binding.getRoot(), getString(R.string.tests_saved, name),
+                                        com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                                .setAction(R.string.tests_title, v -> openTests())
+                                .show();
+                    } catch (Exception e) {
+                        SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                    }
+                })
+                .setNegativeButton(R.string.tests_discard, null)
+                .show();
+    }
+
+    private void openTests() {
+        if (scId == null) {
+            CloudEmulator.Session session = current;
+            if (session != null) scId = session.projectId;
+        }
+        if (scId == null) {
+            SketchwareUtil.toastError(getString(R.string.tests_no_project));
+            return;
+        }
+        File apk = apkPath == null ? null : new File(apkPath);
+        File gradle = gradleDir == null ? null : new File(gradleDir);
+        pro.sketchware.tests.RecordedTestsActivity.runWith(this, scId, packageName,
+                apk != null && apk.isFile() ? apk : null, gradle != null && gradle.isDirectory() ? gradle : null, null, false);
+    }
+
+    private int dp(int value) {
+        return (int) android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
     }
 }

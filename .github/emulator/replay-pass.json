@@ -1,0 +1,15 @@
+{
+ "version": 1,
+ "name": "Main screen tabs",
+ "package": "pro.sketchware",
+ "steps": [
+  {"type": "assert_text", "text": "(?i)projects|sketchware", "regex": true, "timeout": 20000, "delay": 1000},
+  {"type": "swipe", "x1": 0.5, "y1": 0.6, "x2": 0.5, "y2": 0.4, "ms": 300, "delay": 800},
+  {"type": "tap", "x": 0.6935, "y": 0.8722, "delay": 800},
+  {"type": "wait", "ms": 1500, "delay": 0},
+  {"type": "tap", "x": 0.3074, "y": 0.8722, "delay": 600},
+  {"type": "assert_text", "text": "(?i)new project|projects", "regex": true, "timeout": 10000, "delay": 500},
+  {"type": "text", "text": "ignored if no field is focused", "delay": 300},
+  {"type": "key", "code": 4, "name": "BACK", "delay": 300}
+ ]
+}

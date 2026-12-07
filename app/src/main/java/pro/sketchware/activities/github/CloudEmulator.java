@@ -33,6 +33,7 @@ public final class CloudEmulator {
     static final String WORKFLOW_FILE = "sketchware-cloud-emulator.yml";
     private static final String WORKFLOW_PATH = ".github/workflows/" + WORKFLOW_FILE;
     private static final String SCRIPT_PATH = ".github/emulator/live.sh";
+    private static final String REPLAY_PATH = ".github/emulator/replay.py";
     private static final String STATUS_CONTEXT = "cloud-emulator";
 
     public interface Listener {
@@ -47,6 +48,8 @@ public final class CloudEmulator {
         public final String branch;
         public final String password;
         public final String packageName;
+        /** sc_id of the project (recorded tests are saved for it) */
+        public volatile String projectId;
         public volatile String sha;
         public volatile long runId = -1;
         /** Public URL of the password-protected page (no password inside) */
@@ -93,6 +96,81 @@ public final class CloudEmulator {
     public static Session start(Context context, String projectId, @Nullable File apk, @Nullable File gradleDir,
                                 String packageName, int api, int minutes, Listener listener) throws Exception {
         GitHubClient client = GitHubClient.get(context);
+        String[] prepared = prepare(context, client, listener);
+        String repo = prepared[0];
+        String baseSha = prepared[1];
+
+        /* Only one emulator at a time: stop older sessions and remove their branches */
+        stopOthers(client, repo, null);
+
+        String branch = "run-" + GitHubActionsBuild.sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
+        client.createBranch(repo, branch, baseSha);
+        String password = randomPassword();
+        Session session = new Session(repo, branch, password, packageName == null ? "" : packageName, minutes);
+        session.projectId = projectId;
+        try {
+            Map<String, GitHubClient.Change> changes = new LinkedHashMap<>();
+            String mode = addApp(changes, apk, gradleDir, listener);
+            checkCanceled(listener);
+            session.sha = client.commit(repo, branch, changes, "Run " + projectId + " on the cloud emulator", listener::onProgress);
+            if (session.sha == null) throw new IOException("GitHub didn't return the commit");
+
+            listener.onProgress("GitHub Actions: starting the emulator");
+            JSONObject inputs = new JSONObject()
+                    .put("password", password)
+                    .put("minutes", String.valueOf(minutes))
+                    .put("mode", mode)
+                    .put("package", session.packageName)
+                    .put("api", String.valueOf(api));
+            dispatch(client, repo, branch, inputs, listener);
+            return session;
+        } catch (Exception e) {
+            try {
+                client.deleteBranch(repo, branch);
+            } catch (Exception ignored) {
+            }
+            throw e;
+        }
+    }
+
+    /** Adds the APK (or the Gradle project) to a run commit; returns the workflow mode. */
+    static String addApp(Map<String, GitHubClient.Change> changes, @Nullable File apk, @Nullable File gradleDir, Listener listener) throws IOException {
+        if (apk != null) {
+            listener.onProgress(String.format(Locale.US, "GitHub: uploading the APK (%.1f MB)", apk.length() / 1048576f));
+            changes.put("run/app.apk", GitHubClient.Change.content(GitHubActionsBuild.readFile(apk)));
+            return "apk";
+        } else if (gradleDir != null) {
+            Map<String, GitHubClient.Change> files = new LinkedHashMap<>();
+            GitHubActionsBuild.collectFiles(gradleDir, "", GitHubActionsBuild.EXCLUDED, files);
+            for (Map.Entry<String, GitHubClient.Change> entry : files.entrySet()) {
+                changes.put("run/project/" + entry.getKey(), entry.getValue());
+            }
+            if (!changes.containsKey("run/project/settings.gradle") && !changes.containsKey("run/project/settings.gradle.kts")) {
+                throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
+            }
+            return "gradle";
+        }
+        throw new IllegalArgumentException("Nothing to run");
+    }
+
+    static void dispatch(GitHubClient client, String repo, String branch, JSONObject inputs, Listener listener) throws Exception {
+        for (int attempt = 0; ; attempt++) {
+            checkCanceled(listener);
+            try {
+                client.dispatchWorkflow(repo, WORKFLOW_FILE, branch, inputs);
+                return;
+            } catch (GitHubClient.ApiException e) {
+                if (attempt >= 10 || (e.code != 404 && e.code != 422)) throw e;
+                Thread.sleep(3000);
+            }
+        }
+    }
+
+    /**
+     * Checks the sign-in, creates the repository when needed and keeps the workflow and its scripts up
+     * to date on the default branch. Returns {repo, sha of the default branch}.
+     */
+    static String[] prepare(Context context, GitHubClient client, Listener listener) throws Exception {
         if (!client.isSignedIn()) {
             throw new IOException("Sign in to GitHub first: open the drawer → GitHub, then try again.");
         }
@@ -138,6 +216,11 @@ public final class CloudEmulator {
         if (!new String(script, StandardCharsets.UTF_8).equals(remoteScript)) {
             setup.put(SCRIPT_PATH, GitHubClient.Change.content(script));
         }
+        byte[] replay = readAsset(context, "github/replay.py");
+        String remoteReplay = client.getFileText(repo, REPLAY_PATH, defaultBranch);
+        if (!new String(replay, StandardCharsets.UTF_8).equals(remoteReplay)) {
+            setup.put(REPLAY_PATH, GitHubClient.Change.content(replay));
+        }
         if (!setup.isEmpty()) {
             listener.onProgress("GitHub: updating the emulator workflow");
             try {
@@ -152,62 +235,7 @@ public final class CloudEmulator {
             }
         }
 
-        /* Only one emulator at a time: stop older sessions and remove their branches */
-        stopOthers(client, repo, null);
-
-        String branch = "run-" + GitHubActionsBuild.sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
-        client.createBranch(repo, branch, baseSha);
-        String password = randomPassword();
-        Session session = new Session(repo, branch, password, packageName == null ? "" : packageName, minutes);
-        try {
-            Map<String, GitHubClient.Change> changes = new LinkedHashMap<>();
-            String mode;
-            if (apk != null) {
-                mode = "apk";
-                listener.onProgress(String.format(Locale.US, "GitHub: uploading the APK (%.1f MB)", apk.length() / 1048576f));
-                changes.put("run/app.apk", GitHubClient.Change.content(GitHubActionsBuild.readFile(apk)));
-            } else if (gradleDir != null) {
-                mode = "gradle";
-                Map<String, GitHubClient.Change> files = new LinkedHashMap<>();
-                GitHubActionsBuild.collectFiles(gradleDir, "", GitHubActionsBuild.EXCLUDED, files);
-                for (Map.Entry<String, GitHubClient.Change> entry : files.entrySet()) {
-                    changes.put("run/project/" + entry.getKey(), entry.getValue());
-                }
-                if (!changes.containsKey("run/project/settings.gradle") && !changes.containsKey("run/project/settings.gradle.kts")) {
-                    throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
-                }
-            } else {
-                throw new IllegalArgumentException("Nothing to run");
-            }
-            checkCanceled(listener);
-            session.sha = client.commit(repo, branch, changes, "Run " + projectId + " on the cloud emulator", listener::onProgress);
-            if (session.sha == null) throw new IOException("GitHub didn't return the commit");
-
-            listener.onProgress("GitHub Actions: starting the emulator");
-            JSONObject inputs = new JSONObject()
-                    .put("password", password)
-                    .put("minutes", String.valueOf(minutes))
-                    .put("mode", mode)
-                    .put("package", session.packageName)
-                    .put("api", String.valueOf(api));
-            for (int attempt = 0; ; attempt++) {
-                checkCanceled(listener);
-                try {
-                    client.dispatchWorkflow(repo, WORKFLOW_FILE, branch, inputs);
-                    break;
-                } catch (GitHubClient.ApiException e) {
-                    if (attempt >= 10 || (e.code != 404 && e.code != 422)) throw e;
-                    Thread.sleep(3000);
-                }
-            }
-            return session;
-        } catch (Exception e) {
-            try {
-                client.deleteBranch(repo, branch);
-            } catch (Exception ignored) {
-            }
-            throw e;
-        }
+        return new String[]{repo, baseSha};
     }
 
     /**
@@ -306,7 +334,9 @@ public final class CloudEmulator {
         try {
             for (JSONObject run : client.listWorkflowFileRuns(repo, WORKFLOW_FILE, 20)) {
                 String status = run.optString("status");
-                if (!"completed".equals(status) && !run.optString("head_branch").equals(keepBranch)) {
+                String head = run.optString("head_branch");
+                /* recorded test runs (test-…) run next to a live session */
+                if (!"completed".equals(status) && !head.equals(keepBranch) && !head.startsWith("test-")) {
                     try {
                         client.cancelWorkflowRun(repo, run.getLong("id"));
                     } catch (Exception ignored) {
@@ -321,7 +351,7 @@ public final class CloudEmulator {
         }
     }
 
-    private static String randomPassword() {
+    static String randomPassword() {
         String chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         SecureRandom random = new SecureRandom();
         StringBuilder sb = new StringBuilder();
@@ -329,7 +359,7 @@ public final class CloudEmulator {
         return sb.toString();
     }
 
-    private static byte[] readAsset(Context context, String path) throws IOException {
+    static byte[] readAsset(Context context, String path) throws IOException {
         try (InputStream in = context.getAssets().open(path)) {
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
@@ -339,7 +369,7 @@ public final class CloudEmulator {
         }
     }
 
-    private static void checkCanceled(Listener listener) {
+    static void checkCanceled(Listener listener) {
         if (listener.isCanceled()) throw new CancellationException("Canceled");
     }
 }

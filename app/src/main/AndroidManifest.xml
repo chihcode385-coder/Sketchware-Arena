@@ -283,6 +283,9 @@
             </intent-filter>
         </activity>
         <activity
+            android:name="pro.sketchware.tests.RecordedTestsActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
             android:name="pro.sketchware.activities.github.CloudEmulatorActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
             android:launchMode="singleTop"

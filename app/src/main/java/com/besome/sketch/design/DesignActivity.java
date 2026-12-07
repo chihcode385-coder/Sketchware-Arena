@@ -184,6 +184,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private ViewEditorFragment viewTabAdapter;
     private FloatingProgressWindow fProgress;
     private boolean buildCancelReceiverRegistered;
+    /** Tests chosen in "Recorded UI tests": run them on CI once the next cloud build is ready */
+    @Nullable
+    private String[] cloudTestsToRun;
+    private final ActivityResultLauncher<Intent> openRecordedTests = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+        if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+            String[] tests = result.getData().getStringArrayExtra(pro.sketchware.tests.RecordedTestsActivity.EXTRA_SELECTED);
+            if (tests != null && tests.length > 0) runRecordedTests(tests);
+        }
+    });
     private final ActivityResultLauncher<Intent> openVersionHistory = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK && result.getData() != null
                 && result.getData().getBooleanExtra(pro.sketchware.history.ProjectHistoryActivity.RESULT_RESTORED, false)) {
@@ -677,6 +686,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         bottomMenu.add(Menu.NONE, 18, Menu.NONE, R.string.cloud_emulator_menu).setOnMenuItemClickListener(item -> {
             runOnCloudEmulator();
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 25, Menu.NONE, R.string.tests_menu).setOnMenuItemClickListener(item -> {
+            if (q == null) return true;
+            openRecordedTests.launch(pro.sketchware.tests.RecordedTestsActivity.intent(this, sc_id, q.packageName));
             return true;
         });
         bottomMenu.add(Menu.NONE, 19, Menu.NONE, R.string.play_publish).setOnMenuItemClickListener(item -> {
@@ -1311,6 +1325,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     /** Run ▾ → Run on Cloud Emulator: build, then run the APK on an emulator in GitHub Actions. */
     private void runOnCloudEmulator() {
+        cloudTestsToRun = null;
         if (!pro.sketchware.activities.github.GitHubClient.get(this).isSignedIn()) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.cloud_emulator_title)
@@ -1352,7 +1367,25 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         buildTask.execute();
     }
 
+    /** Builds the app (like Run on Cloud Emulator), then runs the recorded UI tests on CI. */
+    private void runRecordedTests(String[] tests) {
+        if (q == null) return;
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.cloud_emulator_building));
+            return;
+        }
+        cloudTestsToRun = tests;
+        startCloudBuild();
+    }
+
     private void openBuiltApkInCloud() {
+        if (cloudTestsToRun != null) {
+            String[] tests = cloudTestsToRun;
+            cloudTestsToRun = null;
+            pro.sketchware.tests.RecordedTestsActivity.runWith(this, sc_id, q.packageName,
+                    new File(q.finalToInstallApkPath), null, tests, true);
+            return;
+        }
         String name = getSupportActionBar() != null && getSupportActionBar().getTitle() != null
                 ? getSupportActionBar().getTitle().toString() : null;
         pro.sketchware.activities.github.CloudEmulatorActivity.launch(this, sc_id, name,
@@ -1360,6 +1393,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void openGradleProjectInCloud(File gradleDir) {
+        if (cloudTestsToRun != null) {
+            String[] tests = cloudTestsToRun;
+            cloudTestsToRun = null;
+            pro.sketchware.tests.RecordedTestsActivity.runWith(this, sc_id, q.packageName, null, gradleDir, tests, true);
+            return;
+        }
         String name = getSupportActionBar() != null && getSupportActionBar().getTitle() != null
                 ? getSupportActionBar().getTitle().toString() : null;
         pro.sketchware.activities.github.CloudEmulatorActivity.launch(this, sc_id, name, null, gradleDir, q.packageName);

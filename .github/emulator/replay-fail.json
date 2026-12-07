@@ -1,0 +1,2 @@
+{"version": 1, "name": "Must fail", "package": "pro.sketchware",
+ "steps": [{"type": "assert_text", "text": "This text is not on the screen 4711", "timeout": 3000, "delay": 500}]}
