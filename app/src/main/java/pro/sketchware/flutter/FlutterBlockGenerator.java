@@ -1,0 +1,599 @@
+package pro.sketchware.flutter;
+
+import com.besome.sketch.beans.BlockBean;
+import com.besome.sketch.beans.ViewBean;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Converts the blocks of a Sketchware event (Logic editor) to Dart statements for the State class of a
+ * generated Flutter screen.
+ * <p>
+ * Variables, control flow, logic, math, strings, lists and maps are converted completely. Widget blocks
+ * work on the state of the screen (the generator makes the text, visibility, enabled state, ... of the
+ * widgets that blocks change dynamic). Blocks without a Flutter equivalent yet become a {@code // TODO}
+ * comment (statements) or a typed placeholder value (expressions), so the generated code still compiles.
+ */
+final class FlutterBlockGenerator {
+
+    private static final Pattern PARAM = Pattern.compile("%\\w+(?:\\.\\w+)*|%\\w");
+    private static final Pattern INT_LITERAL = Pattern.compile("-?\\d+");
+    private static final Pattern NUMBER_LITERAL = Pattern.compile("-?\\d+(\\.\\d+)?|-?\\.\\d+");
+    private static final Pattern SIMPLE = Pattern.compile("[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)*(\\(\\))?");
+
+    /** Operators whose operands are wrapped in parentheses when they're operators themselves. */
+    private static final List<String> OPERATORS = List.of("+", "-", "*", "/", "%", ">", "=", "<", "&&", "||", "not");
+
+    private final FlutterGenerator gen;
+    private final Map<String, BlockBean> blockMap = new HashMap<>();
+    private final List<BlockBean> blocks;
+    /** number of blocks that couldn't be converted */
+    int unsupported;
+
+    FlutterBlockGenerator(FlutterGenerator gen, List<BlockBean> blocks) {
+        this.gen = gen;
+        this.blocks = blocks == null ? new ArrayList<>() : blocks;
+        for (BlockBean bean : this.blocks) {
+            if (bean != null && bean.id != null) blockMap.put(bean.id, bean);
+        }
+    }
+
+    /** @return the statements of the event (empty if it has no blocks) */
+    String generate() {
+        if (blocks.isEmpty() || blocks.get(0) == null) return "";
+        return chain(blocks.get(0));
+    }
+
+    // ------------------------------------------------------------------ tree
+
+    /** A block and the blocks after it. */
+    private String chain(BlockBean first) {
+        StringBuilder sb = new StringBuilder();
+        BlockBean bean = first;
+        int guard = 0;
+        while (bean != null && guard++ < 10000) {
+            String code = statement(bean);
+            if (!code.isEmpty()) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(code);
+            }
+            bean = bean.nextBlock >= 0 ? blockMap.get(String.valueOf(bean.nextBlock)) : null;
+        }
+        return sb.toString();
+    }
+
+    private String subStack(int id) {
+        if (id < 0) return "";
+        BlockBean bean = blockMap.get(String.valueOf(id));
+        return bean == null ? "" : chain(bean);
+    }
+
+    private static String body(String code) {
+        return code.isEmpty() ? "" : FlutterGenerator.indent(code, "  ") + "\n";
+    }
+
+    private String statement(BlockBean bean) {
+        String code = code(bean, params(bean));
+        if (code == null) {
+            unsupported++;
+            return "// TODO: block \"" + describe(bean) + "\" (" + bean.opCode + ") isn't converted to Dart yet";
+        }
+        if (isExpression(bean) && !code.isEmpty()) {
+            /* a reporter block used as a statement (Sketchware allows it for some blocks) */
+            return code + ";";
+        }
+        return code;
+    }
+
+    private static boolean isExpression(BlockBean bean) {
+        String type = bean.type == null ? " " : bean.type;
+        return !(type.equals(" ") || type.equals("c") || type.equals("e") || type.equals("f"));
+    }
+
+    /** Value of a nested block (a reporter). */
+    private String reporter(String id, int paramType, String parentOp) {
+        BlockBean bean = blockMap.get(id);
+        if (bean == null) return defaultValue(paramType);
+        String code = code(bean, params(bean));
+        if (code == null) {
+            unsupported++;
+            return "/* TODO: " + bean.opCode + " */ " + placeholder(bean.type, paramType);
+        }
+        if (code.isEmpty()) return defaultValue(paramType);
+        if (OPERATORS.contains(parentOp) && hasTopLevelSpace(code)) {
+            /* an operand that is an expression itself: (a + b) * c */
+            return "(" + code + ")";
+        }
+        return code;
+    }
+
+    /** {@code a + b} has, {@code f(a, b)} / {@code 'a b'} / {@code (a + b)} don't. */
+    private static boolean hasTopLevelSpace(String code) {
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = 0; i < code.length(); i++) {
+            char c = code.charAt(i);
+            if (quoted) {
+                if (c == '\\') i++;
+                else if (c == '\'') quoted = false;
+            } else if (c == '\'') {
+                quoted = true;
+            } else if (c == '(' || c == '[' || c == '{') {
+                depth++;
+            } else if (c == ')' || c == ']' || c == '}') {
+                depth--;
+            } else if (c == ' ' && depth == 0 && !code.startsWith("/*")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String placeholder(String blockType, int paramType) {
+        if ("s".equals(blockType)) return "''";
+        if ("d".equals(blockType)) return "0";
+        if ("b".equals(blockType)) return "false";
+        return paramType == 3 ? "null" : defaultValue(paramType);
+    }
+
+    private static String defaultValue(int paramType) {
+        return switch (paramType) {
+            case 0 -> "false";
+            case 1 -> "0";
+            case 2 -> "''";
+            default -> "null";
+        };
+    }
+
+    // ------------------------------------------------------------------ parameters
+
+    /** Parameter types of a block spec: 0 boolean, 1 number, 2 String, 3 selector (raw value). */
+    static List<Integer> paramTypes(String spec) {
+        List<Integer> types = new ArrayList<>();
+        if (spec == null) return types;
+        Matcher m = PARAM.matcher(spec);
+        while (m.find()) {
+            String p = m.group();
+            char c = p.length() > 1 ? p.charAt(1) : 'm';
+            /* "%s.inputOnly": text typed in the block that is used as it is (a name, Java code) */
+            if (p.endsWith(".inputOnly")) c = 'm';
+            types.add(c == 'b' ? 0 : c == 'd' ? 1 : c == 's' ? 2 : 3);
+        }
+        return types;
+    }
+
+    private List<String> params(BlockBean bean) {
+        List<String> out = new ArrayList<>();
+        if (bean.parameters == null) return out;
+        List<Integer> types = paramTypes(bean.spec);
+        for (int i = 0; i < bean.parameters.size(); i++) {
+            String raw = bean.parameters.get(i) == null ? "" : bean.parameters.get(i);
+            int type = i < types.size() ? types.get(i) : 3;
+            out.add(param(raw, type, bean.opCode));
+        }
+        return out;
+    }
+
+    private String param(String raw, int type, String opCode) {
+        if (!raw.isEmpty() && raw.charAt(0) == '@') {
+            return reporter(raw.substring(1), type, opCode);
+        }
+        return switch (type) {
+            case 0 -> raw.isEmpty() ? "true" : raw;
+            case 1 -> {
+                String value = raw.trim();
+                if (value.isEmpty()) yield "0";
+                if (value.endsWith("d") || value.endsWith("f")) value = value.substring(0, value.length() - 1);
+                yield NUMBER_LITERAL.matcher(value).matches() ? value : raw;
+            }
+            case 2 -> FlutterGenerator.str(unescape(raw));
+            default -> raw;
+        };
+    }
+
+    /** Sketchware text fields support the {@code \n} and {@code \t} escapes. */
+    private static String unescape(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length() && (text.charAt(i + 1) == 'n' || text.charAt(i + 1) == 't')) {
+                sb.append(text.charAt(i + 1) == 'n' ? '\n' : '\t');
+                i++;
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** A number expression as an int ({@code num} → {@code int}). */
+    static String toInt(String expr) {
+        String e = expr.trim();
+        if (INT_LITERAL.matcher(e).matches()) return e;
+        if (e.matches("-?\\d+\\.0+")) return e.substring(0, e.indexOf('.'));
+        if (SIMPLE.matcher(e).matches() || (e.startsWith("(") && e.endsWith(")") && balanced(e))) return e + ".toInt()";
+        return "(" + e + ").toInt()";
+    }
+
+    /** {@code (a) + (b)} isn't one parenthesized expression, {@code (a + b)} is. */
+    private static boolean balanced(String e) {
+        int depth = 0;
+        for (int i = 0; i < e.length(); i++) {
+            char c = e.charAt(i);
+            if (c == '(') depth++;
+            else if (c == ')') {
+                depth--;
+                if (depth == 0 && i < e.length() - 1) return false;
+            }
+        }
+        return depth == 0;
+    }
+
+    /** Receiver of a method call: parenthesized unless it's simple. */
+    private static String recv(String expr) {
+        String e = expr.trim();
+        if (SIMPLE.matcher(e).matches() || e.startsWith("'") && e.endsWith("'") && e.indexOf('\'', 1) == e.length() - 1
+                || (e.startsWith("(") && e.endsWith(")") && balanced(e)) || e.matches("[\\w.]+\\[[^\\]]*]")) {
+            return e;
+        }
+        return "(" + e + ")";
+    }
+
+    /** A variable / list / map / component selected in a block (a name, unless it's an expression). */
+    private static String var(String name) {
+        String n = name == null ? "" : name.trim();
+        if (n.matches(".*[()\\[\\].' ].*")) return n;
+        return FlutterGenerator.ident(n);
+    }
+
+    private static String unquote(String literal) {
+        String s = literal.trim();
+        if (s.length() >= 2 && s.startsWith("'") && s.endsWith("'")) return s.substring(1, s.length() - 1);
+        return s;
+    }
+
+    private String describe(BlockBean bean) {
+        String spec = bean.spec == null || bean.spec.isEmpty() ? bean.opCode : bean.spec;
+        StringBuilder sb = new StringBuilder();
+        Matcher m = PARAM.matcher(spec);
+        int last = 0;
+        int i = 0;
+        while (m.find()) {
+            sb.append(spec, last, m.start());
+            String p = bean.parameters != null && i < bean.parameters.size() ? bean.parameters.get(i) : "";
+            if (p == null || p.isEmpty()) p = "_";
+            else if (p.charAt(0) == '@') p = "(…)";
+            sb.append(p);
+            i++;
+            last = m.end();
+        }
+        sb.append(spec.substring(last));
+        return sb.toString().replace('\n', ' ').replace("*/", "* /").trim();
+    }
+
+    // ------------------------------------------------------------------ opcodes
+
+    /** @return the Dart code of a block, or null if it isn't supported */
+    private String code(BlockBean bean, List<String> p) {
+        String op = bean.opCode == null ? "" : bean.opCode;
+        switch (op) {
+            /* ---------------- variables */
+            case "getVar":
+                return var(bean.spec);
+            case "getArg":
+                return var(bean.spec);
+            case "setVarBoolean", "setVarInt", "setVarString":
+                return var(p.get(0)) + " = " + p.get(1) + ";";
+            case "increaseInt":
+                return var(p.get(0)) + "++;";
+            case "decreaseInt":
+                return var(p.get(0)) + "--;";
+            case "definedFunc": {
+                String spec = bean.spec == null ? "" : bean.spec;
+                int space = spec.indexOf(' ');
+                String name = gen.moreBlockMethod(space < 0 ? spec : spec.substring(0, space));
+                String call = name + "(" + String.join(", ", p) + ")";
+                return " ".equals(bean.type) ? call + ";" : call;
+            }
+
+            /* ---------------- control */
+            case "if":
+                return "if (" + p.get(0) + ") {\n" + body(subStack(bean.subStack1)) + "}";
+            case "ifElse":
+                return "if (" + p.get(0) + ") {\n" + body(subStack(bean.subStack1)) + "} else {\n"
+                        + body(subStack(bean.subStack2)) + "}";
+            case "repeat": {
+                String i = "repeat" + bean.id.replaceAll("\\W", "");
+                return "for (var " + i + " = 0; " + i + " < " + toInt(p.get(0)) + "; " + i + "++) {\n"
+                        + body(subStack(bean.subStack1)) + "}";
+            }
+            case "repeatKnownNum": {
+                String i = var(p.get(1).isEmpty() ? "i" : p.get(1));
+                return "for (var " + i + " = 0; " + i + " < " + toInt(p.get(0)) + "; " + i + "++) {\n"
+                        + body(subStack(bean.subStack1)) + "}";
+            }
+            case "forever":
+                return "while (true) {\n" + body(subStack(bean.subStack1)) + "}";
+            case "whileLoop":
+                return "while (" + p.get(0) + ") {\n" + body(subStack(bean.subStack1)) + "}";
+            case "tryCatch":
+                return "try {\n" + body(subStack(bean.subStack1)) + "} catch (e) {\n" + body(subStack(bean.subStack2)) + "}";
+            case "break":
+                return "break;";
+            case "continue":
+                return "continue;";
+            case "returnString", "returnNumber", "returnBoolean":
+                return "return " + p.get(0) + ";";
+
+            /* ---------------- logic & math */
+            case "true", "false":
+                return op;
+            case "not":
+                return "!" + p.get(0);
+            case "+", "-", "*", "/", "%", ">", "<", "&&", "||":
+                return p.get(0) + " " + op + " " + p.get(1);
+            case "=":
+                return p.get(0) + " == " + p.get(1);
+            case "random":
+                gen.useHelper("random");
+                return "sketchRandom(" + p.get(0) + ", " + p.get(1) + ")";
+            case "mathGetDip":
+                return p.get(0);
+            case "mathGetDisplayWidth":
+                return "MediaQuery.sizeOf(context).width";
+            case "mathGetDisplayHeight":
+                return "MediaQuery.sizeOf(context).height";
+            case "mathPi":
+                gen.useImport("math");
+                return "math.pi";
+            case "mathE":
+                gen.useImport("math");
+                return "math.e";
+            case "mathPow":
+                gen.useImport("math");
+                return "math.pow(" + p.get(0) + ", " + p.get(1) + ")";
+            case "mathMin":
+                gen.useImport("math");
+                return "math.min(" + p.get(0) + ", " + p.get(1) + ")";
+            case "mathMax":
+                gen.useImport("math");
+                return "math.max(" + p.get(0) + ", " + p.get(1) + ")";
+            case "mathSqrt", "mathSin", "mathCos", "mathTan", "mathAsin", "mathAcos", "mathAtan", "mathExp", "mathLog": {
+                gen.useImport("math");
+                String fn = op.substring(4).toLowerCase(Locale.ROOT);
+                return "math." + fn + "(" + p.get(0) + ")";
+            }
+            case "mathLog10":
+                gen.useImport("math");
+                return "math.log(" + p.get(0) + ") / math.ln10";
+            case "mathToRadian":
+                gen.useImport("math");
+                return recv(p.get(0)) + " * math.pi / 180";
+            case "mathToDegree":
+                gen.useImport("math");
+                return recv(p.get(0)) + " * 180 / math.pi";
+            case "mathAbs":
+                return recv(p.get(0)) + ".abs()";
+            case "mathRound":
+                return recv(p.get(0)) + ".round()";
+            case "mathCeil":
+                return recv(p.get(0)) + ".ceil()";
+            case "mathFloor":
+                return recv(p.get(0)) + ".floor()";
+
+            /* ---------------- strings */
+            case "stringLength":
+                return recv(p.get(0)) + ".length";
+            case "stringJoin":
+                return p.get(0) + " + " + p.get(1);
+            case "stringIndex":
+                return recv(p.get(1)) + ".indexOf(" + p.get(0) + ")";
+            case "stringLastIndex":
+                return recv(p.get(1)) + ".lastIndexOf(" + p.get(0) + ")";
+            case "stringSub":
+                return recv(p.get(0)) + ".substring(" + toInt(p.get(1)) + ", " + toInt(p.get(2)) + ")";
+            case "stringEquals":
+                return p.get(0) + " == " + p.get(1);
+            case "stringContains":
+                return recv(p.get(0)) + ".contains(" + p.get(1) + ")";
+            case "stringReplace":
+                return recv(p.get(0)) + ".replaceAll(" + p.get(1) + ", " + p.get(2) + ")";
+            case "stringReplaceFirst":
+                return recv(p.get(0)) + ".replaceFirst(RegExp(" + p.get(1) + "), " + p.get(2) + ")";
+            case "stringReplaceAll":
+                return recv(p.get(0)) + ".replaceAll(RegExp(" + p.get(1) + "), " + p.get(2) + ")";
+            case "toNumber":
+                return "double.parse(" + p.get(0) + ")";
+            case "trim":
+                return recv(p.get(0)) + ".trim()";
+            case "toUpperCase":
+                return recv(p.get(0)) + ".toUpperCase()";
+            case "toLowerCase":
+                return recv(p.get(0)) + ".toLowerCase()";
+            case "toString":
+                return recv(toInt(p.get(0))) + ".toString()";
+            case "toStringWithDecimal":
+                return recv(p.get(0)) + ".toDouble().toString()";
+            case "toStringFormat": {
+                String pattern = unquote(p.get(1));
+                int dot = pattern.indexOf('.');
+                if (dot >= 0 && pattern.substring(dot + 1).matches("[#0]+")) {
+                    return recv(p.get(0)) + ".toStringAsFixed(" + (pattern.length() - dot - 1) + ")";
+                }
+                return recv(p.get(0)) + ".toString()";
+            }
+            case "currentTime":
+                return "DateTime.now().millisecondsSinceEpoch";
+            case "addSourceDirectly": {
+                String source = bean.parameters == null || bean.parameters.isEmpty() || bean.parameters.get(0) == null
+                        ? "" : bean.parameters.get(0);
+                if (source.trim().isEmpty()) return "";
+                unsupported++;
+                return "// TODO: Java code (add source directly), write it in Dart:\n"
+                        + FlutterGenerator.indent(source.replace("\r", ""), "// ");
+            }
+
+            /* ---------------- maps */
+            case "mapCreateNew":
+                return var(p.get(0)) + " = {};";
+            case "mapPut":
+                return var(p.get(0)) + "[" + p.get(1) + "] = " + p.get(2) + ";";
+            case "mapGet":
+                return var(p.get(0)) + "[" + p.get(1) + "].toString()";
+            case "mapContainKey":
+                return var(p.get(0)) + ".containsKey(" + p.get(1) + ")";
+            case "mapRemoveKey":
+                return var(p.get(0)) + ".remove(" + p.get(1) + ");";
+            case "mapSize", "lengthList":
+                return var(p.get(0)) + ".length";
+            case "mapClear", "clearList":
+                return var(p.get(0)) + ".clear();";
+            case "mapIsEmpty":
+                return var(p.get(0)) + ".isEmpty";
+            case "mapGetAllKeys":
+                return var(p.get(1)) + "\n  ..clear()\n  ..addAll(" + var(p.get(0)) + ".keys);";
+            case "mapToStr", "listMapToStr":
+                gen.useImport("convert");
+                return "jsonEncode(" + var(p.get(0)) + ")";
+            case "strToMap":
+                gen.useImport("convert");
+                return var(p.get(1)) + " = Map<String, dynamic>.from(jsonDecode(" + p.get(0) + ") as Map);";
+            case "strToListMap":
+                gen.useImport("convert");
+                return var(p.get(1)) + " = (jsonDecode(" + p.get(0) + ") as List)\n"
+                        + "    .map((e) => Map<String, dynamic>.from(e as Map))\n    .toList();";
+
+            /* ---------------- lists */
+            case "addListInt", "addListStr":
+                return var(p.get(1)) + ".add(" + p.get(0) + ");";
+            case "addMapToList":
+                return var(p.get(1)) + ".add(" + var(p.get(0)) + ");";
+            case "insertListInt", "insertListStr":
+                return var(p.get(2)) + ".insert(" + toInt(p.get(1)) + ", " + p.get(0) + ");";
+            case "insertMapToList":
+                return var(p.get(2)) + ".insert(" + toInt(p.get(1)) + ", " + var(p.get(0)) + ");";
+            case "getAtListInt", "getAtListStr":
+                return var(p.get(1)) + "[" + toInt(p.get(0)) + "]";
+            case "indexListInt", "indexListStr":
+                return var(p.get(1)) + ".indexOf(" + p.get(0) + ")";
+            case "containListInt", "containListStr":
+                return var(p.get(0)) + ".contains(" + p.get(1) + ")";
+            case "deleteList":
+                return var(p.get(1)) + ".removeAt(" + toInt(p.get(0)) + ");";
+            case "addListMap":
+                return var(p.get(2)) + ".add({" + p.get(0) + ": " + p.get(1) + "});";
+            case "insertListMap":
+                return var(p.get(3)) + ".insert(" + toInt(p.get(2)) + ", {" + p.get(0) + ": " + p.get(1) + "});";
+            case "getAtListMap":
+                return var(p.get(2)) + "[" + toInt(p.get(0)) + "][" + p.get(1) + "].toString()";
+            case "setListMap":
+                return var(p.get(3)) + "[" + toInt(p.get(2)) + "][" + p.get(0) + "] = " + p.get(1) + ";";
+            case "containListMap":
+                return var(p.get(0)) + "[" + toInt(p.get(1)) + "].containsKey(" + p.get(2) + ")";
+            case "getMapInList":
+                return var(p.get(2)) + " = " + var(p.get(1)) + "[" + toInt(p.get(0)) + "];";
+
+            /* ---------------- screen */
+            case "doToast":
+                return "ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(" + p.get(0) + ")));";
+            case "copyToClipboard":
+                gen.useImport("services");
+                return "Clipboard.setData(ClipboardData(text: " + p.get(0) + "));";
+            case "setTitle":
+                return gen.titleField() + " = " + p.get(0) + ";";
+            case "finishActivity":
+                return gen.finishMethod() + "();";
+            case "openDrawer":
+                return gen.scaffoldKey() + ".currentState?.openDrawer();";
+            case "closeDrawer":
+                return gen.scaffoldKey() + ".currentState?.closeDrawer();";
+            case "intentSetScreen": {
+                String route = gen.routeOf(p.get(1));
+                if (route == null) return null;
+                return gen.intentField(p.get(0), "Route") + " = " + FlutterGenerator.str(route) + ";";
+            }
+            case "intentPutExtra":
+                return gen.intentField(p.get(0), "Extras") + "[" + p.get(1) + "] = " + p.get(2) + ";";
+            case "intentGetString":
+                return gen.extraMethod() + "(" + p.get(0) + ")";
+            case "startActivity":
+                return "Navigator.pushNamed(context, " + gen.intentField(p.get(0), "Route") + ", arguments: "
+                        + gen.intentField(p.get(0), "Extras") + ");";
+
+            /* ---------------- widgets */
+            case "setText", "getText", "setEnable", "getEnable", "setVisible", "setChecked", "getChecked",
+                 "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint":
+                return widget(op, p);
+            default:
+                return null;
+        }
+    }
+
+    /** Blocks that change/read the state of a widget of the screen. */
+    private String widget(String op, List<String> p) {
+        String id = p.isEmpty() ? "" : p.get(0);
+        ViewBean v = gen.logicView(id);
+        if (v == null) return null;
+        String name = FlutterGenerator.ident(v.id);
+        boolean input = FlutterGenerator.isTextInput(v);
+        switch (op) {
+            case "setText":
+                if (input) return name + ".text = " + p.get(1) + ";";
+                String text = gen.textField(v);
+                return text == null ? null : text + " = " + p.get(1) + ";";
+            case "getText":
+                if (input) return name + ".text";
+                return gen.textField(v);
+            case "setHint":
+                if (!input) return null;
+                return gen.hintField(v) + " = " + p.get(1) + ";";
+            case "setEnable":
+                return gen.enabledField(v) + " = " + p.get(1) + ";";
+            case "getEnable":
+                return gen.enabledField(v);
+            case "setVisible": {
+                String value = unquote(p.get(1)).toUpperCase(Locale.ROOT);
+                if (value.startsWith("VIEW.")) value = value.substring(5);
+                if (!(value.equals("VISIBLE") || value.equals("INVISIBLE") || value.equals("GONE"))) return null;
+                return gen.visibilityField(v) + " = " + FlutterGenerator.str(value) + ";";
+            }
+            case "setChecked": {
+                if (FlutterGenerator.isRadio(v)) {
+                    String group = gen.radioGroupField(v);
+                    String self = FlutterGenerator.str(v.id);
+                    if (p.get(1).equals("true")) return group + " = " + self + ";";
+                    if (p.get(1).equals("false")) return "if (" + group + " == " + self + ") {\n  " + group + " = null;\n}";
+                    return "if (" + p.get(1) + ") {\n  " + group + " = " + self + ";\n} else if (" + group + " == " + self
+                            + ") {\n  " + group + " = null;\n}";
+                }
+                if (!FlutterGenerator.isCheckable(v)) return null;
+                return name + " = " + p.get(1) + ";";
+            }
+            case "getChecked":
+                if (FlutterGenerator.isRadio(v)) return gen.radioGroupField(v) + " == " + FlutterGenerator.str(v.id);
+                if (!FlutterGenerator.isCheckable(v)) return null;
+                return name;
+            case "seekBarSetProgress":
+                if (!FlutterGenerator.isSeekBar(v)) return null;
+                return name + " = " + recv(p.get(1)) + ".clamp(0, " + gen.seekBarMaxField(v) + ").toDouble();";
+            case "seekBarGetProgress":
+                if (!FlutterGenerator.isSeekBar(v)) return null;
+                return name;
+            case "seekBarSetMax":
+                if (!FlutterGenerator.isSeekBar(v)) return null;
+                return gen.seekBarMaxField(v) + " = " + recv(p.get(1)) + ".toDouble();\n"
+                        + "if (" + name + " > " + gen.seekBarMaxField(v) + ") {\n  " + name + " = " + gen.seekBarMaxField(v) + ";\n}";
+            case "seekBarGetMax":
+                if (!FlutterGenerator.isSeekBar(v)) return null;
+                return gen.seekBarMaxField(v);
+            default:
+                return null;
+        }
+    }
+}

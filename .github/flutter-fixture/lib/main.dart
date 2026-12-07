@@ -2,7 +2,11 @@
 // Each Sketchware activity is a screen (route); the Android widgets of the designer are
 // converted to the equivalent Flutter widgets.
 
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 void main() {
@@ -39,6 +43,24 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
+  num count = 0;
+  String name = '';
+  bool flag = false;
+  Map<String, dynamic> data = {};
+  List<String> items = [];
+  List<Map<String, dynamic>> rows = [];
+  String textview1Text = 'Hello \$name \'q\'\nline2';
+  String imageview1Visibility = 'VISIBLE';
+  bool edittext1Enabled = true;
+  String intent1Route = '/';
+  final Map<String, dynamic> intent1Extras = {};
+  String checkbox1Text = 'Agree';
+  String textview2Text = 'centered';
+  String edittext2Hint = 'Email';
+  String textview3Text = 'in card';
+  final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
+  String screenTitle = 'My "Cool" App\'s & <x>';
+  double seekbar1Max = 100;
   final TextEditingController edittext1 = TextEditingController();
   bool checkbox1 = true;
   double seekbar1 = 30;
@@ -57,6 +79,13 @@ class _MainScreenState extends State<MainScreen> {
   int bottomnavigation1Index = 0;
 
   @override
+  void initState() {
+    super.initState();
+    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)
+    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());
+  }
+
+  @override
   void dispose() {
     edittext1.dispose();
     edittext2.dispose();
@@ -66,276 +95,439 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('My "Cool" App\'s & <x>'),
-        backgroundColor: Color(0xFF008DCD),
-        foregroundColor: Colors.white,
-      ),
-      drawer: Drawer(
-        child: SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [Text('Drawer item', style: TextStyle(fontSize: 12))],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          onBackPressed();
+        }
+      },
+      child: Scaffold(
+        key: scaffoldKey,
+        appBar: AppBar(
+          title: Text(screenTitle),
+          backgroundColor: Color(0xFF008DCD),
+          foregroundColor: Colors.white,
+        ),
+        drawer: Drawer(
+          child: SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [Text('Drawer item', style: TextStyle(fontSize: 12))],
+              ),
             ),
           ),
         ),
-      ),
-      body: SafeArea(
-        child: SizedBox(
-          width: double.infinity,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(8),
-                color: Color(0xFFEEEEEE),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkWell(
-                      onTap: onTextview1Click,
-                      child: Text(
-                        'Hello \$name \'q\'\nline2',
-                        style: TextStyle(fontSize: 20, color: Color(0xFF222222), fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    Container(
-                      width: double.infinity,
-                      child: TextField(
-                        controller: edittext1,
-                        decoration: InputDecoration(hintText: 'Name'),
-                        obscureText: true,
-                        style: TextStyle(fontSize: 12),
-                        maxLines: 1,
-                      ),
-                    ),
-                    Container(
-                      width: double.infinity,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: onButton1Click,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Color(0xFF2196F3),
-                                foregroundColor: Color(0xFFFFFFFF),
-                              ),
-                              child: Text('OK', style: TextStyle(fontSize: 12)),
-                            ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Checkbox(
-                                value: checkbox1,
-                                onChanged: (value) => setState(() => checkbox1 = value ?? false),
-                              ),
-                              Text('Agree', style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                          Expanded(
-                            child: Slider(
-                              value: seekbar1,
-                              max: 100,
-                              onChanged: (value) => setState(() => seekbar1 = value),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Align(
-                alignment: Alignment.center,
-                heightFactor: 1,
-                child: Container(
-                  width: 100,
-                  height: 100,
-                  child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
-                ),
-              ),
-              Expanded(
-                child: Container(
+        body: SafeArea(
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
                   width: double.infinity,
-                  child: SingleChildScrollView(
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            child: ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: listview1Data.length,
-                              itemBuilder: (context, index) => _buildListview1Item(context, index),
+                  padding: EdgeInsets.all(8),
+                  color: Color(0xFFEEEEEE),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: onTextview1Click,
+                        onLongPress: onTextview1LongClick,
+                        child: Text(
+                          textview1Text,
+                          style: TextStyle(fontSize: 20, color: Color(0xFF222222), fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      Container(
+                        width: double.infinity,
+                        child: TextField(
+                          controller: edittext1,
+                          decoration: InputDecoration(hintText: 'Name'),
+                          obscureText: true,
+                          style: TextStyle(fontSize: 12),
+                          maxLines: 1,
+                          enabled: edittext1Enabled,
+                          onChanged: onEdittext1TextChanged,
+                        ),
+                      ),
+                      Container(
+                        width: double.infinity,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: ElevatedButton(
+                                onPressed: onButton1Click,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Color(0xFF2196F3),
+                                  foregroundColor: Color(0xFFFFFFFF),
+                                ),
+                                child: Text('OK', style: TextStyle(fontSize: 12)),
+                              ),
                             ),
-                          ),
-                          RadioGroup<String>(
-                            groupValue: radiogroup1Value,
-                            onChanged: (value) => setState(() => radiogroup1Value = value),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [Radio<String>(value: 'radio1'), Text('A', style: TextStyle(fontSize: 12))],
+                                Checkbox(
+                                  value: checkbox1,
+                                  onChanged: (value) {
+                                    setState(() => checkbox1 = value ?? false);
+                                    onCheckbox1CheckedChange(value ?? false);
+                                  },
                                 ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [Radio<String>(value: 'radio2'), Text('B', style: TextStyle(fontSize: 12))],
-                                ),
+                                Text(checkbox1Text, style: TextStyle(fontSize: 12)),
                               ],
                             ),
-                          ),
-                          Container(
-                            width: double.infinity,
-                            height: 250,
-                            child: WebViewWidget(controller: webview1),
-                          ),
-                          SketchPlaceholder('AdView'),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text('Dark', style: TextStyle(fontSize: 12)),
-                              Switch(
-                                value: switchView,
-                                onChanged: (value) => setState(() => switchView = value),
+                            Expanded(
+                              child: Slider(
+                                value: seekbar1,
+                                max: seekbar1Max,
+                                onChanged: (value) {
+                                  setState(() => seekbar1 = value);
+                                  onSeekbar1ProgressChanged(value);
+                                },
+                                onChangeEnd: (value) => onSeekbar1StopTrackingTouch(),
                               ),
-                            ],
-                          ),
-                          Container(
-                            width: double.infinity,
-                            height: 120,
-                            child: Stack(
-                              children: [
-                                Align(
-                                  alignment: Alignment(0, 0),
-                                  child: Text('centered', style: TextStyle(fontSize: 12)),
-                                ),
-                              ],
                             ),
-                          ),
-                          Container(width: double.infinity, child: LinearProgressIndicator(value: 0.4)),
-                          Container(
-                            width: double.infinity,
-                            margin: EdgeInsets.fromLTRB(0, 8, 0, 0),
-                            child: Card(
-                              margin: EdgeInsets.zero,
-                              color: Color(0xFFFFFFFF),
-                              clipBehavior: Clip.antiAlias,
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Visibility(
+                  visible: imageview1Visibility == 'VISIBLE',
+                  maintainState: true,
+                  maintainAnimation: true,
+                  maintainSize: imageview1Visibility == 'INVISIBLE',
+                  child: Align(
+                    alignment: Alignment.center,
+                    heightFactor: 1,
+                    child: Container(
+                      width: 100,
+                      height: 100,
+                      child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Container(
+                    width: double.infinity,
+                    child: SingleChildScrollView(
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: double.infinity,
+                              child: ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: listview1Data.length,
+                                itemBuilder: (context, index) => InkWell(
+                                  onTap: () => onListview1ItemClicked(index),
+                                  child: _buildListview1Item(context, index),
+                                ),
+                              ),
+                            ),
+                            RadioGroup<String>(
+                              groupValue: radiogroup1Value,
+                              onChanged: (value) => setState(() => radiogroup1Value = value),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
-                                children: [Text('in card', style: TextStyle(fontSize: 12))],
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [Radio<String>(value: 'radio1'), Text('A', style: TextStyle(fontSize: 12))],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [Radio<String>(value: 'radio2'), Text('B', style: TextStyle(fontSize: 12))],
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                          Container(
-                            width: double.infinity,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Container(
+                              width: double.infinity,
+                              height: 250,
+                              child: WebViewWidget(controller: webview1),
+                            ),
+                            SketchPlaceholder('AdView'),
+                            Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: double.infinity,
-                                  child: TextField(
-                                    controller: edittext2,
-                                    decoration: InputDecoration(labelText: 'Email', border: const OutlineInputBorder()),
-                                    keyboardType: TextInputType.emailAddress,
-                                    style: TextStyle(fontSize: 12),
-                                    maxLines: null,
+                                Text('Dark', style: TextStyle(fontSize: 12)),
+                                Switch(
+                                  value: switchView,
+                                  onChanged: (value) {
+                                    setState(() => switchView = value);
+                                    onSwitchViewClick();
+                                  },
+                                ),
+                              ],
+                            ),
+                            Container(
+                              width: double.infinity,
+                              height: 120,
+                              child: Stack(
+                                children: [
+                                  Align(
+                                    alignment: Alignment(0, 0),
+                                    child: Text(textview2Text, style: TextStyle(fontSize: 12)),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          DropdownButton<String>(
-                            value: spinner1Value,
-                            items: spinner1Items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                            onChanged: (value) => setState(() => spinner1Value = value),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: List.generate(5, (i) => IconButton(
-                              icon: Icon(i < ratingbar1 ? Icons.star : Icons.star_border, color: Colors.amber),
-                              onPressed: () => setState(() => ratingbar1 = i + 1.0),
-                            )),
-                          ),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Container(width: double.infinity, child: LinearProgressIndicator(value: 0.4)),
+                            Container(
+                              width: double.infinity,
+                              margin: EdgeInsets.fromLTRB(0, 8, 0, 0),
+                              child: Card(
+                                margin: EdgeInsets.zero,
+                                color: Color(0xFFFFFFFF),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [Text(textview3Text, style: TextStyle(fontSize: 12))],
+                                ),
+                              ),
+                            ),
+                            Container(
+                              width: double.infinity,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: double.infinity,
+                                    child: TextField(
+                                      controller: edittext2,
+                                      decoration: InputDecoration(labelText: edittext2Hint, border: const OutlineInputBorder()),
+                                      keyboardType: TextInputType.emailAddress,
+                                      style: TextStyle(fontSize: 12),
+                                      maxLines: null,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            DropdownButton<String>(
+                              value: spinner1Value,
+                              items: spinner1Items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                              onChanged: (value) => setState(() => spinner1Value = value),
+                            ),
+                            Row(
                               mainAxisSize: MainAxisSize.min,
-                              children: [
-                                FilledButton(
-                                  onPressed: onButton2Click,
-                                  child: Text('Material', style: TextStyle(fontSize: 12)),
-                                ),
-                                Container(
-                                  width: 220,
-                                  child: TextField(controller: edittext3, style: TextStyle(fontSize: 12), maxLines: null),
-                                ),
-                              ],
+                              children: List.generate(5, (i) => IconButton(
+                                icon: Icon(i < ratingbar1 ? Icons.star : Icons.star_border, color: Colors.amber),
+                                onPressed: () => setState(() => ratingbar1 = i + 1.0),
+                              )),
                             ),
-                          ),
-                          RadioGroup<String>(
-                            groupValue: radio3Value,
-                            onChanged: (value) => setState(() => radio3Value = value),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [Radio<String>(value: 'radio3'), Text('Solo', style: TextStyle(fontSize: 12))],
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  FilledButton(
+                                    onPressed: onButton2Click,
+                                    child: Text('Material', style: TextStyle(fontSize: 12)),
+                                  ),
+                                  Container(
+                                    width: 220,
+                                    child: TextField(controller: edittext3, style: TextStyle(fontSize: 12), maxLines: null),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                            RadioGroup<String>(
+                              groupValue: radio3Value,
+                              onChanged: (value) => setState(() => radio3Value = value),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [Radio<String>(value: 'radio3'), Text('Solo', style: TextStyle(fontSize: 12))],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Container(
-                width: double.infinity,
-                child: NavigationBar(
-                  selectedIndex: bottomnavigation1Index,
-                  onDestinationSelected: (index) => setState(() => bottomnavigation1Index = index),
-                  destinations: const [
-                    NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
-                    NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
-                    NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
-                  ],
+                Container(
+                  width: double.infinity,
+                  child: NavigationBar(
+                    selectedIndex: bottomnavigation1Index,
+                    onDestinationSelected: (index) => setState(() => bottomnavigation1Index = index),
+                    destinations: const [
+                      NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+                      NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+                      NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: onFabClick,
-        backgroundColor: Color(0xFF008DCD),
-        foregroundColor: Colors.white,
-        child: Icon(Icons.add),
+        floatingActionButton: FloatingActionButton(
+          onPressed: onFabClick,
+          backgroundColor: Color(0xFF008DCD),
+          foregroundColor: Colors.white,
+          child: Icon(Icons.add),
+        ),
       ),
     );
   }
 
-  /// textview1 onClick
-  void onTextview1Click() {
-    // TODO: the blocks of this event aren't converted to Dart yet, write the code here.
-    // Open another screen: Navigator.pushNamed(context, '/second');
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      screenTitle = 'Hello';
+      count = sketchRandom(1, 10);
+      seekbar1 = (50).clamp(0, seekbar1Max).toDouble();
+      if (radio3Value == 'radio3') {
+        radio3Value = null;
+      }
+      while (count < 20) {
+        count++;
+      }
+      try {
+        count = double.parse('12');
+      } catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('bad')));
+      }
+    });
   }
 
   /// button1 onClick
   void onButton1Click() {
+    setState(() {
+      count = count + 1;
+      textview1Text = 'Clicked \$ ' + count.toInt().toString();
+      if (count > 3) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Many!\nreally')));
+        imageview1Visibility = 'GONE';
+      } else {
+        edittext1Enabled = false;
+      }
+      intent1Route = '/second';
+      intent1Extras['name'] = edittext1.text;
+      items.add('x');
+      for (var repeat53 = 0; repeat53 < 3; repeat53++) {
+        count++;
+      }
+      // TODO: block "textview1 setBackgroundColor 0xFFFF0000" (setBgColor) isn't converted to Dart yet
+      _greet('World');
+      rows.add({'k': 'v'});
+      name = rows[0]['k'].toString();
+      Navigator.pushNamed(context, intent1Route, arguments: intent1Extras);
+    });
+  }
+
+  /// checkbox1 onCheckedChange
+  void onCheckbox1CheckedChange(bool isChecked) {
+    setState(() {
+      switchView = isChecked;
+      checkbox1Text = 'Checked?';
+    });
+  }
+
+  /// edittext1 onTextChanged
+  void onEdittext1TextChanged(String charSeq) {
+    setState(() {
+      textview2Text = charSeq;
+      edittext2Hint = 'typed';
+    });
+  }
+
+  /// seekbar1 onProgressChanged
+  void onSeekbar1ProgressChanged(double progressValue) {
+    setState(() {
+      textview3Text = progressValue.toInt().toString();
+    });
+  }
+
+  /// textview1 onLongClick
+  void onTextview1LongClick() {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('long')));
+    });
+  }
+
+  /// listview1 onItemClicked
+  void onListview1ItemClicked(int position) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(position.toInt().toString())));
+    });
+  }
+
+  /// button2 onClick
+  void onButton2Click() {
+    setState(() {
+      scaffoldKey.currentState?.openDrawer();
+      Clipboard.setData(ClipboardData(text: 'hi'));
+      name = jsonEncode(data);
+      data = Map<String, dynamic>.from(jsonDecode('{}') as Map);
+      data['a'] = 'b';
+      flag = data.containsKey('a');
+      count = _twice((name.substring(0, (math.pow(2, 1)).toInt())).length);
+      // TODO: block "string x" (asdString) isn't converted to Dart yet
+    });
+  }
+
+  /// switch onClick
+  void onSwitchViewClick() {
+    setState(() {
+      radiogroup1Value = 'radio2';
+    });
+  }
+
+  /// seekbar1 onStopTrackingTouch
+  void onSeekbar1StopTrackingTouch() {
+    // Called on onStopTrackingTouch of seekbar1.
+  }
+
+  // TODO: the event "onTimerFinished" of timer1 isn't supported in Flutter yet. Its blocks in Dart:
+  //   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('tick')));
+
+  /// Closes this screen (finish): the app when it is the first screen.
+  void finishScreen() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      SystemNavigator.pop();
+    }
+  }
+
+  /// onBackPressed: the system back button / gesture
+  void onBackPressed() {
+    setState(() {
+      finishScreen();
+    });
+  }
+
+  /// More Block: greet %s.who
+  void _greet(String who) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hello ' + who)));
+  }
+
+  /// More Block: twice %d.n
+  num _twice(num n) {
+    return n * 2;
+  }
+
+  /// textview1 onClick
+  void onTextview1Click() {
     // TODO: the blocks of this event aren't converted to Dart yet, write the code here.
     // Open another screen: Navigator.pushNamed(context, '/second');
   }
@@ -367,12 +559,6 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  /// button2 onClick
-  void onButton2Click() {
-    // Called when button2 is clicked.
-    // Open another screen: Navigator.pushNamed(context, '/second');
-  }
-
   /// _fab onClick
   void onFabClick() {
     // TODO: the blocks of this event aren't converted to Dart yet, write the code here.
@@ -389,6 +575,15 @@ class SecondScreen extends StatefulWidget {
 }
 
 class _SecondScreenState extends State<SecondScreen> {
+  String tText = 'Second';
+
+  @override
+  void initState() {
+    super.initState();
+    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)
+    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -397,13 +592,31 @@ class _SecondScreenState extends State<SecondScreen> {
           width: double.infinity,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [Text('Second', style: TextStyle(fontSize: 12))],
+            children: [Text(tText, style: TextStyle(fontSize: 12))],
           ),
         ),
       ),
     );
   }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      tText = intentExtra('name');
+    });
+  }
+
+  /// An extra (Intent.putExtra) of the screen that opened this one.
+  String intentExtra(String key) {
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    return arguments is Map ? (arguments[key] ?? '').toString() : '';
+  }
 }
+
+/// Sketchware's "random" block: an int between min and max (both included).
+int sketchRandom(num min, num max) =>
+    min.toInt() + math.Random().nextInt(max.toInt() - min.toInt() + 1);
 
 /// Shown for Android widgets that have no Flutter equivalent yet (AdView, MapView, ...).
 class SketchPlaceholder extends StatelessWidget {

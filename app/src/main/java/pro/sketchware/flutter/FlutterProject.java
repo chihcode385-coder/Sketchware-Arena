@@ -1,5 +1,8 @@
 package pro.sketchware.flutter;
 
+import android.util.Pair;
+
+import com.besome.sketch.beans.BlockBean;
 import com.besome.sketch.beans.EventBean;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ViewBean;
@@ -22,6 +25,7 @@ import a.a.a.jC;
 import a.a.a.kC;
 import a.a.a.lC;
 import a.a.a.wq;
+import mod.hey.studios.moreblock.ReturnMoreblockManager;
 import mod.hey.studios.util.ProjectFile;
 
 /**
@@ -82,15 +86,19 @@ public final class FlutterProject {
                 ArrayList<ViewBean> drawer = data.d(file.getDrawerXmlName());
                 s.drawerViews = drawer == null ? new ArrayList<>() : drawer;
             }
-            ArrayList<EventBean> events = data.g(file.getJavaName());
+            String javaName = file.getJavaName();
+            ArrayList<EventBean> events = data.g(javaName);
             if (events != null) {
                 for (EventBean event : events) {
-                    if (!"onClick".equals(event.eventName) || event.targetId == null) continue;
+                    if (event.targetId == null || event.eventName == null) continue;
+                    s.events.add(new FlutterGenerator.Event(event.eventType, event.targetId, event.eventName));
+                    if (!"onClick".equals(event.eventName)) continue;
                     String target = event.targetId;
                     if (target.startsWith("_drawer_")) target = target.substring("_drawer_".length());
                     s.clickEvents.add(target);
                 }
             }
+            loadLogic(data, javaName, s);
             p.screens.add(s);
             collectCustomViews(data, s.views, p.customViews);
             if (s.drawerViews != null) collectCustomViews(data, s.drawerViews, p.customViews);
@@ -115,6 +123,39 @@ public final class FlutterProject {
         } catch (Exception ignored) {
         }
         return p;
+    }
+
+    /** Blocks, variables, lists and More Blocks of an activity (for the Dart code of its events). */
+    private static void loadLogic(eC data, String javaName, FlutterGenerator.Screen s) {
+        try {
+            HashMap<String, ArrayList<BlockBean>> blocks = data.b(javaName);
+            if (blocks != null) {
+                for (Map.Entry<String, ArrayList<BlockBean>> entry : blocks.entrySet()) {
+                    if (entry.getValue() != null) s.blocks.put(entry.getKey(), entry.getValue());
+                }
+            }
+            ArrayList<Pair<Integer, String>> variables = data.k(javaName);
+            if (variables != null) {
+                for (Pair<Integer, String> v : variables) s.variables.add(new FlutterGenerator.Variable(v.first, v.second));
+            }
+            ArrayList<Pair<Integer, String>> lists = data.j(javaName);
+            if (lists != null) {
+                for (Pair<Integer, String> l : lists) s.lists.add(new FlutterGenerator.Variable(l.first, l.second));
+            }
+            ArrayList<Pair<String, String>> moreBlocks = data.i(javaName);
+            if (moreBlocks != null) {
+                for (Pair<String, String> mb : moreBlocks) {
+                    FlutterGenerator.MoreBlock m = new FlutterGenerator.MoreBlock();
+                    m.name = ReturnMoreblockManager.getMbName(mb.first);
+                    m.spec = mb.second;
+                    m.returnType = ReturnMoreblockManager.getMbTypeCode(mb.first);
+                    m.blocksKey = mb.first + "_moreBlock";
+                    s.moreBlocks.add(m);
+                }
+            }
+        } catch (Exception ignored) {
+            /* the design is still generated */
+        }
     }
 
     private static void collectCustomViews(eC data, List<ViewBean> views, Map<String, List<ViewBean>> out) {
