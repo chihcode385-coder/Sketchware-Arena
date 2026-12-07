@@ -130,7 +130,7 @@ start() {
     while true; do
       scrcpy --window-borderless --window-x 0 --window-y 0 \
         --window-width "$SCREEN_W" --window-height "$SCREEN_H" \
-        --render-driver=software --stay-awake --max-fps 30 --window-title Sketchware-Arena
+        --render-driver=software --stay-awake --max-fps 30 --no-audio --window-title Sketchware-Arena
       echo "scrcpy exited, restarting"; sleep 3
     done
   ) > "$LOG/scrcpy.txt" 2>&1 &
