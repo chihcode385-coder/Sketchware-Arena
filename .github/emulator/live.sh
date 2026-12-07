@@ -20,6 +20,52 @@ mkdir -p "$ANDROID_AVD_HOME"
 
 summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; echo "$*"; }
 
+# --- public tunnels: Cloudflare quick tunnel (with retries), then localhost.run, then pinggy
+wait_url() { # wait_url <logfile> <regex> <seconds>
+  local u=""
+  for _ in $(seq 1 "$3"); do
+    u=$(grep -oE "$2" "$1" 2>/dev/null | head -1)
+    [ -n "$u" ] && { echo "$u"; return 0; }
+    sleep 1
+  done
+  return 1
+}
+
+open_tunnel() {
+  local u
+  curl -fsSL -o "$HOME/cloudflared" \
+    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x "$HOME/cloudflared"
+  for try in 1 2 3; do
+    "$HOME/cloudflared" tunnel --no-autoupdate --url http://localhost:6080 > "$LOG/tunnel-cloudflare-$try.txt" 2>&1 &
+    local pid=$!
+    if u=$(wait_url "$LOG/tunnel-cloudflare-$try.txt" 'https://[a-z0-9-]+\.trycloudflare\.com' 40); then
+      echo "$u"; return 0
+    fi
+    kill "$pid" 2>/dev/null
+    echo "cloudflare try $try failed: $(grep -m1 -i 'fail\|error' "$LOG/tunnel-cloudflare-$try.txt")" >&2
+    sleep $(( try * 15 ))
+  done
+
+  mkdir -p "$HOME/.ssh"
+  [ -f "$HOME/.ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/id_ed25519"
+  local SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes"
+
+  # shellcheck disable=SC2086
+  ( sleep infinity | ssh -tt $SSH_OPTS -R 80:localhost:6080 nokey@localhost.run ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
+  if u=$(wait_url "$LOG/tunnel-localhostrun.txt" 'https://[a-z0-9-]+\.lhr\.life' 40); then
+    echo "$u"; return 0
+  fi
+  echo "localhost.run failed" >&2
+
+  # shellcheck disable=SC2086
+  ( sleep infinity | ssh -tt -p 443 $SSH_OPTS -R0:localhost:6080 free@a.pinggy.io ) > "$LOG/tunnel-pinggy.txt" 2>&1 &
+  if u=$(wait_url "$LOG/tunnel-pinggy.txt" 'https://[a-z0-9.-]+\.pinggy\.(link|online)' 40); then
+    echo "$u"; return 0
+  fi
+  echo "pinggy failed" >&2
+  return 1
+}
+
 start() {
   echo "::group::SDK packages (API $API)"
   IMG="system-images;android-$API;google_apis;x86_64"
@@ -88,18 +134,10 @@ start() {
   fi
 
   echo "::group::Public tunnel"
-  curl -fsSL -o "$HOME/cloudflared" \
-    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-  chmod +x "$HOME/cloudflared"
-  "$HOME/cloudflared" tunnel --no-autoupdate --url http://localhost:6080 > "$LOG/cloudflared.txt" 2>&1 &
-  URL=""
-  for i in $(seq 1 60); do
-    URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG/cloudflared.txt" | head -1)
-    [ -n "$URL" ] && break
-    sleep 2
-  done
+  URL=$(open_tunnel)
   echo "::endgroup::"
-  [ -n "$URL" ] || { echo "::error::Tunnel did not start"; tail -30 "$LOG/cloudflared.txt"; exit 1; }
+  [ -n "$URL" ] || { echo "::error::No tunnel could be opened"; tail -20 "$LOG"/tunnel-*.txt; exit 1; }
+  echo "Tunnel: $URL"
 
   LINK="$URL/vnc.html?autoconnect=true&resize=scale&reconnect=true&show_dot=true"
   echo "$LINK" > "$HOME/live-link.txt"
@@ -133,7 +171,7 @@ keep() {
     if ! adb get-state > /dev/null 2>&1; then
       echo "::warning::Emulator went offline"; tail -30 "$LOG/emulator.txt"; break
     fi
-    pgrep -f "cloudflared tunnel" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
+    pgrep -f "cloudflared tunnel|localhost.run|pinggy.io" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
     echo "$(date -u '+%H:%M') still online ($(( (END - $(date +%s)) / 60 )) min left)"
   done
 }
