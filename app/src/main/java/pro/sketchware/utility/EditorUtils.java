@@ -64,6 +64,16 @@ public class EditorUtils {
         loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML), true);
     }
 
+    /** Dart (Flutter projects): TextMate highlighting only. */
+    public static void loadDartConfig(CodeEditor editor) {
+        loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_DART), true);
+    }
+
+    /** Plain text (e.g. pubspec.yaml) with the editor's colors. */
+    public static void loadPlainConfig(CodeEditor editor) {
+        loadConfigByLanguage(editor, new io.github.rosemoe.sora.lang.EmptyLanguage(), false);
+    }
+
     /** Java with CodeAssist completion; {@code snippet} = code of a block (no class around it). */
     public static void loadJavaConfig(CodeEditor editor, String scId, File file, boolean snippet) {
         loadConfigByLanguage(editor, CodeAssistLanguages.java(scId, file, snippet), false);

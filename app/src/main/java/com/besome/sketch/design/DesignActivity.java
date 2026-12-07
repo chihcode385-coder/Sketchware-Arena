@@ -1425,7 +1425,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     /** Back from the terminal: offer to install the APK the Terminal Android build produced. */
     private void maybeOfferTerminalBuildOutput() {
         if (terminalBuildStartedAt == 0 || q == null) return;
-        File apk = TerminalBuild.outputApk(sc_id);
+        boolean flutter = ProjectLanguage.isFlutter(sc_id);
+        File apk = flutter ? pro.sketchware.flutter.FlutterProject.outputApk(sc_id) : TerminalBuild.outputApk(sc_id);
         if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
         terminalBuildStartedAt = 0;
         new MaterialAlertDialogBuilder(this)
@@ -1433,12 +1434,17 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 .setMessage(getString(R.string.build_system_terminal_done_message, apk.getAbsolutePath()))
                 .setNegativeButton(R.string.common_word_cancel, null)
                 .setNeutralButton(R.string.design_run_as_emulator, (d, w) -> {
-                    if (TerminalBuild.adoptOutput(sc_id, q) && EmbeddedBlackBox.checkAllFilesAccess(this)) openBuiltApkInEmulator();
+                    if (adoptTerminalOutput(flutter) && EmbeddedBlackBox.checkAllFilesAccess(this)) openBuiltApkInEmulator();
                 })
                 .setPositiveButton(R.string.build_system_terminal_install, (d, w) -> {
-                    if (TerminalBuild.adoptOutput(sc_id, q)) installBuiltApk(null);
+                    if (adoptTerminalOutput(flutter)) installBuiltApk(null);
                 })
                 .show();
+    }
+
+    private boolean adoptTerminalOutput(boolean flutter) {
+        return flutter ? pro.sketchware.flutter.FlutterBuild.adoptOutput(sc_id, new File(q.finalToInstallApkPath))
+                : TerminalBuild.adoptOutput(sc_id, q);
     }
 
     /**
@@ -1923,6 +1929,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         private final boolean terminalMode;
         /** "GitHub Actions" build: real Gradle on GitHub's servers (temporary repository). */
         private final boolean githubMode;
+        /** Flutter project (pro.sketchware.flutter): built with the Flutter SDK, in the terminal or on GitHub. */
+        private final boolean flutterMode;
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
         private static final String CHANNEL_ID = "build_notification_channel";
         private final ExecutorService executorService = Executors.newSingleThreadExecutor();
@@ -1952,10 +1960,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             gradleMode = GradleBuildMode.isGradle(DesignActivity.sc_id);
             terminalMode = GradleBuildMode.isTerminal(DesignActivity.sc_id);
             githubMode = GradleBuildMode.isGitHub(DesignActivity.sc_id);
+            flutterMode = ProjectLanguage.isFlutter(DesignActivity.sc_id);
         }
 
         public void execute() {
-            if (gradleMode) {
+            if (gradleMode && !flutterMode) {
                 GradleBuildLog.start("Gradle Android build of " + DesignActivity.sc_id
                         + " (" + GradleBuildMode.getGradleProjectDir(DesignActivity.sc_id).getAbsolutePath() + ")");
             }
@@ -1974,9 +1983,86 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
                 maybeShowNotification();
 
-                if (gradleMode) {
+                if (gradleMode && !flutterMode) {
                     activity.startActivity(new Intent(activity, GradleBuildLogActivity.class));
                 }
+            });
+        }
+
+        /** GitHub Actions build finished: install / run the APK now, or when Sketchware is back in the foreground. */
+        private void deliverGithubApk(DesignActivity activity, File apk) {
+            applyOutput = apk;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                Runnable action = () -> {
+                    if (runInCloud) {
+                        activity.openBuiltApkInCloud();
+                    } else if (runInEmulator) {
+                        activity.openBuiltApkInEmulator();
+                    } else {
+                        activity.installBuiltApk(runTarget);
+                    }
+                };
+                if (activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    SketchwareUtil.toast(Helper.getResString(R.string.build_system_github_done));
+                    action.run();
+                } else {
+                    // Sketchware is in the background: notify, install when the user comes back / taps "Install"
+                    activity.pendingGithubAction = action;
+                    pro.sketchware.activities.github.GitHubBuildNotifier.apkReady(activity.getApplicationContext(),
+                            activity.q.applicationName, apk, activity.getIntent());
+                }
+            });
+            isBuildFinished = true;
+        }
+
+        /**
+         * Flutter project: the design is converted to a Flutter project (mysc/&lt;sc_id&gt;-flutter) that is built
+         * with GitHub Actions (when chosen) or in the Ubuntu terminal (every other build system).
+         */
+        private void buildFlutter(DesignActivity activity) throws Exception {
+            var q = activity.q;
+            var sc_id = DesignActivity.sc_id;
+            onProgress(Helper.getResString(R.string.flutter_build_preparing), 2);
+            File flutterDir = pro.sketchware.flutter.FlutterProject.export(sc_id);
+            if (canceled) return;
+            if (githubMode) {
+                onProgress(Helper.getResString(R.string.build_system_github_preparing), 3);
+                File apk = GitHubActionsBuild.build(activity.getApplicationContext(), sc_id, flutterDir,
+                        new File(q.finalToInstallApkPath), new GitHubActionsBuild.Listener() {
+                            @Override
+                            public void onProgress(String message) {
+                                BuildTask.this.onProgress(message, 4);
+                            }
+
+                            @Override
+                            public boolean isCanceled() {
+                                return canceled;
+                            }
+                        }, true);
+                if (canceled) return;
+                deliverGithubApk(activity, apk);
+                return;
+            }
+            onProgress(Helper.getResString(R.string.build_system_terminal_preparing), 3);
+            if (!TerminalBuild.isReachableFromTerminal(flutterDir)) {
+                throw new IOException("The project folder " + flutterDir.getAbsolutePath()
+                        + " is not on the shared storage, the Ubuntu terminal can't reach it."
+                        + " Choose a Sketchware location on the internal storage (Settings).");
+            }
+            File aapt2 = new File(activity.getCacheDir(), "aapt2");
+            try {
+                new ProjectBuilder(this, activity.getApplicationContext(), q).maybeExtractAapt2();
+            } catch (Exception e) {
+                aapt2 = null;
+            }
+            String command = pro.sketchware.flutter.FlutterBuild.prepareBuild(sc_id, q.applicationName, flutterDir, aapt2);
+            isBuildFinished = true;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                activity.terminalBuildStartedAt = System.currentTimeMillis();
+                SketchwareUtil.toast(Helper.getResString(R.string.flutter_build_started));
+                TerminalBuild.launch(activity, command);
             });
         }
 
@@ -1993,6 +2079,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         && ApplyChanges.isInstalled(activity.getApplicationContext(), q.packageName);
                 onProgress(applyBuild ? "⚡ Instant Run: preparing changes" : Helper.getResString(R.string.design_progress_deleting_temp_files), 1);
                 FileUtil.deleteFile(q.projectMyscPath);
+
+                if (flutterMode) {
+                    buildFlutter(activity);
+                    return;
+                }
 
                 q.c(activity.getApplicationContext());
                 q.a();
@@ -2082,29 +2173,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     if (canceled) {
                         return;
                     }
-                    applyOutput = apk;
-                    activity.runOnUiThread(() -> {
-                        if (activity.isFinishing() || activity.isDestroyed()) return;
-                        Runnable action = () -> {
-                            if (runInCloud) {
-                                activity.openBuiltApkInCloud();
-                            } else if (runInEmulator) {
-                                activity.openBuiltApkInEmulator();
-                            } else {
-                                activity.installBuiltApk(runTarget);
-                            }
-                        };
-                        if (activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                            SketchwareUtil.toast(Helper.getResString(R.string.build_system_github_done));
-                            action.run();
-                        } else {
-                            // Sketchware is in the background: notify, install when the user comes back / taps "Install"
-                            activity.pendingGithubAction = action;
-                            pro.sketchware.activities.github.GitHubBuildNotifier.apkReady(activity.getApplicationContext(),
-                                    activity.q.applicationName, apk, activity.getIntent());
-                        }
-                    });
-                    isBuildFinished = true;
+                    deliverGithubApk(activity, apk);
                     return;
                 }
 

@@ -34,6 +34,8 @@ public final class GitHubActionsBuild {
 
     private static final String TAG = "GitHubActionsBuild";
     private static final String WORKFLOW_ASSET = "github/build-workflow.yml";
+    /** Flutter projects (pro.sketchware.flutter): flutter create + flutter build apk --release. */
+    private static final String FLUTTER_WORKFLOW_ASSET = "github/flutter-build-workflow.yml";
     private static final String WORKFLOW_PATH = ".github/workflows/sketchware-arena-build.yml";
     /** Never uploaded: build outputs, caches and Sketchware's helper files. */
     public static final Set<String> EXCLUDED = new HashSet<>(Arrays.asList(
@@ -60,6 +62,15 @@ public final class GitHubActionsBuild {
      * Runs network calls: call from a background thread.
      */
     public static File build(Context context, String projectId, File gradleDir, File outputApk, Listener listener) throws Exception {
+        return build(context, projectId, gradleDir, outputApk, listener, false);
+    }
+
+    /**
+     * Builds {@code projectDir} on GitHub Actions: a Gradle project, or a Flutter project ({@code flutter}).
+     */
+    public static File build(Context context, String projectId, File projectDir, File outputApk, Listener listener,
+                             boolean flutter) throws Exception {
+        File gradleDir = projectDir;
         GitHubClient client = GitHubClient.get(context);
         if (!client.isSignedIn()) {
             throw new IOException("Sign in to GitHub first: open the drawer → GitHub, then build again.");
@@ -77,13 +88,17 @@ public final class GitHubActionsBuild {
 
         Map<String, GitHubClient.Change> changes = new LinkedHashMap<>();
         collectFiles(gradleDir, "", EXCLUDED, changes);
-        if (!changes.containsKey("settings.gradle") && !changes.containsKey("settings.gradle.kts")) {
+        if (flutter) {
+            if (!changes.containsKey("pubspec.yaml")) {
+                throw new IOException("No Flutter project in " + gradleDir.getAbsolutePath());
+            }
+        } else if (!changes.containsKey("settings.gradle") && !changes.containsKey("settings.gradle.kts")) {
             throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
         }
         GitHubSigning signing = GitHubSigning.load(context, projectId);
         boolean release = signing.enabled;
         JSONObject signingInputs = null;
-        byte[] workflow = readAsset(context, WORKFLOW_ASSET);
+        byte[] workflow = readAsset(context, flutter ? FLUTTER_WORKFLOW_ASSET : WORKFLOW_ASSET);
         if (release) {
             String problem = signing.validate();
             if (problem != null) {

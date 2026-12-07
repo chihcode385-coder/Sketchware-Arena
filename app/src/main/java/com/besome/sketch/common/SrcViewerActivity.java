@@ -16,6 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
+import java.util.Map;
 
 import a.a.a.ProjectBuilder;
 import a.a.a.bB;
@@ -25,6 +26,8 @@ import a.a.a.yq.ExportType;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
 import pro.sketchware.databinding.SrcViewerBinding;
+import pro.sketchware.flutter.FlutterProject;
+import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.utility.EditorUtils;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.UI;
@@ -85,14 +88,27 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         k(); // show loading
 
         new Thread(() -> {
-            var yq = new yq(getBaseContext(), sc_id);
-            var fileManager = jC.b(sc_id);
-            var dataManager = jC.a(sc_id);
-            var libraryManager = jC.c(sc_id);
-            yq.a(libraryManager, fileManager, dataManager, ExportType.SOURCE_CODE_VIEWING);
-            ProjectBuilder builder = new ProjectBuilder(this, yq);
-            builder.buildBuiltInLibraryInformation();
-            sourceCodeBeans = yq.a(fileManager, dataManager, builder.getBuiltInLibraryManager());
+            if (ProjectLanguage.isFlutter(sc_id)) {
+                /* Flutter project: the design converted to Dart (lib/main.dart) + pubspec.yaml */
+                ArrayList<SrcCodeBean> beans = new ArrayList<>();
+                try {
+                    for (Map.Entry<String, String> file : FlutterProject.generateSources(sc_id).entrySet()) {
+                        beans.add(new SrcCodeBean(file.getKey(), file.getValue()));
+                    }
+                } catch (Exception e) {
+                    beans.add(new SrcCodeBean("main.dart", "// Couldn't generate the Flutter code:\n// " + e));
+                }
+                sourceCodeBeans = beans;
+            } else {
+                var yq = new yq(getBaseContext(), sc_id);
+                var fileManager = jC.b(sc_id);
+                var dataManager = jC.a(sc_id);
+                var libraryManager = jC.c(sc_id);
+                yq.a(libraryManager, fileManager, dataManager, ExportType.SOURCE_CODE_VIEWING);
+                ProjectBuilder builder = new ProjectBuilder(this, yq);
+                builder.buildBuiltInLibraryInformation();
+                sourceCodeBeans = yq.a(fileManager, dataManager, builder.getBuiltInLibraryManager());
+            }
 
             try {
                 runOnUiThread(() -> {
@@ -179,7 +195,11 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
 
     /** CodeAssist language of the current file (highlighting; the viewer is read-only). */
     private void loadLanguage() {
-        if (currentFileName.endsWith(".xml")) {
+        if (currentFileName.endsWith(".dart")) {
+            EditorUtils.loadDartConfig(binding.editor);
+        } else if (currentFileName.endsWith(".yaml")) {
+            EditorUtils.loadPlainConfig(binding.editor);
+        } else if (currentFileName.endsWith(".xml")) {
             EditorUtils.loadXmlConfig(binding.editor, sc_id, null);
         } else if (currentFileName.endsWith(".kt")) {
             EditorUtils.loadKotlinConfig(binding.editor, sc_id, null);

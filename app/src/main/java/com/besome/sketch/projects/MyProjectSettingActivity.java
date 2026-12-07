@@ -52,6 +52,7 @@ import mod.hey.studios.util.Helper;
 import mod.hey.studios.util.ProjectFile;
 import mod.hilal.saif.activities.tools.ConfigActivity;
 import pro.sketchware.R;
+import pro.sketchware.flutter.FlutterBuild;
 import pro.sketchware.activities.iconcreator.IconCreatorActivity;
 import pro.sketchware.control.VersionDialog;
 import pro.sketchware.databinding.MyprojectSettingBinding;
@@ -75,6 +76,8 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
     private boolean projectHasCustomIcon = false;
     private boolean updatingExistingProject = false;
     private String projectLanguage = ProjectLanguage.JAVA;
+    /** The Flutter setup was started from here: create the project when the user comes back and it's ready. */
+    private boolean awaitingFlutterSetup;
     private int projectVersionCode = 1;
     private int projectVersionNameFirstPart;
     private int projectVersionNameSecondPart;
@@ -264,7 +267,9 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
         super.onResume();
         if (!isStoragePermissionGranted()) {
             finish();
+            return;
         }
+        onBackFromFlutterSetup();
     }
 
     @Override
@@ -294,7 +299,60 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
         ProjectLanguageSheet.show(this, projectLanguage, language -> {
             projectLanguage = language;
             refreshProjectLanguage();
+            if (ProjectLanguage.FLUTTER.equals(language) && !FlutterBuild.isReady(this)) {
+                showFlutterSetupDialog();
+            }
         });
+    }
+
+    /**
+     * Flutter projects need the Flutter SDK in the Ubuntu terminal: the terminal installs Ubuntu first when it
+     * isn't set up, then runs the Flutter setup script. The project is created when the user comes back.
+     */
+    private void showFlutterSetupDialog() {
+        String ubuntu = FlutterBuild.isUbuntuInstalled(this) ? "" : getString(R.string.flutter_setup_message_ubuntu);
+        new MaterialAlertDialogBuilder(this)
+                .setIcon(R.drawable.ic_lang_flutter)
+                .setTitle(R.string.flutter_setup_title)
+                .setMessage(getString(R.string.flutter_setup_message, ubuntu))
+                .setNegativeButton(R.string.flutter_setup_later, null)
+                .setPositiveButton(R.string.flutter_setup_now, (d, w) -> startFlutterSetup())
+                .show();
+    }
+
+    private void startFlutterSetup() {
+        try {
+            FlutterBuild.launchSetup(this);
+            awaitingFlutterSetup = true;
+        } catch (Exception e) {
+            SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+        }
+    }
+
+    /** Back from the terminal after starting the Flutter setup. */
+    private void onBackFromFlutterSetup() {
+        if (!awaitingFlutterSetup || updatingExistingProject || !ProjectLanguage.FLUTTER.equals(projectLanguage)) return;
+        if (FlutterBuild.isReady(this)) {
+            awaitingFlutterSetup = false;
+            SketchwareUtil.toast(getString(R.string.flutter_setup_ready));
+            binding.okButton.post(() -> {
+                if (!isFinishing() && !isDestroyed()) onClick(binding.okButton);
+            });
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setIcon(R.drawable.ic_lang_flutter)
+                .setTitle(R.string.flutter_setup_not_finished_title)
+                .setMessage(R.string.flutter_setup_not_finished_message)
+                .setNegativeButton(R.string.common_word_cancel, (d, w) -> awaitingFlutterSetup = false)
+                .setNeutralButton(R.string.flutter_create_anyway, (d, w) -> {
+                    awaitingFlutterSetup = false;
+                    onClick(binding.okButton);
+                })
+                // the setup keeps running in its terminal session: just show it again
+                .setPositiveButton(R.string.flutter_setup_continue, (d, w) ->
+                        startActivity(new Intent(this, com.example.ubuntuterminal.MainActivity.class)))
+                .show();
     }
 
     private void refreshProjectLanguage() {

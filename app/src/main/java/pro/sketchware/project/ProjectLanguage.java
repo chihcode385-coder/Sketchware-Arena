@@ -92,11 +92,16 @@ public final class ProjectLanguage {
         };
     }
 
+    public static boolean isFlutter(@Nullable String scId) {
+        return FLUTTER.equals(get(scId));
+    }
+
     /**
-     * Flutter projects are not supported yet.
+     * All languages can be chosen: Flutter projects keep Sketchware's designer, their views are converted
+     * to Flutter widgets ({@link pro.sketchware.flutter.FlutterGenerator}).
      */
     public static boolean isAvailable(@NonNull String language) {
-        return !FLUTTER.equals(language);
+        return true;
     }
 
     @StringRes

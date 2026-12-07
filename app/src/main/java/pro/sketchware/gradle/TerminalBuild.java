@@ -26,6 +26,85 @@ public final class TerminalBuild {
     public static final String OUTPUT_APK = ".sketchware/terminal-output.apk";
     private static final String SCRIPT = ".sketchware/terminal-build.sh";
 
+    /**
+     * Shared part of the Terminal build scripts: installs (first run only) a JDK, wget/curl/unzip/rsync, the
+     * Android SDK command-line tools, the platform {@code $COMPILE_SDK} and build-tools, and Sketchware's ARM
+     * aapt2 ({@code $SRC/.sketchware/aapt2} → {@code $SDK/sketchware/aapt2}). Needs {@code SDK}, {@code SRC},
+     * {@code COMPILE_SDK} and the step/ok/fail helpers.
+     */
+    public static final String TOOLCHAIN = """
+                # ---------------------------------------------------------------- tools (first run only)
+                pick_java() {
+                  JAVA_HOME=""
+                  for d in /usr/lib/jvm/java-21-openjdk-* /usr/lib/jvm/java-17-openjdk-*; do
+                    [ -x "$d/bin/javac" ] && JAVA_HOME="$d"
+                  done
+                }
+                pick_java
+                NEED=""
+                [ -z "$JAVA_HOME" ] && NEED="$NEED openjdk-17-jdk-headless"
+                for t in wget curl unzip rsync; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
+                if [ -n "$NEED" ]; then
+                  step "Installing:$NEED (first time only)"
+                  apt-get update || fail "apt-get update failed (check the internet connection)"
+                  apt-get install -y $NEED ca-certificates || fail "apt-get install failed"
+                  pick_java
+                fi
+                [ -n "$JAVA_HOME" ] || fail "No JDK 17+ found"
+                export JAVA_HOME
+                export PATH="$JAVA_HOME/bin:$PATH"
+                ok "JDK: $JAVA_HOME"
+
+                # ---------------------------------------------------------------- Android SDK
+                export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+                SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+                if [ ! -x "$SDKMANAGER" ]; then
+                  step "Downloading Android SDK command-line tools (first time only)"
+                  mkdir -p "$SDK/cmdline-tools" && cd /tmp || fail "Can't create $SDK"
+                  rm -rf /tmp/clt /tmp/clt.zip
+                  wget -q --show-progress -O /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \\
+                    || wget -q --show-progress -O /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \\
+                    || fail "Download of the command-line tools failed"
+                  unzip -q /tmp/clt.zip -d /tmp/clt || fail "unzip failed"
+                  rm -rf "$SDK/cmdline-tools/latest" && mv /tmp/clt/cmdline-tools "$SDK/cmdline-tools/latest"
+                  rm -rf /tmp/clt /tmp/clt.zip
+                fi
+                export PATH="$SDK/cmdline-tools/latest/bin:$PATH"
+                if [ ! -f "$SDK/.licenses-accepted" ]; then
+                  step "Accepting Android SDK licenses"
+                  yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null 2>&1
+                  touch "$SDK/.licenses-accepted"
+                fi
+                SDK_LIST=""
+                sdk_list() { [ -z "$SDK_LIST" ] && SDK_LIST=$("$SDKMANAGER" --sdk_root="$SDK" --list 2>/dev/null); printf '%s\n' "$SDK_LIST"; }
+                # API 37+ platforms have a minor version: "platforms;android-37.0" (not "android-37")
+                if ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK" "$SDK"/platforms/android-"$COMPILE_SDK".* >/dev/null 2>&1 \
+                   && ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK".* >/dev/null 2>&1 \
+                   && ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK" >/dev/null 2>&1; then
+                  PLAT=$(sdk_list | grep -oE "platforms;android-$COMPILE_SDK(\\.[0-9]+)?([[:space:]]|\\|)" | tr -d ' \\t|' \
+                         | sort -u | sort -t- -k2 -V | head -1)
+                  [ -z "$PLAT" ] && PLAT="platforms;android-$COMPILE_SDK.0"
+                  step "Installing SDK $PLAT"
+                  "$SDKMANAGER" --sdk_root="$SDK" "$PLAT" \
+                    || echo "(couldn't install $PLAT, the Android Gradle Plugin will try to download it)"
+                fi
+                if ! ls -d "$SDK"/build-tools/* >/dev/null 2>&1; then
+                  # newest STABLE build-tools not newer than compileSdk (skip -rc / beta)
+                  BT=$(sdk_list | grep -oE 'build-tools;[0-9]+\\.[0-9]+\\.[0-9]+[^[:space:]|]*' | grep -vE 'rc|beta|alpha|preview' \
+                       | awk -F'[;.]' -v max="$COMPILE_SDK" '$2 <= max' | sort -u | sort -t';' -k2 -V | tail -1)
+                  [ -z "$BT" ] && BT="build-tools;$COMPILE_SDK.0.0"
+                  step "Installing $BT"
+                  "$SDKMANAGER" --sdk_root="$SDK" "$BT" \
+                    || echo "(couldn't install $BT, the Android Gradle Plugin will try to download what it needs)"
+                fi
+                # Google's aapt2 is x86 only: use Sketchware's static ARM aapt2
+                mkdir -p "$SDK/sketchware"
+                if [ -f "$SRC/.sketchware/aapt2" ]; then
+                  cp -f "$SRC/.sketchware/aapt2" "$SDK/sketchware/aapt2" && chmod 755 "$SDK/sketchware/aapt2"
+                fi
+                ok "Android SDK: $SDK"
+                """;
+
     private TerminalBuild() {
     }
 
@@ -103,76 +182,7 @@ public final class TerminalBuild {
                 step "Sketchware Arena · Terminal Android build: $APP_NAME"
                 [ -d "$SRC" ] || fail "Can't see $SRC from Ubuntu. Allow storage access for Sketchware Arena and try again."
 
-                # ---------------------------------------------------------------- tools (first run only)
-                pick_java() {
-                  JAVA_HOME=""
-                  for d in /usr/lib/jvm/java-21-openjdk-* /usr/lib/jvm/java-17-openjdk-*; do
-                    [ -x "$d/bin/javac" ] && JAVA_HOME="$d"
-                  done
-                }
-                pick_java
-                NEED=""
-                [ -z "$JAVA_HOME" ] && NEED="$NEED openjdk-17-jdk-headless"
-                for t in wget curl unzip rsync; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
-                if [ -n "$NEED" ]; then
-                  step "Installing:$NEED (first time only)"
-                  apt-get update || fail "apt-get update failed (check the internet connection)"
-                  apt-get install -y $NEED ca-certificates || fail "apt-get install failed"
-                  pick_java
-                fi
-                [ -n "$JAVA_HOME" ] || fail "No JDK 17+ found"
-                export JAVA_HOME
-                export PATH="$JAVA_HOME/bin:$PATH"
-                ok "JDK: $JAVA_HOME"
-
-                # ---------------------------------------------------------------- Android SDK
-                export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
-                SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-                if [ ! -x "$SDKMANAGER" ]; then
-                  step "Downloading Android SDK command-line tools (first time only)"
-                  mkdir -p "$SDK/cmdline-tools" && cd /tmp || fail "Can't create $SDK"
-                  rm -rf /tmp/clt /tmp/clt.zip
-                  wget -q --show-progress -O /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \\
-                    || wget -q --show-progress -O /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \\
-                    || fail "Download of the command-line tools failed"
-                  unzip -q /tmp/clt.zip -d /tmp/clt || fail "unzip failed"
-                  rm -rf "$SDK/cmdline-tools/latest" && mv /tmp/clt/cmdline-tools "$SDK/cmdline-tools/latest"
-                  rm -rf /tmp/clt /tmp/clt.zip
-                fi
-                export PATH="$SDK/cmdline-tools/latest/bin:$PATH"
-                if [ ! -f "$SDK/.licenses-accepted" ]; then
-                  step "Accepting Android SDK licenses"
-                  yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null 2>&1
-                  touch "$SDK/.licenses-accepted"
-                fi
-                SDK_LIST=""
-                sdk_list() { [ -z "$SDK_LIST" ] && SDK_LIST=$("$SDKMANAGER" --sdk_root="$SDK" --list 2>/dev/null); printf '%s\n' "$SDK_LIST"; }
-                # API 37+ platforms have a minor version: "platforms;android-37.0" (not "android-37")
-                if ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK" "$SDK"/platforms/android-"$COMPILE_SDK".* >/dev/null 2>&1 \
-                   && ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK".* >/dev/null 2>&1 \
-                   && ! ls -d "$SDK"/platforms/android-"$COMPILE_SDK" >/dev/null 2>&1; then
-                  PLAT=$(sdk_list | grep -oE "platforms;android-$COMPILE_SDK(\\.[0-9]+)?([[:space:]]|\\|)" | tr -d ' \\t|' \
-                         | sort -u | sort -t- -k2 -V | head -1)
-                  [ -z "$PLAT" ] && PLAT="platforms;android-$COMPILE_SDK.0"
-                  step "Installing SDK $PLAT"
-                  "$SDKMANAGER" --sdk_root="$SDK" "$PLAT" \
-                    || echo "(couldn't install $PLAT, the Android Gradle Plugin will try to download it)"
-                fi
-                if ! ls -d "$SDK"/build-tools/* >/dev/null 2>&1; then
-                  # newest STABLE build-tools not newer than compileSdk (skip -rc / beta)
-                  BT=$(sdk_list | grep -oE 'build-tools;[0-9]+\\.[0-9]+\\.[0-9]+[^[:space:]|]*' | grep -vE 'rc|beta|alpha|preview' \
-                       | awk -F'[;.]' -v max="$COMPILE_SDK" '$2 <= max' | sort -u | sort -t';' -k2 -V | tail -1)
-                  [ -z "$BT" ] && BT="build-tools;$COMPILE_SDK.0.0"
-                  step "Installing $BT"
-                  "$SDKMANAGER" --sdk_root="$SDK" "$BT" \
-                    || echo "(couldn't install $BT, the Android Gradle Plugin will try to download what it needs)"
-                fi
-                # Google's aapt2 is x86 only: use Sketchware's static ARM aapt2
-                mkdir -p "$SDK/sketchware"
-                if [ -f "$SRC/.sketchware/aapt2" ]; then
-                  cp -f "$SRC/.sketchware/aapt2" "$SDK/sketchware/aapt2" && chmod 755 "$SDK/sketchware/aapt2"
-                fi
-                ok "Android SDK: $SDK"
+                """ + TOOLCHAIN + """
 
                 # ---------------------------------------------------------------- Gradle
                 GRADLE=$(ls -d /opt/gradle/gradle-9*/bin/gradle 2>/dev/null | sort -V | tail -1)
