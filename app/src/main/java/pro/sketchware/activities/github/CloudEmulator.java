@@ -1,0 +1,345 @@
+package pro.sketchware.activities.github;
+
+import android.content.Context;
+import android.net.Uri;
+import android.util.Log;
+
+import androidx.annotation.Nullable;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+
+/**
+ * "Run on Cloud Emulator": runs the user's app on an Android emulator inside GitHub Actions (in the
+ * user's own private repository {@value #REPO_NAME}) and streams the screen with ws-scrcpy.
+ * <p>
+ * Every session is a branch {@code run-…}: it carries either the APK ({@code run/app.apk}) or the
+ * Gradle project ({@code run/project}, built in the cloud while the emulator boots). The workflow
+ * reports its progress and the final link as the commit status {@code cloud-emulator}.
+ */
+public final class CloudEmulator {
+
+    private static final String TAG = "CloudEmulator";
+    public static final String REPO_NAME = "sketchware-cloud-emulator";
+    static final String WORKFLOW_FILE = "sketchware-cloud-emulator.yml";
+    private static final String WORKFLOW_PATH = ".github/workflows/" + WORKFLOW_FILE;
+    private static final String SCRIPT_PATH = ".github/emulator/live.sh";
+    private static final String STATUS_CONTEXT = "cloud-emulator";
+
+    public interface Listener {
+        void onProgress(String message);
+
+        boolean isCanceled();
+    }
+
+    /** A running (or starting) session. */
+    public static final class Session {
+        public final String repo;
+        public final String branch;
+        public final String password;
+        public final String packageName;
+        public volatile String sha;
+        public volatile long runId = -1;
+        /** Public URL of the password-protected page (no password inside) */
+        public volatile String url;
+        public volatile String lastStatus = "";
+        public final long startedAt = System.currentTimeMillis();
+        public final int minutes;
+
+        Session(String repo, String branch, String password, String packageName, int minutes) {
+            this.repo = repo;
+            this.branch = branch;
+            this.password = password;
+            this.packageName = packageName;
+            this.minutes = minutes;
+        }
+
+        /** Page that shows only the device screen (the password travels as ?k=, Caddy then sets a cookie). */
+        public String streamUrl(boolean webCodecs) {
+            Uri base = Uri.parse(url);
+            String host = base.getHost();
+            String ws = "wss://" + host + "/?action=proxy-adb&remote=tcp%3A8886&udid=emulator-5554";
+            return url.replaceAll("/+$", "") + "/?k=" + Uri.encode(password)
+                    + "#!action=stream&udid=emulator-5554&player=" + (webCodecs ? "webcodecs" : "mse")
+                    + "&fitToScreen=1&ws=" + Uri.encode(ws);
+        }
+
+        /** Address to share: opens the device list (password asked by the browser, user "arena"). */
+        public String shareUrl() {
+            return url;
+        }
+
+        public String runUrl() {
+            return runId > 0 ? "https://github.com/" + repo + "/actions/runs/" + runId : "https://github.com/" + repo + "/actions";
+        }
+    }
+
+    private CloudEmulator() {
+    }
+
+    /**
+     * Prepares the repository, uploads the APK (or the Gradle project when {@code apk} is null) on a new
+     * branch and starts the workflow. Network calls: run on a background thread.
+     */
+    public static Session start(Context context, String projectId, @Nullable File apk, @Nullable File gradleDir,
+                                String packageName, int api, int minutes, Listener listener) throws Exception {
+        GitHubClient client = GitHubClient.get(context);
+        if (!client.isSignedIn()) {
+            throw new IOException("Sign in to GitHub first: open the drawer → GitHub, then try again.");
+        }
+        String scopes = null;
+        try {
+            scopes = client.fetchTokenScopes();
+        } catch (IOException e) {
+            Log.w(TAG, "Couldn't read the token scopes", e);
+        }
+        if (scopes != null && !scopes.isEmpty() && !GitHubActionsBuild.hasScope(scopes, "workflow")) {
+            throw new IOException("Your GitHub sign-in is missing the \"workflow\" permission. Open the drawer → GitHub,"
+                    + " sign out and sign in again.");
+        }
+        String login = client.fetchUser().getString("login");
+        String repo = login + "/" + REPO_NAME;
+
+        listener.onProgress("GitHub: preparing " + repo);
+        String defaultBranch;
+        try {
+            defaultBranch = client.getRepo(repo).optString("default_branch", "main");
+        } catch (GitHubClient.ApiException e) {
+            if (e.code != 404) throw e;
+            listener.onProgress("GitHub: creating the private repository " + REPO_NAME);
+            JSONObject created = client.createRepo(REPO_NAME, "Sketchware Arena cloud emulator (runs your apps on GitHub Actions)", true, true);
+            defaultBranch = created.optString("default_branch", "main");
+        }
+        String baseSha = null;
+        for (int i = 0; i < 20 && (baseSha = client.getBranchSha(repo, defaultBranch)) == null; i++) {
+            checkCanceled(listener);
+            Thread.sleep(1500);
+        }
+        if (baseSha == null) throw new IOException("The repository " + repo + " has no branch " + defaultBranch);
+
+        /* Keep the workflow and the script up to date on the default branch (workflow_dispatch needs it there) */
+        byte[] workflow = readAsset(context, "github/cloud-emulator.yml");
+        byte[] script = readAsset(context, "github/cloud-live.sh");
+        Map<String, GitHubClient.Change> setup = new LinkedHashMap<>();
+        String remoteWorkflow = client.getFileText(repo, WORKFLOW_PATH, defaultBranch);
+        if (!new String(workflow, StandardCharsets.UTF_8).equals(remoteWorkflow)) {
+            setup.put(WORKFLOW_PATH, GitHubClient.Change.content(workflow));
+        }
+        String remoteScript = client.getFileText(repo, SCRIPT_PATH, defaultBranch);
+        if (!new String(script, StandardCharsets.UTF_8).equals(remoteScript)) {
+            setup.put(SCRIPT_PATH, GitHubClient.Change.content(script));
+        }
+        if (!setup.isEmpty()) {
+            listener.onProgress("GitHub: updating the emulator workflow");
+            try {
+                String sha = client.commit(repo, defaultBranch, setup, "Update the Sketchware Arena cloud emulator", null);
+                if (sha != null) baseSha = sha;
+            } catch (GitHubClient.ApiException e) {
+                if (String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT).contains("workflow")) {
+                    throw new IOException("GitHub refused the workflow file: your sign-in is missing the \"workflow\""
+                            + " permission. Open the drawer → GitHub, sign out and sign in again.", e);
+                }
+                throw e;
+            }
+        }
+
+        /* Only one emulator at a time: stop older sessions and remove their branches */
+        stopOthers(client, repo, null);
+
+        String branch = "run-" + GitHubActionsBuild.sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
+        client.createBranch(repo, branch, baseSha);
+        String password = randomPassword();
+        Session session = new Session(repo, branch, password, packageName == null ? "" : packageName, minutes);
+        try {
+            Map<String, GitHubClient.Change> changes = new LinkedHashMap<>();
+            String mode;
+            if (apk != null) {
+                mode = "apk";
+                listener.onProgress(String.format(Locale.US, "GitHub: uploading the APK (%.1f MB)", apk.length() / 1048576f));
+                changes.put("run/app.apk", GitHubClient.Change.content(GitHubActionsBuild.readFile(apk)));
+            } else if (gradleDir != null) {
+                mode = "gradle";
+                Map<String, GitHubClient.Change> files = new LinkedHashMap<>();
+                GitHubActionsBuild.collectFiles(gradleDir, "", GitHubActionsBuild.EXCLUDED, files);
+                for (Map.Entry<String, GitHubClient.Change> entry : files.entrySet()) {
+                    changes.put("run/project/" + entry.getKey(), entry.getValue());
+                }
+                if (!changes.containsKey("run/project/settings.gradle") && !changes.containsKey("run/project/settings.gradle.kts")) {
+                    throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
+                }
+            } else {
+                throw new IllegalArgumentException("Nothing to run");
+            }
+            checkCanceled(listener);
+            session.sha = client.commit(repo, branch, changes, "Run " + projectId + " on the cloud emulator", listener::onProgress);
+            if (session.sha == null) throw new IOException("GitHub didn't return the commit");
+
+            listener.onProgress("GitHub Actions: starting the emulator");
+            JSONObject inputs = new JSONObject()
+                    .put("password", password)
+                    .put("minutes", String.valueOf(minutes))
+                    .put("mode", mode)
+                    .put("package", session.packageName)
+                    .put("api", String.valueOf(api));
+            for (int attempt = 0; ; attempt++) {
+                checkCanceled(listener);
+                try {
+                    client.dispatchWorkflow(repo, WORKFLOW_FILE, branch, inputs);
+                    break;
+                } catch (GitHubClient.ApiException e) {
+                    if (attempt >= 10 || (e.code != 404 && e.code != 422)) throw e;
+                    Thread.sleep(3000);
+                }
+            }
+            return session;
+        } catch (Exception e) {
+            try {
+                client.deleteBranch(repo, branch);
+            } catch (Exception ignored) {
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Waits until the emulator page is online and returns its URL. Reports the workflow's progress.
+     * Throws when the run fails or ends before publishing a link.
+     */
+    public static String waitForLink(Context context, Session session, Listener listener) throws Exception {
+        GitHubClient client = GitHubClient.get(context);
+        long start = System.currentTimeMillis();
+        while (true) {
+            checkCanceled(listener);
+            long seconds = (System.currentTimeMillis() - start) / 1000;
+            if (session.runId <= 0) {
+                for (JSONObject run : client.listWorkflowFileRuns(session.repo, WORKFLOW_FILE, session.branch, 5)) {
+                    session.runId = run.getLong("id");
+                    break;
+                }
+                if (session.runId <= 0 && seconds > 180) {
+                    throw new IOException("GitHub Actions didn't start the emulator. Make sure Actions are enabled for your account.");
+                }
+            }
+            String description = null;
+            for (JSONObject status : client.listCommitStatuses(session.repo, session.sha)) {
+                if (!STATUS_CONTEXT.equals(status.optString("context"))) continue;
+                String state = status.optString("state");
+                description = status.optString("description");
+                String target = status.optString("target_url", "");
+                if ("success".equals(state) && target.startsWith("http")) {
+                    session.url = target;
+                    session.lastStatus = description;
+                    return target;
+                }
+                if ("failure".equals(state) || "error".equals(state)) {
+                    String log = session.runId > 0 ? GitHubActionsBuild.failureLog(client, session.repo, session.runId) : "";
+                    throw new GitHubActionsBuild.BuildFailedException(description + (log.isEmpty() ? "" : "\n\n" + log));
+                }
+                break; // newest status first
+            }
+            if (session.runId > 0) {
+                JSONObject run = client.getWorkflowRun(session.repo, session.runId);
+                if ("completed".equals(run.optString("status"))) {
+                    throw new GitHubActionsBuild.BuildFailedException("The cloud emulator stopped (" + run.optString("conclusion") + ")\n\n"
+                            + GitHubActionsBuild.failureLog(client, session.repo, session.runId));
+                }
+                if (description == null) {
+                    String status = run.optString("status");
+                    description = "queued".equals(status) || "waiting".equals(status) || "pending".equals(status)
+                            ? "Waiting for a GitHub runner" : GitHubActionsBuild.currentStep(client, session.repo, session.runId);
+                }
+            }
+            if (description == null) description = "Waiting for GitHub Actions";
+            session.lastStatus = description;
+            listener.onProgress(String.format(Locale.US, "%s (%d:%02d)", description, seconds / 60, seconds % 60));
+            if (seconds > 45 * 60) throw new IOException("The cloud emulator took too long to start");
+            Thread.sleep(5000);
+        }
+    }
+
+    /** Latest status description of a running session (crash notices etc.), or null. */
+    @Nullable
+    public static String latestStatus(Context context, Session session) {
+        try {
+            for (JSONObject status : GitHubClient.get(context).listCommitStatuses(session.repo, session.sha)) {
+                if (STATUS_CONTEXT.equals(status.optString("context"))) {
+                    return status.optString("state") + "|" + status.optString("description");
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "status", e);
+        }
+        return null;
+    }
+
+    /** Cancels the run and deletes the session branch. */
+    public static void stop(Context context, Session session) {
+        GitHubClient client = GitHubClient.get(context);
+        try {
+            if (session.runId <= 0) {
+                for (JSONObject run : client.listWorkflowFileRuns(session.repo, WORKFLOW_FILE, session.branch, 5)) {
+                    session.runId = run.getLong("id");
+                    break;
+                }
+            }
+            if (session.runId > 0) client.cancelWorkflowRun(session.repo, session.runId);
+        } catch (Exception e) {
+            Log.w(TAG, "Couldn't cancel the run", e);
+        }
+        try {
+            client.deleteBranch(session.repo, session.branch);
+        } catch (Exception e) {
+            Log.w(TAG, "Couldn't delete " + session.branch, e);
+        }
+    }
+
+    private static void stopOthers(GitHubClient client, String repo, @Nullable String keepBranch) {
+        try {
+            for (JSONObject run : client.listWorkflowFileRuns(repo, WORKFLOW_FILE, 20)) {
+                String status = run.optString("status");
+                if (!"completed".equals(status) && !run.optString("head_branch").equals(keepBranch)) {
+                    try {
+                        client.cancelWorkflowRun(repo, run.getLong("id"));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            for (String name : client.listBranchNames(repo)) {
+                if (name.startsWith("run-") && !name.equals(keepBranch)) client.deleteBranch(repo, name);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Couldn't stop older sessions", e);
+        }
+    }
+
+    private static String randomPassword() {
+        String chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        SecureRandom random = new SecureRandom();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 14; i++) sb.append(chars.charAt(random.nextInt(chars.length())));
+        return sb.toString();
+    }
+
+    private static byte[] readAsset(Context context, String path) throws IOException {
+        try (InputStream in = context.getAssets().open(path)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    private static void checkCanceled(Listener listener) {
+        if (listener.isCanceled()) throw new CancellationException("Canceled");
+    }
+}

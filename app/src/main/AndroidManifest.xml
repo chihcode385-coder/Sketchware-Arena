@@ -283,6 +283,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name="pro.sketchware.activities.github.CloudEmulatorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="pro.sketchware.activities.logcat.LogcatActivity"
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />

@@ -436,6 +436,39 @@ public final class GitHubClient {
         return list;
     }
 
+    /** Creates {@code branch} pointing at {@code sha}. */
+    public void createBranch(String fullName, String branch, String sha) throws IOException, JSONException {
+        request("POST", "/repos/" + fullName + "/git/refs",
+                new JSONObject().put("ref", "refs/heads/" + branch).put("sha", sha).toString());
+    }
+
+    /** Deletes {@code branch}; a missing branch is not an error. */
+    public void deleteBranch(String fullName, String branch) throws IOException {
+        try {
+            request("DELETE", "/repos/" + fullName + "/git/refs/heads/" + encodePath(branch), null);
+        } catch (ApiException e) {
+            if (e.code != 404 && e.code != 422) throw e;
+        }
+    }
+
+    /** Branch names of a repository (first 100). */
+    public List<String> listBranchNames(String fullName) throws IOException, JSONException {
+        JSONArray arr = new JSONArray(request("GET", "/repos/" + fullName + "/branches?per_page=100", null));
+        List<String> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) list.add(arr.getJSONObject(i).optString("name"));
+        return list;
+    }
+
+    /** Runs of one workflow file on {@code branch} (newest first). */
+    public List<JSONObject> listWorkflowFileRuns(String fullName, String workflowFile, String branch, int perPage) throws IOException, JSONException {
+        JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/actions/workflows/" + Uri.encode(workflowFile)
+                + "/runs?per_page=" + perPage + "&branch=" + Uri.encode(branch), null));
+        List<JSONObject> list = new ArrayList<>();
+        JSONArray runs = body.optJSONArray("workflow_runs");
+        if (runs != null) for (int i = 0; i < runs.length(); i++) list.add(runs.getJSONObject(i));
+        return list;
+    }
+
     /** Raw content of a file, or null if it doesn't exist. */
     @Nullable
     public String getFileText(String fullName, String path, @Nullable String ref) throws IOException, JSONException {

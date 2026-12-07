@@ -665,6 +665,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             runAsEmulator();
             return true;
         });
+        bottomMenu.add(Menu.NONE, 18, Menu.NONE, R.string.cloud_emulator_menu).setOnMenuItemClickListener(item -> {
+            runOnCloudEmulator();
+            return true;
+        });
         SubMenu applyChangesMenu = bottomMenu.addSubMenu(Menu.NONE, 11, Menu.NONE, R.string.apply_changes_title);
         applyChangesMenu.add(Menu.NONE, 12, Menu.NONE, R.string.apply_changes_auto).setOnMenuItemClickListener(item -> {
             applyChanges(ApplyChanges.Mode.AUTO);
@@ -1260,6 +1264,62 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         buildTask.execute();
     }
 
+    /** Run ▾ → Run on Cloud Emulator: build, then run the APK on an emulator in GitHub Actions. */
+    private void runOnCloudEmulator() {
+        if (!pro.sketchware.activities.github.GitHubClient.get(this).isSignedIn()) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.cloud_emulator_title)
+                    .setMessage(R.string.cloud_emulator_github_needed)
+                    .setPositiveButton(R.string.common_word_ok, null)
+                    .show();
+            return;
+        }
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.cloud_emulator_building));
+            currentBuildTask.runInEmulator = false;
+            currentBuildTask.runInCloud = true;
+            return;
+        }
+        if (q == null) return;
+        if (pro.sketchware.activities.github.CloudEmulatorActivity.runningSession(q.packageName) != null) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.cloud_emulator_running_title)
+                    .setMessage(R.string.cloud_emulator_running_message)
+                    .setPositiveButton(R.string.cloud_emulator_reload, (d, w) ->
+                            pro.sketchware.activities.github.CloudEmulatorActivity.reconnect(this))
+                    .setNeutralButton(R.string.cloud_emulator_new_build, (d, w) -> startCloudBuild())
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .show();
+            return;
+        }
+        startCloudBuild();
+    }
+
+    private void startCloudBuild() {
+        if (isBuiltApkUpToDate() && !GradleBuildMode.isGitHub(sc_id)) {
+            openBuiltApkInCloud();
+            return;
+        }
+        SketchwareUtil.toast(getString(R.string.cloud_emulator_building));
+        BuildTask buildTask = new BuildTask(this, null);
+        buildTask.runInCloud = true;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
+    private void openBuiltApkInCloud() {
+        String name = getSupportActionBar() != null && getSupportActionBar().getTitle() != null
+                ? getSupportActionBar().getTitle().toString() : null;
+        pro.sketchware.activities.github.CloudEmulatorActivity.launch(this, sc_id, name,
+                new File(q.finalToInstallApkPath), null, q.packageName);
+    }
+
+    private void openGradleProjectInCloud(File gradleDir) {
+        String name = getSupportActionBar() != null && getSupportActionBar().getTitle() != null
+                ? getSupportActionBar().getTitle().toString() : null;
+        pro.sketchware.activities.github.CloudEmulatorActivity.launch(this, sc_id, name, null, gradleDir, q.packageName);
+    }
+
     private void openBuiltApkInEmulator() {
         EmbeddedBlackBox.runApk(this, new File(q.finalToInstallApkPath));
     }
@@ -1551,6 +1611,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
          * Open the APK in the BlackBox emulator instead of installing it ("Run As Emulator").
          */
         volatile boolean runInEmulator;
+        /** Run on Cloud Emulator after the build */
+        volatile boolean runInCloud;
         /** Apply Changes ⚡ build (null = normal Run). */
         volatile ApplyChanges.Mode applyMode;
         /** Apply Changes build that must produce and install a full APK (Instant Run fallback). */
@@ -1698,6 +1760,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     if (canceled) {
                         return;
                     }
+                    if (runInCloud) {
+                        /* One cloud run builds the Gradle project and starts the emulator */
+                        isBuildFinished = true;
+                        activity.runOnUiThread(() -> {
+                            if (activity.isFinishing() || activity.isDestroyed()) return;
+                            activity.openGradleProjectInCloud(gradleDir);
+                        });
+                        return;
+                    }
                     File apk = GitHubActionsBuild.build(activity.getApplicationContext(), sc_id, gradleDir,
                             new File(q.finalToInstallApkPath), new GitHubActionsBuild.Listener() {
                                 @Override
@@ -1717,7 +1788,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     activity.runOnUiThread(() -> {
                         if (activity.isFinishing() || activity.isDestroyed()) return;
                         Runnable action = () -> {
-                            if (runInEmulator) {
+                            if (runInCloud) {
+                                activity.openBuiltApkInCloud();
+                            } else if (runInEmulator) {
                                 activity.openBuiltApkInEmulator();
                             } else {
                                 activity.installBuiltApk(runTarget);
@@ -1873,6 +1946,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         activity.installBuiltApk(null);
                     } else if (applyMode != null) {
                         activity.deliverAppliedChanges(applyMode, runTarget, applyOutput);
+                    } else if (runInCloud) {
+                        activity.openBuiltApkInCloud();
                     } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
                     } else {

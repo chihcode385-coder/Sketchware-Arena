@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Sketchware Arena "Run on Cloud Emulator" (generated file, updated automatically by the app).
+#
+#   emulator (headless, KVM, 720p) --scrcpy H.264--> ws-scrcpy (WebCodecs in the browser / WebView)
+#   --> Caddy (password / cookie) --> public tunnel (Cloudflare, localhost.run or pinggy)
+#
+# Usage: live.sh status <pending|success|failure|error> <description> [url]
+#        live.sh boot             (starts the emulator in the background)
+#        live.sh start            (waits for boot, installs run/app.apk, publishes the link)
+#        live.sh keep <minutes>
+set -uo pipefail
+
+API="${LIVE_API:-30}"
+PKG="${LIVE_PACKAGE:-}"
+LOG="$HOME/live-logs"
+WS_DIST="${WS_SCRCPY_DIST:-$HOME/ws-scrcpy-dist}"
+mkdir -p "$LOG"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+export ANDROID_EMULATOR_HOME="$HOME/.android"
+mkdir -p "$ANDROID_AVD_HOME"
+LCD_W=720
+LCD_H=1560
+LCD_DPI=320
+
+status() { # status <state> <description> [url]
+  [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_SHA:-}" ] || { echo "status: $*"; return 0; }
+  local args=(-X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f "state=$1" -f "context=cloud-emulator" -f "description=${2:0:139}")
+  [ -n "${3:-}" ] && args+=(-f "target_url=$3")
+  gh api "${args[@]}" > /dev/null 2>&1 || echo "couldn't publish status: $2"
+  echo "status: $1 - $2"
+}
+
+wait_url() { # wait_url <logfile> <regex> <seconds>
+  local u=""
+  for _ in $(seq 1 "$3"); do
+    u=$(grep -oE "$2" "$1" 2>/dev/null | head -1)
+    [ -n "$u" ] && { echo "$u"; return 0; }
+    sleep 1
+  done
+  return 1
+}
+
+open_tunnel() { # open_tunnel <local port>
+  local port="$1" u
+  curl -fsSL -o "$HOME/cloudflared" \
+    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x "$HOME/cloudflared"
+  for try in 1 2; do
+    "$HOME/cloudflared" tunnel --no-autoupdate --protocol http2 --url "http://localhost:$port" \
+      > "$LOG/tunnel-cloudflare-$try.txt" 2>&1 &
+    local pid=$!
+    if u=$(wait_url "$LOG/tunnel-cloudflare-$try.txt" 'https://[a-z0-9-]+\.trycloudflare\.com' 40); then
+      echo "$u"; return 0
+    fi
+    kill "$pid" 2>/dev/null
+    sleep 15
+  done
+  mkdir -p "$HOME/.ssh"
+  [ -f "$HOME/.ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/id_ed25519"
+  local SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes"
+  # shellcheck disable=SC2086
+  ( sleep infinity | ssh -T $SSH_OPTS -R "80:localhost:$port" nokey@localhost.run -- --output json ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
+  if u=$(wait_url "$LOG/tunnel-localhostrun.txt" '[a-z0-9]+\.lhr\.(life|pro)' 40); then
+    echo "https://$u"; return 0
+  fi
+  # shellcheck disable=SC2086
+  ( sleep infinity | ssh -tt -p 443 $SSH_OPTS "-R0:localhost:$port" free@a.pinggy.io ) > "$LOG/tunnel-pinggy.txt" 2>&1 &
+  if u=$(wait_url "$LOG/tunnel-pinggy.txt" 'https://[a-z0-9]+-[0-9]+-[0-9]+-[0-9]+-[0-9]+\.[a-z0-9.-]+' 40); then
+    echo "$u"; return 0
+  fi
+  return 1
+}
+
+boot() {
+  status pending "Booting the Android $API emulator"
+  IMG="system-images;android-$API;google_apis;x86_64"
+  yes | sdkmanager --licenses > /dev/null 2>&1 || true
+  sdkmanager --install emulator platform-tools "$IMG" > "$LOG/sdkmanager.txt" 2>&1 || { tail -n 20 "$LOG/sdkmanager.txt"; status failure "Couldn't install the emulator"; exit 1; }
+  echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 -p "$ANDROID_AVD_HOME/live.avd" --force > /dev/null 2>&1
+  if [ ! -f "$ANDROID_AVD_HOME/live.ini" ]; then
+    INI=$(find "$HOME" -maxdepth 5 -name live.ini 2>/dev/null | head -1)
+    [ -n "$INI" ] && cp "$INI" "$ANDROID_AVD_HOME/live.ini"
+  fi
+  [ -f "$ANDROID_AVD_HOME/live.ini" ] || { status failure "Couldn't create the emulator"; exit 1; }
+  CFG="$ANDROID_AVD_HOME/live.avd/config.ini"
+  sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.cpu\.ncore|hw\.ramSize|vm\.heapSize|hw\.keyboard|disk\.dataPartition\.size|hw\.gpu\.(enabled|mode)|hw\.audioInput|hw\.audioOutput|hw\.camera\.(back|front)|hw\.gps|showDeviceFrame|skin\.[a-z]+)\s*=/d' "$CFG"
+  NCPU=$(nproc)
+  {
+    echo "hw.lcd.width=$LCD_W"
+    echo "hw.lcd.height=$LCD_H"
+    echo "hw.lcd.density=$LCD_DPI"
+    echo "hw.cpu.ncore=$(( NCPU > 4 ? 4 : NCPU ))"
+    echo "hw.ramSize=4096"
+    echo "vm.heapSize=512"
+    echo "hw.keyboard=yes"
+    echo "disk.dataPartition.size=6000M"
+    echo "hw.gpu.enabled=yes"
+    echo "hw.gpu.mode=swiftshader_indirect"
+    echo "hw.audioInput=no"
+    echo "hw.audioOutput=no"
+    echo "hw.camera.back=none"
+    echo "hw.camera.front=none"
+    echo "hw.gps=no"
+    echo "showDeviceFrame=no"
+  } >> "$CFG"
+  nohup emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
+    -accel on -netfast -no-metrics > "$LOG/emulator.txt" 2>&1 &
+  echo $! > "$HOME/emulator.pid"
+  sleep 8
+  if ! kill -0 "$(cat "$HOME/emulator.pid")" 2>/dev/null; then
+    nohup emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
+      -accel on -netfast > "$LOG/emulator.txt" 2>&1 &
+    echo $! > "$HOME/emulator.pid"
+  fi
+}
+
+start() {
+  EMU_PID=$(cat "$HOME/emulator.pid" 2>/dev/null)
+  status pending "Waiting for Android to finish booting"
+  timeout 300 adb wait-for-device || { tail -n 40 "$LOG/emulator.txt"; status failure "The emulator didn't start"; exit 1; }
+  for _ in $(seq 1 120); do
+    kill -0 "$EMU_PID" 2>/dev/null || { tail -n 40 "$LOG/emulator.txt"; status failure "The emulator crashed"; exit 1; }
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+    sleep 4
+  done
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard > /dev/null 2>&1 || adb shell input keyevent 82
+  adb shell settings put global window_animation_scale 0
+  adb shell settings put global transition_animation_scale 0
+  adb shell settings put global animator_duration_scale 0
+  adb shell settings put system screen_off_timeout 2147483647
+  adb shell svc power stayon true
+  for p in com.google.android.apps.youtube.music com.google.android.youtube com.google.android.projection.gearhead \
+           com.google.android.apps.maps com.google.android.gm com.google.android.apps.photos com.google.android.apps.docs \
+           com.google.android.videos com.google.android.music com.google.android.apps.tachyon \
+           com.google.android.apps.wellbeing com.google.android.apps.googleassistant; do
+    adb shell pm disable-user --user 0 "$p" > /dev/null 2>&1 || true
+  done
+
+  APK=run/app.apk
+  [ -f "$APK" ] || { status failure "No APK to install"; exit 1; }
+  if [ -z "$PKG" ]; then
+    AAPT=$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
+    [ -n "$AAPT" ] && PKG=$("$AAPT" dump badging "$APK" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+  fi
+  status pending "Installing the app"
+  if ! adb install -r -g -t "$APK" > "$LOG/install.txt" 2>&1; then
+    cat "$LOG/install.txt"
+    status failure "Installing the APK failed: $(tail -n 1 "$LOG/install.txt")"
+    exit 1
+  fi
+  if [ -n "$PKG" ]; then
+    adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow > /dev/null 2>&1 || true
+    adb logcat -c || true
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true
+  fi
+
+  status pending "Starting the screen stream"
+  [ -f "$WS_DIST/index.js" ] || { status failure "ws-scrcpy is missing"; exit 1; }
+  cat > "$HOME/ws-scrcpy.yaml" <<'EOF'
+runGoogTracker: true
+runApplTracker: false
+server:
+  - secure: false
+    port: 8000
+EOF
+  ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" nohup node index.js ) > "$LOG/ws-scrcpy.txt" 2>&1 &
+  for _ in $(seq 1 30); do curl -fs -o /dev/null http://localhost:8000/ && break; sleep 1; done
+  curl -fs -o /dev/null http://localhost:8000/ || { tail -n 30 "$LOG/ws-scrcpy.txt"; status failure "The screen streamer didn't start"; exit 1; }
+
+  PW="${LIVE_PASSWORD:?}"
+  KEY=$(python3 -c 'import sys,hashlib; print(hashlib.sha256(("arena:"+sys.argv[1]).encode()).hexdigest()[:32])' "$PW")
+  echo "::add-mask::$KEY"
+  HASH=$(caddy hash-password --plaintext "$PW")
+  cat > "$HOME/Caddyfile" <<EOF
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	@key query k=$PW
+	@cookie header_regexp Cookie arena_k=$KEY
+	handle @key {
+		header Set-Cookie "arena_k=$KEY; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400"
+		reverse_proxy localhost:8000
+	}
+	handle @cookie {
+		reverse_proxy localhost:8000
+	}
+	handle {
+		basicauth {
+			arena $HASH
+		}
+		header Set-Cookie "arena_k=$KEY; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400"
+		reverse_proxy localhost:8000
+	}
+}
+EOF
+  caddy run --config "$HOME/Caddyfile" --adapter caddyfile > "$LOG/caddy.txt" 2>&1 &
+  for _ in $(seq 1 15); do curl -s -o /dev/null http://localhost:8080/ && break; sleep 1; done
+
+  status pending "Opening the public link"
+  URL=$(open_tunnel 8080)
+  [ -n "$URL" ] || { status failure "No tunnel could be opened"; exit 1; }
+  END=$(( $(date +%s) + ${LIVE_MINUTES:-30} * 60 ))
+  echo "$URL" > "$HOME/live-url.txt"
+  echo "::notice title=Cloud emulator::$URL"
+  status success "Online until $(date -u -d "@$END" '+%H:%M') UTC${PKG:+ · $PKG}" "$URL"
+}
+
+keep() {
+  MIN="${1:-30}"
+  END=$(( $(date +%s) + MIN * 60 ))
+  URL=$(cat "$HOME/live-url.txt" 2>/dev/null)
+  CRASHES=0
+  while [ "$(date +%s)" -lt "$END" ]; do
+    sleep 20
+    adb get-state > /dev/null 2>&1 || { echo "::warning::Emulator went offline"; break; }
+    pgrep -f "cloudflared tunnel|localhost.run|pinggy.io" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
+    if ! curl -fs -o /dev/null http://localhost:8000/; then
+      ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" nohup node index.js ) >> "$LOG/ws-scrcpy.txt" 2>&1 &
+    fi
+    if [ -n "$PKG" ]; then
+      N=$(adb logcat -b crash -d 2>/dev/null | grep -c "Process: $PKG" || true)
+      if [ "${N:-0}" -gt "$CRASHES" ]; then
+        CRASHES=$N
+        status success "The app crashed ($N) - see the crash screen · online until $(date -u -d "@$END" '+%H:%M') UTC" "$URL"
+      fi
+    fi
+  done
+}
+
+case "${1:-}" in
+  status) status "${2:-pending}" "${3:-}" "${4:-}" ;;
+  boot) boot ;;
+  start) start ;;
+  keep) keep "${2:-30}" ;;
+  *) echo "usage: $0 status|boot|start|keep"; exit 2 ;;
+esac

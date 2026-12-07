@@ -236,7 +236,7 @@ public final class GitHubActionsBuild {
         }
     }
 
-    private static String currentStep(GitHubClient client, String fullName, long runId) {
+    static String currentStep(GitHubClient client, String fullName, long runId) {
         try {
             for (JSONObject job : client.listRunJobs(fullName, runId)) {
                 var steps = job.optJSONArray("steps");
@@ -251,7 +251,7 @@ public final class GitHubActionsBuild {
         return "building";
     }
 
-    private static String failureLog(GitHubClient client, String fullName, long runId) {
+    static String failureLog(GitHubClient client, String fullName, long runId) {
         StringBuilder sb = new StringBuilder();
         try {
             List<JSONObject> jobs = client.listRunJobs(fullName, runId);
