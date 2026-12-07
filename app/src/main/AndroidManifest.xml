@@ -301,6 +301,10 @@
         <activity android:name="pro.sketchware.apk.ApkAnalyzerActivity" />
         <activity android:name="pro.sketchware.firebase.FirebaseWizardActivity" />
         <activity
+            android:name="pro.sketchware.ai.agent.AiAgentActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="pro.sketchware.libraries.MavenSearchActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity

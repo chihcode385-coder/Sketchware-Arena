@@ -205,6 +205,23 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             startActivity(reopen);
         }
     });
+    private final ActivityResultLauncher<Intent> openAiAgent = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+        Intent data = result.getData();
+        if (result.getResultCode() != RESULT_OK || data == null) return;
+        boolean applied = data.getBooleanExtra(pro.sketchware.ai.agent.AiAgentActivity.RESULT_APPLIED, false);
+        boolean rebuild = data.getBooleanExtra(pro.sketchware.ai.agent.AiAgentActivity.RESULT_REBUILD, false);
+        if (!applied && !rebuild) return;
+        // The agent changed the project files: reload everything from disk (without saving the old in-memory state)
+        Intent reopen = new Intent(getIntent());
+        reopen.removeExtra(EXTRA_AI_FIX);
+        reopen.removeExtra(EXTRA_OPEN_BLOCK);
+        reopen.removeExtra(EXTRA_OPEN_LOCATION);
+        reopen.putExtra("sc_id", sc_id);
+        if (rebuild) reopen.putExtra(EXTRA_AI_FIX_BUILD, true);
+        B = true;
+        finish();
+        startActivity(reopen);
+    });
     private final ActivityResultLauncher<Intent> openCollectionManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             if (viewTabAdapter != null) {
@@ -395,10 +412,19 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     /** Bundle extra: open an event with a block highlighted once the project is loaded (crash → block). */
     public static final String EXTRA_OPEN_BLOCK = "open_block";
 
+    /** Bundle extra: open a place of the project once it's loaded (build error → layout): kind="layout", xml. */
+    public static final String EXTRA_OPEN_LOCATION = "open_location";
+    /** Boolean extra: start "AI Fix" for the last build error once the project is loaded. */
+    public static final String EXTRA_AI_FIX = "ai_fix";
+    /** Boolean extra (internal): the AI agent changed the project, build again to check its fix. */
+    private static final String EXTRA_AI_FIX_BUILD = "ai_fix_build";
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent == null || intent.getBundleExtra(EXTRA_OPEN_BLOCK) == null) return;
+        if (intent == null || (intent.getBundleExtra(EXTRA_OPEN_BLOCK) == null
+                && intent.getBundleExtra(EXTRA_OPEN_LOCATION) == null
+                && !intent.getBooleanExtra(EXTRA_AI_FIX, false))) return;
         String requested = intent.getStringExtra("sc_id");
         if (requested != null && requested.equals(sc_id)) {
             setIntent(intent);
@@ -419,6 +445,23 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void maybeOpenPendingBlock() {
+        Intent pending = getIntent();
+        if (pending.getBooleanExtra(EXTRA_AI_FIX_BUILD, false)) {
+            pending.removeExtra(EXTRA_AI_FIX_BUILD);
+            buildForAiFix();
+            return;
+        }
+        if (pending.getBooleanExtra(EXTRA_AI_FIX, false)) {
+            pending.removeExtra(EXTRA_AI_FIX);
+            startAiFix();
+            return;
+        }
+        Bundle location = pending.getBundleExtra(EXTRA_OPEN_LOCATION);
+        if (location != null) {
+            pending.removeExtra(EXTRA_OPEN_LOCATION);
+            openLocation(location);
+            return;
+        }
         Bundle open = getIntent().getBundleExtra(EXTRA_OPEN_BLOCK);
         if (open == null) return;
         getIntent().removeExtra(EXTRA_OPEN_BLOCK);
@@ -454,6 +497,175 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_BLOCK, open.getString("block"));
         intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_MESSAGE, message);
         startActivity(intent);
+    }
+
+    /** Build error in a layout: shows the View tab with that layout. */
+    private void openLocation(Bundle location) {
+        String xml = location.getString("xml");
+        if (xml == null) return;
+        String name = xml.endsWith(".xml") ? xml.substring(0, xml.length() - 4) : xml;
+        ProjectFileBean file = jC.b(sc_id).b(name + ".xml");
+        if (file == null) file = jC.b(sc_id).b(name);
+        if (file == null) {
+            // a custom view / drawer layout: its activity's layout is the closest editable place
+            java.util.ArrayList<ProjectFileBean> files = jC.b(sc_id).c();
+            if (files != null) for (ProjectFileBean bean : files) {
+                if (bean.getXmlName().equals(name + ".xml") || bean.fileName.equals(name)) {
+                    file = bean;
+                    break;
+                }
+            }
+        }
+        if (file == null) {
+            SketchwareUtil.toast(getString(R.string.error_tree_nothing_to_open));
+            return;
+        }
+        projectFile = file;
+        if (viewPager.getCurrentItem() != 0) viewPager.setCurrentItem(0);
+        refresh();
+        int line = location.getInt("line", 0);
+        String message = location.getString("message");
+        if (message != null && !message.isEmpty()) {
+            Snackbar.make(coordinatorLayout, file.getXmlName() + (line > 0 ? ":" + line : "") + "\n" + message, Snackbar.LENGTH_LONG).show();
+        }
+    }
+
+    /** Saves the project (like the Save menu) on a background thread, then runs {@code then} on the UI thread. */
+    private void saveProjectThen(Runnable then) {
+        k();
+        new Thread(() -> {
+            try {
+                jC.d(sc_id).a();
+                jC.b(sc_id).m();
+                jC.a(sc_id).j();
+                jC.d(sc_id).x();
+                saveVersionCodeInformationToProject();
+                jC.d(sc_id).f();
+                jC.d(sc_id).g();
+                jC.d(sc_id).e();
+            } catch (Exception e) {
+                LogUtil.e("DesignActivity", "Saving before the AI agent failed", e);
+            }
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) then.run();
+            });
+        }, "save-before-agent").start();
+    }
+
+    /** "AI Agent" in the drawer. */
+    void toAiAgent() {
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.ai_agent_wait_build));
+            return;
+        }
+        pro.sketchware.ai.AiAssistant.ensureConfigured(this, () -> saveProjectThen(() ->
+                openAiAgent.launch(pro.sketchware.ai.agent.AiAgentActivity.intent(this, sc_id, false))));
+    }
+
+    void toStringsTranslator() {
+        Intent intent = new Intent(this, pro.sketchware.activities.translation.StringsTranslateActivity.class);
+        intent.putExtra(pro.sketchware.activities.translation.StringsTranslateActivity.EXTRA_SC_ID, sc_id);
+        startActivity(intent);
+    }
+
+    void toAndroidLogcat() {
+        Intent intent = new Intent(this, pro.sketchware.activities.logcat.LogcatActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+    }
+
+    /** "AI Fix" (compile log): asks how many attempts, then the agent fixes → build → … until it works. */
+    private void startAiFix() {
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.ai_agent_wait_build));
+            return;
+        }
+        String[] choices = {"3", "5", "8", "12"};
+        int[] picked = {1};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_fix_title)
+                .setSingleChoiceItems(new String[]{
+                        getString(R.string.ai_fix_attempts, 3), getString(R.string.ai_fix_attempts, 5),
+                        getString(R.string.ai_fix_attempts, 8), getString(R.string.ai_fix_attempts, 12)}, 1, (d, w) -> picked[0] = w)
+                .setPositiveButton(R.string.ai_fix_start, (d, w) -> pro.sketchware.ai.AiAssistant.ensureConfigured(this, () -> {
+                    pro.sketchware.ai.agent.AiFixLoop.start(sc_id, Integer.parseInt(choices[picked[0]]));
+                    launchAiFixAgent();
+                }))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void launchAiFixAgent() {
+        saveProjectThen(() -> openAiAgent.launch(pro.sketchware.ai.agent.AiAgentActivity.intent(this, sc_id, true)));
+    }
+
+    /** The agent applied a fix: build again with Sketchware to see whether it worked. */
+    private void buildForAiFix() {
+        if (!pro.sketchware.ai.agent.AiFixLoop.isActive(sc_id)) return;
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) return;
+        SketchwareUtil.toast(getString(R.string.ai_fix_building, pro.sketchware.ai.agent.AiFixLoop.attempt(),
+                pro.sketchware.ai.agent.AiFixLoop.maxAttempts()));
+        BuildTask buildTask = new BuildTask(this, null);
+        buildTask.aiFixCheck = true;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
+    /** A build failed (the log is saved): AI Fix continues, or the usual "Show compile log" snackbar. */
+    private void onBuildFailed(boolean aiFixCheck) {
+        if (isFinishing() || isDestroyed()) return;
+        if (!aiFixCheck || !pro.sketchware.ai.agent.AiFixLoop.isActive(sc_id)) {
+            showCompileErrorSnackbar();
+            return;
+        }
+        if (pro.sketchware.ai.agent.AiFixLoop.canRetry()) {
+            pro.sketchware.ai.agent.AiFixLoop.next();
+            SketchwareUtil.toast(getString(R.string.ai_fix_still_failing, pro.sketchware.ai.agent.AiFixLoop.attempt(),
+                    pro.sketchware.ai.agent.AiFixLoop.maxAttempts()));
+            launchAiFixAgent();
+            return;
+        }
+        int done = pro.sketchware.ai.agent.AiFixLoop.attempt();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_fix_title)
+                .setMessage(getString(R.string.ai_fix_gave_up, done) + summaries())
+                .setPositiveButton(R.string.ai_fix_more, (d, w) -> {
+                    pro.sketchware.ai.agent.AiFixLoop.extend(sc_id, 3);
+                    launchAiFixAgent();
+                })
+                .setNeutralButton(R.string.common_word_show, (d, w) -> {
+                    pro.sketchware.ai.agent.AiFixLoop.stop();
+                    Intent intent = new Intent(getApplicationContext(), CompileLogActivity.class);
+                    intent.putExtra("sc_id", sc_id);
+                    startActivity(intent);
+                })
+                .setNegativeButton(R.string.ai_agent_stop, (d, w) -> pro.sketchware.ai.agent.AiFixLoop.stop())
+                .setCancelable(false)
+                .show();
+    }
+
+    /** A build succeeded: ends AI Fix with a summary. */
+    private void onBuildSucceeded(boolean aiFixCheck) {
+        if (!aiFixCheck || !pro.sketchware.ai.agent.AiFixLoop.isActive(sc_id)) return;
+        int attempts = pro.sketchware.ai.agent.AiFixLoop.attempt();
+        String text = getString(R.string.ai_fix_success, attempts) + summaries();
+        pro.sketchware.ai.agent.AiFixLoop.stop();
+        if (isFinishing() || isDestroyed()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_fix_title)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.history_title, (d, w) -> openVersionHistory.launch(
+                        pro.sketchware.history.ProjectHistoryActivity.intent(this, sc_id, null, true)))
+                .show();
+    }
+
+    private static String summaries() {
+        java.util.List<String> list = pro.sketchware.ai.agent.AiFixLoop.summaries();
+        if (list.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\n");
+        for (String s : list) sb.append("\n• ").append(s.length() > 400 ? s.substring(0, 400) + "…" : s);
+        return sb.toString();
     }
 
     @Override
@@ -1697,6 +1909,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile boolean runInEmulator;
         /** Run on Cloud Emulator after the build */
         volatile boolean runInCloud;
+        /** AI Fix: this build checks the agent's fix (failure → next attempt, success → summary). */
+        volatile boolean aiFixCheck;
         /** Apply Changes ⚡ build (null = normal Run). */
         volatile ApplyChanges.Mode applyMode;
         /** Apply Changes build that must produce and install a full APK (Instant Run fallback). */
@@ -2026,6 +2240,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
+                    activity.onBuildSucceeded(aiFixCheck);
                     if (applyMode != null && fullApkInstall) {
                         activity.installBuiltApk(null);
                     } else if (applyMode != null) {
@@ -2072,7 +2287,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                             activity.q.applicationName, activity.getIntent());
                 }
                 activity.saveCompileLog(e.getMessage());
-                activity.runOnUiThread(activity::showCompileErrorSnackbar);
+                activity.runOnUiThread(() -> activity.onBuildFailed(aiFixCheck));
             } catch (java.util.concurrent.CancellationException e) {
                 isBuildFinished = true;
             } catch (zy zy) {
@@ -2082,7 +2297,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     GradleBuildLog.finish(GradleBuildLog.State.FAILED, zy.getMessage());
                 }
                 activity.saveCompileLog(zy.getMessage());
-                activity.runOnUiThread(activity::showCompileErrorSnackbar);
+                activity.runOnUiThread(() -> activity.onBuildFailed(aiFixCheck));
             } catch (Throwable tr) {
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
@@ -2091,7 +2306,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     GradleBuildLog.finish(GradleBuildLog.State.FAILED, Log.getStackTraceString(tr));
                 }
                 activity.saveCompileLog(Log.getStackTraceString(tr));
-                activity.runOnUiThread(activity::showCompileErrorSnackbar);
+                activity.runOnUiThread(() -> activity.onBuildFailed(aiFixCheck));
             } finally {
                 activity.runOnUiThread(this::onPostExecute);
             }

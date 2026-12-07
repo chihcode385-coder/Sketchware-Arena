@@ -75,6 +75,8 @@ import pro.sketchware.utility.SketchwarePaths;
 
 public class SrcCodeEditor extends BaseAppCompatActivity {
     public static final String FLAG_FROM_ANDROID_MANIFEST = "from_android_manifest";
+    /** Optional int extra: 1-based line to scroll to (build errors). */
+    public static final String EXTRA_LINE = "line";
     public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = List.of(
             new Pair<>("Default", EditorColorScheme.class),
             new Pair<>("Darcula", SchemeDarcula.class),
@@ -389,6 +391,16 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         if (!fromAndroidManifest)
             beforeContent = FileUtil.readFile(getIntent().getStringExtra("content"));
         binding.editor.setText(beforeContent);
+        int jumpLine = getIntent().getIntExtra(EXTRA_LINE, 0);
+        if (jumpLine > 0) {
+            binding.editor.post(() -> {
+                try {
+                    int target = Math.min(jumpLine, binding.editor.getText().getLineCount()) - 1;
+                    binding.editor.setSelection(Math.max(0, target), 0);
+                } catch (Exception ignored) {
+                }
+            });
+        }
 
         boolean textMateLanguage = false;
         // CodeAssist completion (Java / Kotlin / XML by file type) on top of the highlighting

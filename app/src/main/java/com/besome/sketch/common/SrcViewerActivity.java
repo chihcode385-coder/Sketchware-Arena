@@ -38,6 +38,9 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
     private static final int MENU_COPY = 1;
     private static final int MENU_FONT_SIZE = 2;
     private static final int MENU_WORD_WRAP = 3;
+    /** Optional int extra: 1-based line of the "current" file to scroll to (build errors). */
+    public static final String EXTRA_LINE = "line";
+    private int pendingLine;
 
     private SrcViewerBinding binding;
     private String sc_id;
@@ -53,6 +56,7 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         binding = SrcViewerBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         currentFileName = getIntent().hasExtra("current") ? getIntent().getStringExtra("current") : "";
+        pendingLine = getIntent().getIntExtra(EXTRA_LINE, 0);
         if (currentFileName == null) currentFileName = "";
         sc_id = savedInstanceState != null ? savedInstanceState.getString("sc_id") : getIntent().getStringExtra("sc_id");
 
@@ -151,6 +155,17 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         binding.toolbar.setSubtitle(currentFileName);
         loadLanguage();
         binding.editor.setText(bean.source);
+        if (pendingLine > 0) {
+            int line = pendingLine;
+            pendingLine = 0;
+            binding.editor.post(() -> {
+                try {
+                    int target = Math.min(line, binding.editor.getText().getLineCount()) - 1;
+                    binding.editor.setSelection(Math.max(0, target), 0);
+                } catch (Exception ignored) {
+                }
+            });
+        }
     }
 
     private void configureEditor() {

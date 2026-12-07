@@ -56,6 +56,15 @@
         </HorizontalScrollView>
     </androidx.core.widget.NestedScrollView>
 
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/errorTree"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="110dp"
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
+
     <LinearLayout
         android:id="@+id/noContentLayout"
         android:layout_width="match_parent"
@@ -96,6 +105,16 @@
         android:animateLayoutChanges="true"
         android:gravity="center"
         android:orientation="horizontal">
+
+        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            android:id="@+id/aiFixButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="5dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="20dp"
+            android:text="@string/ai_fix_button"
+            app:icon="@drawable/ic_mtrl_ai" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/formatButton"

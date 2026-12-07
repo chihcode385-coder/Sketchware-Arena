@@ -95,10 +95,6 @@ public class MainDrawer extends NavigationView {
             Intent intent = new Intent(activity, pro.sketchware.activities.logcat.LogcatActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
-        } else if (id == R.id.strings_translate) {
-            Intent intent = new Intent(activity, pro.sketchware.activities.translation.StringsTranslateActivity.class);
-            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            activity.startActivity(intent);
         } else if (id == R.id.drive_backup) {
             Intent intent = new Intent(activity, pro.sketchware.backup.DriveBackupActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);

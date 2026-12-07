@@ -4,9 +4,11 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -113,6 +115,256 @@ public final class AiClient {
         } catch (JSONException e) {
             throw new IOException("Unexpected answer from " + provider.label + ": " + e.getMessage(), e);
         }
+    }
+
+    /** Receives the answer while it is being written. */
+    public interface StreamListener {
+        /** A new piece of the answer (call from a background thread). */
+        void onDelta(String text);
+
+        /** Status changes: "connecting", "waiting", "receiving". */
+        default void onStatus(String status) {
+        }
+    }
+
+    private volatile HttpURLConnection activeConnection;
+    private volatile boolean cancelled;
+
+    /** Aborts the request in progress (any thread). */
+    public void cancel() {
+        cancelled = true;
+        HttpURLConnection c = activeConnection;
+        if (c != null) {
+            new Thread(() -> {
+                try {
+                    c.disconnect();
+                } catch (Exception ignored) {
+                }
+            }).start();
+        }
+    }
+
+    public boolean isCancelled() {
+        return cancelled;
+    }
+
+    /**
+     * Like {@link #chat} but streams the answer (server-sent events) to {@code listener}. Falls back to a
+     * normal request when the server doesn't support streaming. Returns the full answer.
+     */
+    public String chatStream(String system, List<Message> messages, StreamListener listener) throws IOException {
+        cancelled = false;
+        try {
+            return switch (provider) {
+                case GEMINI -> geminiStream(system, messages, listener);
+                case ANTHROPIC -> anthropicStream(system, messages, listener);
+                default -> openAiStream(system, messages, listener);
+            };
+        } catch (AiException e) {
+            String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+            if (!cancelled && (e.code == 400 || e.code == 404 || e.code == 422 || e.code == 501) && m.contains("stream")) {
+                listener.onStatus("waiting");
+                String answer = chat(system, messages);
+                listener.onDelta(answer);
+                return answer;
+            }
+            throw e;
+        } catch (JSONException e) {
+            throw new IOException("Unexpected answer from " + provider.label + ": " + e.getMessage(), e);
+        }
+    }
+
+    public String askStream(String system, String prompt, StreamListener listener) throws IOException {
+        List<Message> messages = new ArrayList<>();
+        messages.add(Message.user(prompt));
+        return chatStream(system, messages, listener);
+    }
+
+    private String openAiStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
+        JSONArray array = new JSONArray();
+        if (system != null) array.put(new JSONObject().put("role", "system").put("content", system));
+        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
+        JSONObject body = new JSONObject().put("model", modelName()).put("messages", array).put("temperature", temperature).put("stream", true);
+        if (maxTokens > 0) body.put("max_tokens", maxTokens);
+        String[] headers = provider == Provider.OPENROUTER
+                ? new String[]{"Authorization", "Bearer " + apiKey, "HTTP-Referer", "https://github.com/Sketchware-Pro", "X-Title", "Sketchware Arena"}
+                : new String[]{"Authorization", "Bearer " + (apiKey == null ? "" : apiKey)};
+        StringBuilder answer = new StringBuilder();
+        stream(base() + "/chat/completions", body.toString(), listener, data -> {
+            if (data.equals("[DONE]")) return;
+            JSONObject json = new JSONObject(data);
+            if (json.has("error")) throw new IOException(describeError(400, data));
+            JSONArray choices = json.optJSONArray("choices");
+            if (choices == null || choices.length() == 0) return;
+            JSONObject choice = choices.getJSONObject(0);
+            JSONObject delta = choice.optJSONObject("delta");
+            if (delta == null) delta = choice.optJSONObject("message"); // non-standard servers
+            if (delta == null) return;
+            Object content = delta.opt("content");
+            String piece = content instanceof String s ? s : "";
+            if (!piece.isEmpty()) {
+                answer.append(piece);
+                listener.onDelta(piece);
+            }
+        }, full -> {
+            String text = parseOpenAi(new JSONObject(full));
+            answer.append(text);
+            listener.onDelta(text);
+        }, headers);
+        return answer.toString();
+    }
+
+    private String geminiStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
+        JSONArray contents = new JSONArray();
+        for (Message m : messages) {
+            contents.put(new JSONObject()
+                    .put("role", m.role.equals("assistant") ? "model" : "user")
+                    .put("parts", new JSONArray().put(new JSONObject().put("text", m.content))));
+        }
+        JSONObject body = new JSONObject().put("contents", contents)
+                .put("generationConfig", new JSONObject().put("temperature", temperature).put("maxOutputTokens", maxTokens));
+        if (system != null) {
+            body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", system))));
+        }
+        String url = base() + "/models/" + modelName() + ":streamGenerateContent?alt=sse&key=" + URLEncoder.encode(apiKey == null ? "" : apiKey, "UTF-8");
+        StringBuilder answer = new StringBuilder();
+        JsonHandler handler = data -> {
+            JSONObject json = new JSONObject(data);
+            JSONArray candidates = json.optJSONArray("candidates");
+            if (candidates == null || candidates.length() == 0) return;
+            JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+            JSONArray parts = content == null ? null : content.optJSONArray("parts");
+            if (parts == null) return;
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject part = parts.getJSONObject(i);
+                if (part.optBoolean("thought")) continue;
+                String piece = part.optString("text");
+                if (!piece.isEmpty()) {
+                    answer.append(piece);
+                    listener.onDelta(piece);
+                }
+            }
+        };
+        stream(url, body.toString(), listener, handler, full -> {
+            String trimmed = full.trim();
+            if (trimmed.startsWith("[")) {
+                JSONArray chunks = new JSONArray(trimmed);
+                for (int i = 0; i < chunks.length(); i++) handler.handle(chunks.getJSONObject(i).toString());
+            } else {
+                handler.handle(trimmed);
+            }
+        });
+        return answer.toString();
+    }
+
+    private String anthropicStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
+        JSONArray array = new JSONArray();
+        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
+        JSONObject body = new JSONObject().put("model", modelName()).put("messages", array)
+                .put("max_tokens", maxTokens > 0 ? maxTokens : 4096).put("temperature", temperature).put("stream", true);
+        if (system != null) body.put("system", system);
+        StringBuilder answer = new StringBuilder();
+        stream(base() + "/messages", body.toString(), listener, data -> {
+            JSONObject json = new JSONObject(data);
+            String type = json.optString("type");
+            if (type.equals("error")) {
+                JSONObject error = json.optJSONObject("error");
+                throw new IOException(error != null ? error.optString("message", data) : data);
+            }
+            if (!type.equals("content_block_delta")) return;
+            JSONObject delta = json.optJSONObject("delta");
+            if (delta == null || !"text_delta".equals(delta.optString("type"))) return;
+            String piece = delta.optString("text");
+            if (!piece.isEmpty()) {
+                answer.append(piece);
+                listener.onDelta(piece);
+            }
+        }, full -> {
+            JSONArray content = new JSONObject(full).getJSONArray("content");
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < content.length(); i++) {
+                JSONObject part = content.getJSONObject(i);
+                if ("text".equals(part.optString("type"))) sb.append(part.optString("text"));
+            }
+            answer.append(sb);
+            listener.onDelta(sb.toString());
+        }, "x-api-key", apiKey == null ? "" : apiKey, "anthropic-version", "2023-06-01");
+        return answer.toString();
+    }
+
+    private interface JsonHandler {
+        void handle(String data) throws IOException, JSONException;
+    }
+
+    /** POSTs {@code body} and feeds every "data:" line of the event stream to {@code onData}. */
+    private void stream(String url, String body, StreamListener listener, JsonHandler onData, JsonHandler onPlainJson,
+                        String... headers) throws IOException, JSONException {
+        listener.onStatus("connecting");
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        activeConnection = connection;
+        try {
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(timeoutMs);
+            connection.setRequestProperty("Accept", "text/event-stream, application/json");
+            for (int i = 0; i + 1 < headers.length; i += 2) connection.setRequestProperty(headers[i], headers[i + 1]);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(body.getBytes(StandardCharsets.UTF_8));
+            }
+            listener.onStatus("waiting");
+            int code = connection.getResponseCode();
+            if (code >= 400) {
+                InputStream err = connection.getErrorStream();
+                throw new AiException(code, describeError(code, err == null ? "" : read(err)));
+            }
+            String type = connection.getContentType() == null ? "" : connection.getContentType().toLowerCase();
+            InputStream in = connection.getInputStream();
+            if (!type.contains("event-stream")) {
+                onPlainJson.handle(read(in));
+                return;
+            }
+            boolean first = true;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                String line;
+                StringBuilder event = new StringBuilder();
+                while ((line = reader.readLine()) != null) {
+                    if (cancelled) throw new IOException("Canceled");
+                    if (line.startsWith("data:")) {
+                        if (event.length() > 0) event.append('\n');
+                        event.append(line.substring(5).trim());
+                    } else if (line.isEmpty() && event.length() > 0) {
+                        if (first) {
+                            listener.onStatus("receiving");
+                            first = false;
+                        }
+                        onData.handle(event.toString());
+                        event.setLength(0);
+                    }
+                }
+                if (event.length() > 0) onData.handle(event.toString());
+            }
+        } catch (IOException e) {
+            if (cancelled) throw new IOException("Canceled", e);
+            throw e;
+        } finally {
+            activeConnection = null;
+            connection.disconnect();
+        }
+    }
+
+    private static String parseOpenAi(JSONObject response) throws IOException, JSONException {
+        JSONArray choices = response.getJSONArray("choices");
+        if (choices.length() == 0) throw new IOException("Empty answer");
+        JSONObject message = choices.getJSONObject(0).getJSONObject("message");
+        Object content = message.opt("content");
+        if (content instanceof JSONArray parts) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
+            return sb.toString();
+        }
+        return message.optString("content", "");
     }
 
     public String ask(String system, String prompt) throws IOException {

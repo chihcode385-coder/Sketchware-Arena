@@ -288,7 +288,17 @@ public final class AiAssistant {
                 String reply;
                 boolean ok = true;
                 try {
-                    reply = client.chat(system, conversation).trim();
+                    String prefix = transcript.length() > 0 ? transcript + "\n\n" : "";
+                    StringBuilder partial = new StringBuilder();
+                    reply = client.chatStream(system, conversation, piece -> {
+                        partial.append(piece);
+                        String shown = prefix + plain(partial.toString());
+                        MAIN.post(() -> {
+                            if (!sheet.isShowing()) return;
+                            answer.setText(shown);
+                            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                        });
+                    }).trim();
                 } catch (Exception e) {
                     reply = "❌ " + e.getMessage();
                     ok = false;
@@ -335,6 +345,11 @@ public final class AiAssistant {
     }
 
     /** Light Markdown cleanup for a TextView. */
+    /** Markdown answer as readable plain text. */
+    public static String plainText(String markdown) {
+        return plain(markdown);
+    }
+
     static String plain(String markdown) {
         return markdown.replaceAll("(?m)^#{1,6}\\s*", "")
                 .replaceAll("\\*\\*(.+?)\\*\\*", "$1")
@@ -472,32 +487,140 @@ public final class AiAssistant {
         dialog.show();
     }
 
+    /**
+     * Runs the request in a dialog that shows what is happening: the steps (sending, waiting, writing,
+     * extracting, applying), the answer while it is being written (streamed), its size and the time.
+     */
     private static void runWithProgress(Activity activity, String message, String system, String user, Consumer<String> onAnswer) {
         AiClient client = client(activity);
         if (client == null) return;
         AtomicBoolean cancelled = new AtomicBoolean();
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(activity, 24), dp(activity, 12), dp(activity, 24), 0);
+        box.setPadding(dp(activity, 24), dp(activity, 8), dp(activity, 24), 0);
         LinearProgressIndicator progress = new LinearProgressIndicator(activity);
         progress.setIndeterminate(true);
         box.addView(progress);
-        TextView detail = new TextView(activity);
-        detail.setText(activity.getString(R.string.ai_using, client.provider.label, client.model));
-        detail.setAlpha(0.7f);
-        detail.setPadding(0, dp(activity, 8), 0, 0);
-        box.addView(detail);
+        TextView status = new TextView(activity);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setPadding(0, dp(activity, 10), 0, 0);
+        box.addView(status);
+        TextView steps = new TextView(activity);
+        steps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        steps.setLineSpacing(0, 1.15f);
+        steps.setPadding(0, dp(activity, 6), 0, 0);
+        box.addView(steps);
+        TextView stats = new TextView(activity);
+        stats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        stats.setAlpha(0.7f);
+        stats.setPadding(0, dp(activity, 6), 0, dp(activity, 4));
+        box.addView(stats);
+        NestedScrollView scroll = new NestedScrollView(activity);
+        TextView live = new TextView(activity);
+        live.setTypeface(Typeface.MONOSPACE);
+        live.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        live.setTextIsSelectable(true);
+        live.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        live.setBackgroundColor(pro.sketchware.utility.ThemeUtils.getColor(activity, R.attr.colorSurfaceContainerHigh));
+        live.setText(activity.getString(R.string.ai_live_placeholder));
+        live.setAlpha(0.6f);
+        scroll.addView(live);
+        box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 260)));
+
+        String[] stepNames = {
+                activity.getString(R.string.ai_step_send, client.provider.label, client.model == null ? client.provider.defaultModel : client.model),
+                activity.getString(R.string.ai_step_wait),
+                activity.getString(R.string.ai_step_write),
+                activity.getString(R.string.ai_step_extract),
+                activity.getString(R.string.ai_step_apply)};
+        int[] step = {0};
+        long started = System.currentTimeMillis();
+        StringBuilder text = new StringBuilder();
+        boolean[] uiPending = {false};
+        boolean[] finished = {false};
+        Runnable renderSteps = () -> {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < stepNames.length; i++) {
+                sb.append(i < step[0] ? "✓  " : i == step[0] ? "▶  " : "○  ").append(stepNames[i]);
+                if (i < stepNames.length - 1) sb.append('\n');
+            }
+            steps.setText(sb);
+            status.setText(stepNames[Math.min(step[0], stepNames.length - 1)]);
+        };
+        Runnable renderText = () -> {
+            uiPending[0] = false;
+            String current;
+            synchronized (text) {
+                current = text.toString();
+            }
+            if (current.isEmpty()) return;
+            boolean atBottom = scroll.getChildAt(0).getBottom() - (scroll.getHeight() + scroll.getScrollY()) < dp(activity, 48);
+            live.setAlpha(1f);
+            live.setText(current);
+            if (atBottom) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (finished[0] || cancelled.get()) return;
+            int chars;
+            int lines;
+            synchronized (text) {
+                chars = text.length();
+                lines = chars == 0 ? 0 : text.toString().split("\n", -1).length;
+            }
+            stats.setText(activity.getString(R.string.ai_live_stats, chars, lines, (System.currentTimeMillis() - started) / 1000f));
+            MAIN.postDelayed(tick[0], 200);
+        };
+        renderSteps.run();
+        tick[0].run();
+
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(message)
                 .setView(box)
                 .setCancelable(false)
-                .setNegativeButton(android.R.string.cancel, (d, w) -> cancelled.set(true))
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    cancelled.set(true);
+                    client.cancel();
+                })
                 .show();
         new Thread(() -> {
             String answer = null;
             String error = null;
             try {
-                answer = client.ask(system, user);
+                answer = client.askStream(system, user, new AiClient.StreamListener() {
+                    @Override
+                    public void onDelta(String piece) {
+                        synchronized (text) {
+                            text.append(piece);
+                        }
+                        MAIN.post(() -> {
+                            if (step[0] < 2) {
+                                step[0] = 2;
+                                renderSteps.run();
+                            }
+                            if (!uiPending[0]) {
+                                uiPending[0] = true;
+                                MAIN.postDelayed(renderText, 80);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onStatus(String s) {
+                        MAIN.post(() -> {
+                            int newStep = switch (s) {
+                                case "waiting" -> 1;
+                                case "receiving" -> 2;
+                                default -> 0;
+                            };
+                            if (newStep > step[0]) {
+                                step[0] = newStep;
+                                renderSteps.run();
+                            }
+                        });
+                    }
+                });
             } catch (Exception e) {
                 error = e.getMessage();
             }
@@ -505,17 +628,39 @@ public final class AiAssistant {
             String finalError = error;
             MAIN.post(() -> {
                 if (cancelled.get() || activity.isFinishing()) return;
-                dialog.dismiss();
-                if (finalAnswer == null) {
+                if (finalAnswer == null || finalAnswer.trim().isEmpty()) {
+                    finished[0] = true;
+                    dialog.dismiss();
                     new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.ai_failed)
-                            .setMessage(finalError)
+                            .setMessage(finalError != null ? finalError : activity.getString(R.string.ai_empty_answer))
                             .setPositiveButton(android.R.string.ok, null)
                             .setNeutralButton(R.string.ai_settings_title, (d, w) -> showSettings(activity, null))
                             .show();
                     return;
                 }
-                onAnswer.accept(finalAnswer);
+                synchronized (text) {
+                    text.setLength(0);
+                    text.append(finalAnswer);
+                }
+                renderText.run();
+                step[0] = 3;
+                renderSteps.run();
+                progress.setIndeterminate(false);
+                progress.setProgress(100);
+                MAIN.postDelayed(() -> {
+                    if (cancelled.get() || activity.isFinishing()) return;
+                    step[0] = 4;
+                    renderSteps.run();
+                    finished[0] = true;
+                    stats.setText(activity.getString(R.string.ai_live_done, finalAnswer.length(),
+                            (System.currentTimeMillis() - started) / 1000f));
+                    MAIN.postDelayed(() -> {
+                        if (activity.isFinishing()) return;
+                        dialog.dismiss();
+                        onAnswer.accept(finalAnswer);
+                    }, 450);
+                }, 350);
             });
         }, "ai-assistant").start();
     }
