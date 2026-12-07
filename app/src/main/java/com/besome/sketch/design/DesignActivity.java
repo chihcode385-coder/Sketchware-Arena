@@ -748,6 +748,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     projectFile.getXmlName());
             return true;
         });
+        bottomMenu.add(Menu.NONE, 23, Menu.NONE, R.string.apk_analyzer_title).setOnMenuItemClickListener(item -> {
+            pro.sketchware.apk.ApkAnalyzerActivity.open(this, sc_id,
+                    q != null && FileUtil.isExistFile(q.finalToInstallApkPath) ? q.finalToInstallApkPath : null);
+            return true;
+        });
         bottomMenu.add(Menu.NONE, 22, Menu.NONE, R.string.refactor_title).setOnMenuItemClickListener(item -> {
             pro.sketchware.refactor.BlockRefactorActivity.open(this, sc_id,
                     projectFile == null ? null : projectFile.getJavaName(), REQUEST_BLOCK_REFACTOR);

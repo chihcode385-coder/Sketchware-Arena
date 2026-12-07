@@ -1661,4 +1661,22 @@ ACTION_VIEW
         <item quantity="one">%d version</item>
         <item quantity="other">%d versions</item>
     </plurals>
+    <!-- APK analyzer -->
+    <string name="apk_analyzer_title">APK Analyzer</string>
+    <string name="apk_analyzer_open">Open APK</string>
+    <string name="apk_analyzer_empty">Build the project first, or open any APK to see what takes space and how to make it smaller.</string>
+    <string name="apk_analyzer_failed">Couldn\'t read the APK: %1$s</string>
+    <string name="apk_analyzer_download">APK size</string>
+    <string name="apk_analyzer_installed">Uncompressed</string>
+    <string name="apk_analyzer_methods">Methods</string>
+    <string name="apk_analyzer_breakdown">What takes space</string>
+    <string name="apk_analyzer_abis">CPU types: %1$s</string>
+    <string name="apk_analyzer_tips">How to make it smaller</string>
+    <string name="apk_analyzer_open_shrinking">Open code shrinking</string>
+    <string name="apk_analyzer_code">Code</string>
+    <string name="apk_analyzer_packages">Methods per package</string>
+    <string name="apk_analyzer_all_packages">All packages (%1$d)</string>
+    <string name="apk_analyzer_permissions">Permissions (%1$d)</string>
+    <string name="apk_analyzer_dangerous_note">%1$d permissions need the user\'s approval at runtime.</string>
+    <string name="apk_analyzer_largest">Largest files</string>
 </resources>

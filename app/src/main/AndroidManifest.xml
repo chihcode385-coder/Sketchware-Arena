@@ -295,6 +295,7 @@
             android:name="pro.sketchware.activities.preview.DevicePreviewActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity android:name="pro.sketchware.refactor.BlockRefactorActivity" />
+        <activity android:name="pro.sketchware.apk.ApkAnalyzerActivity" />
         <activity
             android:name="pro.sketchware.libraries.MavenSearchActivity"
             android:windowSoftInputMode="adjustResize" />
