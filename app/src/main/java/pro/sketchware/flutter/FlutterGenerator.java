@@ -179,7 +179,7 @@ public final class FlutterGenerator {
                 .append("publish_to: 'none'\n")
                 .append("version: ").append(version(project.versionName, project.versionCode)).append("\n\n")
                 .append("environment:\n")
-                .append("  sdk: '>=3.4.0 <4.0.0'\n\n")
+                .append("  sdk: '>=3.9.0 <4.0.0'\n\n")
                 .append("dependencies:\n")
                 .append("  flutter:\n")
                 .append("    sdk: flutter\n")
@@ -610,7 +610,8 @@ public final class FlutterGenerator {
                 Ctx c = ctx.child(vertical ? 1 : 2, wB, hB);
                 if (v.type == RADIOGROUP) {
                     c.radioGroup = v.id;
-                    radioGroupField(v.id, kids, ctx.item);
+                    String group = radioGroup(v.id, kids, ctx.item);
+                    return call("RadioGroup<String>", group, "child: " + flex(vertical, kids, l.gravity, c, vertical ? hFill : wFill));
                 }
                 return flex(vertical, kids, l.gravity, c, vertical ? hFill : wFill);
             }
@@ -714,22 +715,15 @@ public final class FlutterGenerator {
                 return call("Row", "mainAxisSize: MainAxisSize.min", "children: " + list(row));
             }
             case RADIOBUTTON -> {
-                String group = ctx.radioGroup != null ? ctx.radioGroup : v.id;
-                String groupVar = ident(group) + "Value";
-                String radio;
-                if (ctx.item) {
-                    radio = call("Radio<String>", "value: " + str(v.id), "groupValue: " + (v.checked == 1 ? str(v.id) : "null"),
-                            "onChanged: (value) {}");
-                } else {
-                    if (ctx.radioGroup == null) {
-                        field(groupVar, "String? " + groupVar + (v.checked == 1 ? " = " + str(v.id) : "") + ";");
-                    }
-                    radio = call("Radio<String>", "value: " + str(v.id), "groupValue: " + groupVar,
-                            "onChanged: " + (enabled ? "(value) => setState(() => " + groupVar + " = value)" : "null"));
-                }
+                String radio = "Radio<String>(value: " + str(v.id) + ")";
                 String label = t.text == null || t.text.isEmpty() ? null : text(t.text, t, 0, false);
-                if (label == null) return radio;
-                return call("Row", "mainAxisSize: MainAxisSize.min", "children: " + list(Arrays.asList(radio, label)));
+                String w = label == null ? radio
+                        : call("Row", "mainAxisSize: MainAxisSize.min", "children: " + list(Arrays.asList(radio, label)));
+                if (ctx.radioGroup == null) {
+                    /* a RadioButton outside of a RadioGroup is its own group */
+                    w = call("RadioGroup<String>", radioGroup(v.id, Collections.singletonList(v), ctx.item), "child: " + w);
+                }
+                return w;
             }
             case SEEKBAR -> {
                 double max = v.max > 0 ? v.max : 100;
@@ -971,14 +965,18 @@ public final class FlutterGenerator {
                 "itemBuilder: " + item);
     }
 
-    private void radioGroupField(String groupId, List<ViewBean> kids, boolean item) {
-        if (item) return;
-        String var = ident(groupId) + "Value";
+    /** groupValue + onChanged of a RadioGroup (the selected RadioButton id is kept in the state). */
+    private String radioGroup(String groupId, List<ViewBean> kids, boolean item) {
         String initial = null;
         for (ViewBean kid : kids) {
             if (kid.type == RADIOBUTTON && kid.checked == 1) initial = kid.id;
         }
+        if (item) {
+            return "groupValue: " + (initial == null ? "null" : str(initial)) + ",\nonChanged: (value) {}";
+        }
+        String var = ident(groupId) + "Value";
         field(var, "String? " + var + (initial == null ? "" : " = " + str(initial)) + ";");
+        return "groupValue: " + var + ",\nonChanged: (value) => setState(() => " + var + " = value)";
     }
 
     /** {@code Image.asset} of an image resource, or null if the project has no such image. */

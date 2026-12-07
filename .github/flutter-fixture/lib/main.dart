@@ -53,6 +53,7 @@ class _MainScreenState extends State<MainScreen> {
   String? spinner1Value;
   double ratingbar1 = 0;
   final TextEditingController edittext3 = TextEditingController();
+  String? radio3Value;
   int bottomnavigation1Index = 0;
 
   @override
@@ -179,33 +180,23 @@ class _MainScreenState extends State<MainScreen> {
                               itemBuilder: (context, index) => _buildListview1Item(context, index),
                             ),
                           ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Radio<String>(
-                                    value: 'radio1',
-                                    groupValue: radiogroup1Value,
-                                    onChanged: (value) => setState(() => radiogroup1Value = value),
-                                  ),
-                                  Text('A', style: TextStyle(fontSize: 12)),
-                                ],
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Radio<String>(
-                                    value: 'radio2',
-                                    groupValue: radiogroup1Value,
-                                    onChanged: (value) => setState(() => radiogroup1Value = value),
-                                  ),
-                                  Text('B', style: TextStyle(fontSize: 12)),
-                                ],
-                              ),
-                            ],
+                          RadioGroup<String>(
+                            groupValue: radiogroup1Value,
+                            onChanged: (value) => setState(() => radiogroup1Value = value),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [Radio<String>(value: 'radio1'), Text('A', style: TextStyle(fontSize: 12))],
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [Radio<String>(value: 'radio2'), Text('B', style: TextStyle(fontSize: 12))],
+                                ),
+                              ],
+                            ),
                           ),
                           Container(
                             width: double.infinity,
@@ -296,6 +287,14 @@ class _MainScreenState extends State<MainScreen> {
                                   child: TextField(controller: edittext3, style: TextStyle(fontSize: 12), maxLines: null),
                                 ),
                               ],
+                            ),
+                          ),
+                          RadioGroup<String>(
+                            groupValue: radio3Value,
+                            onChanged: (value) => setState(() => radio3Value = value),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [Radio<String>(value: 'radio3'), Text('Solo', style: TextStyle(fontSize: 12))],
                             ),
                           ),
                         ],
