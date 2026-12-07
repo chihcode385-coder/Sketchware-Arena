@@ -123,6 +123,96 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
             setNote(null);
         });
         binding.noteCard.setOnClickListener(v -> toAppCompat());
+        if (savedInstanceState == null && "1".equals(getIntent().getStringExtra(EXTRA_IMPORT_LAYOUT))) {
+            editor.post(this::showLayoutImport);
+        }
+    }
+
+    /** Opens the XML editor and asks for an Android Studio layout to import right away. */
+    public static final String EXTRA_IMPORT_LAYOUT = "import_layout";
+
+    // ---------------------------------------------------------------- Layout Import
+
+    private void showLayoutImport() {
+        String[] options = {getString(R.string.layout_import_from_file), getString(R.string.layout_import_from_clipboard)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.layout_import_title)
+                .setItems(options, (d, which) -> {
+                    if (which == 0) pickLayoutFile();
+                    else importFromClipboard();
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private void pickLayoutFile() {
+        dev.pranav.filepicker.FilePickerOptions options = new dev.pranav.filepicker.FilePickerOptions();
+        options.setExtensions(new String[]{"xml"});
+        options.setTitle(getString(R.string.layout_import_from_file));
+        new dev.pranav.filepicker.FilePickerDialogFragment(options, new dev.pranav.filepicker.FilePickerCallback() {
+            @Override
+            public void onFileSelected(@NonNull java.io.File file) {
+                try {
+                    String xml = new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                    importLayout(xml, file);
+                } catch (Exception e) {
+                    SketchwareUtil.toastError(e.toString());
+                }
+            }
+        }).show(getSupportFragmentManager(), "layout_import");
+    }
+
+    private void importFromClipboard() {
+        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        CharSequence text = null;
+        if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null
+                && clipboard.getPrimaryClip().getItemCount() > 0) {
+            text = clipboard.getPrimaryClip().getItemAt(0).coerceToText(this);
+        }
+        if (text == null || !text.toString().trim().startsWith("<")) {
+            SketchwareUtil.toastError(getString(R.string.layout_import_clipboard_empty));
+            return;
+        }
+        importLayout(text.toString(), null);
+    }
+
+    private void importLayout(String xml, @androidx.annotation.Nullable java.io.File file) {
+        try {
+            pro.sketchware.importer.LayoutXmlConverter converter = new pro.sketchware.importer.LayoutXmlConverter()
+                    .withProjectDrawables(projectDrawables());
+            if (file != null) converter.useResourcesOf(file);
+            pro.sketchware.importer.LayoutXmlConverter.Result result = converter.convert(xml);
+            /* Validate with the Designer's parser before replacing the editor content */
+            var parser = new ViewBeanParser(result.xml);
+            parser.setSkipRoot(true);
+            int count = parser.parse().size();
+            editor.setText(result.xml);
+            StringBuilder message = new StringBuilder(getString(R.string.layout_import_done, count));
+            for (String warning : result.warnings) message.append("\n\n• ").append(warning);
+            message.append("\n\n").append(getString(R.string.layout_import_save_hint));
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.layout_import_title)
+                    .setMessage(message.toString())
+                    .setPositiveButton(R.string.common_word_save, (d, w) -> save())
+                    .setNeutralButton(R.string.common_word_layout_preview, (d, w) -> toLayoutPreview())
+                    .setNegativeButton(R.string.common_word_close, null)
+                    .show();
+        } catch (Exception e) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.layout_import_failed)
+                    .setMessage(e.getMessage() == null ? e.toString() : e.getMessage())
+                    .setPositiveButton(R.string.common_word_ok, null)
+                    .show();
+        }
+    }
+
+    private java.util.Set<String> projectDrawables() {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        try {
+            for (String name : jC.d(sc_id).m()) names.add(name);
+        } catch (Throwable ignored) {
+        }
+        return names;
     }
 
     @Override
@@ -148,6 +238,7 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         }
         menu.add(Menu.NONE, 4, Menu.NONE, R.string.view_code_editor_reload_color_schemes);
         menu.add(Menu.NONE, 5, Menu.NONE, R.string.common_word_layout_preview);
+        menu.add(Menu.NONE, 6, Menu.NONE, R.string.layout_import_title);
         return true;
     }
 
@@ -176,6 +267,10 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
             }
             case 5 -> {
                 toLayoutPreview();
+                return true;
+            }
+            case 6 -> {
+                showLayoutImport();
                 return true;
             }
             default -> {

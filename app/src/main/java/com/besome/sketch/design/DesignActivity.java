@@ -44,6 +44,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.widget.Toolbar;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.app.NotificationCompat;
@@ -177,6 +178,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private MaterialButton btnRun;
     private MaterialButton btnOptions;
     private ProjectFileBean projectFile;
+    private static final int REQUEST_BLOCK_REFACTOR = 7322;
     private TextView fileName;
     private String currentJavaFileName;
     private ViewEditorFragment viewTabAdapter;
@@ -396,6 +398,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             // Another project is open: its unsaved changes are already kept (onSaveInstanceState), reopen
             finish();
             startActivity(new Intent(intent).setFlags(0));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_BLOCK_REFACTOR && resultCode == RESULT_OK && eventTabAdapter != null) {
+            eventTabAdapter.refreshEvents();
         }
     }
 
@@ -669,6 +679,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             runOnCloudEmulator();
             return true;
         });
+        bottomMenu.add(Menu.NONE, 19, Menu.NONE, R.string.play_publish).setOnMenuItemClickListener(item -> {
+            saveProject();
+            pro.sketchware.activities.github.PlayPublishActivity.open(this, sc_id);
+            return true;
+        });
         SubMenu applyChangesMenu = bottomMenu.addSubMenu(Menu.NONE, 11, Menu.NONE, R.string.apply_changes_title);
         applyChangesMenu.add(Menu.NONE, 12, Menu.NONE, R.string.apply_changes_auto).setOnMenuItemClickListener(item -> {
             applyChanges(ApplyChanges.Mode.AUTO);
@@ -723,6 +738,21 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             toViewCodeEditor();
             return true;
         });
+        bottomMenu.add(Menu.NONE, 20, Menu.NONE, R.string.layout_import_title).setOnMenuItemClickListener(item -> {
+            toViewCodeEditor(true);
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 21, Menu.NONE, R.string.device_preview_title).setOnMenuItemClickListener(item -> {
+            if (projectFile == null) return true;
+            pro.sketchware.activities.preview.DevicePreviewActivity.open(this, sc_id, projectFile.getXmlName(),
+                    projectFile.getXmlName());
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 22, Menu.NONE, R.string.refactor_title).setOnMenuItemClickListener(item -> {
+            pro.sketchware.refactor.BlockRefactorActivity.open(this, sc_id,
+                    projectFile == null ? null : projectFile.getJavaName(), REQUEST_BLOCK_REFACTOR);
+            return true;
+        });
         bottomPopupMenu.setOnDismissListener(menu -> btnOptions.setChecked(false));
 
         xmlLayoutOrientation = binding.imgOrientation;
@@ -749,13 +779,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     componentTabAdapter.unselectAll();
                 }
                 if (position == 0) {
-                    bottomMenu.findItem(7).setVisible(true);
+                    bottomMenu.findItem(7).setVisible(true); bottomMenu.findItem(20).setVisible(true); bottomMenu.findItem(21).setVisible(true);
                     if (viewTabAdapter != null) {
                         viewTabAdapter.showHidePropertyView(true);
                         xmlLayoutOrientation.setImageResource(R.drawable.ic_mtrl_screen);
                     }
                 } else if (position == 1) {
-                    bottomMenu.findItem(7).setVisible(false);
+                    bottomMenu.findItem(7).setVisible(false); bottomMenu.findItem(20).setVisible(false); bottomMenu.findItem(21).setVisible(false);
                     if (viewTabAdapter != null) {
                         xmlLayoutOrientation.setImageResource(R.drawable.ic_mtrl_code);
                         viewTabAdapter.showHidePropertyView(false);
@@ -764,7 +794,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         }
                     }
                 } else {
-                    bottomMenu.findItem(7).setVisible(false);
+                    bottomMenu.findItem(7).setVisible(false); bottomMenu.findItem(20).setVisible(false); bottomMenu.findItem(21).setVisible(false);
                     if (viewTabAdapter != null) {
                         xmlLayoutOrientation.setImageResource(R.drawable.ic_mtrl_code);
                         viewTabAdapter.showHidePropertyView(false);
@@ -1114,6 +1144,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      * Opens {@link ViewCodeEditorActivity}.
      */
     void toViewCodeEditor() {
+        toViewCodeEditor(false);
+    }
+
+    /** Opens the XML editor; with {@code importLayout} it asks for an Android Studio layout to import. */
+    void toViewCodeEditor(boolean importLayout) {
         if (projectFile == null) return;
         k();
         new Thread(() -> {
@@ -1129,7 +1164,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             runOnUiThread(() -> {
                 if (isFinishing()) return;
                 h();
-                launchActivity(ViewCodeEditorActivity.class, openViewCodeEditor, new Pair<>("title", filename), new Pair<>("content", content));
+                launchActivity(ViewCodeEditorActivity.class, openViewCodeEditor, new Pair<>("title", filename), new Pair<>("content", content),
+                        new Pair<>(ViewCodeEditorActivity.EXTRA_IMPORT_LAYOUT, importLayout ? "1" : "0"));
             });
         }).start();
     }

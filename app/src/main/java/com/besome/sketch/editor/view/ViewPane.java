@@ -277,6 +277,29 @@ public class ViewPane extends RelativeLayout {
         return (ItemView) findViewWithTag;
     }
 
+    /** Device preview: forces the light or dark variant of the project's theme (null = like the Designer). */
+    private Boolean previewDark;
+
+    public void setPreviewDarkMode(Boolean dark) {
+        previewDark = dark;
+    }
+
+    private boolean useNightColors() {
+        return previewDark != null ? previewDark : material3LibraryManager.canUseNightVariantColors();
+    }
+
+    private static int previewThemeOverlay(Material3LibraryManager manager, boolean dark) {
+        if (!manager.isMaterial3Enabled()) {
+            return dark ? R.style.ThemeOverlay_SketchwarePro_ViewEditorDark : R.style.ThemeOverlay_SketchwarePro_ViewEditor;
+        }
+        if (manager.isDynamicColorsEnabled()) {
+            return dark ? R.style.ThemeOverlay_SketchwarePro_ViewEditor_Material3_Dark
+                    : R.style.ThemeOverlay_SketchwarePro_ViewEditor_Material3_Light;
+        }
+        return dark ? R.style.ThemeOverlay_SketchwarePro_ViewEditor_Material3_NON_DYNAMIC_Dark
+                : R.style.ThemeOverlay_SketchwarePro_ViewEditor_Material3_NON_DYNAMIC_Light;
+    }
+
     public void initialize(String sc_id, boolean isPreviewMode) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             setAccessibilityPaneTitle("ViewPane");
@@ -286,7 +309,8 @@ public class ViewPane extends RelativeLayout {
         this.sc_id = sc_id;
         material3LibraryManager = new Material3LibraryManager(getContext(), sc_id);
         colorsEditorManager = new ColorsEditorManager();
-        int viewEditorThemeOverlay = material3LibraryManager.getViewEditorThemeOverlay();
+        int viewEditorThemeOverlay = previewDark == null ? material3LibraryManager.getViewEditorThemeOverlay()
+                : previewThemeOverlay(material3LibraryManager, previewDark);
         context = new ContextThemeWrapper(getContext(), viewEditorThemeOverlay);
         svgUtils = new SvgUtils(context);
         svgUtils.initImageLoader();
@@ -577,7 +601,7 @@ public class ViewPane extends RelativeLayout {
                             viewBean.text.textColor == 0xffffff ? defaultTextColor : viewBean.text.textColor
                     );
                 } else {
-                    sidebar.setTextColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.text.resTextColor, 3, material3LibraryManager.canUseNightVariantColors())));
+                    sidebar.setTextColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.text.resTextColor, 3, useNightColors())));
                 }
                 sidebar.setTextSize(viewBean.text.textSize);
 
@@ -1179,7 +1203,7 @@ public class ViewPane extends RelativeLayout {
         if (viewBean.layout.backgroundResColor == null) {
             view.setBackgroundColor(viewBean.layout.backgroundColor);
         } else {
-            view.setBackgroundColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.layout.backgroundResColor, 3, material3LibraryManager.canUseNightVariantColors())));
+            view.setBackgroundColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.layout.backgroundResColor, 3, useNightColors())));
         }
 
         viewBean.parentType = getActualParentType(view, viewBean.parentType);
@@ -1440,7 +1464,7 @@ public class ViewPane extends RelativeLayout {
                     viewBean.text.textColor == 0xffffff ? defaultTextColor : viewBean.text.textColor
             );
         } else {
-            textView.setTextColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.text.resTextColor, 3, material3LibraryManager.canUseNightVariantColors())));
+            textView.setTextColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.text.resTextColor, 3, useNightColors())));
         }
         textView.setTextSize(viewBean.text.textSize);
         textView.setLines(viewBean.text.line);
@@ -1483,7 +1507,7 @@ public class ViewPane extends RelativeLayout {
                     viewBean.text.hintColor == 0xffffff ? defaultHintColor : viewBean.text.hintColor
             );
         } else {
-            editText.setHintTextColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.text.resHintColor, 3, material3LibraryManager.canUseNightVariantColors())));
+            editText.setHintTextColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, viewBean.text.resHintColor, 3, useNightColors())));
         }
     }
 
@@ -1500,10 +1524,10 @@ public class ViewPane extends RelativeLayout {
             if (bean.layout.backgroundResColor == null) {
                 cardView.setCardBackgroundColor(bean.layout.backgroundColor);
             } else {
-                cardView.setCardBackgroundColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, bean.layout.backgroundResColor, 3, material3LibraryManager.canUseNightVariantColors())));
+                cardView.setCardBackgroundColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, bean.layout.backgroundResColor, 3, useNightColors())));
             }
         } else {
-            cardView.setCardBackgroundColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, cardBackgroundColor, 3, material3LibraryManager.canUseNightVariantColors())));
+            cardView.setCardBackgroundColor(PropertiesUtil.parseColor(colorsEditorManager.getColorValue(context, cardBackgroundColor, 3, useNightColors())));
         }
 
         cardView.setCardElevation(PropertiesUtil.resolveSize(cardElevation, 4));
