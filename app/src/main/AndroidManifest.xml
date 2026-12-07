@@ -265,6 +265,13 @@
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name="pro.sketchware.history.ProjectHistoryActivity"
+            android:configChanges="orientation|screenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="pro.sketchware.history.HistoryDiffActivity"
+            android:configChanges="orientation|screenSize" />
+        <activity
             android:name="pro.sketchware.activities.logcat.LogcatActivity"
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />

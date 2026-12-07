@@ -182,6 +182,18 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private ViewEditorFragment viewTabAdapter;
     private FloatingProgressWindow fProgress;
     private boolean buildCancelReceiverRegistered;
+    private final ActivityResultLauncher<Intent> openVersionHistory = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+        if (result.getResultCode() == RESULT_OK && result.getData() != null
+                && result.getData().getBooleanExtra(pro.sketchware.history.ProjectHistoryActivity.RESULT_RESTORED, false)) {
+            // The project files were replaced: reload everything from disk without saving the old in-memory state
+            SketchwareUtil.toast(getString(R.string.history_reopening));
+            Intent reopen = new Intent(getIntent());
+            reopen.putExtra("sc_id", sc_id);
+            B = true;
+            finish();
+            startActivity(reopen);
+        }
+    });
     private final ActivityResultLauncher<Intent> openCollectionManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             if (viewTabAdapter != null) {
@@ -612,6 +624,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         applyChangesMenu.add(Menu.NONE, 15, Menu.NONE, R.string.apply_changes_instant).setOnMenuItemClickListener(item -> {
             applyChanges(ApplyChanges.Mode.INSTANT);
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 17, Menu.NONE, R.string.history_title).setOnMenuItemClickListener(item -> {
+            openVersionHistory.launch(pro.sketchware.history.ProjectHistoryActivity.intent(this, sc_id,
+                    getSupportActionBar() != null && getSupportActionBar().getTitle() != null
+                            ? getSupportActionBar().getTitle().toString() : null, true));
             return true;
         });
         bottomMenu.add(Menu.NONE, 2, Menu.NONE, R.string.design_clean_temp_files).setVisible(false).setOnMenuItemClickListener(item -> {
@@ -2075,6 +2093,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.d(sc_id).g();
                 jC.d(sc_id).e();
                 pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
+                pro.sketchware.history.ProjectHistory.onProjectSaved(activity.getApplicationContext(), sc_id);
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.h();
@@ -2107,6 +2126,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.d(sc_id).h();
                 activity.saveVersionCodeInformationToProject();
                 pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
+                pro.sketchware.history.ProjectHistory.onProjectSaved(activity.getApplicationContext(), sc_id);
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.h();

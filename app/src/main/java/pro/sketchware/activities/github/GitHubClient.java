@@ -414,6 +414,42 @@ public final class GitHubClient {
         return list;
     }
 
+    /** Latest runs of one workflow file (newest first). */
+    public List<JSONObject> listWorkflowFileRuns(String fullName, String workflowFile, int perPage) throws IOException, JSONException {
+        JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/actions/workflows/" + Uri.encode(workflowFile)
+                + "/runs?per_page=" + perPage, null));
+        List<JSONObject> list = new ArrayList<>();
+        JSONArray runs = body.optJSONArray("workflow_runs");
+        if (runs != null) for (int i = 0; i < runs.length(); i++) list.add(runs.getJSONObject(i));
+        return list;
+    }
+
+    public void cancelWorkflowRun(String fullName, long runId) throws IOException {
+        request("POST", "/repos/" + fullName + "/actions/runs/" + runId + "/cancel", "{}");
+    }
+
+    /** Commit statuses of {@code ref} (newest first). Workflows publish links here (context + target_url). */
+    public List<JSONObject> listCommitStatuses(String fullName, String ref) throws IOException, JSONException {
+        JSONArray arr = new JSONArray(request("GET", "/repos/" + fullName + "/commits/" + encodePath(ref) + "/statuses?per_page=100", null));
+        List<JSONObject> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) list.add(arr.getJSONObject(i));
+        return list;
+    }
+
+    /** Raw content of a file, or null if it doesn't exist. */
+    @Nullable
+    public String getFileText(String fullName, String path, @Nullable String ref) throws IOException, JSONException {
+        try {
+            JSONObject body = new JSONObject(request("GET", "/repos/" + fullName + "/contents/" + encodePath(path)
+                    + (ref != null ? "?ref=" + Uri.encode(ref) : ""), null));
+            String content = body.optString("content", "").replace("\n", "");
+            return new String(android.util.Base64.decode(content, android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (ApiException e) {
+            if (e.code == 404) return null;
+            throw e;
+        }
+    }
+
     /** Plain-text log of a job. */
     public String getJobLog(String fullName, long jobId) throws IOException {
         return request("GET", "/repos/" + fullName + "/actions/jobs/" + jobId + "/logs", null);

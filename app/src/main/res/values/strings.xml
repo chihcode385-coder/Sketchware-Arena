@@ -1465,4 +1465,54 @@ ACTION_VIEW
     <string name="drive_backup_enter_code">Open %1$s, sign in and enter this code (copied):</string>
     <string name="drive_backup_code_copied">Code copied</string>
     <string name="drive_backup_code_expired">The code expired, try again</string>
+
+    <!-- Version history -->
+    <string name="history_title">Version history</string>
+    <string name="history_empty">No versions yet.\nA version is recorded every time you save the project, or tap \"Save version\".</string>
+    <string name="history_save_now">Save version</string>
+    <string name="history_save_now_message">Records the current saved state of the project. Give it a name to keep it forever (named versions are never cleaned up).</string>
+    <string name="history_label_hint">Name (optional), e.g. \"before login screen\"</string>
+    <string name="history_label">Name this version</string>
+    <string name="history_saved">Version saved</string>
+    <string name="history_no_changes">No changes</string>
+    <string name="history_first_version">First version</string>
+    <string name="history_manual">Saved manually</string>
+    <string name="history_actions">Actions</string>
+    <string name="history_show_changes">Show changes</string>
+    <string name="history_compare_current">Compare with current project</string>
+    <string name="history_compare_selected">Compare</string>
+    <string name="history_selected">%1$d selected</string>
+    <string name="history_select_two">Select two versions to compare</string>
+    <string name="history_pin">Pin (never clean up)</string>
+    <string name="history_unpin">Unpin</string>
+    <string name="history_push">Push to GitHub</string>
+    <string name="history_delete_message">Delete the version of %1$s?</string>
+    <string name="history_restore_message">Restore the project to the version of %1$s?\n\nThe current state is saved as a version first, so you can undo this.</string>
+    <string name="history_restored">Version restored</string>
+    <string name="history_auto">Save a version on every Save</string>
+    <string name="history_keep">Versions to keep</string>
+    <string name="history_keep_message">Older unnamed, unpinned versions are cleaned up automatically. Files are stored once and shared between versions.</string>
+    <string name="history_delete_all">Delete all history</string>
+    <string name="history_delete_all_message">Delete every saved version of this project? The project itself is not touched.</string>
+    <string name="history_github">Sync with GitHub</string>
+    <string name="history_github_message">Every version is pushed as a commit to this repository (a private one is created if it doesn\'t exist). project/ holds the raw files, readable/ the decrypted blocks and views.</string>
+    <string name="history_github_link">Link</string>
+    <string name="history_github_unlink">Unlink</string>
+    <string name="history_github_pushed">Pushed to %1$s</string>
+    <string name="history_github_up_to_date">GitHub is already up to date</string>
+    <string name="history_changes">Changes</string>
+    <string name="history_current">current project</string>
+    <string name="history_file_added">new file</string>
+    <string name="history_file_removed">deleted file</string>
+    <string name="history_file_modified">modified</string>
+    <string name="history_diff_truncated">… too many changes, the rest is not shown</string>
+    <string name="history_reopening">Reopening the restored project…</string>
+    <plurals name="history_versions">
+        <item quantity="one">%d version</item>
+        <item quantity="other">%d versions</item>
+    </plurals>
+    <plurals name="history_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
 </resources>

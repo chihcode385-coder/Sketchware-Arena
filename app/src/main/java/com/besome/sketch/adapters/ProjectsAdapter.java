@@ -313,6 +313,12 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
                     MapUtils.c(projectMap, "my_ws_name"), MapUtils.c(projectMap, "my_sc_pkg_name"));
         });
 
+        binding.versionHistory.setOnClickListener(v -> {
+            projectOptionsBSD.dismiss();
+            pro.sketchware.history.ProjectHistoryActivity.open(activity, MapUtils.c(projectMap, "sc_id"),
+                    MapUtils.c(projectMap, "my_ws_name"));
+        });
+
         binding.exportSign.setOnClickListener(v -> {
             toExportProjectActivity(projectMap);
             projectOptionsBSD.dismiss();
