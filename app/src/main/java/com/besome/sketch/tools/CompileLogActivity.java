@@ -110,10 +110,10 @@ public class CompileLogActivity extends BaseAppCompatActivity {
 
         binding.formatButton.setOnClickListener(v -> options.show());
 
-        binding.topAppBar.getMenu().add(Menu.NONE, 1, Menu.NONE, R.string.ai_explain_error)
-                .setIcon(R.drawable.ic_mtrl_ai)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                .setOnMenuItemClickListener(item -> {
+        MenuItem explainItem = binding.topAppBar.getMenu().add(Menu.NONE, 1, Menu.NONE, R.string.ai_explain_error)
+                .setIcon(R.drawable.ic_mtrl_ai);
+        explainItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        explainItem.setOnMenuItemClickListener(item -> {
                     String log = compileErrorSaver.getLogsFromFile();
                     if (log == null || log.trim().isEmpty()) {
                         SketchwareUtil.toast(Helper.getResString(R.string.compile_log_no_compile_logs_found));
