@@ -79,8 +79,15 @@ crash_check "Main screen"
 $UI texts > "$OUT/main-texts.txt" 2>&1
 # first-run dialogs
 $UI tap --text "(?i)^(ok|got it|understood|close|skip|later|dismiss)$" --timeout 3 > /dev/null 2>&1
-$UI tap --desc "(?i)navigation|drawer|open menu" --timeout 8 > /dev/null 2>&1 || adb shell input swipe 5 900 700 900 300
-sleep 2
+# open the main drawer (retry: the first tap is sometimes lost while the list is still loading)
+for attempt in 1 2 3; do
+  $UI tap --desc "(?i)navigation|drawer|open menu" --timeout 8 > /dev/null 2>&1 || adb shell input swipe 5 900 700 900 300
+  sleep 2
+  $UI exists --text "^Logcat Android$" > /dev/null 2>&1 && break
+  adb shell input tap 88 172; sleep 2          # the ☰ in the search bar
+  $UI exists --text "^Logcat Android$" > /dev/null 2>&1 && break
+  sleep 3
+done
 shot drawer
 expect "Drawer: Logcat Android" --text "Logcat Android"
 # Strings Translate moved to Design → Drawer: it must not be in the main drawer any more
@@ -209,6 +216,8 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 # ------------------------------------------------------------------ Design → Drawer: Strings translator, Logcat, AI Agent
 start com.besome.sketch.design.DesignActivity --es sc_id "$SC_ID"
 sleep 10
+# the BACKs above may have opened the "Exit project" dialog: stay in the project
+$UI tap --text "^Cancel$" --timeout 3 > /dev/null 2>&1 && sleep 1
 $UI texts > "$OUT/design-before-drawer-texts.txt" 2>&1
 open_design_drawer() {
   $UI tap --desc "(?i)design drawer" --timeout 8 > /dev/null 2>&1 && return 0
