@@ -10,6 +10,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.PopupMenu;
 
 import androidx.core.view.ViewCompat;
@@ -107,6 +109,19 @@ public class CompileLogActivity extends BaseAppCompatActivity {
         });
 
         binding.formatButton.setOnClickListener(v -> options.show());
+
+        binding.topAppBar.getMenu().add(Menu.NONE, 1, Menu.NONE, R.string.ai_explain_error)
+                .setIcon(R.drawable.ic_mtrl_ai)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                .setOnMenuItemClickListener(item -> {
+                    String log = compileErrorSaver.getLogsFromFile();
+                    if (log == null || log.trim().isEmpty()) {
+                        SketchwareUtil.toast(Helper.getResString(R.string.compile_log_no_compile_logs_found));
+                    } else {
+                        pro.sketchware.ai.AiAssistant.explain(this, getString(R.string.ai_build_error), log, null);
+                    }
+                    return true;
+                });
 
         applyLogViewerPreferences();
 

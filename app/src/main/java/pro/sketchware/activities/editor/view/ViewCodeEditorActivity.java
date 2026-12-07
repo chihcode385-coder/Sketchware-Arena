@@ -239,6 +239,7 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         menu.add(Menu.NONE, 4, Menu.NONE, R.string.view_code_editor_reload_color_schemes);
         menu.add(Menu.NONE, 5, Menu.NONE, R.string.common_word_layout_preview);
         menu.add(Menu.NONE, 6, Menu.NONE, R.string.layout_import_title);
+        menu.add(Menu.NONE, 7, Menu.NONE, R.string.ai_layout_title);
         return true;
     }
 
@@ -271,6 +272,12 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
             }
             case 6 -> {
                 showLayoutImport();
+                return true;
+            }
+            case 7 -> {
+                /* The AI writes Android XML, the layout importer converts it to Sketchware views */
+                pro.sketchware.ai.AiAssistant.generateLayout(this, editor.getText().toString(),
+                        new java.util.ArrayList<>(projectDrawables()), xml -> importLayout(xml, null));
                 return true;
             }
             default -> {

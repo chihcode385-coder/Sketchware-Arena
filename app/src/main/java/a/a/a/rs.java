@@ -247,6 +247,14 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
         paletteView = parent.findViewById(R.id.palette);
         paletteView.setOnItemSelectedListener(
                 item -> {
+                    if (item.getItemId() == R.id.ai_generate) {
+                        // Not a category: the AI writes the screen's logic, the code importer turns it into blocks
+                        if (currentActivity == null) return false;
+                        pro.sketchware.ai.AiAssistant.generateLogic(requireActivity(), sc_id, currentActivity, java ->
+                                pro.sketchware.importer.CodeImportSheet.showWithSource(this, sc_id, currentActivity, this::refreshEvents,
+                                        java, getString(R.string.ai_generated_code)));
+                        return false;
+                    }
                     if (item.getItemId() == R.id.code_import) {
                         // Not a category: opens the Java -> blocks importer
                         pro.sketchware.importer.CodeImportSheet.show(this, sc_id, currentActivity, this::refreshEvents);

@@ -1,0 +1,551 @@
+package pro.sketchware.ai;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.util.Pair;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.widget.NestedScrollView;
+
+import com.besome.sketch.beans.ProjectFileBean;
+import com.besome.sketch.beans.ViewBean;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+import a.a.a.MapUtils;
+import a.a.a.jC;
+import a.a.a.lC;
+import pro.sketchware.R;
+import pro.sketchware.utility.SketchwareUtil;
+
+/**
+ * The AI assistant: uses the user's own API key to explain build errors and logs, generate layouts
+ * (Android XML → Sketchware views) and generate a screen's logic (Java → Sketchware blocks).
+ */
+public final class AiAssistant {
+
+    private static final String PREFS = "ai_assistant";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private AiAssistant() {
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    /** The configured client, or null if no API key has been set up yet. */
+    @Nullable
+    public static AiClient client(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        AiClient.Provider provider;
+        try {
+            provider = AiClient.Provider.valueOf(prefs.getString("provider", AiClient.Provider.OPENAI.name()));
+        } catch (IllegalArgumentException e) {
+            provider = AiClient.Provider.OPENAI;
+        }
+        String key = prefs.getString("key_" + provider.name(), "");
+        if (key.isEmpty() && provider != AiClient.Provider.CUSTOM) return null;
+        return new AiClient(provider, prefs.getString("base_" + provider.name(), provider.defaultBaseUrl),
+                prefs.getString("model_" + provider.name(), provider.defaultModel), key);
+    }
+
+    public static void ensureConfigured(Activity activity, Runnable then) {
+        if (client(activity) != null) then.run();
+        else showSettings(activity, then);
+    }
+
+    public static void showSettings(Activity activity, @Nullable Runnable onSaved) {
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        AiClient.Provider[] providers = AiClient.Provider.values();
+        final AiClient.Provider[] selected = {AiClient.Provider.OPENAI};
+        try {
+            selected[0] = AiClient.Provider.valueOf(prefs.getString("provider", AiClient.Provider.OPENAI.name()));
+        } catch (IllegalArgumentException ignored) {
+        }
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(activity, 20);
+        box.setPadding(pad, dp(activity, 8), pad, 0);
+        MaterialButton providerButton = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        box.addView(providerButton);
+        TextInputLayout keyLayout = field(activity, activity.getString(R.string.ai_settings_key));
+        TextInputEditText key = (TextInputEditText) keyLayout.getEditText();
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+        box.addView(keyLayout);
+        TextInputLayout modelLayout = field(activity, activity.getString(R.string.ai_settings_model));
+        TextInputEditText model = (TextInputEditText) modelLayout.getEditText();
+        box.addView(modelLayout);
+        TextInputLayout baseLayout = field(activity, activity.getString(R.string.ai_settings_base_url));
+        TextInputEditText base = (TextInputEditText) baseLayout.getEditText();
+        box.addView(baseLayout);
+        TextView status = new TextView(activity);
+        status.setPadding(0, dp(activity, 6), 0, 0);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        box.addView(status);
+        TextView privacy = new TextView(activity);
+        privacy.setText(R.string.ai_settings_privacy);
+        privacy.setAlpha(0.7f);
+        privacy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        privacy.setPadding(0, dp(activity, 6), 0, 0);
+        box.addView(privacy);
+
+        Runnable fill = () -> {
+            AiClient.Provider p = selected[0];
+            providerButton.setText(activity.getString(R.string.ai_settings_provider, p.label));
+            key.setText(prefs.getString("key_" + p.name(), ""));
+            model.setText(prefs.getString("model_" + p.name(), p.defaultModel));
+            base.setText(prefs.getString("base_" + p.name(), p.defaultBaseUrl));
+            baseLayout.setVisibility(p == AiClient.Provider.CUSTOM || !prefs.getString("base_" + p.name(), p.defaultBaseUrl).equals(p.defaultBaseUrl)
+                    ? View.VISIBLE : View.GONE);
+            status.setText("");
+        };
+        fill.run();
+        providerButton.setOnClickListener(v -> {
+            String[] labels = new String[providers.length];
+            for (int i = 0; i < providers.length; i++) labels[i] = providers[i].label;
+            new MaterialAlertDialogBuilder(activity)
+                    .setTitle(R.string.ai_settings_choose_provider)
+                    .setSingleChoiceItems(labels, selected[0].ordinal(), (d, which) -> {
+                        selected[0] = providers[which];
+                        fill.run();
+                        d.dismiss();
+                    })
+                    .show();
+        });
+        modelLayout.setEndIconMode(TextInputLayout.END_ICON_CUSTOM);
+        modelLayout.setEndIconDrawable(R.drawable.ic_mtrl_refresh);
+        modelLayout.setEndIconContentDescription(activity.getString(R.string.ai_settings_list_models));
+        modelLayout.setEndIconOnClickListener(v -> {
+            AiClient probe = new AiClient(selected[0], text(base), text(model), text(key));
+            status.setText(R.string.ai_settings_loading_models);
+            new Thread(() -> {
+                try {
+                    List<String> models = probe.listModels();
+                    MAIN.post(() -> {
+                        status.setText("");
+                        if (models.isEmpty()) {
+                            status.setText(R.string.ai_settings_no_models);
+                            return;
+                        }
+                        String[] items = models.toArray(new String[0]);
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle(R.string.ai_settings_model)
+                                .setItems(items, (d, which) -> model.setText(items[which]))
+                                .show();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> status.setText(e.getMessage()));
+                }
+            }).start();
+        });
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.ai_settings_title)
+                .setView(box)
+                .setPositiveButton(R.string.ai_settings_save, null)
+                .setNeutralButton(R.string.ai_settings_test, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        Runnable save = () -> {
+            AiClient.Provider p = selected[0];
+            prefs.edit()
+                    .putString("provider", p.name())
+                    .putString("key_" + p.name(), text(key))
+                    .putString("model_" + p.name(), text(model).isEmpty() ? p.defaultModel : text(model))
+                    .putString("base_" + p.name(), text(base).isEmpty() ? p.defaultBaseUrl : text(base))
+                    .apply();
+        };
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (text(key).isEmpty() && selected[0] != AiClient.Provider.CUSTOM) {
+                    keyLayout.setError(activity.getString(R.string.ai_settings_key_needed));
+                    return;
+                }
+                save.run();
+                dialog.dismiss();
+                if (onSaved != null) onSaved.run();
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                AiClient test = new AiClient(selected[0], text(base), text(model), text(key));
+                test.maxTokens = 20;
+                status.setText(R.string.ai_settings_testing);
+                new Thread(() -> {
+                    try {
+                        String answer = test.ask(null, "Reply with the single word: OK");
+                        MAIN.post(() -> status.setText(activity.getString(R.string.ai_settings_works, answer.trim())));
+                    } catch (Exception e) {
+                        MAIN.post(() -> status.setText("❌ " + e.getMessage()));
+                    }
+                }).start();
+            });
+        });
+        dialog.show();
+    }
+
+    // ------------------------------------------------------------------ explain
+
+    private static String language() {
+        return Locale.getDefault().getDisplayLanguage(Locale.ENGLISH);
+    }
+
+    private static final String EXPLAIN_SYSTEM = "You are an expert Android developer helping a user of Sketchware Pro, "
+            + "a block-based Android app builder that generates Java (or Kotlin) code, XML layouts and builds APKs on the phone "
+            + "(aapt2, javac/ecj, d8/R8) or with Gradle. The user is not necessarily a programmer. Explain errors in plain words: "
+            + "1) what went wrong, 2) the most likely cause in a Sketchware project (blocks, add-source-directly code, custom "
+            + "views, libraries, permissions, resources), 3) concrete steps to fix it inside Sketchware. Quote the relevant line. "
+            + "Be concise. Answer in %s.";
+
+    /** Explains a build error / log / crash and lets the user ask follow-up questions. */
+    public static void explain(Activity activity, String title, String log, @Nullable String context) {
+        ensureConfigured(activity, () -> openExplainSheet(activity, title, log, context));
+    }
+
+    private static void openExplainSheet(Activity activity, String title, String log, @Nullable String context) {
+        AiClient client = client(activity);
+        if (client == null) return;
+        String trimmed = log.length() > 14000 ? log.substring(0, 4000) + "\n…\n" + log.substring(log.length() - 10000) : log;
+        List<AiClient.Message> conversation = new ArrayList<>();
+        conversation.add(AiClient.Message.user((context != null ? context + "\n\n" : "") + title + ":\n```\n" + trimmed + "\n```"));
+        String system = String.format(Locale.US, EXPLAIN_SYSTEM, language());
+
+        BottomSheetDialog sheet = new BottomSheetDialog(activity);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(activity, 20), dp(activity, 16), dp(activity, 20), dp(activity, 16));
+        TextView heading = new TextView(activity);
+        heading.setText(activity.getString(R.string.ai_explain_title, title));
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(heading);
+        LinearProgressIndicator progress = new LinearProgressIndicator(activity);
+        progress.setIndeterminate(true);
+        box.addView(progress);
+        NestedScrollView scroll = new NestedScrollView(activity);
+        TextView answer = new TextView(activity);
+        answer.setTextIsSelectable(true);
+        answer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        answer.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
+        scroll.addView(answer);
+        box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 360)));
+        LinearLayout askRow = new LinearLayout(activity);
+        askRow.setOrientation(LinearLayout.HORIZONTAL);
+        askRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextInputLayout askLayout = field(activity, activity.getString(R.string.ai_explain_follow_up));
+        TextInputEditText ask = (TextInputEditText) askLayout.getEditText();
+        ask.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        askRow.addView(askLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        MaterialButton send = new MaterialButton(activity);
+        send.setText(R.string.ai_explain_send);
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sendLp.setMarginStart(dp(activity, 8));
+        askRow.addView(send, sendLp);
+        box.addView(askRow);
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton copy = new MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        copy.setText(R.string.ai_copy);
+        MaterialButton settings = new MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        settings.setText(R.string.ai_settings_title);
+        actions.addView(copy);
+        actions.addView(settings);
+        box.addView(actions);
+        sheet.setContentView(box);
+        sheet.show();
+
+        StringBuilder transcript = new StringBuilder();
+        Runnable[] run = new Runnable[1];
+        run[0] = () -> {
+            progress.setVisibility(View.VISIBLE);
+            send.setEnabled(false);
+            new Thread(() -> {
+                String reply;
+                boolean ok = true;
+                try {
+                    reply = client.chat(system, conversation).trim();
+                } catch (Exception e) {
+                    reply = "❌ " + e.getMessage();
+                    ok = false;
+                }
+                String finalReply = reply;
+                boolean finalOk = ok;
+                MAIN.post(() -> {
+                    if (!sheet.isShowing()) return;
+                    progress.setVisibility(View.GONE);
+                    send.setEnabled(true);
+                    if (finalOk) conversation.add(AiClient.Message.assistant(finalReply));
+                    else if (conversation.size() > 1) conversation.remove(conversation.size() - 1);
+                    if (transcript.length() > 0) transcript.append("\n\n");
+                    transcript.append(plain(finalReply));
+                    answer.setText(transcript);
+                    scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                });
+            }).start();
+        };
+        Runnable sendQuestion = () -> {
+            String q = text(ask);
+            if (q.isEmpty() || !send.isEnabled()) return;
+            ask.setText("");
+            conversation.add(AiClient.Message.user(q));
+            transcript.append("\n\n▶ ").append(q);
+            answer.setText(transcript);
+            run[0].run();
+        };
+        send.setOnClickListener(v -> sendQuestion.run());
+        ask.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendQuestion.run();
+                return true;
+            }
+            return false;
+        });
+        copy.setOnClickListener(v -> {
+            ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE))
+                    .setPrimaryClip(ClipData.newPlainText("AI", transcript.toString()));
+            SketchwareUtil.toast(activity.getString(R.string.ai_copied));
+        });
+        settings.setOnClickListener(v -> showSettings(activity, null));
+        run[0].run();
+    }
+
+    /** Light Markdown cleanup for a TextView. */
+    static String plain(String markdown) {
+        return markdown.replaceAll("(?m)^#{1,6}\\s*", "")
+                .replaceAll("\\*\\*(.+?)\\*\\*", "$1")
+                .replaceAll("(?m)^\\s*[*-] ", "• ");
+    }
+
+    // ------------------------------------------------------------------ generate layout
+
+    private static final String LAYOUT_SYSTEM = "You write Android XML layouts for Sketchware Pro. Rules: output ONE complete layout "
+            + "file in a ```xml block, nothing else. Use only framework widgets and these: LinearLayout, RelativeLayout, FrameLayout, "
+            + "ScrollView, HorizontalScrollView, TextView, EditText, Button, ImageView, CheckBox, Switch, SeekBar, ProgressBar, "
+            + "ListView, Spinner, WebView, CalendarView, RadioButton, RatingBar, VideoView, SearchView, "
+            + "androidx.cardview.widget.CardView, androidx.recyclerview.widget.RecyclerView, androidx.viewpager.widget.ViewPager, "
+            + "com.google.android.material.textfield.TextInputLayout, "
+            + "com.google.android.material.floatingactionbutton.FloatingActionButton, "
+            + "com.google.android.material.bottomnavigation.BottomNavigationView, com.google.android.material.tabs.TabLayout. "
+            + "Prefer nested LinearLayouts (no ConstraintLayout). Give every view a short meaningful android:id (@+id/...). "
+            + "Use dp/sp values and literal colors (#RRGGBB) or ?attr/ colors; literal strings, not @string. "
+            + "Images: use @drawable/ only for names the user listed, otherwise leave android:src out.";
+
+    public static void generateLayout(Activity activity, @Nullable String currentXml, @Nullable List<String> drawables,
+                                      Consumer<String> onXml) {
+        ensureConfigured(activity, () -> promptDialog(activity, activity.getString(R.string.ai_layout_title),
+                activity.getString(R.string.ai_layout_hint), prompt -> {
+                    StringBuilder user = new StringBuilder("Layout to create: ").append(prompt);
+                    if (drawables != null && !drawables.isEmpty()) user.append("\n\nImages available: ").append(String.join(", ", drawables));
+                    if (currentXml != null && currentXml.trim().length() > 40) {
+                        user.append("\n\nThe screen currently has this layout, change or replace it as asked:\n```xml\n")
+                                .append(currentXml.length() > 12000 ? currentXml.substring(0, 12000) : currentXml).append("\n```");
+                    }
+                    runWithProgress(activity, activity.getString(R.string.ai_generating), LAYOUT_SYSTEM, user.toString(), answer -> {
+                        String xml = AiClient.extractCode(answer, "xml");
+                        if (!xml.trim().startsWith("<")) {
+                            showText(activity, activity.getString(R.string.ai_layout_title), answer);
+                            return;
+                        }
+                        onXml.accept(xml);
+                    });
+                }));
+    }
+
+    // ------------------------------------------------------------------ generate logic
+
+    private static final String LOGIC_SYSTEM = "You write the Java logic of ONE Android Activity for Sketchware Pro; it is converted "
+            + "into Sketchware blocks automatically. Output ONE complete Java file in a ```java block, nothing else. Rules: "
+            + "class %1$s extends AppCompatActivity; package %2$s. Declare a private field for each view you use, named exactly "
+            + "like its id, and assign it with findViewById(R.id.<id>) inside a method `private void initialize(Bundle _savedInstanceState)`. "
+            + "onCreate calls super.onCreate, setContentView(R.layout.%3$s), initialize(_savedInstanceState) and initializeLogic(). "
+            + "Register listeners inside initialize() with anonymous classes, e.g. button1.setOnClickListener(new View.OnClickListener() "
+            + "{ @Override public void onClick(View _view) { ... } }). Startup code goes in `private void initializeLogic()`. "
+            + "Reusable code goes in private void methods named with a leading underscore (_loadData). "
+            + "Use simple statements Sketchware has blocks for (if/else, for/while loops, variables of type double/String/boolean/"
+            + "HashMap<String, Object>, ArrayList<String>/ArrayList<Double>/ArrayList<HashMap<String, Object>>, setText, getText, "
+            + "setVisibility, Toast.makeText(getApplicationContext(), \"...\", Toast.LENGTH_SHORT).show(), Intent + startActivity, "
+            + "SharedPreferences, finish()). Use only the views that exist (listed below); don't invent ids. Keep it short and correct.";
+
+    public static void generateLogic(Activity activity, String scId, ProjectFileBean screen, Consumer<String> onJava) {
+        ensureConfigured(activity, () -> promptDialog(activity, activity.getString(R.string.ai_logic_title),
+                activity.getString(R.string.ai_logic_hint, screen.getJavaName()), prompt -> {
+                    String javaName = screen.getJavaName();
+                    String className = javaName.endsWith(".java") ? javaName.substring(0, javaName.length() - 5) : javaName;
+                    String layout = screen.getXmlName().replace(".xml", "");
+                    String packageName = "com.my.newproject";
+                    try {
+                        HashMap<String, Object> metadata = lC.b(scId);
+                        if (metadata != null) packageName = MapUtils.c(metadata, "my_sc_pkg_name");
+                    } catch (Exception ignored) {
+                    }
+                    StringBuilder views = new StringBuilder();
+                    try {
+                        ArrayList<ViewBean> beans = jC.a(scId).d(screen.getXmlName());
+                        if (beans != null) for (ViewBean v : beans) {
+                            String type = v.convert != null && !v.convert.isEmpty() ? v.convert : ViewBean.getViewTypeName(v.type);
+                            views.append("- ").append(v.id).append(" (").append(type);
+                            if (v.text != null && v.text.text != null && !v.text.text.isEmpty()) {
+                                String t = v.text.text.length() > 30 ? v.text.text.substring(0, 30) + "…" : v.text.text;
+                                views.append(", text \"").append(t.replace('\n', ' ')).append('"');
+                            }
+                            views.append(")\n");
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    StringBuilder variables = new StringBuilder();
+                    try {
+                        ArrayList<Pair<Integer, String>> vars = jC.a(scId).k(javaName);
+                        if (vars != null) for (Pair<Integer, String> v : vars) variables.append(v.second).append(' ');
+                    } catch (Exception ignored) {
+                    }
+                    String system = String.format(Locale.US, LOGIC_SYSTEM, className, packageName, layout);
+                    String user = "What the screen should do: " + prompt + "\n\nViews in " + screen.getXmlName() + ":\n"
+                            + (views.length() == 0 ? "(none)\n" : views)
+                            + (variables.length() > 0 ? "\nExisting variables (reuse them): " + variables.toString().trim() : "");
+                    runWithProgress(activity, activity.getString(R.string.ai_generating), system, user, answer -> {
+                        String java = AiClient.extractCode(answer, "java");
+                        if (!java.contains("class ")) {
+                            showText(activity, activity.getString(R.string.ai_logic_title), answer);
+                            return;
+                        }
+                        onJava.accept(java);
+                    });
+                }));
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static void promptDialog(Activity activity, String title, String hint, Consumer<String> onPrompt) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(activity, 20), dp(activity, 8), dp(activity, 20), 0);
+        TextInputLayout layout = field(activity, hint);
+        TextInputEditText input = (TextInputEditText) layout.getEditText();
+        input.setMinLines(3);
+        input.setGravity(Gravity.TOP);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        input.setText(prefs.getString("last_prompt_" + title.hashCode(), ""));
+        box.addView(layout);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton(R.string.ai_generate, null)
+                .setNeutralButton(R.string.ai_settings_title, (d, w) -> showSettings(activity, null))
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String prompt = text(input);
+            if (prompt.isEmpty()) {
+                layout.setError(activity.getString(R.string.ai_prompt_empty));
+                return;
+            }
+            prefs.edit().putString("last_prompt_" + title.hashCode(), prompt).apply();
+            dialog.dismiss();
+            onPrompt.accept(prompt);
+        }));
+        dialog.show();
+    }
+
+    private static void runWithProgress(Activity activity, String message, String system, String user, Consumer<String> onAnswer) {
+        AiClient client = client(activity);
+        if (client == null) return;
+        AtomicBoolean cancelled = new AtomicBoolean();
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(activity, 24), dp(activity, 12), dp(activity, 24), 0);
+        LinearProgressIndicator progress = new LinearProgressIndicator(activity);
+        progress.setIndeterminate(true);
+        box.addView(progress);
+        TextView detail = new TextView(activity);
+        detail.setText(activity.getString(R.string.ai_using, client.provider.label, client.model));
+        detail.setAlpha(0.7f);
+        detail.setPadding(0, dp(activity, 8), 0, 0);
+        box.addView(detail);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle(message)
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> cancelled.set(true))
+                .show();
+        new Thread(() -> {
+            String answer = null;
+            String error = null;
+            try {
+                answer = client.ask(system, user);
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+            String finalAnswer = answer;
+            String finalError = error;
+            MAIN.post(() -> {
+                if (cancelled.get() || activity.isFinishing()) return;
+                dialog.dismiss();
+                if (finalAnswer == null) {
+                    new MaterialAlertDialogBuilder(activity)
+                            .setTitle(R.string.ai_failed)
+                            .setMessage(finalError)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .setNeutralButton(R.string.ai_settings_title, (d, w) -> showSettings(activity, null))
+                            .show();
+                    return;
+                }
+                onAnswer.accept(finalAnswer);
+            });
+        }, "ai-assistant").start();
+    }
+
+    private static void showText(Activity activity, String title, String text) {
+        TextView view = new TextView(activity);
+        view.setText(plain(text));
+        view.setTextIsSelectable(true);
+        view.setPadding(dp(activity, 24), dp(activity, 8), dp(activity, 24), 0);
+        NestedScrollView scroll = new NestedScrollView(activity);
+        scroll.addView(view);
+        new MaterialAlertDialogBuilder(activity).setTitle(title).setView(scroll).setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    private static TextInputLayout field(Activity activity, String hint) {
+        TextInputLayout layout = new TextInputLayout(activity);
+        layout.setHint(hint);
+        TextInputEditText input = new TextInputEditText(layout.getContext());
+        layout.addView(input);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(activity, 8);
+        layout.setLayoutParams(lp);
+        return layout;
+    }
+
+    private static String text(TextInputEditText input) {
+        return input.getText() == null ? "" : input.getText().toString().trim();
+    }
+
+    private static int dp(Context context, int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.getResources().getDisplayMetrics());
+    }
+}

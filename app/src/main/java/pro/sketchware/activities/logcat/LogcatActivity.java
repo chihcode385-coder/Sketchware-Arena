@@ -398,7 +398,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
         int groupPosition = ExpandableListView.getPackedPositionGroup(packed);
         if (type == ExpandableListView.PACKED_POSITION_TYPE_CHILD) {
             Entry entry = adapter.getChild(groupPosition, ExpandableListView.getPackedPositionChild(packed));
-            copy(entry.group.info.packageName + "\n" + entry.time + " " + entry.level + "/" + entry.tag + ":\n" + entry.message);
+            copyOrExplain(entry.group.info.packageName + "\n" + entry.time + " " + entry.level + "/" + entry.tag + ":\n" + entry.message);
             return true;
         } else if (type == ExpandableListView.PACKED_POSITION_TYPE_GROUP) {
             Group group = adapter.getGroup(groupPosition);
@@ -406,10 +406,20 @@ public class LogcatActivity extends BaseAppCompatActivity {
             for (Entry entry : visibleEntries.get(group)) {
                 sb.append("\n\n").append(entry.time).append(' ').append(entry.level).append('/').append(entry.tag).append(":\n").append(entry.message);
             }
-            copy(sb.toString());
+            copyOrExplain(sb.toString());
             return true;
         }
         return false;
+    }
+
+    private void copyOrExplain(String text) {
+        String[] options = {getString(R.string.logcat_copy), getString(R.string.ai_explain_log)};
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setItems(options, (d, which) -> {
+                    if (which == 0) copy(text);
+                    else pro.sketchware.ai.AiAssistant.explain(this, getString(R.string.ai_log), text, null);
+                })
+                .show();
     }
 
     private void copy(String text) {

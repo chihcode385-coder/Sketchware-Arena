@@ -25,4 +25,8 @@
         android:id="@+id/code_import"
         android:icon="@drawable/ic_mtrl_code"
         android:title="@string/code_import_short" />
+    <item
+        android:id="@+id/ai_generate"
+        android:icon="@drawable/ic_mtrl_ai"
+        android:title="@string/ai_short" />
 </menu>
