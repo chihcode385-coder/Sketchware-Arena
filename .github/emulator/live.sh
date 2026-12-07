@@ -14,6 +14,9 @@ mkdir -p "$LOG"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
 export DISPLAY=:99
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+export ANDROID_EMULATOR_HOME="$HOME/.android"
+mkdir -p "$ANDROID_AVD_HOME"
 
 summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; echo "$*"; }
 
@@ -22,8 +25,15 @@ start() {
   IMG="system-images;android-$API;google_apis;x86_64"
   yes | sdkmanager --licenses > /dev/null 2>&1 || true
   sdkmanager --install emulator platform-tools "$IMG" > "$LOG/sdkmanager.txt" 2>&1 || { tail -20 "$LOG/sdkmanager.txt"; exit 1; }
-  echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 --force > /dev/null
-  CFG="$HOME/.android/avd/live.avd/config.ini"
+  echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 -p "$ANDROID_AVD_HOME/live.avd" --force 2>&1 | tail -5
+  if [ ! -f "$ANDROID_AVD_HOME/live.ini" ]; then
+    # avdmanager wrote it somewhere else (XDG / ANDROID_USER_HOME); link it in
+    INI=$(find "$HOME" -maxdepth 5 -name live.ini 2>/dev/null | head -1)
+    [ -n "$INI" ] && cp "$INI" "$ANDROID_AVD_HOME/live.ini"
+  fi
+  [ -f "$ANDROID_AVD_HOME/live.ini" ] || { echo "::error::AVD not created"; exit 1; }
+  emulator -list-avds
+  CFG="$ANDROID_AVD_HOME/live.avd/config.ini"
   {
     echo "hw.keyboard=yes"
     echo "hw.ramSize=4096"
@@ -49,8 +59,14 @@ start() {
   echo "::group::Boot emulator"
   emulator -avd live -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
     -camera-back none -camera-front none > "$LOG/emulator.txt" 2>&1 &
-  adb wait-for-device
+  EMU_PID=$!
+  sleep 10
+  if ! kill -0 "$EMU_PID" 2>/dev/null; then
+    echo "::error::Emulator exited"; cat "$LOG/emulator.txt"; exit 1
+  fi
+  timeout 300 adb wait-for-device || { echo "::error::Emulator not reachable by adb"; tail -40 "$LOG/emulator.txt"; exit 1; }
   for i in $(seq 1 120); do
+    kill -0 "$EMU_PID" 2>/dev/null || { echo "::error::Emulator crashed"; tail -40 "$LOG/emulator.txt"; exit 1; }
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
     sleep 5
   done
