@@ -385,6 +385,19 @@ public class LogReaderActivity extends BaseAppCompatActivity {
                 binding.type.setText("U");
                 binding.dateHeader.setVisibility(View.GONE);
             }
+            // Crash → block: stack trace lines of generated code point at the block that produced them
+            String scId = getIntent().getStringExtra("sc_id");
+            pro.sketchware.crash.CrashBlockResolver.Location blockLocation = scId == null ? null
+                    : pro.sketchware.crash.CrashBlockResolver.resolveLine(scId, binding.log.getText().toString());
+            if (blockLocation != null) {
+                binding.log.append("\n\u21b3 " + getString(R.string.crash_block_in, blockLocation.blockText,
+                        blockLocation.describeEvent(), blockLocation.javaName.replace(".java", "")));
+                binding.getRoot().setOnClickListener(v -> pro.sketchware.crash.CrashBlockResolver.open(
+                        LogReaderActivity.this, blockLocation, null));
+            } else {
+                binding.getRoot().setOnClickListener(null);
+                binding.getRoot().setClickable(false);
+            }
             binding.getRoot().setOnLongClickListener(v -> {
                 SketchwareUtil.toast(Helper.getResString(R.string.log_reader_copied_to_clipboard));
                 ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("clipboard", safeGet(item, "logRaw")));

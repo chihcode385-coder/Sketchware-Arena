@@ -381,6 +381,62 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         snackbar.show();
     }
 
+    /** Bundle extra: open an event with a block highlighted once the project is loaded (crash → block). */
+    public static final String EXTRA_OPEN_BLOCK = "open_block";
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null || intent.getBundleExtra(EXTRA_OPEN_BLOCK) == null) return;
+        String requested = intent.getStringExtra("sc_id");
+        if (requested != null && requested.equals(sc_id)) {
+            setIntent(intent);
+            maybeOpenPendingBlock();
+        } else if (requested != null) {
+            // Another project is open: its unsaved changes are already kept (onSaveInstanceState), reopen
+            finish();
+            startActivity(new Intent(intent).setFlags(0));
+        }
+    }
+
+    private void maybeOpenPendingBlock() {
+        Bundle open = getIntent().getBundleExtra(EXTRA_OPEN_BLOCK);
+        if (open == null) return;
+        getIntent().removeExtra(EXTRA_OPEN_BLOCK);
+        String javaName = open.getString("java");
+        String target = open.getString("target");
+        String event = open.getString("event");
+        ProjectFileBean file = null;
+        java.util.ArrayList<ProjectFileBean> activities = jC.b(sc_id).b();
+        if (activities != null) {
+            for (ProjectFileBean bean : activities) {
+                if (bean.getJavaName().equals(javaName)) {
+                    file = bean;
+                    break;
+                }
+            }
+        }
+        if (file == null || target == null || event == null) {
+            SketchwareUtil.toast(getString(R.string.crash_block_not_found));
+            return;
+        }
+        String eventText = pro.sketchware.crash.CrashBlockResolver.describeEvent(target, event);
+        String error = open.getString("error");
+        String blockText = open.getString("block_text");
+        String message = (error != null && !error.isEmpty() ? error : getString(R.string.crash_block_title))
+                + (blockText != null ? "\n" + blockText : "");
+        Intent intent = new Intent(this, com.besome.sketch.editor.LogicEditorActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("sc_id", sc_id);
+        intent.putExtra("id", target);
+        intent.putExtra("event", event);
+        intent.putExtra("project_file", file);
+        intent.putExtra("event_text", eventText);
+        intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_BLOCK, open.getString("block"));
+        intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_MESSAGE, message);
+        startActivity(intent);
+    }
+
     @Override
     public void finish() {
         jC.a();
@@ -2036,6 +2092,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     if (savedInstanceState == null) {
                         activity.checkForUnsavedProjectData();
                     }
+                    activity.maybeOpenPendingBlock();
                 });
             }
         }

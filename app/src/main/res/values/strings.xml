@@ -1515,4 +1515,10 @@ ACTION_VIEW
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
     </plurals>
+
+    <!-- Crash → block -->
+    <string name="crash_block_title">The app crashed in this block</string>
+    <string name="crash_block_not_found">Couldn\'t find the block of this crash (was the project changed since the build?)</string>
+    <string name="crash_block_open">Open the block</string>
+    <string name="crash_block_in">Error in block %1$s inside %2$s (%3$s)</string>
 </resources>

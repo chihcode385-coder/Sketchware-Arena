@@ -538,6 +538,20 @@ public class yq {
         }
     }
 
+    private void writeBlockLineMap(org.json.JSONObject map) {
+        String inApk = assetsPath + File.separator + pro.sketchware.crash.BlockLineMap.ASSET;
+        String copy = new File(projectMyscPath, pro.sketchware.crash.BlockLineMap.FILE_NAME).getAbsolutePath();
+        if (map == null) {
+            FileUtil.deleteFile(inApk);
+            FileUtil.deleteFile(copy);
+            return;
+        }
+        String json = map.toString();
+        FileUtil.makeDir(new File(inApk).getParent());
+        FileUtil.writeFile(inApk, json);
+        FileUtil.writeFile(copy, json);
+    }
+
     /**
      * Writes a project file to its correct location. Java files, for example, get saved to
      * <pre>
@@ -770,7 +784,19 @@ public class yq {
      * Generates the project's files, such as layouts, Java files, but also build.gradle and secrets.xml.
      */
     public void b(hC projectFileManager, eC projectDataManger, iC projectLibraryManager, BuiltInLibraryManager builtInLibraryManager) {
-        ArrayList<SrcCodeBean> srcCodeBeans = a(projectFileManager, projectDataManger, builtInLibraryManager);
+        // Debug builds of Java projects record which generated line belongs to which block, so crashes
+        // can point at the block (see pro.sketchware.crash.BlockLineMap). The code itself is unchanged.
+        boolean recordBlockMap = exportingType == ExportType.DEBUG_APP && !ProjectLanguage.isKotlin(sc_id);
+        if (recordBlockMap) pro.sketchware.crash.BlockLineMap.begin(sc_id);
+        ArrayList<SrcCodeBean> srcCodeBeans;
+        try {
+            srcCodeBeans = a(projectFileManager, projectDataManger, builtInLibraryManager);
+            for (SrcCodeBean bean : srcCodeBeans) {
+                bean.source = pro.sketchware.crash.BlockLineMap.process(bean.srcFileName, bean.source);
+            }
+        } finally {
+            if (recordBlockMap) writeBlockLineMap(pro.sketchware.crash.BlockLineMap.end());
+        }
         if (N.u) {
             XmlBuilder pathsTag = new XmlBuilder("paths");
             pathsTag.addAttribute("xmlns", "android", "http://schemas.android.com/apk/res/android");

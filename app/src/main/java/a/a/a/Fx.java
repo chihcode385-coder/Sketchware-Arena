@@ -39,6 +39,11 @@ public class Fx {
     public ArrayList<BlockBean> eventBlocks;
     public Map<String, BlockBean> blockMap;
     private final boolean isActivity;
+    private static final Pattern DESCRIBE_PARAM = Pattern.compile("%\\w+(?:\\.\\w+)?|%\\w");
+    /** Event this code belongs to, for the crash → block line map of debug builds (see BlockLineMap). */
+    private String mapTarget;
+    private String mapEvent;
+    private int mapEventId = -1;
 
     public Fx(String activityName, jq buildConfig, ArrayList<BlockBean> eventBlocks, boolean isViewBindingEnabled) {
         this.activityName = activityName;
@@ -50,6 +55,17 @@ public class Fx {
         this.isViewBindingEnabled = isViewBindingEnabled;
     }
 
+    /**
+     * Tags the generated code with the event it belongs to. Only has an effect while a debug build
+     * records the crash → block line map ({@link pro.sketchware.crash.BlockLineMap#begin}); the
+     * generated code itself never changes.
+     */
+    public Fx forEvent(String targetId, String eventName) {
+        mapTarget = targetId;
+        mapEvent = eventName;
+        return this;
+    }
+
     public String a() {
         blockMap = new HashMap<>();
         ArrayList<BlockBean> beans = eventBlocks;
@@ -59,7 +75,12 @@ public class Fx {
                 blockMap.put(bean.id, bean);
             }
 
-            return generateBlock(eventBlocks.get(0), "");
+            mapEventId = pro.sketchware.crash.BlockLineMap.startEvent(mapTarget, mapEvent);
+            String code = generateBlock(eventBlocks.get(0), "");
+            if (mapEventId >= 0 && !code.isEmpty()) {
+                code += pro.sketchware.crash.BlockLineMap.endMarker(mapEventId);
+            }
+            return code;
         } else {
             return "";
         }
@@ -74,6 +95,9 @@ public class Fx {
 
         if (b(bean.opCode, var2)) {
             code = "(" + opcode + ")";
+        } else if (mapEventId >= 0 && !code.isEmpty() && isStatementBlock(bean)) {
+            code = pro.sketchware.crash.BlockLineMap.markFirstLine(code,
+                    pro.sketchware.crash.BlockLineMap.blockMarker(mapEventId, bean.id, describeBlock(bean, 0)));
         }
 
         if (bean.nextBlock >= 0) {
@@ -81,6 +105,37 @@ public class Fx {
         }
 
         return code;
+    }
+
+    private static boolean isStatementBlock(BlockBean bean) {
+        String type = bean.type;
+        return " ".equals(type) || "c".equals(type) || "e".equals(type) || "f".equals(type);
+    }
+
+    /** Readable one-line text of a block: its spec with the parameters filled in. */
+    private String describeBlock(BlockBean bean, int depth) {
+        String spec = bean.spec == null || bean.spec.isEmpty() ? bean.opCode : bean.spec;
+        StringBuilder sb = new StringBuilder();
+        Matcher m = DESCRIBE_PARAM.matcher(spec);
+        int last = 0;
+        int i = 0;
+        while (m.find()) {
+            sb.append(spec, last, m.start());
+            String p = bean.parameters != null && i < bean.parameters.size() ? bean.parameters.get(i) : "";
+            if (p == null || p.isEmpty()) {
+                p = "_";
+            } else if (p.charAt(0) == '@') {
+                BlockBean nested = blockMap.get(p.substring(1));
+                p = nested == null || depth >= 2 ? "(…)" : "(" + describeBlock(nested, depth + 1) + ")";
+            } else if ("%s".equals(m.group())) {
+                p = "\"" + p + "\"";
+            }
+            sb.append(p);
+            i++;
+            last = m.end();
+        }
+        sb.append(spec.substring(last));
+        return sb.toString().replace('\n', ' ').trim();
     }
 
     private boolean hasEmptySelectorParam(ArrayList<String> params, String spec) {

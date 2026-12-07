@@ -272,6 +272,17 @@
             android:name="pro.sketchware.history.HistoryDiffActivity"
             android:configChanges="orientation|screenSize" />
         <activity
+            android:name="pro.sketchware.crash.OpenBlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="pro.sketchware.action.OPEN_BLOCK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name="pro.sketchware.activities.logcat.LogcatActivity"
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />

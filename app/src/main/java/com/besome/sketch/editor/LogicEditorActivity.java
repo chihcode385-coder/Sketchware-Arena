@@ -287,7 +287,60 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             }
             o.getRoot().k();
             o.b();
+            highlightRequestedBlock(blockIdsAndBlocks);
         });
+    }
+
+    /** Block id to scroll to and flash after loading (crash → block, see pro.sketchware.crash). */
+    public static final String EXTRA_HIGHLIGHT_BLOCK = "highlight_block";
+    /** Message shown with the highlighted block, e.g. the exception. */
+    public static final String EXTRA_HIGHLIGHT_MESSAGE = "highlight_message";
+
+    private void highlightRequestedBlock(HashMap<Integer, Rs> blocks) {
+        String blockId = getIntent().getStringExtra(EXTRA_HIGHLIGHT_BLOCK);
+        if (blockId == null) return;
+        getIntent().removeExtra(EXTRA_HIGHLIGHT_BLOCK);
+        String message = getIntent().getStringExtra(EXTRA_HIGHLIGHT_MESSAGE);
+        Rs block;
+        try {
+            block = blocks.get(Integer.valueOf(blockId));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        if (block == null) {
+            if (message != null) pro.sketchware.utility.SketchwareUtil.toast(message);
+            return;
+        }
+        viewLogicEditor.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            float density = getResources().getDisplayMetrics().density;
+            int[] blockLoc = new int[2];
+            int[] paneLoc = new int[2];
+            block.getLocationInWindow(blockLoc);
+            o.getLocationInWindow(paneLoc);
+            // position of the block inside the pane (independent of the current scroll)
+            int x = blockLoc[0] - paneLoc[0] + o.getLeft();
+            int y = blockLoc[1] - paneLoc[1] + o.getTop();
+            viewLogicEditor.scrollTo(Math.max(0, x - (int) (24 * density)), Math.max(0, y - (int) (96 * density)));
+            ObjectAnimator flash = ObjectAnimator.ofFloat(block, View.ALPHA, 1f, 0.2f);
+            flash.setDuration(280);
+            flash.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            flash.setRepeatCount(7);
+            flash.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    block.setAlpha(1f);
+                }
+            });
+            flash.start();
+            if (message != null && !message.isEmpty()) {
+                com.google.android.material.snackbar.Snackbar.make(binding.getRoot(), message,
+                                com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
+                        .setAction(android.R.string.ok, v -> {
+                        })
+                        .show();
+            }
+        }, 400);
     }
 
     private void redo() {

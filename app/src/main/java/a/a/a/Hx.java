@@ -135,7 +135,8 @@ public class Hx {
         for (EventBean eventBean : events) {
             ArrayList<BlockBean> eventLogicBlocks = logicBlocks.get(eventBean.targetId + "_" + eventBean.eventName);
             String eventLogic = (eventLogicBlocks == null || eventLogicBlocks.isEmpty()) ? "" :
-                    new Fx(projectFileBean.getActivityName(), jq, eventLogicBlocks, isViewBindingEnabled).a();
+                    new Fx(projectFileBean.getActivityName(), jq, eventLogicBlocks, isViewBindingEnabled)
+                            .forEvent(eventBean.targetId, eventBean.eventName).a();
 
             switch (eventBean.eventType) {
                 case EventBean.EVENT_TYPE_VIEW:
