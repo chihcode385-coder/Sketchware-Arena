@@ -2,14 +2,21 @@
 // Each Sketchware activity is a screen (route); the Android widgets of the designer are
 // converted to the equivalent Flutter widgets.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-void main() {
+/// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
+late final SharedPreferences sketchPrefs;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  sketchPrefs = await SharedPreferences.getInstance();
   runApp(const SketchwareApp());
 }
 
@@ -54,6 +61,7 @@ class _MainScreenState extends State<MainScreen> {
   bool edittext1Enabled = true;
   String intent1Route = '/';
   final Map<String, dynamic> intent1Extras = {};
+  Color? textview1BgColor;
   String checkbox1Text = 'Agree';
   String textview2Text = 'centered';
   String edittext2Hint = 'Email';
@@ -61,10 +69,31 @@ class _MainScreenState extends State<MainScreen> {
   final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
   String screenTitle = 'My "Cool" App\'s & <x>';
   double seekbar1Max = 100;
+  String sp1File = 'data';
+  DateTime cal = DateTime.now();
+  Timer? timer1;
+  Color? linear1BgColor = Color(0xFFEEEEEE);
+  String dialogTitle = '';
+  String dialogMessage = '';
+  String? dialogOkText;
+  VoidCallback? dialogOk;
+  String? dialogCancelText;
+  VoidCallback? dialogCancel;
+  String? dialogNeutralText;
+  VoidCallback? dialogNeutral;
+  BuildContext? dialogContext;
+  Color? textview1TextColor = Color(0xFF222222);
+  Color? button1TextColor = Color(0xFFFFFFFF);
+  Color? button1BgColor = Color(0xFF2196F3);
+  String imageview1Image = 'assets/images/logo.png';
+  double imageview1Alpha = 1;
+  double textview3Rotation = 0;
+  Color? cardview1BgColor = Color(0xFFFFFFFF);
+  Color? edittext1TextColor;
   final TextEditingController edittext1 = TextEditingController();
   bool checkbox1 = true;
   double seekbar1 = 30;
-  List<Map<String, dynamic>> listview1Data = [];
+  List<dynamic> listview1Data = [];
   String? radiogroup1Value = 'radio1';
   late final WebViewController webview1 = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -87,6 +116,7 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   void dispose() {
+    timer1?.cancel();
     edittext1.dispose();
     edittext2.dispose();
     edittext3.dispose();
@@ -129,18 +159,21 @@ class _MainScreenState extends State<MainScreen> {
                 Container(
                   width: double.infinity,
                   padding: EdgeInsets.all(8),
-                  color: Color(0xFFEEEEEE),
+                  color: linear1BgColor,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      InkWell(
-                        onTap: onTextview1Click,
-                        onLongPress: onTextview1LongClick,
-                        child: Text(
-                          textview1Text,
-                          style: TextStyle(fontSize: 20, color: Color(0xFF222222), fontWeight: FontWeight.bold),
+                      Container(
+                        color: textview1BgColor,
+                        child: InkWell(
+                          onTap: onTextview1Click,
+                          onLongPress: onTextview1LongClick,
+                          child: Text(
+                            textview1Text,
+                            style: TextStyle(fontSize: 20, color: textview1TextColor, fontWeight: FontWeight.bold),
+                          ),
                         ),
                       ),
                       Container(
@@ -149,7 +182,7 @@ class _MainScreenState extends State<MainScreen> {
                           controller: edittext1,
                           decoration: InputDecoration(hintText: 'Name'),
                           obscureText: true,
-                          style: TextStyle(fontSize: 12),
+                          style: TextStyle(fontSize: 12, color: edittext1TextColor),
                           maxLines: 1,
                           enabled: edittext1Enabled,
                           onChanged: onEdittext1TextChanged,
@@ -164,10 +197,10 @@ class _MainScreenState extends State<MainScreen> {
                               child: ElevatedButton(
                                 onPressed: onButton1Click,
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Color(0xFF2196F3),
-                                  foregroundColor: Color(0xFFFFFFFF),
+                                  backgroundColor: button1BgColor,
+                                  foregroundColor: button1TextColor,
                                 ),
-                                child: Text('OK', style: TextStyle(fontSize: 12)),
+                                child: Text('OK', style: TextStyle(fontSize: 12, color: button1TextColor)),
                               ),
                             ),
                             Row(
@@ -208,10 +241,15 @@ class _MainScreenState extends State<MainScreen> {
                   child: Align(
                     alignment: Alignment.center,
                     heightFactor: 1,
-                    child: Container(
-                      width: 100,
-                      height: 100,
-                      child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+                    child: Opacity(
+                      opacity: imageview1Alpha.clamp(0.0, 1.0),
+                      child: Container(
+                        width: 100,
+                        height: 100,
+                        child: imageview1Image.isEmpty
+                            ? const Icon(Icons.image, size: 48, color: Colors.grey)
+                            : Image.asset(imageview1Image, fit: BoxFit.cover),
+                      ),
                     ),
                   ),
                 ),
@@ -291,12 +329,17 @@ class _MainScreenState extends State<MainScreen> {
                               margin: EdgeInsets.fromLTRB(0, 8, 0, 0),
                               child: Card(
                                 margin: EdgeInsets.zero,
-                                color: Color(0xFFFFFFFF),
+                                color: cardview1BgColor,
                                 clipBehavior: Clip.antiAlias,
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisSize: MainAxisSize.min,
-                                  children: [Text(textview3Text, style: TextStyle(fontSize: 12))],
+                                  children: [
+                                    Transform.rotate(
+                                      angle: textview3Rotation * 3.141592653589793 / 180,
+                                      child: Text(textview3Text, style: TextStyle(fontSize: 12)),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -355,6 +398,10 @@ class _MainScreenState extends State<MainScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [Radio<String>(value: 'radio3'), Text('Solo', style: TextStyle(fontSize: 12))],
                               ),
+                            ),
+                            ElevatedButton(
+                              onPressed: onButton3Click,
+                              child: Text('Go', style: TextStyle(fontSize: 12)),
                             ),
                           ],
                         ),
@@ -426,7 +473,7 @@ class _MainScreenState extends State<MainScreen> {
       for (var repeat53 = 0; repeat53 < 3; repeat53++) {
         count++;
       }
-      // TODO: block "textview1 setBackgroundColor 0xFFFF0000" (setBgColor) isn't converted to Dart yet
+      textview1BgColor = const Color(0xFFFF0000);
       _greet('World');
       rows.add({'k': 'v'});
       name = rows[0]['k'].toString();
@@ -516,6 +563,108 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
+  /// Shows the dialog dialog (Dialog component).
+  void displayDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogBuildContext) {
+        dialogContext = dialogBuildContext;
+        return AlertDialog(
+          title: dialogTitle.isEmpty ? null : Text(dialogTitle),
+          content: dialogMessage.isEmpty ? null : Text(dialogMessage),
+          actions: [
+            if (dialogNeutralText != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogBuildContext);
+                  dialogNeutral?.call();
+                },
+                child: Text(dialogNeutralText!),
+              ),
+            if (dialogCancelText != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogBuildContext);
+                  dialogCancel?.call();
+                },
+                child: Text(dialogCancelText!),
+              ),
+            if (dialogOkText != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogBuildContext);
+                  dialogOk?.call();
+                },
+                child: Text(dialogOkText!),
+              ),
+          ],
+        );
+      },
+    ).then((_) => dialogContext = null);
+  }
+
+  /// button3 onClick
+  void onButton3Click() {
+    setState(() {
+      prefSet(sp1File, 'k', name);
+      name = prefGet(sp1File, 'k');
+      prefRemove(sp1File, 'old');
+      cal = DateTime.now();
+      cal = calendarAdd(cal, 'DAY_OF_MONTH', 1);
+      cal = calendarSet(cal, 'MONTH', 0);
+      textview2Text = calendarFormat(cal, 'yyyy-MM-dd EEE \'at\' HH:mm');
+      count = cal.millisecondsSinceEpoch;
+      HapticFeedback.vibrate();
+      timer1?.cancel();
+      timer1 = Timer(Duration(milliseconds: 1000), () {
+        if (!mounted) return;
+        setState(() {
+          linear1BgColor = const Color(0xFFFF0000);
+        });
+      });
+      void tick21() {
+        if (!mounted) return;
+        setState(() {
+          count++;
+        });
+      }
+      timer1?.cancel();
+      timer1 = Timer(Duration(milliseconds: 0), () {
+        tick21();
+        timer1 = Timer.periodic(Duration(milliseconds: 500), (_) => tick21());
+      });
+      timer1?.cancel();
+      dialogTitle = 'Hi';
+      dialogMessage = 'Sure?';
+      dialogOkText = 'OK';
+      dialogOk = () {
+        setState(() {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ok')));
+        });
+      };
+      dialogCancelText = 'No';
+      dialogCancel = null;
+      displayDialog();
+      textview1TextColor = const Color(0xFFFF0000);
+      button1TextColor = Theme.of(context).colorScheme.primary;
+      button1BgColor = const Color(0xFF00FF00);
+      imageview1Image = 'assets/images/logo.png';
+      imageview1Alpha = (0.5).toDouble();
+      textview3Rotation = (45).toDouble();
+      cardview1BgColor = const Color(0xFFEEEEEE);
+      spinner1Items = items;
+      if (!spinner1Items.contains(spinner1Value)) {
+        spinner1Value = spinner1Items.isEmpty ? null : spinner1Items.first;
+      }
+      spinner1Value = spinner1Items[0];
+      listview1Data = rows;
+      edittext1TextColor = const Color(0xFF0000FF);
+      if (dialogContext != null) {
+        Navigator.pop(dialogContext!);
+      }
+    });
+  }
+
   /// More Block: greet %s.who
   void _greet(String who) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hello ' + who)));
@@ -533,8 +682,18 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   /// Item of listview1 (custom view item.xml).
-  /// listview1Data[index] holds the data of the item.
+  /// The onBindCustomView blocks set its widgets.
   Widget _buildListview1Item(BuildContext context, int index) {
+    final position = index;
+    String itextText = 'Title';
+    String iimageImage = 'assets/images/logo.png';
+    String icheckVisibility = 'VISIBLE';
+    Color? itextTextColor;
+    itextText = rows[position.toInt()]['k'].toString();
+    iimageImage = 'assets/images/logo.png';
+    icheckVisibility = 'GONE';
+    itextTextColor = const Color(0xFF0000FF);
+    // TODO: block "icheck setChecked true" (setChecked) isn't converted to Dart yet
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -548,10 +707,22 @@ class _MainScreenState extends State<MainScreen> {
               Container(
                 width: 40,
                 height: 40,
-                child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover)),
+                child: ClipOval(
+                  child: iimageImage.isEmpty
+                      ? const Icon(Icons.image, size: 48, color: Colors.grey)
+                      : Image.asset(iimageImage, fit: BoxFit.cover),
+                ),
               ),
-              Expanded(child: Text('Title', style: TextStyle(fontSize: 12))),
-              Checkbox(value: false, onChanged: (value) {}),
+              Expanded(
+                child: Text(itextText, style: TextStyle(fontSize: 12, color: itextTextColor)),
+              ),
+              Visibility(
+                visible: icheckVisibility == 'VISIBLE',
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: icheckVisibility == 'INVISIBLE',
+                child: Checkbox(value: false, onChanged: (value) {}),
+              ),
             ],
           ),
         ),
@@ -612,6 +783,111 @@ class _SecondScreenState extends State<SecondScreen> {
     final arguments = ModalRoute.of(context)?.settings.arguments;
     return arguments is Map ? (arguments[key] ?? '').toString() : '';
   }
+}
+
+/// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
+String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
+
+void prefSet(String file, String key, String value) {
+  sketchPrefs.setString('$file/$key', value);
+}
+
+void prefRemove(String file, String key) {
+  sketchPrefs.remove('$file/$key');
+}
+
+/// Sketchware's Calendar "add" block (Calendar.YEAR, MONTH, DAY_OF_MONTH, HOUR, MINUTE, ...).
+DateTime calendarAdd(DateTime d, String field, num value) {
+  final v = value.toInt();
+  switch (field) {
+    case 'YEAR':
+      return DateTime(d.year + v, d.month, d.day, d.hour, d.minute, d.second, d.millisecond);
+    case 'MONTH':
+      return DateTime(d.year, d.month + v, d.day, d.hour, d.minute, d.second, d.millisecond);
+    case 'WEEK_OF_YEAR':
+    case 'WEEK_OF_MONTH':
+      return DateTime(d.year, d.month, d.day + 7 * v, d.hour, d.minute, d.second, d.millisecond);
+    case 'DAY_OF_MONTH':
+    case 'DATE':
+    case 'DAY_OF_YEAR':
+    case 'DAY_OF_WEEK':
+      return DateTime(d.year, d.month, d.day + v, d.hour, d.minute, d.second, d.millisecond);
+    case 'HOUR':
+    case 'HOUR_OF_DAY':
+      return d.add(Duration(hours: v));
+    case 'MINUTE':
+      return d.add(Duration(minutes: v));
+    case 'SECOND':
+      return d.add(Duration(seconds: v));
+    case 'MILLISECOND':
+      return d.add(Duration(milliseconds: v));
+    default:
+      return d;
+  }
+}
+
+/// Sketchware's Calendar "set" block (months start at 0 like java.util.Calendar).
+DateTime calendarSet(DateTime d, String field, num value) {
+  final v = value.toInt();
+  switch (field) {
+    case 'YEAR':
+      return DateTime(v, d.month, d.day, d.hour, d.minute, d.second, d.millisecond);
+    case 'MONTH':
+      return DateTime(d.year, v + 1, d.day, d.hour, d.minute, d.second, d.millisecond);
+    case 'DAY_OF_MONTH':
+    case 'DATE':
+      return DateTime(d.year, d.month, v, d.hour, d.minute, d.second, d.millisecond);
+    case 'HOUR_OF_DAY':
+      return DateTime(d.year, d.month, d.day, v, d.minute, d.second, d.millisecond);
+    case 'HOUR':
+      return DateTime(d.year, d.month, d.day, (d.hour >= 12 ? 12 : 0) + v, d.minute, d.second, d.millisecond);
+    case 'MINUTE':
+      return DateTime(d.year, d.month, d.day, d.hour, v, d.second, d.millisecond);
+    case 'SECOND':
+      return DateTime(d.year, d.month, d.day, d.hour, d.minute, v, d.millisecond);
+    case 'MILLISECOND':
+      return DateTime(d.year, d.month, d.day, d.hour, d.minute, d.second, v);
+    default:
+      return d;
+  }
+}
+
+/// Sketchware's Calendar "Format" block (SimpleDateFormat patterns: yyyy MM dd HH hh mm ss a EEE).
+String calendarFormat(DateTime d, String pattern) {
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+      'September', 'October', 'November', 'December'];
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  String two(int n) => n.toString().padLeft(2, '0');
+  final hour12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  return pattern.replaceAllMapped(RegExp(r"'[^']*'|y+|M+|d+|H+|h+|m+|s+|S+|a|E+"), (m) {
+    final t = m[0]!;
+    switch (t[0]) {
+      case "'":
+        return t.length == 2 ? "'" : t.substring(1, t.length - 1);
+      case 'y':
+        return t.length == 2 ? two(d.year % 100) : d.year.toString();
+      case 'M':
+        if (t.length >= 4) return months[d.month - 1];
+        if (t.length == 3) return months[d.month - 1].substring(0, 3);
+        return t.length == 2 ? two(d.month) : d.month.toString();
+      case 'd':
+        return t.length >= 2 ? two(d.day) : d.day.toString();
+      case 'H':
+        return t.length >= 2 ? two(d.hour) : d.hour.toString();
+      case 'h':
+        return t.length >= 2 ? two(hour12) : hour12.toString();
+      case 'm':
+        return t.length >= 2 ? two(d.minute) : d.minute.toString();
+      case 's':
+        return t.length >= 2 ? two(d.second) : d.second.toString();
+      case 'S':
+        return d.millisecond.toString().padLeft(3, '0');
+      case 'a':
+        return d.hour < 12 ? 'AM' : 'PM';
+      default:
+        return t.length >= 4 ? days[d.weekday - 1] : days[d.weekday - 1].substring(0, 3);
+    }
+  });
 }
 
 /// Sketchware's "random" block: an int between min and max (both included).

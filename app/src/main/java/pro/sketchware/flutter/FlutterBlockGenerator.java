@@ -526,13 +526,94 @@ final class FlutterBlockGenerator {
                 return "Navigator.pushNamed(context, " + gen.intentField(p.get(0), "Route") + ", arguments: "
                         + gen.intentField(p.get(0), "Extras") + ");";
 
+            /* ---------------- components */
+            case "fileSetFileName":
+                return gen.prefsFile(p.get(0)) + " = " + p.get(1) + ";";
+            case "fileGetData":
+                return "prefGet(" + gen.prefsFile(p.get(0)) + ", " + p.get(1) + ")";
+            case "fileSetData":
+                return "prefSet(" + gen.prefsFile(p.get(0)) + ", " + p.get(1) + ", " + p.get(2) + ");";
+            case "fileRemoveData":
+                return "prefRemove(" + gen.prefsFile(p.get(0)) + ", " + p.get(1) + ");";
+            case "calendarGetNow":
+                return gen.calendarVar(p.get(0)) + " = DateTime.now();";
+            case "calendarAdd", "calendarSet": {
+                gen.useHelper(op);
+                String c = gen.calendarVar(p.get(0));
+                return c + " = " + op + "(" + c + ", " + FlutterGenerator.str(unquote(p.get(1))) + ", " + p.get(2) + ");";
+            }
+            case "calendarFormat": {
+                gen.useHelper("calendarFormat");
+                String pattern = p.get(1).equals("''") ? "'yyyy/MM/dd hh:mm:ss'" : p.get(1);
+                return "calendarFormat(" + gen.calendarVar(p.get(0)) + ", " + pattern + ")";
+            }
+            case "calendarDiff":
+                return gen.calendarVar(p.get(0)) + ".millisecondsSinceEpoch - " + gen.calendarVar(p.get(1)) + ".millisecondsSinceEpoch";
+            case "calendarGetTime":
+                return gen.calendarVar(p.get(0)) + ".millisecondsSinceEpoch";
+            case "calendarSetTime":
+                return gen.calendarVar(p.get(0)) + " = DateTime.fromMillisecondsSinceEpoch(" + toInt(p.get(1)) + ");";
+            case "vibratorAction":
+                gen.useImport("services");
+                return "HapticFeedback.vibrate();";
+            case "timerAfter": {
+                String t = gen.timerVar(p.get(0));
+                return t + "?.cancel();\n"
+                        + t + " = Timer(Duration(milliseconds: " + toInt(p.get(1)) + "), () {\n"
+                        + "  if (!mounted) return;\n"
+                        + stateCallback(subStack(bean.subStack1), "  ")
+                        + "});";
+            }
+            case "timerEvery": {
+                String t = gen.timerVar(p.get(0));
+                String tick = "tick" + bean.id.replaceAll("\\W", "");
+                return "void " + tick + "() {\n"
+                        + "  if (!mounted) return;\n"
+                        + stateCallback(subStack(bean.subStack1), "  ")
+                        + "}\n"
+                        + t + "?.cancel();\n"
+                        + t + " = Timer(Duration(milliseconds: " + toInt(p.get(1)) + "), () {\n"
+                        + "  " + tick + "();\n"
+                        + "  " + t + " = Timer.periodic(Duration(milliseconds: " + toInt(p.get(2)) + "), (_) => " + tick + "());\n"
+                        + "});";
+            }
+            case "timerCancel":
+                return gen.timerVar(p.get(0)) + "?.cancel();";
+            case "dialogSetTitle":
+                return gen.dialogVar(p.get(0)) + "Title = " + p.get(1) + ";";
+            case "dialogSetMessage":
+                return gen.dialogVar(p.get(0)) + "Message = " + p.get(1) + ";";
+            case "dialogOkButton", "dialogCancelButton", "dialogNeutralButton": {
+                String d = gen.dialogVar(p.get(0));
+                String b = op.equals("dialogOkButton") ? "Ok" : op.equals("dialogCancelButton") ? "Cancel" : "Neutral";
+                String onClick = subStack(bean.subStack1);
+                return d + b + "Text = " + p.get(1) + ";\n"
+                        + d + b + " = " + (onClick.isEmpty() ? "null;" : "() {\n" + stateCallback(onClick, "  ") + "};");
+            }
+            case "dialogShow":
+                gen.dialogVar(p.get(0));
+                return gen.dialogDisplayMethod(p.get(0)) + "();";
+            case "dialogDismiss": {
+                String d = gen.dialogVar(p.get(0));
+                return "if (" + d + "Context != null) {\n  Navigator.pop(" + d + "Context!);\n}";
+            }
+
             /* ---------------- widgets */
             case "setText", "getText", "setEnable", "getEnable", "setVisible", "setChecked", "getChecked",
-                 "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint":
+                 "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint",
+                 "setBgColor", "setTextColor", "setImage", "setAlpha", "getAlpha", "setRotate", "getRotate",
+                 "listSetData", "listSetCustomViewData", "recyclerSetCustomViewData", "gridSetCustomViewData",
+                 "listRefresh", "spnSetData", "spnRefresh", "spnSetSelection", "spnGetSelection":
                 return widget(op, p);
             default:
                 return null;
         }
+    }
+
+    /** {@code setState(() { code });} for code that runs later (timer, dialog button). */
+    private static String stateCallback(String code, String indent) {
+        if (code.isEmpty()) return "";
+        return indent + "setState(() {\n" + FlutterGenerator.indent(code, indent + "  ") + "\n" + indent + "});\n";
     }
 
     /** Blocks that change/read the state of a widget of the screen. */
@@ -542,6 +623,59 @@ final class FlutterBlockGenerator {
         if (v == null) return null;
         String name = FlutterGenerator.ident(v.id);
         boolean input = FlutterGenerator.isTextInput(v);
+        if (gen.inItem()) {
+            /* ListView item (onBindCustomView): only properties kept in local variables */
+            if ((op.equals("setText") || op.equals("getText")) && input) return null;
+            if (List.of("setChecked", "getChecked", "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax",
+                    "seekBarGetMax", "setHint").contains(op)) {
+                return null;
+            }
+        }
+        switch (op) {
+            case "setBgColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                return color == null ? null : gen.bgColorField(v) + " = " + color + ";";
+            }
+            case "setTextColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                String field = gen.textColorField(v);
+                return color == null || field == null ? null : field + " = " + color + ";";
+            }
+            case "setImage": {
+                String path = gen.imageAsset(p.get(1));
+                String field = gen.imageField(v);
+                return path == null || field == null ? null : field + " = " + FlutterGenerator.str(path) + ";";
+            }
+            case "setAlpha":
+                return gen.alphaField(v) + " = " + recv(p.get(1)) + ".toDouble();";
+            case "getAlpha":
+                return gen.alphaField(v);
+            case "setRotate":
+                return gen.rotationField(v) + " = " + recv(p.get(1)) + ".toDouble();";
+            case "getRotate":
+                return gen.rotationField(v);
+            case "listSetData", "listSetCustomViewData", "recyclerSetCustomViewData", "gridSetCustomViewData": {
+                String data = gen.listDataField(v);
+                return data == null ? null : data + " = " + var(p.get(1)) + ";";
+            }
+            case "listRefresh", "spnRefresh":
+                /* the blocks run in setState: the widgets are rebuilt with the new data */
+                return gen.listDataField(v) != null || gen.isSpinner(v) ? "" : null;
+            case "spnSetData": {
+                if (!gen.isSpinner(v)) return null;
+                return name + "Items = " + var(p.get(1)) + ";\n"
+                        + "if (!" + name + "Items.contains(" + name + "Value)) {\n"
+                        + "  " + name + "Value = " + name + "Items.isEmpty ? null : " + name + "Items.first;\n}";
+            }
+            case "spnSetSelection":
+                if (!gen.isSpinner(v)) return null;
+                return name + "Value = " + name + "Items[" + toInt(p.get(1)) + "];";
+            case "spnGetSelection":
+                if (!gen.isSpinner(v)) return null;
+                return name + "Items.indexOf(" + name + "Value ?? '')";
+            default:
+                break;
+        }
         switch (op) {
             case "setText":
                 if (input) return name + ".text = " + p.get(1) + ";";

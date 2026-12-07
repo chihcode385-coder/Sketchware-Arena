@@ -3,6 +3,7 @@ package pro.sketchware.flutter;
 import android.util.Pair;
 
 import com.besome.sketch.beans.BlockBean;
+import com.besome.sketch.beans.ComponentBean;
 import com.besome.sketch.beans.EventBean;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ViewBean;
@@ -141,6 +142,12 @@ public final class FlutterProject {
             ArrayList<Pair<Integer, String>> lists = data.j(javaName);
             if (lists != null) {
                 for (Pair<Integer, String> l : lists) s.lists.add(new FlutterGenerator.Variable(l.first, l.second));
+            }
+            ArrayList<ComponentBean> components = data.e(javaName);
+            if (components != null) {
+                for (ComponentBean c : components) {
+                    s.components.add(new FlutterGenerator.Component(c.type, c.componentId, c.param1));
+                }
             }
             ArrayList<Pair<String, String>> moreBlocks = data.i(javaName);
             if (moreBlocks != null) {
