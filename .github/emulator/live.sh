@@ -14,6 +14,8 @@ mkdir -p "$LOG"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
 export DISPLAY=:99
+SCREEN_W=720
+SCREEN_H=1560
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 export ANDROID_EMULATOR_HOME="$HOME/.android"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -90,9 +92,9 @@ start() {
   echo "::endgroup::"
 
   echo "::group::Virtual display + VNC"
-  Xvfb :99 -screen 0 1080x1920x24 -ac > "$LOG/xvfb.txt" 2>&1 &
+  # phone-shaped virtual display (Pixel 5 ratio); scrcpy draws the phone screen on it
+  Xvfb :99 -screen 0 ${SCREEN_W}x${SCREEN_H}x24 -ac > "$LOG/xvfb.txt" 2>&1 &
   sleep 2
-  fluxbox > "$LOG/fluxbox.txt" 2>&1 &
   mkdir -p "$HOME/.vnc"
   x11vnc -storepasswd "$PW" "$HOME/.vnc/passwd" > /dev/null 2>&1
   x11vnc -display :99 -forever -shared -rfbauth "$HOME/.vnc/passwd" -rfbport 5900 \
@@ -103,7 +105,7 @@ start() {
   echo "::endgroup::"
 
   echo "::group::Boot emulator"
-  emulator -avd live -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
+  emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
     -camera-back none -camera-front none > "$LOG/emulator.txt" 2>&1 &
   EMU_PID=$!
   sleep 10
@@ -121,6 +123,18 @@ start() {
   adb shell settings put global window_animation_scale 0.5
   adb shell settings put global transition_animation_scale 0.5
   adb shell settings put global animator_duration_scale 0.5
+  echo "::endgroup::"
+
+  echo "::group::Mirror screen (scrcpy)"
+  (
+    while true; do
+      scrcpy --window-borderless --window-x 0 --window-y 0 \
+        --window-width "$SCREEN_W" --window-height "$SCREEN_H" \
+        --render-driver=software --stay-awake --max-fps 30 --window-title Sketchware-Arena
+      echo "scrcpy exited, restarting"; sleep 3
+    done
+  ) > "$LOG/scrcpy.txt" 2>&1 &
+  sleep 8; tail -5 "$LOG/scrcpy.txt"
   echo "::endgroup::"
 
   APK=$(find apk -name '*.apk' 2>/dev/null | head -1)
