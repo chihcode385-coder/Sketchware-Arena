@@ -1,0 +1,107 @@
+name: Live emulator
+
+# Opens an Android emulator you can use from any browser (phone or PC).
+# Actions -> Live emulator -> Run workflow. The link is shown on the run page
+# and posted as a comment on the "Live emulator" issue.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to keep it online (minutes, max 330)"
+        required: true
+        default: "60"
+      api:
+        description: "Android API level"
+        required: true
+        default: "30"
+        type: choice
+        options: ["30", "33", "34", "35"]
+      install:
+        description: "Install the latest Sketchware Arena debug APK"
+        type: boolean
+        default: true
+      password:
+        description: "VNC password, max 8 chars (empty = repo secret LIVE_EMULATOR_PASSWORD, else random)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: live-emulator
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Live emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Password
+        env:
+          SECRET_PW: ${{ secrets.LIVE_EMULATOR_PASSWORD }}
+        run: |
+          # read from the event file so the value never shows up in the step header
+          PW=$(jq -r '.inputs.password // empty' "$GITHUB_EVENT_PATH")
+          [ -n "$PW" ] || PW="$SECRET_PW"
+          SHOWN=0
+          if [ -z "$PW" ]; then PW=$(tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 8); SHOWN=1; fi
+          PW="${PW:0:8}"
+          echo "::add-mask::$PW"
+          echo "LIVE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          if [ "$SHOWN" = 1 ]; then
+            echo "Generated password: \`$PW\` (visible to anyone who can see this run — pass a password input next time)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@v6
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install virtual display, VNC and noVNC
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb x11vnc novnc websockify fluxbox \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-shape0 \
+            libpulse0 libgl1 libnss3 > /dev/null
+
+      - name: Download latest Sketchware Arena APK
+        if: ${{ inputs.install }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -w build.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+          echo "Using build run $id"
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'SketchwareArena-debug-*' -D apk
+          find apk -name '*.apk'
+
+      - name: Start emulator and publish link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE_API: ${{ inputs.api }}
+          LIVE_MINUTES: ${{ inputs.minutes }}
+        run: bash .github/emulator/live.sh start
+
+      - name: Keep online
+        env:
+          M: ${{ inputs.minutes }}
+        run: |
+          case "$M" in ''|*[!0-9]*) M=60 ;; esac
+          [ "$M" -gt 330 ] && M=330
+          bash .github/emulator/live.sh keep "$M"
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-emulator-logs
+          path: ~/live-logs
+          if-no-files-found: ignore
