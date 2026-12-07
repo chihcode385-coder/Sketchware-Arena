@@ -438,6 +438,16 @@ public class yq {
     /**
      * Generates DebugActivity.java, SketchApplication.java, and SketchLogger.java, if necessary.
      */
+    /** True if the user already declared the string in the project's own values/strings.xml. */
+    private boolean projectDefinesString(String name) {
+        try {
+            File strings = new File(wq.b(sc_id) + "/files/resource/values/strings.xml");
+            return strings.isFile() && FileUtil.readFile(strings.getAbsolutePath()).contains("name=\"" + name + "\"");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public void generateDebugFiles(Context context) {
         boolean logcatEnabled = N.isDebugBuild && new BuildSettings(sc_id).getValue(
                         BuildSettings.SETTING_ENABLE_LOGCAT, BuildSettings.SETTING_GENERIC_VALUE_TRUE)
@@ -826,8 +836,23 @@ public class yq {
                     databaseUrl = "https://" + libraryData + ".firebaseio.com";
                     projectId = libraryData;
                 }
+                /* Values added by the Firebase setup wizard from google-services.json */
+                java.util.HashMap<String, Object> firebaseExtras = firebaseLibrary.configurations;
+                if (firebaseExtras != null && firebaseExtras.get("project_id") instanceof String id && !id.isEmpty()) {
+                    projectId = id;
+                }
                 mx.addString("firebase_database_url", databaseUrl, false);
                 mx.addString("project_id", projectId, false);
+                if (firebaseExtras != null) {
+                    if (firebaseExtras.get("gcm_sender_id") instanceof String sender && !sender.isEmpty()
+                            && !projectDefinesString("gcm_defaultSenderId")) {
+                        mx.addString("gcm_defaultSenderId", sender, false);
+                    }
+                    if (firebaseExtras.get("web_client_id") instanceof String webClient && !webClient.isEmpty()
+                            && !projectDefinesString("default_web_client_id")) {
+                        mx.addString("default_web_client_id", webClient, false);
+                    }
+                }
                 mx.addString("google_app_id", firebaseLibrary.reserved1, false);
                 if (firebaseLibrary.reserved2 != null && !firebaseLibrary.reserved2.isEmpty()) {
                     mx.addString("google_api_key", firebaseLibrary.reserved2, false);

@@ -60,6 +60,12 @@ public class ManageFirebaseActivity extends BaseAppCompatActivity implements Vie
         }
     });
     private String sc_id;
+    private final ActivityResultLauncher<Intent> firebaseWizard = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            ProjectLibraryBean configured = result.getData().getParcelableExtra(pro.sketchware.firebase.FirebaseWizardActivity.EXTRA_FIREBASE);
+            if (configured != null) initializeLibrary(configured);
+        }
+    });
 
     private void initializeLibrary(ProjectLibraryBean libraryBean) {
         firebaseLibraryBean = libraryBean;
@@ -137,7 +143,8 @@ public class ManageFirebaseActivity extends BaseAppCompatActivity implements Vie
         if (id == R.id.btn_console) {
             goToConsole();
         } else if (id == R.id.btn_import) {
-            showImportJsonDialog();
+            /* The setup wizard checks the file against the app and fills in every setting */
+            firebaseWizard.launch(pro.sketchware.firebase.FirebaseWizardActivity.intent(this, sc_id, firebaseLibraryBean));
         } else if (id == R.id.layout_switch) {
             //Enable Disable Firebase
             if (libSwitch.isChecked() || !firebaseLibraryBean.data.isEmpty()) {
