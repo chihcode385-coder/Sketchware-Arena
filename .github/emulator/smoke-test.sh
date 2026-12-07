@@ -209,7 +209,20 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 # ------------------------------------------------------------------ Design → Drawer: Strings translator, Logcat, AI Agent
 start com.besome.sketch.design.DesignActivity --es sc_id "$SC_ID"
 sleep 10
-if $UI tap --desc "(?i)^design drawer$" --timeout 6 > /dev/null 2>&1 || $UI tap --res "$PKG:id/design_actionbar_titleopen_drawer" --timeout 4 > /dev/null 2>&1; then
+$UI texts > "$OUT/design-before-drawer-texts.txt" 2>&1
+open_design_drawer() {
+  $UI tap --desc "(?i)design drawer" --timeout 8 > /dev/null 2>&1 && return 0
+  $UI tap --res "$PKG:id/design_actionbar_titleopen_drawer" --timeout 3 > /dev/null 2>&1 && return 0
+  # the drawer is on the end side: swipe in from the right edge, or tap the ⋮ at the top right
+  local size w h
+  size=$(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  w=${size%x*}; h=${size#*x}
+  adb shell input swipe $((w - 3)) $((h / 2)) $((w / 4)) $((h / 2)) 250; sleep 2
+  $UI exists --text "^Collection Manager$|^Library Manager$|^Logcat Android$" > /dev/null 2>&1 && return 0
+  adb shell input tap $((w * 679 / 724)) $((h * 149 / 1568)); sleep 2
+  $UI exists --text "^Collection Manager$|^Library Manager$|^Logcat Android$" > /dev/null 2>&1
+}
+if open_design_drawer; then
   sleep 2; shot design-drawer
   $UI texts > "$OUT/design-drawer-texts.txt" 2>&1
   for item in "Strings Translate" "Logcat Android" "AI Agent"; do
