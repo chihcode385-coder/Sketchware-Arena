@@ -83,7 +83,12 @@ $UI tap --desc "(?i)navigation|drawer|open menu" --timeout 8 > /dev/null 2>&1 ||
 sleep 2
 shot drawer
 expect "Drawer: Logcat Android" --text "Logcat Android"
-expect "Drawer: Strings Translate" --text "Strings Translate"
+# Strings Translate moved to Design → Drawer: it must not be in the main drawer any more
+if $UI exists --text "^Strings Translate$" > /dev/null 2>&1; then
+  result "Main drawer: no Strings Translate" fail "still in the main drawer"
+else
+  result "Main drawer: no Strings Translate" ok
+fi
 expect "Drawer: Drive auto-backup" --text "Drive auto-backup"
 if $UI tap --text "Logcat Android" --timeout 3 > /dev/null 2>&1; then
   sleep 4; shot drawer-opens-logcat; crash_check "Drawer → Logcat"
@@ -199,6 +204,37 @@ if $UI tap --text "(?i)code import" --timeout 5 > /dev/null 2>&1; then
   fi
 fi
 adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
+# ------------------------------------------------------------------ Design → Drawer: Strings translator, Logcat, AI Agent
+start com.besome.sketch.design.DesignActivity --es sc_id "$SC_ID"
+sleep 10
+if $UI tap --desc "(?i)^design drawer$" --timeout 6 > /dev/null 2>&1 || $UI tap --res "$PKG:id/design_actionbar_titleopen_drawer" --timeout 4 > /dev/null 2>&1; then
+  sleep 2; shot design-drawer
+  $UI texts > "$OUT/design-drawer-texts.txt" 2>&1
+  for item in "Strings Translate" "Logcat Android" "AI Agent"; do
+    found=0
+    for i in 1 2 3 4; do
+      if $UI exists --text "^$item\$" > /dev/null 2>&1; then found=1; break; fi
+      adb shell input swipe 900 1700 900 700 300; sleep 1   # the drawer scrolls
+    done
+    if [ $found = 1 ]; then result "Design drawer: $item" ok; else result "Design drawer: $item" fail "not in the Design drawer"; fi
+  done
+  if $UI tap --text "^AI Agent$" --timeout 4 > /dev/null 2>&1; then
+    sleep 4; shot ai-agent
+    crash_check "AI Agent opens"
+    # without an AI provider the settings dialog opens first; both are fine
+    if $UI wait --text "(?i)what should it edit|provider|api key|AI assistant" --timeout 8 > /dev/null 2>&1; then
+      result "AI Agent opens" ok
+    else
+      result "AI Agent opens" warn "screen not recognised (see ai-agent.png)"
+    fi
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+  fi
+else
+  result "Design drawer opens" warn "drawer button not found"
+fi
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
 # ------------------------------------------------------------------ other screens
