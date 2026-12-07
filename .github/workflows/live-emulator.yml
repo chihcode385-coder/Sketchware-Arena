@@ -1,6 +1,7 @@
 name: Live emulator
 
 # Opens an Android emulator you can use from any browser (phone or PC).
+# The screen is streamed as H.264 straight to the browser (ws-scrcpy, WebCodecs).
 # Actions -> Live emulator -> Run workflow. The link is shown on the run page
 # and posted as a comment on the "Live emulator" issue.
 on:
@@ -64,13 +65,33 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install virtual display, VNC and noVNC
+      - name: Install Caddy (password gate)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends xvfb x11vnc novnc websockify scrcpy \
-            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-shape0 \
-            libpulse0 libgl1 libnss3 > /dev/null
+          sudo apt-get install -y -qq --no-install-recommends caddy > /dev/null
+          sudo systemctl stop caddy 2>/dev/null || true
+          sudo systemctl disable caddy 2>/dev/null || true
+          caddy version
+
+      - name: Cache ws-scrcpy
+        id: wscache
+        uses: actions/cache@v6
+        with:
+          path: ~/ws-scrcpy-dist
+          key: ws-scrcpy-cd6cea6ebde17af6685c2b325183fc24bef9d52b-v1
+
+      - name: Build ws-scrcpy (browser scrcpy client)
+        if: steps.wscache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q https://github.com/NetrisTV/ws-scrcpy.git ~/ws-src
+          cd ~/ws-src
+          git checkout -q cd6cea6ebde17af6685c2b325183fc24bef9d52b
+          echo '{"INCLUDE_ADB_SHELL": false, "INCLUDE_DEV_TOOLS": false, "USE_QVH_SERVER": false, "INCLUDE_APPL": false}' > build.config.override.json
+          npm ci --no-audit --no-fund > ~/ws-npm.txt 2>&1 || { tail -40 ~/ws-npm.txt; exit 1; }
+          npm run dist > ~/ws-dist.txt 2>&1 || { tail -40 ~/ws-dist.txt; exit 1; }
+          cd dist && npm install --omit=dev --no-audit --no-fund > /dev/null
+          mv ~/ws-src/dist ~/ws-scrcpy-dist
+          du -sh ~/ws-scrcpy-dist
 
       - name: Download latest Sketchware Arena APK
         if: ${{ inputs.install }}

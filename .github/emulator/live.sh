@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Live Android emulator reachable from the browser.
-#   Xvfb (virtual display) -> emulator window -> x11vnc (password) -> noVNC/websockify
-#   -> Cloudflare quick tunnel (public https://*.trycloudflare.com link)
-# Usage: live.sh start    (boots everything, prints the link)
+# Live Android emulator reachable from the browser - low latency version.
+#
+#   emulator (headless, KVM, 720p) --scrcpy H.264--> ws-scrcpy (WebCodecs in the browser)
+#   --> Caddy (password / cookie) --> Cloudflare quick tunnel (https://*.trycloudflare.com)
+#
+# The browser decodes the H.264 stream itself (WebCodecs / MSE) and sends touches
+# back over the same WebSocket - no X server, no VNC re-encoding.
+#
+# Usage: live.sh start            (boots everything, prints the link)
 #        live.sh keep <minutes>
 set -uo pipefail
 
@@ -10,15 +15,18 @@ API="${LIVE_API:-30}"
 PW="${LIVE_PASSWORD:?LIVE_PASSWORD missing}"
 PKG="pro.sketchware"
 LOG="$HOME/live-logs"
+WS_DIST="${WS_SCRCPY_DIST:-$HOME/ws-scrcpy-dist}"
 mkdir -p "$LOG"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
-export DISPLAY=:99
-SCREEN_W=720
-SCREEN_H=1560
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 export ANDROID_EMULATOR_HOME="$HOME/.android"
 mkdir -p "$ANDROID_AVD_HOME"
+
+# Smaller screen = less work for the software GPU and the H.264 encoder
+LCD_W=720
+LCD_H=1560
+LCD_DPI=320
 
 summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; echo "$*"; }
 
@@ -33,12 +41,13 @@ wait_url() { # wait_url <logfile> <regex> <seconds>
   return 1
 }
 
-open_tunnel() {
-  local u
+open_tunnel() { # open_tunnel <local port>
+  local port="$1" u
   curl -fsSL -o "$HOME/cloudflared" \
     https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x "$HOME/cloudflared"
   for try in 1 2 3; do
-    "$HOME/cloudflared" tunnel --no-autoupdate --url http://localhost:6080 > "$LOG/tunnel-cloudflare-$try.txt" 2>&1 &
+    "$HOME/cloudflared" tunnel --no-autoupdate --protocol http2 --url "http://localhost:$port" \
+      > "$LOG/tunnel-cloudflare-$try.txt" 2>&1 &
     local pid=$!
     if u=$(wait_url "$LOG/tunnel-cloudflare-$try.txt" 'https://[a-z0-9-]+\.trycloudflare\.com' 40); then
       echo "$u"; return 0
@@ -53,20 +62,22 @@ open_tunnel() {
   local SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes"
 
   # shellcheck disable=SC2086
-  ( sleep infinity | ssh -tt $SSH_OPTS -R 80:localhost:6080 nokey@localhost.run ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
+  ( sleep infinity | ssh -tt $SSH_OPTS -R "80:localhost:$port" nokey@localhost.run ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
   if u=$(wait_url "$LOG/tunnel-localhostrun.txt" 'https://[a-z0-9-]+\.lhr\.life' 40); then
     echo "$u"; return 0
   fi
   echo "localhost.run failed" >&2
 
   # shellcheck disable=SC2086
-  ( sleep infinity | ssh -tt -p 443 $SSH_OPTS -R0:localhost:6080 free@a.pinggy.io ) > "$LOG/tunnel-pinggy.txt" 2>&1 &
+  ( sleep infinity | ssh -tt -p 443 $SSH_OPTS "-R0:localhost:$port" free@a.pinggy.io ) > "$LOG/tunnel-pinggy.txt" 2>&1 &
   if u=$(wait_url "$LOG/tunnel-pinggy.txt" 'https://[a-z0-9.-]+\.pinggy\.(link|online)' 40); then
     echo "$u"; return 0
   fi
   echo "pinggy failed" >&2
   return 1
 }
+
+urlenc() { python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
 
 start() {
   echo "::group::SDK packages (API $API)"
@@ -75,42 +86,46 @@ start() {
   sdkmanager --install emulator platform-tools "$IMG" > "$LOG/sdkmanager.txt" 2>&1 || { tail -20 "$LOG/sdkmanager.txt"; exit 1; }
   echo no | avdmanager create avd -n live -k "$IMG" -d pixel_5 -p "$ANDROID_AVD_HOME/live.avd" --force 2>&1 | tail -5
   if [ ! -f "$ANDROID_AVD_HOME/live.ini" ]; then
-    # avdmanager wrote it somewhere else (XDG / ANDROID_USER_HOME); link it in
     INI=$(find "$HOME" -maxdepth 5 -name live.ini 2>/dev/null | head -1)
     [ -n "$INI" ] && cp "$INI" "$ANDROID_AVD_HOME/live.ini"
   fi
   [ -f "$ANDROID_AVD_HOME/live.ini" ] || { echo "::error::AVD not created"; exit 1; }
-  emulator -list-avds
   CFG="$ANDROID_AVD_HOME/live.avd/config.ini"
+  # drop keys we override, then append ours
+  sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.cpu\.ncore|hw\.ramSize|vm\.heapSize|hw\.keyboard|disk\.dataPartition\.size|hw\.gpu\.(enabled|mode)|hw\.audioInput|hw\.audioOutput|hw\.camera\.(back|front)|hw\.gps|hw\.sensors\.[a-z_]+|showDeviceFrame|skin\.[a-z]+)\s*=/d' "$CFG"
+  NCPU=$(nproc)
   {
-    echo "hw.keyboard=yes"
+    echo "hw.lcd.width=$LCD_W"
+    echo "hw.lcd.height=$LCD_H"
+    echo "hw.lcd.density=$LCD_DPI"
+    echo "hw.cpu.ncore=$(( NCPU > 4 ? 4 : NCPU ))"
     echo "hw.ramSize=4096"
+    echo "vm.heapSize=512"
+    echo "hw.keyboard=yes"
     echo "disk.dataPartition.size=6000M"
     echo "hw.gpu.enabled=yes"
     echo "hw.gpu.mode=swiftshader_indirect"
+    echo "hw.audioInput=no"
+    echo "hw.audioOutput=no"
+    echo "hw.camera.back=none"
+    echo "hw.camera.front=none"
+    echo "hw.gps=no"
+    echo "showDeviceFrame=no"
   } >> "$CFG"
-  echo "::endgroup::"
-
-  echo "::group::Virtual display + VNC"
-  # phone-shaped virtual display (Pixel 5 ratio); scrcpy draws the phone screen on it
-  Xvfb :99 -screen 0 ${SCREEN_W}x${SCREEN_H}x24 -ac > "$LOG/xvfb.txt" 2>&1 &
-  sleep 2
-  mkdir -p "$HOME/.vnc"
-  x11vnc -storepasswd "$PW" "$HOME/.vnc/passwd" > /dev/null 2>&1
-  x11vnc -display :99 -forever -shared -rfbauth "$HOME/.vnc/passwd" -rfbport 5900 \
-    -noxdamage -bg -o "$LOG/x11vnc.txt" > /dev/null 2>&1
-  NOVNC=/usr/share/novnc
-  [ -f "$NOVNC/index.html" ] || ln -sf "$NOVNC/vnc.html" "$NOVNC/index.html" 2>/dev/null || true
-  websockify --web "$NOVNC" 6080 localhost:5900 > "$LOG/websockify.txt" 2>&1 &
   echo "::endgroup::"
 
   echo "::group::Boot emulator"
   emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
-    -camera-back none -camera-front none > "$LOG/emulator.txt" 2>&1 &
+    -accel on -netfast -no-metrics > "$LOG/emulator.txt" 2>&1 &
   EMU_PID=$!
   sleep 10
   if ! kill -0 "$EMU_PID" 2>/dev/null; then
-    echo "::error::Emulator exited"; cat "$LOG/emulator.txt"; exit 1
+    # older emulators do not know -no-metrics
+    emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
+      -accel on -netfast > "$LOG/emulator.txt" 2>&1 &
+    EMU_PID=$!
+    sleep 10
+    kill -0 "$EMU_PID" 2>/dev/null || { echo "::error::Emulator exited"; cat "$LOG/emulator.txt"; exit 1; }
   fi
   timeout 300 adb wait-for-device || { echo "::error::Emulator not reachable by adb"; tail -40 "$LOG/emulator.txt"; exit 1; }
   for i in $(seq 1 120); do
@@ -120,21 +135,19 @@ start() {
   done
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard > /dev/null 2>&1 || adb shell input keyevent 82
-  adb shell settings put global window_animation_scale 0.5
-  adb shell settings put global transition_animation_scale 0.5
-  adb shell settings put global animator_duration_scale 0.5
-  echo "::endgroup::"
-
-  echo "::group::Mirror screen (scrcpy)"
-  (
-    while true; do
-      scrcpy --window-borderless --window-x 0 --window-y 0 \
-        --window-width "$SCREEN_W" --window-height "$SCREEN_H" \
-        --render-driver=software --stay-awake --max-fps 30 --no-audio --window-title Sketchware-Arena
-      echo "scrcpy exited, restarting"; sleep 3
-    done
-  ) > "$LOG/scrcpy.txt" 2>&1 &
-  sleep 8; tail -5 "$LOG/scrcpy.txt"
+  # snappier UI: no animations, screen always on
+  adb shell settings put global window_animation_scale 0
+  adb shell settings put global transition_animation_scale 0
+  adb shell settings put global animator_duration_scale 0
+  adb shell settings put system screen_off_timeout 2147483647
+  adb shell svc power stayon true
+  # free CPU: stop background apps the emulator image ships with
+  for p in com.google.android.apps.youtube.music com.google.android.youtube com.google.android.projection.gearhead \
+           com.google.android.apps.maps com.google.android.gm com.google.android.apps.photos com.google.android.apps.docs \
+           com.google.android.videos com.google.android.music com.google.android.apps.tachyon \
+           com.google.android.apps.wellbeing com.google.android.apps.googleassistant; do
+    adb shell pm disable-user --user 0 "$p" > /dev/null 2>&1 || true
+  done
   echo "::endgroup::"
 
   APK=$(find apk -name '*.apk' 2>/dev/null | head -1)
@@ -147,22 +160,85 @@ start() {
     echo "::endgroup::"
   fi
 
+  echo "::group::ws-scrcpy (H.264 to the browser)"
+  [ -f "$WS_DIST/index.js" ] || { echo "::error::ws-scrcpy not built at $WS_DIST"; exit 1; }
+  cat > "$HOME/ws-scrcpy.yaml" <<'EOF'
+runGoogTracker: true
+runApplTracker: false
+server:
+  - secure: false
+    port: 8000
+EOF
+  ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" node index.js ) > "$LOG/ws-scrcpy.txt" 2>&1 &
+  for i in $(seq 1 30); do curl -fs -o /dev/null http://localhost:8000/ && break; sleep 1; done
+  curl -fs -o /dev/null http://localhost:8000/ || { echo "::error::ws-scrcpy did not start"; tail -30 "$LOG/ws-scrcpy.txt"; exit 1; }
+  echo "::endgroup::"
+
+  echo "::group::Password gate (Caddy)"
+  KEY=$(python3 -c 'import sys,hashlib; print(hashlib.sha256(("arena:"+sys.argv[1]).encode()).hexdigest()[:32])' "$PW")
+  echo "::add-mask::$KEY"
+  HASH=$(caddy hash-password --plaintext "$PW")
+  cat > "$HOME/Caddyfile" <<EOF
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	@key query k=$PW
+	@cookie header_regexp Cookie arena_k=$KEY
+	handle @key {
+		header Set-Cookie "arena_k=$KEY; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400"
+		reverse_proxy localhost:8000
+	}
+	handle @cookie {
+		reverse_proxy localhost:8000
+	}
+	handle {
+		basicauth {
+			arena $HASH
+		}
+		header Set-Cookie "arena_k=$KEY; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400"
+		reverse_proxy localhost:8000
+	}
+}
+EOF
+  caddy run --config "$HOME/Caddyfile" --adapter caddyfile > "$LOG/caddy.txt" 2>&1 &
+  for i in $(seq 1 15); do curl -s -o /dev/null http://localhost:8080/ && break; sleep 1; done
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)
+  [ "$CODE" = "401" ] || { echo "::error::Password gate not working (HTTP $CODE)"; tail -30 "$LOG/caddy.txt"; exit 1; }
+  echo "::endgroup::"
+
   echo "::group::Public tunnel"
-  URL=$(open_tunnel)
+  URL=$(open_tunnel 8080)
   echo "::endgroup::"
   [ -n "$URL" ] || { echo "::error::No tunnel could be opened"; tail -20 "$LOG"/tunnel-*.txt; exit 1; }
-  echo "Tunnel: $URL"
 
-  LINK="$URL/vnc.html?autoconnect=true&resize=scale&reconnect=true&show_dot=true"
-  echo "$LINK" > "$HOME/live-link.txt"
-  echo "::notice title=Live emulator::$LINK"
-  summary "## 📱 Live emulator"
-  summary ""
-  summary "**Link:** $LINK"
-  summary ""
-  summary "The VNC password is the one given when the run was started. The link stops working when this run ends or is cancelled."
+  HOST="${URL#https://}"
+  UDID="emulator-5554"
+  WSURL="wss://$HOST/?action=proxy-adb&remote=tcp%3A8886&udid=$UDID"
+  STREAM="#!action=stream&udid=$UDID&player=webcodecs&fitToScreen=1&ws=$(urlenc "$WSURL")"
+  STREAM_MSE="#!action=stream&udid=$UDID&player=mse&fitToScreen=1&ws=$(urlenc "$WSURL")"
+  STREAM_BW="#!action=stream&udid=$UDID&player=broadway&fitToScreen=1&ws=$(urlenc "$WSURL")"
+  # links without the password (safe to show publicly)
+  echo "$URL/$STREAM" > "$HOME/live-link.txt"
+  {
+    echo "LIVE_URL=$URL"
+    echo "LIVE_STREAM=$STREAM"
+  } >> "${GITHUB_ENV:-/dev/null}"
 
-  # Post the link on the \"Live emulator\" issue so it reaches the owner's notifications
+  echo "::notice title=Live emulator::$URL/$STREAM"
+  summary "## 📱 Live emulator (ws-scrcpy)"
+  summary ""
+  summary "| Player | Link |"
+  summary "|---|---|"
+  summary "| **WebCodecs** (fastest - Chrome / Edge / Android) | [open]($URL/$STREAM) |"
+  summary "| H264 Converter (MSE) | [open]($URL/$STREAM_MSE) |"
+  summary "| Broadway (works everywhere, slower) | [open]($URL/$STREAM_BW) |"
+  summary "| Device list | [open]($URL/) |"
+  summary ""
+  summary "Login: user \`arena\` + the password given when the run was started (or append \`?k=<password>\` before the \`#\`)."
+  summary "The link stops working when this run ends or is cancelled."
+
   if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
     NUM=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search 'Live emulator in:title' \
           --json number,title -q '[.[] | select(.title=="Live emulator")][0].number' 2>/dev/null)
@@ -170,9 +246,13 @@ start() {
       NUM=$(gh issue create -R "$GITHUB_REPOSITORY" -t "Live emulator" \
             -b "Links of live emulator sessions are posted here." 2>/dev/null | grep -oE '[0-9]+$')
     fi
-    [ -n "$NUM" ] && gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" \
-      -b "📱 Live emulator is online for ${LIVE_MINUTES:-?} minutes: $LINK (run: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-})" \
-      > /dev/null 2>&1 || true
+    [ -n "$NUM" ] && gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" -b "📱 Live emulator is online for ${LIVE_MINUTES:-?} minutes (login: \`arena\` + your password)
+
+- **Fast (WebCodecs):** $URL/$STREAM
+- H264 Converter: $URL/$STREAM_MSE
+- Broadway (any browser): $URL/$STREAM_BW
+
+Run: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}" > /dev/null 2>&1 || true
   fi
 }
 
@@ -186,6 +266,10 @@ keep() {
       echo "::warning::Emulator went offline"; tail -30 "$LOG/emulator.txt"; break
     fi
     pgrep -f "cloudflared tunnel|localhost.run|pinggy.io" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
+    if ! curl -fs -o /dev/null http://localhost:8000/; then
+      echo "ws-scrcpy died, restarting"
+      ( cd "$WS_DIST" && WS_SCRCPY_CONFIG="$HOME/ws-scrcpy.yaml" node index.js ) >> "$LOG/ws-scrcpy.txt" 2>&1 &
+    fi
     echo "$(date -u '+%H:%M') still online ($(( (END - $(date +%s)) / 60 )) min left)"
   done
 }
