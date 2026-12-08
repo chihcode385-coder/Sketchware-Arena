@@ -34,7 +34,8 @@ summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$*" >> "$GITHUB_STEP_SUMM
 wait_url() { # wait_url <logfile> <regex> <seconds>
   local u=""
   for _ in $(seq 1 "$3"); do
-    u=$(grep -oE "$2" "$1" 2>/dev/null | head -1)
+    # (cloudflared also logs its API host https://api.trycloudflare.com in errors: that isn't a tunnel)
+    u=$(grep -oE "$2" "$1" 2>/dev/null | grep -v '^https://api\.trycloudflare\.com' | head -1)
     [ -n "$u" ] && { echo "$u"; return 0; }
     sleep 1
   done
