@@ -207,7 +207,7 @@ public final class TerminalBuild {
                 GP="$WORK/gradle.properties"
                 touch "$GP"
                 # older projects: the last line had no newline, so appended keys were glued to it ("trueandroid.…")
-                sed -i -E 's/^(.+[^[:space:]])(android\.aapt2FromMavenOverride=|org\.gradle\.jvmargs=)/\1\n\2/' "$GP"
+                sed -i -E 's/^(.+[^[:space:]])(android\\.aapt2FromMavenOverride=|org\\.gradle\\.jvmargs=)/\\1\\n\\2/' "$GP"
                 if [ -n "$(tail -c1 "$GP")" ]; then echo >> "$GP"; fi
                 sed -i '/^android.aapt2FromMavenOverride/d;/^org.gradle.jvmargs/d' "$GP"
                 if [ -x "$SDK/sketchware/aapt2" ]; then echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$GP"; fi
