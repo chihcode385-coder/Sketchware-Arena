@@ -169,6 +169,10 @@ public final class FlutterGenerator {
     private final Set<String> usedSounds = new HashSet<>();
     /** text color of the widget being generated when a setTextColor block changes it */
     private String colorOverride;
+    /** state fields of the text size / typeface / font of the view being generated (setTextSize, setTypeface) */
+    private String textSizeOverride, typefaceOverride, fontOverride, alignOverride;
+    /** intents of the screen that open a URI (intentSetData / intentSetAction blocks) */
+    private final Set<String> launchIntents = new HashSet<>();
 
     /* per screen */
     private Screen screen;
@@ -226,8 +230,10 @@ public final class FlutterGenerator {
                 .append("// converted to the equivalent Flutter widgets.\n\n")
                 .append(imports.contains("async") ? "import 'dart:async';\n" : "")
                 .append(imports.contains("convert") ? "import 'dart:convert';\n" : "")
+                .append(imports.contains("io") ? "import 'dart:io';\n" : "")
                 .append(imports.contains("math") ? "import 'dart:math' as math;\n" : "")
-                .append(imports.contains("async") || imports.contains("convert") || imports.contains("math") ? "\n" : "")
+                .append(imports.contains("async") || imports.contains("convert") || imports.contains("math")
+                        || imports.contains("io") ? "\n" : "")
                 .append("import 'package:flutter/material.dart';\n");
         if (imports.contains("services")) out.append("import 'package:flutter/services.dart';\n");
         if (helpers.contains("prefs")) out.append("import 'package:shared_preferences/shared_preferences.dart';\n");
@@ -240,6 +246,7 @@ public final class FlutterGenerator {
         if (helpers.contains("speech")) out.append("import 'package:speech_to_text/speech_to_text.dart';\n");
         if (helpers.contains("sensors")) out.append("import 'package:sensors_plus/sensors_plus.dart';\n");
         if (helpers.contains("location")) out.append("import 'package:geolocator/geolocator.dart';\n");
+        if (helpers.contains("urlLauncher")) out.append("import 'package:url_launcher/url_launcher.dart';\n");
         if (helpers.contains("prefs")) {
             out.append("""
 
@@ -471,6 +478,192 @@ public final class FlutterGenerator {
                     }
                     """);
         }
+        if (helpers.contains("fileUtil")) {
+            out.append("""
+
+                    /// Sketchware's FileUtil blocks (dart:io, synchronous like the Java version; errors are ignored).
+                    class FileUtil {
+                      static String readFile(String path) {
+                        try {
+                          return File(path).readAsStringSync();
+                        } catch (_) {
+                          return '';
+                        }
+                      }
+
+                      static void writeFile(String path, String text) {
+                        try {
+                          final file = File(path);
+                          file.parent.createSync(recursive: true);
+                          file.writeAsStringSync(text);
+                        } catch (error) {
+                          debugPrint('writeFile: $error');
+                        }
+                      }
+
+                      static void copyFile(String from, String to) {
+                        try {
+                          File(to).parent.createSync(recursive: true);
+                          File(from).copySync(to);
+                        } catch (error) {
+                          debugPrint('copyFile: $error');
+                        }
+                      }
+
+                      static void moveFile(String from, String to) {
+                        try {
+                          File(to).parent.createSync(recursive: true);
+                          File(from).renameSync(to);
+                        } catch (_) {
+                          copyFile(from, to);
+                          deleteFile(from);
+                        }
+                      }
+
+                      static void rename(String from, String to) {
+                        try {
+                          if (FileSystemEntity.isDirectorySync(from)) {
+                            Directory(from).renameSync(to);
+                          } else {
+                            File(from).renameSync(to);
+                          }
+                        } catch (error) {
+                          debugPrint('rename: $error');
+                        }
+                      }
+
+                      static void deleteFile(String path) {
+                        try {
+                          final type = FileSystemEntity.typeSync(path);
+                          if (type == FileSystemEntityType.directory) {
+                            Directory(path).deleteSync(recursive: true);
+                          } else if (type != FileSystemEntityType.notFound) {
+                            File(path).deleteSync();
+                          }
+                        } catch (error) {
+                          debugPrint('deleteFile: $error');
+                        }
+                      }
+
+                      static bool isExistFile(String path) => FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+
+                      static bool isDirectory(String path) => FileSystemEntity.isDirectorySync(path);
+
+                      static bool isFile(String path) => FileSystemEntity.isFileSync(path);
+
+                      static int getFileLength(String path) {
+                        try {
+                          return File(path).lengthSync();
+                        } catch (_) {
+                          return 0;
+                        }
+                      }
+
+                      static void listDir(String path, List<String> list) {
+                        list.clear();
+                        try {
+                          for (final entity in Directory(path).listSync()) {
+                            list.add(entity.path);
+                          }
+                        } catch (error) {
+                          debugPrint('listDir: $error');
+                        }
+                      }
+
+                      static void makeDir(String path) {
+                        try {
+                          Directory(path).createSync(recursive: true);
+                        } catch (error) {
+                          debugPrint('makeDir: $error');
+                        }
+                      }
+
+                      static String lastSegment(String path) {
+                        final segments = Uri.parse(path).pathSegments.where((segment) => segment.isNotEmpty);
+                        return segments.isEmpty ? '' : segments.last;
+                      }
+                    }
+                    """);
+        }
+        if (helpers.contains("sketchImage")) {
+            out.append("""
+
+                    /// An image of the project (assets/...), a file or a URL (setImage, setImageFilePath, setImageUrl blocks).
+                    Widget sketchImage(String source, {BoxFit? fit}) {
+                      Widget broken(BuildContext context, Object error, StackTrace? stack) =>
+                          const Icon(Icons.broken_image, size: 48, color: Colors.grey);
+                      if (source.startsWith('http://') || source.startsWith('https://')) {
+                        return Image.network(source, fit: fit, errorBuilder: broken);
+                      }
+                      if (source.startsWith('/') || source.startsWith('file://')) {
+                        return Image.file(File(source.replaceFirst('file://', '')), fit: fit, errorBuilder: broken);
+                      }
+                      return Image.asset(source, fit: fit, errorBuilder: broken);
+                    }
+                    """);
+        }
+        if (helpers.contains("sortListMap")) {
+            out.append("""
+
+                    /// Sketchware's "sort List Map by key" block.
+                    void sortListMap(List<Map<String, dynamic>> list, String key, bool isNumber, bool ascending) {
+                      int compare(Map<String, dynamic> a, Map<String, dynamic> b) {
+                        if (isNumber) {
+                          final x = num.tryParse('${a[key]}') ?? 0;
+                          final y = num.tryParse('${b[key]}') ?? 0;
+                          return x.compareTo(y);
+                        }
+                        return '${a[key]}'.compareTo('${b[key]}');
+                      }
+
+                      list.sort((a, b) => ascending ? compare(a, b) : compare(b, a));
+                    }
+                    """);
+        }
+        if (helpers.contains("splitToList")) {
+            out.append("""
+
+                    /// String.split of Java: a regular expression, without the empty strings at the end.
+                    List<String> splitToList(String text, String pattern) {
+                      final parts = text.split(RegExp(pattern));
+                      while (parts.isNotEmpty && parts.last.isEmpty) {
+                        parts.removeLast();
+                      }
+                      return parts;
+                    }
+                    """);
+        }
+        if (helpers.contains("stringMatches")) {
+            out.append("""
+
+                    /// String.matches of Java: the whole text matches the regular expression.
+                    bool stringMatches(String text, String pattern) => RegExp('^(?:$pattern)\\$').hasMatch(text);
+                    """);
+        }
+        if (helpers.contains("javaHashCode")) {
+            out.append("""
+
+                    /// String.hashCode of Java (the same numbers as the Android app).
+                    int javaHashCode(String text) {
+                      var hash = 0;
+                      for (final unit in text.codeUnits) {
+                        hash = (31 * hash + unit) & 0xFFFFFFFF;
+                      }
+                      return hash >= 0x80000000 ? hash - 0x100000000 : hash;
+                    }
+                    """);
+        }
+        if (helpers.contains("swapInList")) {
+            out.append("""
+
+                    /// Sketchware's "swap" list block.
+                    void swapInList(List list, int a, int b) {
+                      final item = list[a];
+                      list[a] = list[b];
+                      list[b] = item;
+                    }
+                    """);
+        }
         if (helpers.contains("notification")) {
             out.append("""
 
@@ -632,6 +825,7 @@ public final class FlutterGenerator {
         if (helpers.contains("speech")) out.append("  speech_to_text: ^7.0.0\n");
         if (helpers.contains("sensors")) out.append("  sensors_plus: ^7.0.0\n");
         if (helpers.contains("location")) out.append("  geolocator: ^14.0.0\n");
+        if (helpers.contains("urlLauncher")) out.append("  url_launcher: ^6.3.0\n");
         out.append("\ndev_dependencies:\n")
                 .append("  flutter_test:\n")
                 .append("    sdk: flutter\n\n")
@@ -722,9 +916,18 @@ public final class FlutterGenerator {
         for (String need : needs) {
             if (need.startsWith("android.permission.")) sb.append("add_permission ").append(need).append('\n');
         }
+        List<String[]> queries = new ArrayList<>();
         if (needs.contains("queries:android.speech.RecognitionService")) {
-            String intent = "<intent>\\n            <action android:name=\"android.speech.RecognitionService\" \\/>\\n        <\\/intent>";
-            sb.append("if ! grep -q 'android.speech.RecognitionService' \"$M\"; then\n")
+            queries.add(new String[]{"android.speech.RecognitionService",
+                    "<intent>\\n            <action android:name=\"android.speech.RecognitionService\" \\/>\\n        <\\/intent>"});
+        }
+        if (needs.contains("queries:url")) {
+            queries.add(new String[]{"android:scheme=\"https\"",
+                    "<intent>\\n            <action android:name=\"android.intent.action.VIEW\" \\/>\\n            <data android:scheme=\"https\" \\/>\\n        <\\/intent>"});
+        }
+        for (String[] query : queries) {
+            String intent = query[1];
+            sb.append("if ! grep -q '").append(query[0]).append("' \"$M\"; then\n")
                     .append("  if grep -q '<queries>' \"$M\"; then\n")
                     .append("    sed -i '0,/<queries>/s//<queries>\\n        ").append(intent).append("/' \"$M\"\n")
                     .append("  else\n")
@@ -954,6 +1157,17 @@ public final class FlutterGenerator {
         if (s.fab != null && s.fab.id != null) logicViews.putIfAbsent(s.fab.id, s.fab);
         screenScope = new Scope(false, logicViews, fields);
         logicScope = screenScope;
+        launchIntents.clear();
+        for (List<BlockBean> list : s.blocks.values()) {
+            if (list == null) continue;
+            for (BlockBean b : list) {
+                if (b != null && ("intentSetData".equals(b.opCode) || "intentSetAction".equals(b.opCode))
+                        && b.parameters != null && !b.parameters.isEmpty() && b.parameters.get(0) != null) {
+                    launchIntents.add(ident(b.parameters.get(0).trim().isEmpty() ? "intent" : b.parameters.get(0).trim()));
+                    useHelper("urlLauncher");
+                }
+            }
+        }
         itemScope = null;
         wired.clear();
         bindBlocks.clear();
@@ -1320,6 +1534,13 @@ public final class FlutterGenerator {
     void useHelper(String name) {
         helpers.add(name);
         if (name.equals("random") || name.equals("orientation")) imports.add("math");
+        if (name.equals("fileUtil") || name.equals("sketchImage")) imports.add("io");
+        if (name.equals("fileUtil")) {
+            androidPermissions.add("android.permission.READ_EXTERNAL_STORAGE");
+            androidPermissions.add("android.permission.WRITE_EXTERNAL_STORAGE");
+        }
+        if (name.equals("sketchImage")) androidPermissions.add("android.permission.INTERNET");
+        if (name.equals("urlLauncher")) androidPermissions.add("queries:url");
     }
 
     /** A view of the screen selected in a block, or null. */
@@ -1432,7 +1653,9 @@ public final class FlutterGenerator {
     /** State field of an Intent component: {@code Route} (the screen) or {@code Extras}. */
     String intentField(String intent, String part) {
         String name = ident(intent == null || intent.isEmpty() ? "intent" : intent.trim()) + part;
-        field(name, part.equals("Route") ? "String " + name + " = '/';" : "final Map<String, dynamic> " + name + " = {};");
+        field(name, part.equals("Route") ? "String " + name + " = '/';"
+                : part.equals("Data") || part.equals("Action") ? "String " + name + " = '';"
+                : "final Map<String, dynamic> " + name + " = {};");
         return name;
     }
 
@@ -1850,7 +2073,7 @@ public final class FlutterGenerator {
     }
 
     /** Dynamic State field of an animated property of a view. */
-    private String animatedField(ViewBean v, String property) {
+    String animatedField(ViewBean v, String property) {
         return switch (property) {
             case "alpha" -> alphaField(v);
             case "rotation" -> rotationField(v);
@@ -2139,12 +2362,15 @@ public final class FlutterGenerator {
     }
 
     /** null if the view has no text */
-    String textColorField(ViewBean v) {
-        boolean hasText = switch (v.type) {
+    static boolean hasText(ViewBean v) {
+        return switch (v.type) {
             case TEXTVIEW, BUTTON, MATERIALBUTTON, SIGNINBUTTON, CHECKBOX, SWITCH, RADIOBUTTON -> true;
             default -> isTextInput(v);
         };
-        if (!hasText) return null;
+    }
+
+    String textColorField(ViewBean v) {
+        if (!hasText(v)) return null;
         int c = v.text == null ? 0 : v.text.textColor;
         return dynamic(v, "textColor", "TextColor", "Color?", c != 0 && isSet(c) ? color(c) : "null");
     }
@@ -2171,6 +2397,159 @@ public final class FlutterGenerator {
     String alphaField(ViewBean v) {
         float a = v.alpha;
         return dynamic(v, "alpha", "Alpha", "double", num(a >= 0f && a <= 1f ? a : 1));
+    }
+
+    /** applicationId of the Android app */
+    String androidPackage() {
+        return project.packageName == null || project.packageName.isEmpty() ? "com.my.newproject" : project.packageName;
+    }
+
+        String alignField(ViewBean v) {
+        if (!hasText(v)) return null;
+        return dynamic(v, "align", "Align", "TextAlign?", "null");
+    }
+
+    String indeterminateField(ViewBean v) {
+        if (v.type != PROGRESSBAR || !isHorizontalProgress(v)) return null;
+        return dynamic(v, "indeterminate", "Indeterminate", "bool", "true".equals(v.indeterminate) || v.max <= 0 ? "true" : "false");
+    }
+
+    String elevationField(ViewBean v) {
+        return dynamic(v, "elevation", "Elevation", "double", v.type == CARDVIEW ? "1.0" : "0.0");
+    }
+
+    String cardRadiusField(ViewBean v) {
+        return v.type == CARDVIEW ? dynamic(v, "radius", "Radius", "double", "12.0") : null;
+    }
+
+    boolean isCard(ViewBean v) {
+        return v.type == CARDVIEW;
+    }
+
+    /** Text size (sp) of a view with text (setTextSize), or null. */
+    String textSizeField(ViewBean v) {
+        if (!hasText(v)) return null;
+        float size = v.text == null || v.text.textSize <= 0 ? 14 : v.text.textSize;
+        return dynamic(v, "textSize", "TextSize", "double", num(size));
+    }
+
+    /** Typeface (bit 1: bold, bit 2: italic) of a view with text (setTypeface), or null. */
+    String typefaceField(ViewBean v) {
+        if (!hasText(v)) return null;
+        int type = v.text == null ? 0 : v.text.textType;
+        return dynamic(v, "typeface", "Typeface", "int", String.valueOf(Math.max(0, Math.min(3, type))));
+    }
+
+    /** Font family of a view with text (setTypeface with a font of the project), or null. */
+    String fontField(ViewBean v, String font) {
+        if (!hasText(v)) return null;
+        String initial = v.text == null || v.text.textFont == null || !project.fonts.containsKey(v.text.textFont)
+                ? "null" : str(v.text.textFont);
+        if (font != null && project.fonts.containsKey(font)) usedFonts.add(font);
+        return dynamic(v, "font", "Font", "String?", initial);
+    }
+
+    /** true if the project has the font (fonts/ of the project) */
+    boolean hasFont(String font) {
+        return font != null && project.fonts.containsKey(font);
+    }
+
+    String hintColorField(ViewBean v) {
+        if (!isTextInput(v)) return null;
+        int c = v.text == null ? 0 : v.text.hintColor;
+        return dynamic(v, "hintColor", "HintColor", "Color?", c != 0 && isSet(c) ? color(c) : "null");
+    }
+
+    String clickableField(ViewBean v) {
+        return dynamic(v, "clickable", "Clickable", "bool", "true");
+    }
+
+    String errorField(ViewBean v) {
+        return isTextInput(v) ? dynamic(v, "error", "Error", "String?", "null") : null;
+    }
+
+    String maxLinesField(ViewBean v) {
+        if (!isTextInput(v)) return null;
+        TextBean t = v.text;
+        String initial = t != null && t.singleLine == 1 ? "1" : t != null && t.line > 0 ? String.valueOf(t.line) : "null";
+        return dynamic(v, "maxLines", "MaxLines", "int?", initial);
+    }
+
+    String colorFilterField(ViewBean v) {
+        if (v.type != IMAGEVIEW && v.type != CIRCLEIMAGE) return null;
+        return dynamic(v, "colorFilter", "ColorFilter", "Color?", "null");
+    }
+
+    String bgImageField(ViewBean v) {
+        LayoutBean l = v.layout;
+        String res = l == null || l.backgroundResource == null || "NONE".equals(l.backgroundResource) ? null : l.backgroundResource;
+        String path = imageAsset(res);
+        return dynamic(v, "bgImage", "BgImage", "String", str(path == null ? "" : path));
+    }
+
+    /** FocusNode of a text input of the screen (requestFocus), or null. */
+    String focusNode(ViewBean v) {
+        if (!isTextInput(v) || logicScope.item) return null;
+        String name = ident(v.id) + "Focus";
+        if (!fields.containsKey(name)) {
+            field(name, "final FocusNode " + name + " = FocusNode();");
+            disposals.add(name + ".dispose();");
+        }
+        logicScope.dynamic.computeIfAbsent("focus", k -> new HashSet<>()).add(v.id);
+        return name;
+    }
+
+    /** GlobalKey of a widget of the screen (getWidth / getHeight), or null. */
+    String sizeKey(ViewBean v) {
+        if (logicScope.item) return null;
+        String name = ident(v.id) + "Key";
+        field(name, "final GlobalKey " + name + " = GlobalKey();");
+        logicScope.dynamic.computeIfAbsent("size", k -> new HashSet<>()).add(v.id);
+        return name;
+    }
+
+    /** ScrollController of a ListView/GridView of the screen (listSmoothScrollTo), or null. */
+    String scrollController(ViewBean v) {
+        if (logicScope.item || listDataField(v) == null) return null;
+        String name = ident(v.id) + "Scroll";
+        if (!fields.containsKey(name)) {
+            field(name, "final ScrollController " + name + " = ScrollController();");
+            disposals.add(name + ".dispose();");
+        }
+        logicScope.dynamic.computeIfAbsent("scroll", k -> new HashSet<>()).add(v.id);
+        return name;
+    }
+
+    /** WebView of the screen whose URL / history the blocks read; the name of its controller, or null. */
+    String webViewState(ViewBean v) {
+        if (v.type != WEBVIEW || logicScope.item) return null;
+        String id = ident(v.id);
+        field(id + "Url", "String " + id + "Url = '';");
+        field(id + "CanGoBack", "bool " + id + "CanGoBack = false;");
+        field(id + "CanGoForward", "bool " + id + "CanGoForward = false;");
+        logicScope.dynamic.computeIfAbsent("webState", k -> new HashSet<>()).add(v.id);
+        return id;
+    }
+
+    /** Controller of a WebView of the screen, or null. */
+    String webView(ViewBean v) {
+        return v.type != WEBVIEW || logicScope.item ? null : ident(v.id);
+    }
+
+    /** The onClick method of a view (performClick), or null if the view has no onClick event. */
+    String clickMethod(ViewBean v) {
+        if (logicScope.item || !hasClick(v.id)) return null;
+        return clickHandler(v.id, true);
+    }
+
+    String sizeOf(String key, boolean width) {
+        return "((" + key + ".currentContext?.size?." + (width ? "width" : "height")
+                + " ?? 0) * MediaQuery.of(context).devicePixelRatio).round()";
+    }
+
+    /** The intent opens a URI (intentSetData / intentSetAction blocks on the screen). */
+    boolean launchesUri(String intent) {
+        return launchIntents.contains(ident(intent == null || intent.isEmpty() ? "intent" : intent.trim()));
     }
 
     String rotationField(ViewBean v) {
@@ -2379,7 +2758,8 @@ public final class FlutterGenerator {
         }
 
         boolean ownBackground = v.type == BUTTON || v.type == MATERIALBUTTON || v.type == CARDVIEW || v.type == FAB;
-        String bg = ownBackground ? null : background(l, dyn(ctx, "bg", v.id) ? ident(v.id) + "BgColor" : null);
+        String bg = ownBackground ? null : background(l, dyn(ctx, "bg", v.id) ? ident(v.id) + "BgColor" : null,
+                dyn(ctx, "bgImage", v.id) ? ident(v.id) + "BgImage" : null);
         String padding = edgeInsets(l.paddingLeft, l.paddingTop, l.paddingRight, l.paddingBottom);
         String margin = edgeInsets(l.marginLeft, l.marginTop, l.marginRight, l.marginBottom);
         if (v.type == BUTTON || v.type == MATERIALBUTTON) {
@@ -2398,6 +2778,12 @@ public final class FlutterGenerator {
         }
         if (dyn(ctx, "enabled", v.id) && !handlesEnabled(v)) {
             w = call("IgnorePointer", "ignoring: !" + ident(v.id) + "Enabled", "child: " + w);
+        }
+        if (dyn(ctx, "elevation", v.id) && v.type != CARDVIEW) {
+            w = call("Material", "elevation: " + ident(v.id) + "Elevation", "color: Colors.transparent", "child: " + w);
+        }
+        if (dyn(ctx, "clickable", v.id)) {
+            w = call("IgnorePointer", "ignoring: !" + ident(v.id) + "Clickable", "child: " + w);
         }
         if (width != null || height != null || bg != null || padding != null || margin != null) {
             List<String> args = new ArrayList<>();
@@ -2418,6 +2804,10 @@ public final class FlutterGenerator {
             w = call("Transform.rotate", "angle: " + ident(v.id) + "Rotation * 3.141592653589793 / 180", "child: " + w);
         } else if (v.image != null && v.image.rotate != 0 && (v.type == IMAGEVIEW || v.type == CIRCLEIMAGE)) {
             w = call("Transform.rotate", "angle: " + v.image.rotate + " * 3.141592653589793 / 180", "child: " + w);
+        }
+        if (!ctx.item && dyn(ctx, "size", v.id)) {
+            /* getWidth / getHeight blocks read the size of the widget */
+            w = call("KeyedSubtree", "key: " + ident(v.id) + "Key", "child: " + w);
         }
         /* scale / translation (the ObjectAnimator properties) */
         boolean dynScaleX = dyn(ctx, "scaleX", v.id), dynScaleY = dyn(ctx, "scaleY", v.id);
@@ -2492,15 +2882,20 @@ public final class FlutterGenerator {
     }
 
     /** @param dynamicColor state field / local with the background color (setBackgroundColor block), or null */
-    private String background(LayoutBean l, String dynamicColor) {
+    private String background(LayoutBean l, String dynamicColor, String dynamicImage) {
         String image = l.backgroundResource == null || l.backgroundResource.isEmpty() || "NONE".equals(l.backgroundResource)
                 ? null : project.images.get(l.backgroundResource);
         boolean hasColor = dynamicColor != null || l.backgroundColor != 0 && isSet(l.backgroundColor);
         String colorExpr = dynamicColor != null ? dynamicColor : color(l.backgroundColor);
-        if (image == null) return hasColor ? "color: " + colorExpr : null;
+        if (image == null && dynamicImage == null) return hasColor ? "color: " + colorExpr : null;
         List<String> args = new ArrayList<>();
         if (hasColor) args.add("color: " + colorExpr);
-        args.add("image: " + call("DecorationImage", "image: AssetImage(" + str("assets/images/" + image) + ")", "fit: BoxFit.cover"));
+        if (dynamicImage != null) {
+            args.add("image: " + dynamicImage + ".isEmpty ? null : DecorationImage(image: AssetImage(" + dynamicImage
+                    + "), fit: BoxFit.cover)");
+        } else {
+            args.add("image: " + call("DecorationImage", "image: AssetImage(" + str("assets/images/" + image) + ")", "fit: BoxFit.cover"));
+        }
         return "decoration: " + call("BoxDecoration", args.toArray(new String[0]));
     }
 
@@ -2516,11 +2911,20 @@ public final class FlutterGenerator {
      */
     private String content(ViewBean v, Ctx ctx, boolean wB, boolean hB, boolean wFill, boolean hFill) {
         String saved = colorOverride;
+        String savedSize = textSizeOverride, savedTypeface = typefaceOverride, savedFont = fontOverride, savedAlign = alignOverride;
+        alignOverride = dyn(ctx, "align", v.id) ? ident(v.id) + "Align" : null;
         colorOverride = dyn(ctx, "textColor", v.id) ? ident(v.id) + "TextColor" : null;
+        textSizeOverride = dyn(ctx, "textSize", v.id) ? ident(v.id) + "TextSize" : null;
+        typefaceOverride = dyn(ctx, "typeface", v.id) ? ident(v.id) + "Typeface" : null;
+        fontOverride = dyn(ctx, "font", v.id) ? ident(v.id) + "Font" : null;
         try {
             return widget(v, ctx, wB, hB, wFill, hFill);
         } finally {
             colorOverride = saved;
+            textSizeOverride = savedSize;
+            typefaceOverride = savedTypeface;
+            fontOverride = savedFont;
+            alignOverride = savedAlign;
         }
     }
 
@@ -2570,6 +2974,8 @@ public final class FlutterGenerator {
                 boolean hasColor = l.backgroundColor != 0 && isSet(l.backgroundColor);
                 String cardColor = dyn(ctx, "bg", v.id) ? "color: " + id + "BgColor" : hasColor ? "color: " + color(l.backgroundColor) : null;
                 return call("Card", "margin: EdgeInsets.zero", cardColor,
+                        dyn(ctx, "elevation", v.id) ? "elevation: " + id + "Elevation" : null,
+                        dyn(ctx, "radius", v.id) ? "shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(" + id + "Radius))" : null,
                         "clipBehavior: Clip.antiAlias", "child: " + col);
             }
             case BUTTON, MATERIALBUTTON, SIGNINBUTTON -> {
@@ -2606,8 +3012,12 @@ public final class FlutterGenerator {
                     /* setImage block: the asset is in the state */
                     String field = id + "Image";
                     String fitArg = v.type == CIRCLEIMAGE ? ", fit: BoxFit.cover" : fit != null ? ", fit: " + fit : "";
-                    img = field + ".isEmpty\n    ? const Icon(Icons.image, size: 48, color: Colors.grey)\n    : Image.asset("
-                            + field + fitArg + ")";
+                    img = field + ".isEmpty\n    ? const Icon(Icons.image, size: 48, color: Colors.grey)\n    : "
+                            + (helpers.contains("sketchImage") ? "sketchImage(" : "Image.asset(") + field + fitArg + ")";
+                }
+                if (dyn(ctx, "colorFilter", v.id)) {
+                    img = call("ColorFiltered",
+                            "colorFilter: ColorFilter.mode(" + id + "ColorFilter ?? Colors.white, BlendMode.modulate)", "child: " + img);
                 }
                 if (v.type == CIRCLEIMAGE) img = call("ClipOval", "child: " + img);
                 return img;
@@ -2615,14 +3025,28 @@ public final class FlutterGenerator {
             case WEBVIEW -> {
                 if (ctx.item) return placeholder("WebView");
                 usesWebView = true;
+                boolean state = dyn(ctx, "webState", v.id);
                 field(id, "late final WebViewController " + id + " = WebViewController()\n"
                         + "    ..setJavaScriptMode(JavaScriptMode.unrestricted)\n"
+                        + (state ? "    ..setNavigationDelegate(NavigationDelegate(onUrlChange: (change) => " + id
+                        + "Changed(change.url), onPageFinished: " + id + "Changed))\n" : "")
                         + "    ..loadHtmlString('<html><body></body></html>');");
+                if (state) {
+                    methods.put(id + "Changed", "/// " + v.id + ": the URL and the history (getUrl, canGoBack, canGoForward blocks).\n"
+                            + "Future<void> " + id + "Changed(String? url) async {\n"
+                            + "  if (url != null) " + id + "Url = url;\n"
+                            + "  " + id + "CanGoBack = await " + id + ".canGoBack();\n"
+                            + "  " + id + "CanGoForward = await " + id + ".canGoForward();\n"
+                            + "}");
+                }
                 return "WebViewWidget(controller: " + id + ")";
             }
             case PROGRESSBAR -> {
                 if (isHorizontalProgress(v)) {
                     String value = v.max > 0 ? num(Math.max(0, Math.min(1, v.progress / (double) v.max))) : null;
+                    if (dyn(ctx, "indeterminate", v.id)) {
+                        return "LinearProgressIndicator(value: " + id + "Indeterminate ? null : " + (value == null ? "0.0" : value) + ")";
+                    }
                     return value == null || "true".equals(v.indeterminate) ? "LinearProgressIndicator()"
                             : "LinearProgressIndicator(value: " + value + ")";
                 }
@@ -2779,7 +3203,8 @@ public final class FlutterGenerator {
         List<String> args = new ArrayList<>();
         args.add(expr);
         int h = gravity & 0x07;
-        if (h == 1) args.add("textAlign: TextAlign.center");
+        if (alignOverride != null) args.add("textAlign: " + alignOverride);
+        else if (h == 1) args.add("textAlign: TextAlign.center");
         else if (h == 5) args.add("textAlign: TextAlign.right");
         if (t.singleLine == 1) {
             args.add("maxLines: 1");
@@ -2794,18 +3219,26 @@ public final class FlutterGenerator {
 
     private String textStyle(TextBean t, boolean withColor, boolean hint) {
         List<String> args = new ArrayList<>();
-        if (t.textSize > 0) args.add("fontSize: " + t.textSize);
+        if (!hint && textSizeOverride != null) args.add("fontSize: " + textSizeOverride);
+        else if (t.textSize > 0) args.add("fontSize: " + t.textSize);
         int c = hint ? t.hintColor : t.textColor;
         if (!hint && colorOverride != null) args.add("color: " + colorOverride);
         else if (withColor && c != 0 && isSet(c)) args.add("color: " + color(c));
         if (!hint) {
-            if (t.textType == TextBean.TEXT_TYPE_BOLD || t.textType == TextBean.TEXT_TYPE_BOLDITALIC) {
-                args.add("fontWeight: FontWeight.bold");
+            if (typefaceOverride != null) {
+                args.add("fontWeight: " + typefaceOverride + " & 1 != 0 ? FontWeight.bold : FontWeight.normal");
+                args.add("fontStyle: " + typefaceOverride + " & 2 != 0 ? FontStyle.italic : FontStyle.normal");
+            } else {
+                if (t.textType == TextBean.TEXT_TYPE_BOLD || t.textType == TextBean.TEXT_TYPE_BOLDITALIC) {
+                    args.add("fontWeight: FontWeight.bold");
+                }
+                if (t.textType == TextBean.TEXT_TYPE_ITALIC || t.textType == TextBean.TEXT_TYPE_BOLDITALIC) {
+                    args.add("fontStyle: FontStyle.italic");
+                }
             }
-            if (t.textType == TextBean.TEXT_TYPE_ITALIC || t.textType == TextBean.TEXT_TYPE_BOLDITALIC) {
-                args.add("fontStyle: FontStyle.italic");
-            }
-            if (t.textFont != null && !t.textFont.isEmpty() && !"default_font".equals(t.textFont)
+            if (fontOverride != null) {
+                args.add("fontFamily: " + fontOverride);
+            } else if (t.textFont != null && !t.textFont.isEmpty() && !"default_font".equals(t.textFont)
                     && project.fonts.containsKey(t.textFont)) {
                 usedFonts.add(t.textFont);
                 args.add("fontFamily: " + str(t.textFont));
@@ -2848,7 +3281,10 @@ public final class FlutterGenerator {
             deco.add("counterText: ''");
             if (hint.isEmpty()) deco.add("hintText: '••••••'");
         }
+        if (dyn(ctx, "hintColor", v.id)) deco.add((outlined ? "labelStyle" : "hintStyle") + ": TextStyle(color: " + id + "HintColor)");
+        if (dyn(ctx, "error", v.id)) deco.add("errorText: " + id + "Error");
         if (!deco.isEmpty()) args.add("decoration: " + call("InputDecoration", deco.toArray(new String[0])));
+        if (!ctx.item && dyn(ctx, "focus", v.id)) args.add("focusNode: " + id + "Focus");
         String style = textStyle(t, true, false);
         if (v.type == OTP) {
             args.add("textAlign: TextAlign.center");
@@ -2863,8 +3299,11 @@ public final class FlutterGenerator {
         if (password) args.add("obscureText: true");
         if (style != null) args.add("style: " + style);
         int h = (v.layout == null ? 0 : v.layout.gravity) & 0x07;
-        if (h == 1 && v.type != OTP) args.add("textAlign: TextAlign.center");
-        if (password || t.singleLine == 1 || v.type == SEARCHVIEW || v.type == OTP) {
+        if (dyn(ctx, "align", v.id)) args.add("textAlign: " + id + "Align ?? TextAlign.start");
+        else if (h == 1 && v.type != OTP) args.add("textAlign: TextAlign.center");
+        if (dyn(ctx, "maxLines", v.id)) {
+            args.add("maxLines: " + id + "MaxLines");
+        } else if (password || t.singleLine == 1 || v.type == SEARCHVIEW || v.type == OTP) {
             args.add("maxLines: 1");
         } else if (t.line > 0) {
             args.add("maxLines: " + t.line);
@@ -2972,12 +3411,14 @@ public final class FlutterGenerator {
             int columns = intAttr(v.inject, "numColumns", 2);
             return call("GridView.builder",
                     "shrinkWrap: true",
+                    dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
                     "gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: " + Math.max(1, columns) + ")",
                     "itemCount: " + data + ".length",
                     "itemBuilder: " + item);
         }
         return call("ListView.builder",
                 "shrinkWrap: true",
+                dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
                 "itemCount: " + data + ".length",
                 "itemBuilder: " + item);
     }

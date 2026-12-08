@@ -104,15 +104,37 @@ image_candidates() {
   fi
 }
 
+# sdkmanager with every license prompt answered. `yes | sdkmanager` must not be used as is: with pipefail the
+# pipeline fails (yes is killed by SIGPIPE, status 141) even when the install worked - every image "failed".
+sdkm() {
+  { yes 2>/dev/null || true; } | sdkmanager "$@"
+}
+
+# Last lines of the sdkmanager log (its progress bar uses carriage returns)
+sdk_log_tail() {
+  tr '\r' '\n' < "$LOG/sdkmanager.txt" | grep -v '^\s*\[' | grep -v '^\s*$' | tail -n 15
+}
+
 boot() {
   status pending "Booting the Android $(android_name "$API") emulator"
-  yes | sdkmanager --licenses > /dev/null 2>&1 || true
-  sdkmanager --install emulator platform-tools > "$LOG/sdkmanager.txt" 2>&1 || { tail -n 20 "$LOG/sdkmanager.txt"; status failure "Couldn't install the emulator"; exit 1; }
+  sdkm --licenses > /dev/null 2>&1 || true
+  echo "disk: $(df -h "$SDK" | awk 'NR==2 {print $4 " free"}')"
+  if ! sdkm --install emulator platform-tools > "$LOG/sdkmanager.txt" 2>&1 \
+      || [ ! -x "$SDK/emulator/emulator" ] || [ ! -x "$SDK/platform-tools/adb" ]; then
+    sdk_log_tail; status failure "Couldn't install the emulator"; exit 1
+  fi
   IMG=""
   for c in $(image_candidates); do
-    if yes | sdkmanager --install "$c" >> "$LOG/sdkmanager.txt" 2>&1 && [ -d "$SDK/$(echo "$c" | tr ';' '/')" ]; then IMG="$c"; break; fi
+    DIR="$SDK/$(echo "$c" | tr ';' '/')"
+    echo "installing $c"
+    sdkm --install "$c" >> "$LOG/sdkmanager.txt" 2>&1 || echo "sdkmanager returned an error for $c"
+    # the install worked if the image is there (whatever sdkmanager returned)
+    if [ -f "$DIR/system.img" ] || [ -f "$DIR/system.img.qcow2" ] || ls "$DIR"/*.img > /dev/null 2>&1; then
+      IMG="$c"; break
+    fi
+    rm -rf "$DIR"  # a half-installed image only takes disk space
   done
-  [ -n "$IMG" ] || { tail -n 20 "$LOG/sdkmanager.txt"; status failure "No Android $(android_name "$API") system image could be installed"; exit 1; }
+  [ -n "$IMG" ] || { sdk_log_tail; status failure "No Android $(android_name "$API") system image could be installed"; exit 1; }
   echo "system image: $IMG"
   RAM=4096
   [ "$API" -lt 21 ] && RAM=1536
@@ -331,7 +353,8 @@ keep() {
     STUCK=0
     adb get-state > /dev/null 2>&1 || { echo "::warning::Emulator went offline"; break; }
     # dismiss an ANR dialog ("isn't responding") left on the screen: Wait
-    if timeout 10 adb shell dumpsys window 2>/dev/null | grep -q "mCurrentFocus=.*Application Not Responding"; then
+    WINDOWS=$(timeout 10 adb shell dumpsys window 2>/dev/null || true)
+    if printf '%s' "$WINDOWS" | grep -c "mCurrentFocus=.*Application Not Responding" > /dev/null; then
       echo "dismissing an ANR dialog"
       adb shell input keyevent KEYCODE_BACK > /dev/null 2>&1 || true
     fi

@@ -21,6 +21,7 @@ dependencies:
   speech_to_text: ^7.0.0
   sensors_plus: ^7.0.0
   geolocator: ^14.0.0
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:

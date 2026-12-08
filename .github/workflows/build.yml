@@ -165,7 +165,7 @@ jobs:
           bash sketchware/configure_android.sh --no-ndk
           grep -n 'applicationId' android/app/build.gradle* 
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
-          grep -n 'uses-permission\|RecognitionService' android/app/src/main/AndroidManifest.xml
+          grep -n 'uses-permission\|RecognitionService\|android:scheme' android/app/src/main/AndroidManifest.xml
           grep -rl 'sketchware/notification' android/app/src/main
 
       - name: Analyze the generated Dart

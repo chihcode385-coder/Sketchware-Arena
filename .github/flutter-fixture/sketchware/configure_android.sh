@@ -31,12 +31,21 @@ add_permission android.permission.RECORD_AUDIO
 add_permission android.permission.ACCESS_FINE_LOCATION
 add_permission android.permission.ACCESS_COARSE_LOCATION
 add_permission android.permission.POST_NOTIFICATIONS
+add_permission android.permission.READ_EXTERNAL_STORAGE
+add_permission android.permission.WRITE_EXTERNAL_STORAGE
 add_permission android.permission.INTERNET
 if ! grep -q 'android.speech.RecognitionService' "$M"; then
   if grep -q '<queries>' "$M"; then
     sed -i '0,/<queries>/s//<queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>/' "$M"
   else
     sed -i 's/<\/manifest>/    <queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>\n    <\/queries>\n<\/manifest>/' "$M"
+  fi
+fi
+if ! grep -q 'android:scheme="https"' "$M"; then
+  if grep -q '<queries>' "$M"; then
+    sed -i '0,/<queries>/s//<queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" \/>\n            <data android:scheme="https" \/>\n        <\/intent>/' "$M"
+  else
+    sed -i 's/<\/manifest>/    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" \/>\n            <data android:scheme="https" \/>\n        <\/intent>\n    <\/queries>\n<\/manifest>/' "$M"
   fi
 fi
 # Notification blocks: MainActivity shows the notifications (MethodChannel "sketchware/notification")

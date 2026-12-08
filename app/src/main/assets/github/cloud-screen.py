@@ -34,10 +34,9 @@ SERVER_VERSION = os.environ.get("SCRCPY_VERSION", "3.3.4")
 BIT_RATE = int(os.environ.get("LIVE_BITRATE", "4000000"))
 MAX_FPS = int(os.environ.get("LIVE_FPS", "24"))
 MAX_SIZE = int(os.environ.get("LIVE_MAX_SIZE", "0"))
-DEVICE_JAR = "/data/local/tmp/scrcpy-server.jar"
+DEVICE_JAR_FORMAT = "/data/local/tmp/scrcpy-server-%08x.jar"
 
 _push_lock = asyncio.Lock()
-_pushed = False
 # Only one viewer streams at a time: every viewer has its own encoder on the device, and a page reconnecting
 # (or the app + a browser tab) used to pile them up until the emulator hung.
 _sessions = set()
@@ -93,23 +92,22 @@ class Scrcpy:
         self.scid = None
 
     async def run(self):
-        global _pushed
         await self.status("Starting the screen")
-        async with _push_lock:
-            if not _pushed:
-                rc, out = await adb("push", SERVER_JAR, DEVICE_JAR)
-                if rc != 0:
-                    raise RuntimeError("adb push failed: " + out.decode(errors="replace")[-300:])
-                _pushed = True
         scid = random.randint(1, 0x7FFFFFFF)
         self.scid = scid
+        # scrcpy-server deletes its jar when it starts: every server gets its own copy
+        jar = DEVICE_JAR_FORMAT % scid
+        async with _push_lock:
+            rc, out = await adb("push", SERVER_JAR, jar)
+        if rc != 0:
+            raise RuntimeError("adb push failed: " + out.decode(errors="replace")[-300:])
         self.port = free_port()
         await adb("forward", "tcp:%d" % self.port, "localabstract:scrcpy_%08x" % scid)
         args = ["scid=%08x" % scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_size=%d" % MAX_SIZE, "video_bit_rate=%d" % BIT_RATE, "max_fps=%d" % MAX_FPS,
                 "video_codec_options=i-frame-interval:int=3", "send_device_meta=false", "stay_awake=true",
                 "clipboard_autosync=false", "power_off_on_close=false"]
-        cmd = "CLASSPATH=%s app_process / com.genymobile.scrcpy.Server %s %s" % (DEVICE_JAR, SERVER_VERSION, " ".join(args))
+        cmd = "CLASSPATH=%s app_process / com.genymobile.scrcpy.Server %s %s" % (jar, SERVER_VERSION, " ".join(args))
         self.proc = await asyncio.create_subprocess_exec("adb", "shell", cmd, stdout=asyncio.subprocess.PIPE,
                                                          stderr=asyncio.subprocess.STDOUT)
         asyncio.ensure_future(self.server_log())
@@ -195,6 +193,8 @@ class Scrcpy:
             await adb("forward", "--remove", "tcp:%d" % self.port, timeout=10)
         if self.scid is not None:
             await kill_device_servers("scid=%08x" % self.scid)
+            # the jar is left when the server stopped before it started
+            await adb("shell", "rm -f " + DEVICE_JAR_FORMAT % self.scid, timeout=10)
 
 
 async def kill_device_servers(match="com.genymobile.scrcpy.Server"):
@@ -439,6 +439,7 @@ connect();
 async def on_startup(app):
     if API >= 21:
         await kill_device_servers()  # servers left by a previous streamer process
+        await adb("shell", "rm -f /data/local/tmp/scrcpy-server-*.jar", timeout=10)
 
 
 def main():

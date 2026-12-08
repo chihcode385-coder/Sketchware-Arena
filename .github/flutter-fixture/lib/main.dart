@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
@@ -46,6 +48,7 @@ class SketchwareApp extends StatelessWidget {
         '/second': (context) => const SecondScreen(),
         '/media': (context) => const MediaScreen(),
         '/device': (context) => const DeviceScreen(),
+        '/tools': (context) => const ToolsScreen(),
       },
     );
   }
@@ -1383,6 +1386,325 @@ class _DeviceScreenState extends State<DeviceScreen> with TickerProviderStateMix
   }
 }
 
+/// tools.xml (ToolsActivity)
+class ToolsScreen extends StatefulWidget {
+  const ToolsScreen({super.key});
+
+  @override
+  State<ToolsScreen> createState() => _ToolsScreenState();
+}
+
+class _ToolsScreenState extends State<ToolsScreen> {
+  num n = 0;
+  String s = '';
+  bool ok = false;
+  Map<String, dynamic> m = {};
+  List<num> nums = [];
+  List<String> strs = [];
+  List<Map<String, dynamic>> maps = [];
+  String webUrl = '';
+  bool webCanGoBack = false;
+  bool webCanGoForward = false;
+  String labelText = '...';
+  double labelTextSize = 12;
+  TextAlign? labelAlign;
+  int labelTypeface = 0;
+  String? labelFont;
+  bool picClickable = true;
+  double picScaleX = 1;
+  double picTranslationY = 0;
+  final GlobalKey picKey = GlobalKey();
+  final GlobalKey labelKey = GlobalKey();
+  final FocusNode inputFocus = FocusNode();
+  Color? inputHintColor;
+  double picElevation = 0.0;
+  String picImage = 'assets/images/logo.png';
+  Color? picColorFilter;
+  String labelBgImage = '';
+  final ScrollController lstScroll = ScrollController();
+  Color? cardBgColor;
+  double cardRadius = 12.0;
+  bool barIndeterminate = false;
+  String? inputError;
+  int? inputMaxLines;
+  String itAction = '';
+  String itData = '';
+  String itRoute = '/';
+  final Map<String, dynamic> itExtras = {};
+  final TextEditingController input = TextEditingController();
+  late final WebViewController web = WebViewController()
+    ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setNavigationDelegate(NavigationDelegate(onUrlChange: (change) => webChanged(change.url), onPageFinished: webChanged))
+    ..loadHtmlString('<html><body></body></html>');
+  List<dynamic> lstData = [];
+
+  @override
+  void dispose() {
+    inputFocus.dispose();
+    lstScroll.dispose();
+    input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Tools'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              KeyedSubtree(
+                key: labelKey,
+                child: Container(
+                  decoration: BoxDecoration(
+                    image: labelBgImage.isEmpty ? null : DecorationImage(image: AssetImage(labelBgImage), fit: BoxFit.cover),
+                  ),
+                  child: Text(
+                    labelText,
+                    textAlign: labelAlign,
+                    style: TextStyle(
+                      fontSize: labelTextSize,
+                      fontWeight: labelTypeface & 1 != 0 ? FontWeight.bold : FontWeight.normal,
+                      fontStyle: labelTypeface & 2 != 0 ? FontStyle.italic : FontStyle.normal,
+                      fontFamily: labelFont,
+                    ),
+                  ),
+                ),
+              ),
+              TextField(
+                controller: input,
+                decoration: InputDecoration(
+                  hintText: 'type',
+                  hintStyle: TextStyle(color: inputHintColor),
+                  errorText: inputError,
+                ),
+                focusNode: inputFocus,
+                style: TextStyle(fontSize: 12),
+                maxLines: inputMaxLines,
+              ),
+              Container(
+                width: double.infinity,
+                height: 250,
+                child: WebViewWidget(controller: web),
+              ),
+              Transform.translate(
+                offset: Offset(0, picTranslationY),
+                child: Transform.scale(
+                  scaleX: picScaleX,
+                  scaleY: 1,
+                  child: KeyedSubtree(
+                    key: picKey,
+                    child: IgnorePointer(
+                      ignoring: !picClickable,
+                      child: Material(
+                        elevation: picElevation,
+                        color: Colors.transparent,
+                        child: ColorFiltered(
+                          colorFilter: ColorFilter.mode(picColorFilter ?? Colors.white, BlendMode.modulate),
+                          child: picImage.isEmpty
+                              ? const Icon(Icons.image, size: 48, color: Colors.grey)
+                              : sketchImage(picImage, fit: BoxFit.none),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              ListView.builder(
+                shrinkWrap: true,
+                controller: lstScroll,
+                itemCount: lstData.length,
+                itemBuilder: (context, index) => ListTile(title: Text('${lstData[index]}')),
+              ),
+              LinearProgressIndicator(value: barIndeterminate ? null : 0.2),
+              Container(
+                width: double.infinity,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  color: cardBgColor,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius)),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Text('card', style: TextStyle(fontSize: 12))],
+                  ),
+                ),
+              ),
+              ElevatedButton(
+                onPressed: onBtnClick,
+                child: Text('Run', style: TextStyle(fontSize: 12)),
+              ),
+              ElevatedButton(
+                onPressed: onOtherClick,
+                child: Text('Other', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// other onClick
+  void onOtherClick() {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('other')));
+    });
+  }
+
+  /// btn onClick
+  void onBtnClick() {
+    setState(() {
+      web.loadRequest(Uri.parse('https://example.com'));
+      labelText = webUrl;
+      if (webCanGoBack) {
+        web.goBack();
+      }
+      web.goForward();
+      web.clearCache();
+      web.runJavaScript('window.stop();');
+      web.runJavaScript("document.body.style.zoom = (parseFloat(document.body.style.zoom || '1') * 1.25).toString();");
+      web.runJavaScript("document.body.style.zoom = (parseFloat(document.body.style.zoom || '1') * 0.8).toString();");
+      FileUtil.writeFile('/sdcard/a.txt', 'hello');
+      s = FileUtil.readFile('/sdcard/a.txt');
+      FileUtil.copyFile('/sdcard/a.txt', '/sdcard/b.txt');
+      FileUtil.moveFile('/sdcard/b.txt', '/sdcard/c.txt');
+      FileUtil.rename('/sdcard/c.txt', '/sdcard/d.txt');
+      FileUtil.deleteFile('/sdcard/d.txt');
+      FileUtil.makeDir('/storage/emulated/0/Android/data/com.my.newproject/files');
+      FileUtil.listDir('/storage/emulated/0', strs);
+      ok = FileUtil.isExistFile('/sdcard/a.txt');
+      ok = FileUtil.isDirectory('/sdcard');
+      ok = FileUtil.isFile('/sdcard/a.txt');
+      n = FileUtil.getFileLength('/sdcard/a.txt');
+      s = FileUtil.lastSegment('/sdcard/x/y.png');
+      s = '/storage/emulated/0/Download';
+      ok = 'abc'.startsWith('a');
+      ok = 'abc'.endsWith('c');
+      strs.sort();
+      nums.sort();
+      sortListMap(maps, 'age', true, false);
+      nums.shuffle();
+      strs.setAll(0, strs.reversed.toList());
+      swapInList(strs, 0, 1);
+      nums[0] = 5;
+      strs[0] = 'x';
+      maps[0] = m;
+      maps.remove(m);
+      m['a'] = (3.7).toInt();
+      m['b'] = 3.0;
+      m['c'] = true;
+      m['d'] = strs;
+      m['e'] = maps;
+      m['f'] = m;
+      n = num.parse(m['a'].toString());
+      ok = (m['c'] as bool);
+      maps.add(Map<String, dynamic>.from(m['f'] as Map));
+      maps.add(maps[0]);
+      ok = m.containsValue('x');
+      s = jsonEncode(maps);
+      nums = (jsonDecode('[1,2]') as List).map((e) => e as num).toList();
+      strs = (jsonDecode('["a"]') as List).map((e) => e.toString()).toList();
+      strs = splitToList('a,b,,', ',');
+      ok = stringMatches('abc', '[a-c]+');
+      n = javaHashCode('hello');
+      s = String.fromCharCodes('abc'.runes.toList().reversed);
+      s = true ? 'yes' : 'no';
+      n = false ? 1 : 2;
+      for (var k = 3 - 1; k > -1; k--) {
+        n++;
+      }
+      for (n = 0; n < 5; n++) {
+        n--;
+      }
+      final switch1088 = s;
+      if (switch1088 == 'a') {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('A')));
+      } else if (switch1088 == 'b') {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('B')));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('other')));
+      }
+      labelTextSize = 22.0;
+      labelAlign = TextAlign.center;
+      labelTypeface = 3;
+      labelFont = null;
+      picClickable = false;
+      picScaleX = 1.5;
+      picTranslationY = 10.0;
+      n = picScaleX;
+      n = ((picKey.currentContext?.size?.width ?? 0) * MediaQuery.of(context).devicePixelRatio).round();
+      n = ((labelKey.currentContext?.size?.height ?? 0) * MediaQuery.of(context).devicePixelRatio).round();
+      onOtherClick();
+      inputFocus.requestFocus();
+      inputHintColor = const Color(0xFFFF0000);
+      picElevation = 4.0;
+      picImage = 'https://example.com/a.png';
+      picImage = '/sdcard/a.png';
+      picColorFilter = const Color(0xFF2196F3);
+      labelBgImage = 'assets/images/logo.png';
+      if (lstScroll.hasClients) {
+        lstScroll.animateTo((3) * 56.0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      }
+      if (lstScroll.hasClients) {
+        lstScroll.jumpTo((0) * 56.0);
+      }
+      cardBgColor = const Color(0xFFFFFF00);
+      cardRadius = 16.0;
+      barIndeterminate = false;
+      input.selection = TextSelection(baseOffset: 0, extentOffset: input.text.length);
+      input.selection = TextSelection(baseOffset: 0, extentOffset: 2);
+      inputError = 'Required';
+      inputMaxLines = 3;
+      inputMaxLines = 1;
+      n = input.selection.start;
+      n = input.selection.end;
+      FocusManager.instance.primaryFocus?.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.show');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Saved'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            if (!mounted) return;
+            setState(() {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('undone')));
+            });
+          },
+        ),
+      ));
+      itAction = 'ACTION_VIEW';
+      itData = 'https://flutter.dev';
+      if (itData.isNotEmpty) {
+        launchUrl(Uri.parse(itData), mode: LaunchMode.externalApplication);
+      } else {
+        Navigator.pushNamed(context, itRoute, arguments: itExtras);
+      }
+      if (itData.isNotEmpty) {
+        launchUrl(Uri.parse(itData), mode: LaunchMode.externalApplication);
+      } else {
+        Navigator.pushNamed(context, itRoute, arguments: itExtras);
+      }
+      SystemNavigator.pop();
+    });
+  }
+
+  /// web: the URL and the history (getUrl, canGoBack, canGoForward blocks).
+  Future<void> webChanged(String? url) async {
+    if (url != null) webUrl = url;
+    webCanGoBack = await web.canGoBack();
+    webCanGoForward = await web.canGoForward();
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -1541,6 +1863,164 @@ List<double>? sensorOrientation(List<double> gravity, List<double>? geomagnetic)
   hz /= normH;
   final mz = ax * hy - ay * hx;
   return [math.atan2(-hz, -mz) * degrees, pitch, roll];
+}
+
+/// Sketchware's FileUtil blocks (dart:io, synchronous like the Java version; errors are ignored).
+class FileUtil {
+  static String readFile(String path) {
+    try {
+      return File(path).readAsStringSync();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static void writeFile(String path, String text) {
+    try {
+      final file = File(path);
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(text);
+    } catch (error) {
+      debugPrint('writeFile: $error');
+    }
+  }
+
+  static void copyFile(String from, String to) {
+    try {
+      File(to).parent.createSync(recursive: true);
+      File(from).copySync(to);
+    } catch (error) {
+      debugPrint('copyFile: $error');
+    }
+  }
+
+  static void moveFile(String from, String to) {
+    try {
+      File(to).parent.createSync(recursive: true);
+      File(from).renameSync(to);
+    } catch (_) {
+      copyFile(from, to);
+      deleteFile(from);
+    }
+  }
+
+  static void rename(String from, String to) {
+    try {
+      if (FileSystemEntity.isDirectorySync(from)) {
+        Directory(from).renameSync(to);
+      } else {
+        File(from).renameSync(to);
+      }
+    } catch (error) {
+      debugPrint('rename: $error');
+    }
+  }
+
+  static void deleteFile(String path) {
+    try {
+      final type = FileSystemEntity.typeSync(path);
+      if (type == FileSystemEntityType.directory) {
+        Directory(path).deleteSync(recursive: true);
+      } else if (type != FileSystemEntityType.notFound) {
+        File(path).deleteSync();
+      }
+    } catch (error) {
+      debugPrint('deleteFile: $error');
+    }
+  }
+
+  static bool isExistFile(String path) => FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+
+  static bool isDirectory(String path) => FileSystemEntity.isDirectorySync(path);
+
+  static bool isFile(String path) => FileSystemEntity.isFileSync(path);
+
+  static int getFileLength(String path) {
+    try {
+      return File(path).lengthSync();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static void listDir(String path, List<String> list) {
+    list.clear();
+    try {
+      for (final entity in Directory(path).listSync()) {
+        list.add(entity.path);
+      }
+    } catch (error) {
+      debugPrint('listDir: $error');
+    }
+  }
+
+  static void makeDir(String path) {
+    try {
+      Directory(path).createSync(recursive: true);
+    } catch (error) {
+      debugPrint('makeDir: $error');
+    }
+  }
+
+  static String lastSegment(String path) {
+    final segments = Uri.parse(path).pathSegments.where((segment) => segment.isNotEmpty);
+    return segments.isEmpty ? '' : segments.last;
+  }
+}
+
+/// An image of the project (assets/...), a file or a URL (setImage, setImageFilePath, setImageUrl blocks).
+Widget sketchImage(String source, {BoxFit? fit}) {
+  Widget broken(BuildContext context, Object error, StackTrace? stack) =>
+      const Icon(Icons.broken_image, size: 48, color: Colors.grey);
+  if (source.startsWith('http://') || source.startsWith('https://')) {
+    return Image.network(source, fit: fit, errorBuilder: broken);
+  }
+  if (source.startsWith('/') || source.startsWith('file://')) {
+    return Image.file(File(source.replaceFirst('file://', '')), fit: fit, errorBuilder: broken);
+  }
+  return Image.asset(source, fit: fit, errorBuilder: broken);
+}
+
+/// Sketchware's "sort List Map by key" block.
+void sortListMap(List<Map<String, dynamic>> list, String key, bool isNumber, bool ascending) {
+  int compare(Map<String, dynamic> a, Map<String, dynamic> b) {
+    if (isNumber) {
+      final x = num.tryParse('${a[key]}') ?? 0;
+      final y = num.tryParse('${b[key]}') ?? 0;
+      return x.compareTo(y);
+    }
+    return '${a[key]}'.compareTo('${b[key]}');
+  }
+
+  list.sort((a, b) => ascending ? compare(a, b) : compare(b, a));
+}
+
+/// String.split of Java: a regular expression, without the empty strings at the end.
+List<String> splitToList(String text, String pattern) {
+  final parts = text.split(RegExp(pattern));
+  while (parts.isNotEmpty && parts.last.isEmpty) {
+    parts.removeLast();
+  }
+  return parts;
+}
+
+/// String.matches of Java: the whole text matches the regular expression.
+bool stringMatches(String text, String pattern) => RegExp('^(?:$pattern)\$').hasMatch(text);
+
+/// String.hashCode of Java (the same numbers as the Android app).
+int javaHashCode(String text) {
+  var hash = 0;
+  for (final unit in text.codeUnits) {
+    hash = (31 * hash + unit) & 0xFFFFFFFF;
+  }
+  return hash >= 0x80000000 ? hash - 0x100000000 : hash;
+}
+
+/// Sketchware's "swap" list block.
+void swapInList(List list, int a, int b) {
+  final item = list[a];
+  list[a] = list[b];
+  list[b] = item;
 }
 
 /// Sketchware's Notification blocks: the notifications are shown by the Android runner

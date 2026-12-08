@@ -507,6 +507,180 @@ final class FlutterBlockGenerator {
             case "getMapInList":
                 return var(p.get(2)) + " = " + var(p.get(1)) + "[" + toInt(p.get(0)) + "];";
 
+            /* ---------------- more control */
+            case "ternaryNumber", "ternaryString":
+                return p.get(0) + " ? " + p.get(1) + " : " + p.get(2);
+            case "RepeatKnownNumDescending": {
+                String i = var(p.get(1).isEmpty() ? "i" : p.get(1));
+                return "for (var " + i + " = " + toInt(p.get(0)) + " - 1; " + i + " > -1; " + i + "--) {\n"
+                        + body(subStack(bean.subStack1)) + "}";
+            }
+            case "forLoopIncrease": {
+                String i = var(p.get(0));
+                return "for (" + i + " = " + p.get(1) + "; " + p.get(2) + "; " + var(p.get(3)) + "++) {\n"
+                        + body(subStack(bean.subStack1)) + "}";
+            }
+            case "switchNum", "switchStr":
+                return switchBlock(bean, p.get(0));
+            case "caseNum", "caseStr", "defaultSwitch":
+                /* only inside a switch block (switchBlock converts them) */
+                return null;
+
+            /* ---------------- more strings */
+            case "reverse":
+                return "String.fromCharCodes(" + recv(p.get(0)) + ".runes.toList().reversed)";
+            case "stringSplitToList":
+                gen.useHelper("splitToList");
+                return var(p.get(2)) + " = splitToList(" + p.get(0) + ", " + p.get(1) + ");";
+            case "stringMatches":
+                gen.useHelper("stringMatches");
+                return "stringMatches(" + p.get(0) + ", " + p.get(1) + ")";
+            case "toHashCode":
+                gen.useHelper("javaHashCode");
+                return "javaHashCode(" + p.get(0) + ")";
+            case "fileutilStartsWith":
+                return recv(p.get(0)) + ".startsWith(" + p.get(1) + ")";
+            case "fileutilEndsWith":
+                return recv(p.get(0)) + ".endsWith(" + p.get(1) + ")";
+
+            /* ---------------- more maps */
+            case "hashmapPutNumber":
+                return var(p.get(0)) + "[" + p.get(1) + "] = " + toInt(p.get(2)) + ";";
+            case "hashmapPutNumber2":
+                return var(p.get(0)) + "[" + p.get(1) + "] = " + toDouble(p.get(2)) + ";";
+            case "hashmapPutBoolean":
+                return var(p.get(0)) + "[" + p.get(1) + "] = " + p.get(2) + ";";
+            case "hashmapPutMap", "hashmapPutListmap", "hashmapPutListstr":
+                return var(p.get(0)) + "[" + p.get(1) + "] = " + var(p.get(2)) + ";";
+            case "hashmapGetNumber":
+                return "num.parse(" + var(p.get(0)) + "[" + p.get(1) + "].toString())";
+            case "hashmapGetBoolean":
+                return "(" + var(p.get(0)) + "[" + p.get(1) + "] as bool)";
+            case "hashmapGetMap":
+                return "Map<String, dynamic>.from(" + var(p.get(0)) + "[" + p.get(1) + "] as Map)";
+            case "hashmapGetListmap":
+                return "(" + var(p.get(0)) + "[" + p.get(1) + "] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList()";
+            case "hashmapListstr":
+                return "(" + var(p.get(0)) + "[" + p.get(1) + "] as List).map((e) => e.toString()).toList()";
+            case "mapContainValue":
+                return var(p.get(0)) + ".containsValue(" + p.get(1) + ")";
+
+            /* ---------------- more lists */
+            case "sortList", "sortListnum":
+                return var(p.get(0)) + ".sort();";
+            case "sortListmap":
+                gen.useHelper("sortListMap");
+                return "sortListMap(" + var(p.get(0)) + ", " + p.get(1) + ", " + p.get(2) + ", " + p.get(3) + ");";
+            case "shuffleList":
+                return var(p.get(0)) + ".shuffle();";
+            case "reverseList": {
+                String list = var(p.get(0));
+                return list + ".setAll(0, " + list + ".reversed.toList());";
+            }
+            case "swapInList":
+                gen.useHelper("swapInList");
+                return "swapInList(" + var(p.get(0)) + ", " + toInt(p.get(1)) + ", " + toInt(p.get(2)) + ");";
+            case "setAtPosListnum", "setAtPosListstr":
+                return var(p.get(2)) + "[" + toInt(p.get(1)) + "] = " + p.get(0) + ";";
+            case "setMapAtPosListmap":
+                return var(p.get(2)) + "[" + toInt(p.get(1)) + "] = " + var(p.get(0)) + ";";
+            case "getMapAtPosListmap":
+                return var(p.get(1)) + "[" + toInt(p.get(0)) + "]";
+            case "deleteMapFromListmap":
+                /* a reporter block ("a") used as a statement: statement() adds the ';' */
+                return var(p.get(1)) + ".remove(" + var(p.get(0)) + ")";
+            case "GsonListTojsonString":
+                gen.useImport("convert");
+                return "jsonEncode(" + var(p.get(0)) + ")";
+            case "GsonStringToListNumber":
+                gen.useImport("convert");
+                return var(p.get(1)) + " = (jsonDecode(" + p.get(0) + ") as List).map((e) => e as num).toList();";
+            case "GsonStringToListString":
+                gen.useImport("convert");
+                return var(p.get(1)) + " = (jsonDecode(" + p.get(0) + ") as List).map((e) => e.toString()).toList();";
+
+            /* ---------------- files (FileUtil, dart:io) */
+            case "fileutilread":
+                gen.useHelper("fileUtil");
+                return "FileUtil.readFile(" + p.get(0) + ")";
+            case "fileutilwrite":
+                gen.useHelper("fileUtil");
+                return "FileUtil.writeFile(" + p.get(1) + ", " + p.get(0) + ");";
+            case "fileutilcopy":
+                gen.useHelper("fileUtil");
+                return "FileUtil.copyFile(" + p.get(0) + ", " + p.get(1) + ");";
+            case "fileutilmove":
+                gen.useHelper("fileUtil");
+                return "FileUtil.moveFile(" + p.get(0) + ", " + p.get(1) + ");";
+            case "renameFile":
+                gen.useHelper("fileUtil");
+                return "FileUtil.rename(" + p.get(0) + ", " + p.get(1) + ");";
+            case "fileutildelete":
+                gen.useHelper("fileUtil");
+                return "FileUtil.deleteFile(" + p.get(0) + ");";
+            case "fileutilisexist":
+                gen.useHelper("fileUtil");
+                return "FileUtil.isExistFile(" + p.get(0) + ")";
+            case "fileutilisdir":
+                gen.useHelper("fileUtil");
+                return "FileUtil.isDirectory(" + p.get(0) + ")";
+            case "fileutilisfile":
+                gen.useHelper("fileUtil");
+                return "FileUtil.isFile(" + p.get(0) + ")";
+            case "fileutillength":
+                gen.useHelper("fileUtil");
+                return "FileUtil.getFileLength(" + p.get(0) + ")";
+            case "fileutillistdir":
+                gen.useHelper("fileUtil");
+                return "FileUtil.listDir(" + p.get(0) + ", " + var(p.get(1)) + ");";
+            case "fileutilmakedir":
+                gen.useHelper("fileUtil");
+                return "FileUtil.makeDir(" + p.get(0) + ");";
+            case "fileutilGetLastSegmentPath":
+                gen.useHelper("fileUtil");
+                return "FileUtil.lastSegment(" + p.get(0) + ")";
+            case "getExternalStorageDir":
+                return "'/storage/emulated/0'";
+            case "getPackageDataDir":
+                return FlutterGenerator.str("/storage/emulated/0/Android/data/" + gen.androidPackage() + "/files");
+            case "getPublicDir":
+                return FlutterGenerator.str("/storage/emulated/0/" + publicDir(p.get(0)));
+
+            /* ---------------- keyboard, snackbar, intents */
+            case "hideKeyboard":
+                return "FocusManager.instance.primaryFocus?.unfocus();";
+            case "showKeyboard":
+                gen.useImport("services");
+                return "SystemChannels.textInput.invokeMethod('TextInput.show');";
+            case "showSnackbar": {
+                String action = subStack(bean.subStack1);
+                boolean hasAction = !p.get(2).equals("''") || !action.isEmpty();
+                return "ScaffoldMessenger.of(context).showSnackBar(SnackBar(\n"
+                        + "  content: Text(" + p.get(1) + "),\n"
+                        + (hasAction ? "  action: SnackBarAction(\n"
+                        + "    label: " + p.get(2) + ",\n"
+                        + "    onPressed: () {\n"
+                        + "      if (!mounted) return;\n"
+                        + stateCallback(action, "      ")
+                        + "    },\n"
+                        + "  ),\n" : "")
+                        + "));";
+            }
+            case "intentSetAction": {
+                String action = unquote(p.get(1));
+                return gen.intentField(p.get(0), "Action") + " = " + FlutterGenerator.str(action) + ";";
+            }
+            case "intentSetData":
+                return gen.intentField(p.get(0), "Data") + " = " + p.get(1) + ";";
+            case "intentSetFlags":
+                /* Navigator has no task flags: the screen is pushed like with no flags */
+                return gen.intentField(p.get(0), "Route") != null ? "" : null;
+            case "startActivityWithChooser":
+                return startActivity(p.get(0));
+            case "finishAffinity":
+                gen.useImport("services");
+                return "SystemNavigator.pop();";
+
             /* ---------------- screen */
             case "doToast":
                 return "ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(" + p.get(0) + ")));";
@@ -531,8 +705,7 @@ final class FlutterBlockGenerator {
             case "intentGetString":
                 return gen.extraMethod() + "(" + p.get(0) + ")";
             case "startActivity":
-                return "Navigator.pushNamed(context, " + gen.intentField(p.get(0), "Route") + ", arguments: "
-                        + gen.intentField(p.get(0), "Extras") + ");";
+                return startActivity(p.get(0));
 
             /* ---------------- components */
             case "fileSetFileName":
@@ -816,7 +989,17 @@ final class FlutterBlockGenerator {
                  "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint",
                  "setBgColor", "setTextColor", "setImage", "setAlpha", "getAlpha", "setRotate", "getRotate",
                  "listSetData", "listSetCustomViewData", "recyclerSetCustomViewData", "gridSetCustomViewData",
-                 "listRefresh", "spnSetData", "spnRefresh", "spnSetSelection", "spnGetSelection":
+                 "listRefresh", "spnSetData", "spnRefresh", "spnSetSelection", "spnGetSelection",
+                 "webViewLoadUrl", "webViewGetUrl", "webViewSetCacheMode", "webViewCanGoBack", "webViewCanGoForward",
+                 "webViewGoBack", "webViewGoForward", "webViewClearCache", "webViewClearHistory", "webViewStopLoading",
+                 "webViewZoomIn", "webViewZoomOut",
+                 "setTextSize", "setGravity", "setClickable", "setScaleX", "setScaleY", "setTranslationX", "setTranslationY",
+                 "getScaleX", "getScaleY", "getTranslationX", "getTranslationY", "getWidth", "getHeight", "performClick",
+                 "requestFocus", "setHintTextColor", "setElevation", "setImageUrl", "setImageFilePath", "setColorFilter",
+                 "setBgResource", "setTypeface", "listSmoothScrollTo", "listViewSetSelection", "setCardBackgroundColor",
+                 "setCardRadius", "progressBarSetIndeterminate", "EditTextSelectAll", "EditTextSetSelection",
+                 "EditTextShowError", "EditTextSetMaxLines", "EditTextSingleLine", "EdittextGetselectionStart",
+                 "EdittextGetselectionEnd":
                 return widget(op, p);
             default:
                 return null;
@@ -827,6 +1010,238 @@ final class FlutterBlockGenerator {
     private static String stateCallback(String code, String indent) {
         if (code.isEmpty()) return "";
         return indent + "setState(() {\n" + FlutterGenerator.indent(code, indent + "  ") + "\n" + indent + "});\n";
+    }
+
+    /** switch / case blocks → an if / else if chain (works for any value, not only constants) */
+    private String switchBlock(BlockBean bean, String value) {
+        String v = "switch" + bean.id.replaceAll("\\W", "");
+        StringBuilder sb = new StringBuilder("final " + v + " = " + value + ";\n");
+        String defaultBody = null;
+        boolean first = true;
+        BlockBean c = bean.subStack1 >= 0 ? blockMap.get(String.valueOf(bean.subStack1)) : null;
+        int guard = 0;
+        while (c != null && guard++ < 10000) {
+            String op = c.opCode == null ? "" : c.opCode;
+            if (op.equals("caseNum") || op.equals("caseStr")) {
+                List<String> cp = params(c);
+                sb.append(first ? "if (" : " else if (").append(v).append(" == ").append(cp.isEmpty() ? "null" : cp.get(0))
+                        .append(") {\n").append(body(subStack(c.subStack1))).append("}");
+                first = false;
+            } else if (op.equals("defaultSwitch")) {
+                defaultBody = subStack(c.subStack1);
+            } else {
+                String code = statement(c);
+                if (!code.isEmpty()) sb.insert(0, code + "\n");
+            }
+            c = c.nextBlock >= 0 ? blockMap.get(String.valueOf(c.nextBlock)) : null;
+        }
+        if (defaultBody != null) {
+            if (first) sb.append("{\n").append(body(defaultBody)).append("}");
+            else sb.append(" else {\n").append(body(defaultBody)).append("}");
+        } else if (first) {
+            sb.setLength(sb.length() - 1);
+        }
+        return sb.toString();
+    }
+
+    /** startActivity: opens the URI of the intent (intentSetData) or pushes its screen */
+    private String startActivity(String intent) {
+        String push = "Navigator.pushNamed(context, " + gen.intentField(intent, "Route") + ", arguments: "
+                + gen.intentField(intent, "Extras") + ");";
+        if (!gen.launchesUri(intent)) return push;
+        String data = gen.intentField(intent, "Data");
+        return "if (" + data + ".isNotEmpty) {\n"
+                + "  launchUrl(Uri.parse(" + data + "), mode: LaunchMode.externalApplication);\n"
+                + "} else {\n"
+                + "  " + push + "\n"
+                + "}";
+    }
+
+    /** Environment.DIRECTORY_* → the name of the folder */
+    private static String publicDir(String constant) {
+        String c = unquote(constant).replace("Environment.", "").replace("DIRECTORY_", "").toUpperCase(Locale.ROOT);
+        return switch (c) {
+            case "DOWNLOADS" -> "Download";
+            case "DCIM" -> "DCIM";
+            case "" -> "";
+            default -> c.charAt(0) + c.substring(1).toLowerCase(Locale.ROOT);
+        };
+    }
+
+    /** {@code bold}, {@code italic}, {@code bold|italic} → bits of the typeface field */
+    private static int typefaceBits(String style) {
+        String s = unquote(style).toLowerCase(Locale.ROOT);
+        int bits = 0;
+        if (s.contains("bold")) bits |= 1;
+        if (s.contains("italic")) bits |= 2;
+        return bits;
+    }
+
+    /** Blocks of views that aren't simple fields (WebView, EditText, ListView, ...); null if not handled here. */
+    private String viewBlock(String op, List<String> p, ViewBean v) {
+        boolean item = gen.inItem();
+        switch (op) {
+            /* ---- WebView */
+            case "webViewLoadUrl": {
+                String c = gen.webView(v);
+                return c == null ? null : c + ".loadRequest(Uri.parse(" + p.get(1) + "));";
+            }
+            case "webViewGetUrl", "webViewCanGoBack", "webViewCanGoForward": {
+                String c = gen.webViewState(v);
+                if (c == null) return null;
+                return c + (op.equals("webViewGetUrl") ? "Url" : op.equals("webViewCanGoBack") ? "CanGoBack" : "CanGoForward");
+            }
+            case "webViewGoBack":
+                return gen.webView(v) == null ? null : gen.webView(v) + ".goBack();";
+            case "webViewGoForward":
+                return gen.webView(v) == null ? null : gen.webView(v) + ".goForward();";
+            case "webViewClearCache":
+                return gen.webView(v) == null ? null : gen.webView(v) + ".clearCache();";
+            case "webViewSetCacheMode", "webViewClearHistory":
+                /* webview_flutter manages the cache mode / history itself */
+                return gen.webView(v) == null ? null : "";
+            case "webViewStopLoading":
+                return gen.webView(v) == null ? null : gen.webView(v) + ".runJavaScript('window.stop();');";
+            case "webViewZoomIn", "webViewZoomOut": {
+                String c = gen.webView(v);
+                if (c == null) return null;
+                String factor = op.equals("webViewZoomIn") ? "1.25" : "0.8";
+                return c + ".runJavaScript(\"document.body.style.zoom = (parseFloat(document.body.style.zoom || '1') * "
+                        + factor + ").toString();\");";
+            }
+
+            /* ---- EditText */
+            case "EditTextSelectAll":
+                if (item || !FlutterGenerator.isTextInput(v)) return null;
+                return FlutterGenerator.ident(v.id) + ".selection = TextSelection(baseOffset: 0, extentOffset: "
+                        + FlutterGenerator.ident(v.id) + ".text.length);";
+            case "EditTextSetSelection":
+                if (item || !FlutterGenerator.isTextInput(v)) return null;
+                return FlutterGenerator.ident(v.id) + ".selection = TextSelection(baseOffset: " + toInt(p.get(1))
+                        + ", extentOffset: " + toInt(p.get(2)) + ");";
+            case "EdittextGetselectionStart", "EdittextGetselectionEnd":
+                if (item || !FlutterGenerator.isTextInput(v)) return null;
+                return FlutterGenerator.ident(v.id) + ".selection." + (op.endsWith("Start") ? "start" : "end");
+            case "EditTextShowError": {
+                String f = gen.errorField(v);
+                if (f == null) return null;
+                return f + " = " + (p.get(1).equals("''") ? "null" : p.get(1)) + ";";
+            }
+            case "EditTextSetMaxLines": {
+                String f = gen.maxLinesField(v);
+                return f == null ? null : f + " = " + toInt(p.get(1)) + ";";
+            }
+            case "EditTextSingleLine": {
+                String f = gen.maxLinesField(v);
+                if (f == null) return null;
+                if (p.get(1).equals("true")) return f + " = 1;";
+                if (p.get(1).equals("false")) return f + " = null;";
+                return f + " = " + p.get(1) + " ? 1 : null;";
+            }
+            case "requestFocus": {
+                String f = gen.focusNode(v);
+                return f == null ? null : f + ".requestFocus();";
+            }
+            case "setHintTextColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                String f = gen.hintColorField(v);
+                return color == null || f == null ? null : f + " = " + color + ";";
+            }
+
+            /* ---- ListView */
+            case "listSmoothScrollTo", "listViewSetSelection": {
+                String s = gen.scrollController(v);
+                if (s == null) return null;
+                /* ListTile height (56); custom items may differ */
+                String offset = recv(p.get(1)) + " * 56.0";
+                return "if (" + s + ".hasClients) {\n  " + s
+                        + (op.equals("listSmoothScrollTo")
+                        ? ".animateTo(" + offset + ", duration: const Duration(milliseconds: 300), curve: Curves.easeOut);"
+                        : ".jumpTo(" + offset + ");")
+                        + "\n}";
+            }
+
+            /* ---- sizes, clicks */
+            case "getWidth", "getHeight": {
+                if (item) return null;
+                return gen.sizeOf(gen.sizeKey(v), op.equals("getWidth"));
+            }
+            case "performClick": {
+                if (item) return null;
+                String m = gen.clickMethod(v);
+                return m == null ? "" : m + "();";
+            }
+
+            /* ---- text */
+            case "setTextSize": {
+                String f = gen.textSizeField(v);
+                return f == null ? null : f + " = " + toDouble(p.get(1)) + ";";
+            }
+            case "setTypeface": {
+                String f = gen.typefaceField(v);
+                if (f == null) return null;
+                String font = unquote(p.get(1));
+                String code = f + " = " + typefaceBits(p.get(2)) + ";";
+                if (gen.hasFont(font)) {
+                    code += "\n" + gen.fontField(v, font) + " = " + FlutterGenerator.str(font) + ";";
+                } else if (font.equals("default_font")) {
+                    code += "\n" + gen.fontField(v, null) + " = null;";
+                }
+                return code;
+            }
+            case "setGravity": {
+                String f = gen.alignField(v);
+                if (f == null) return null;
+                String h = unquote(p.get(2)).toUpperCase(Locale.ROOT);
+                String align = h.contains("CENTER") ? "TextAlign.center"
+                        : h.contains("RIGHT") || h.contains("END") ? "TextAlign.right" : "TextAlign.left";
+                return f + " = " + align + ";";
+            }
+
+            /* ---- images */
+            case "setImageUrl", "setImageFilePath": {
+                String f = gen.imageField(v);
+                if (f == null) return null;
+                gen.useHelper("sketchImage");
+                return f + " = " + p.get(1) + ";";
+            }
+            case "setColorFilter": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                String f = gen.colorFilterField(v);
+                return color == null || f == null ? null : f + " = " + color + ";";
+            }
+            case "setBgResource": {
+                String res = unquote(p.get(1));
+                String path = res.equals("NONE") ? "" : gen.imageAsset(res);
+                return path == null ? null : gen.bgImageField(v) + " = " + FlutterGenerator.str(path) + ";";
+            }
+
+            /* ---- view properties */
+            case "setClickable":
+                return gen.clickableField(v) + " = " + p.get(1) + ";";
+            case "setScaleX", "setScaleY", "setTranslationX", "setTranslationY": {
+                String property = Character.toLowerCase(op.charAt(3)) + op.substring(4);
+                return gen.animatedField(v, property) + " = " + toDouble(p.get(1)) + ";";
+            }
+            case "getScaleX", "getScaleY", "getTranslationX", "getTranslationY":
+                return gen.animatedField(v, Character.toLowerCase(op.charAt(3)) + op.substring(4));
+            case "setElevation":
+                return gen.elevationField(v) + " = " + toDouble(p.get(1)) + ";";
+            case "setCardBackgroundColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                return color == null || !gen.isCard(v) ? null : gen.bgColorField(v) + " = " + color + ";";
+            }
+            case "setCardRadius": {
+                String f = gen.cardRadiusField(v);
+                return f == null ? null : f + " = " + toDouble(p.get(1)) + ";";
+            }
+            case "progressBarSetIndeterminate": {
+                String f = gen.indeterminateField(v);
+                return f == null ? null : f + " = " + p.get(1) + ";";
+            }
+            default:
+                return null;
+        }
     }
 
     /** Blocks that change/read the state of a widget of the screen. */
@@ -861,6 +1276,8 @@ final class FlutterBlockGenerator {
                     break;
             }
         }
+        String special = viewBlock(op, p, v);
+        if (special != null) return special;
         switch (op) {
             case "setBgColor": {
                 String color = FlutterGenerator.colorExpr(p.get(1));
