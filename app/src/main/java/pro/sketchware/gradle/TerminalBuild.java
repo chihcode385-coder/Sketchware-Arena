@@ -97,9 +97,35 @@ public final class TerminalBuild {
                   "$SDKMANAGER" --sdk_root="$SDK" "$BT" \
                     || echo "(couldn't install $BT, the Android Gradle Plugin will try to download what it needs)"
                 fi
-                # Google's aapt2 is x86 only: use Sketchware's static ARM aapt2
+                # Google's aapt2 is x86 only. Sketchware's own static ARM aapt2 (2.19) can't read the android.jar
+                # of API 35+ ("failed to load include path .../android-36/android.jar"), so a newer static
+                # aapt2 (2.20, build-tools 37.0.0 from lzhiyong/android-sdk-tools) is downloaded once.
                 mkdir -p "$SDK/sketchware"
-                if [ -f "$SRC/.sketchware/aapt2" ]; then
+                AAPT2_NEW="$SDK/sketchware/aapt2-37"
+                case "$(uname -m)" in
+                  aarch64|arm64) AAPT2_ARCH=aarch64; AAPT2_SHA=f65d35d16c3ba766f9ea29edb15c2cf1696801b891c74ad2ec7190cfcd563e49 ;;
+                  armv7*|armv8l|arm*) AAPT2_ARCH=arm; AAPT2_SHA=469c5a033171d56821625cdadfb2b8d5947b451e8e14bc691807bf0f487fa1c9 ;;
+                  x86_64|amd64) AAPT2_ARCH=x86_64; AAPT2_SHA=ff4b602447f0528b39f2168e775e3f00b5636a574e097362c246fdc1034d080c ;;
+                  i?86|x86) AAPT2_ARCH=x86; AAPT2_SHA=8f9d2509e6fd95530442e321ee8c8a5a4042da9ccdcc3800b12a7bb918403d44 ;;
+                  *) AAPT2_ARCH="" ;;
+                esac
+                if [ -n "$AAPT2_ARCH" ] && [ ! -x "$AAPT2_NEW" ]; then
+                  step "Downloading aapt2 2.20 for Android 15+ SDKs (first time only)"
+                  rm -rf /tmp/aapt2dl && mkdir -p /tmp/aapt2dl
+                  if wget -q --show-progress -O /tmp/aapt2dl/tools.zip \
+                       "https://github.com/lzhiyong/android-sdk-tools/releases/download/37.0.0/android-sdk-tools-static-$AAPT2_ARCH.zip" \
+                     && unzip -q -o -j /tmp/aapt2dl/tools.zip build-tools/aapt2 -d /tmp/aapt2dl \
+                     && echo "$AAPT2_SHA  /tmp/aapt2dl/aapt2" | sha256sum -c --status; then
+                    mv -f /tmp/aapt2dl/aapt2 "$AAPT2_NEW" && chmod 755 "$AAPT2_NEW"
+                  else
+                    echo "(couldn't download aapt2 2.20: compileSdk 35+ may fail with 'failed to load include path')"
+                  fi
+                  rm -rf /tmp/aapt2dl
+                fi
+                if [ -x "$AAPT2_NEW" ] && "$AAPT2_NEW" version >/dev/null 2>&1; then
+                  cp -f "$AAPT2_NEW" "$SDK/sketchware/aapt2" && chmod 755 "$SDK/sketchware/aapt2"
+                  ok "aapt2: $("$AAPT2_NEW" version 2>&1 | head -1)"
+                elif [ -f "$SRC/.sketchware/aapt2" ]; then
                   cp -f "$SRC/.sketchware/aapt2" "$SDK/sketchware/aapt2" && chmod 755 "$SDK/sketchware/aapt2"
                 fi
                 ok "Android SDK: $SDK"
