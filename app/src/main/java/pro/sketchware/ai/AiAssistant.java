@@ -387,7 +387,7 @@ public final class AiAssistant {
                 }
             }
         }
-        MaterialButton add = new MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle);
+        MaterialButton add = new MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle);
         add.setText(R.string.ai_settings_add_ai);
         add.setIconResource(R.drawable.ic_mtrl_add);
         LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
