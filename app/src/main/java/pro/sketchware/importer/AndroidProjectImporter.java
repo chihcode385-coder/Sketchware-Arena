@@ -2,7 +2,6 @@ package pro.sketchware.importer;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.util.Pair;
 
 import com.besome.sketch.beans.ComponentBean;
@@ -166,6 +165,16 @@ public class AndroidProjectImporter {
         data.put("sc_ver_name", isEmpty(info.versionName) ? "1.0" : info.versionName);
         data.put("sketchware_ver", DeviceUtils.d(context));
         putThemeColors(info, data);
+        // Kotlin activities are imported as screens of a Kotlin project
+        boolean kotlinProject = false;
+        for (AndroidProjectScanner.ActivityInfo a : info.activities) {
+            if (a.isKotlin()) {
+                kotlinProject = true;
+                break;
+            }
+        }
+        String language = kotlinProject ? pro.sketchware.project.ProjectLanguage.KOTLIN : pro.sketchware.project.ProjectLanguage.JAVA;
+        data.put(pro.sketchware.project.ProjectLanguage.KEY, language);
 
         boolean hasIcon = copyProjectIcon(info, sc);
         if (hasIcon) data.put("custom_icon", true);
@@ -180,6 +189,8 @@ public class AndroidProjectImporter {
         ProjectSettings settings = new ProjectSettings(sc);
         settings.setValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
         settings.setValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
+        settings.setValue(pro.sketchware.project.ProjectLanguage.KEY, language);
+        if (kotlinProject) log("Kotlin activities found - the project is imported as a Kotlin project");
         if (info.minSdk > 0) {
             settings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, String.valueOf(Math.max(21, info.minSdk)));
         }
@@ -287,6 +298,7 @@ public class AndroidProjectImporter {
 
         int index = 0;
         List<ScreenPlan> failed = new ArrayList<>();
+        Map<String, String> kotlinExtras = new LinkedHashMap<>();
         for (ScreenPlan plan : screens) {
             index++;
             listener.onProgress(40 + (30 * index / Math.max(1, screens.size())), "logic");
@@ -302,7 +314,28 @@ public class AndroidProjectImporter {
             ctx.convertBlocks = options.convertBlocks;
             try {
                 String source = AndroidProjectScanner.readText(plan.info.sourceFile);
-                JavaLogicConverter.Result result = new JavaLogicConverter(ctx).convert(source, plan.info.simpleName());
+                JavaLogicConverter.Result result;
+                if (plan.info.isKotlin()) {
+                    SourceActivityConverter converter = new SourceActivityConverter(ctx, true);
+                    result = converter.convert(source, plan.info.simpleName());
+                    if (converter.topLevelCode != null) {
+                        StringBuilder extras = new StringBuilder("package ").append(packageName).append("\n\n");
+                        for (String imp : new LinkedHashSet<>(converter.topLevelImports)) {
+                            extras.append("import ").append(imp).append('\n');
+                        }
+                        extras.append('\n').append(converter.topLevelCode).append('\n');
+                        kotlinExtras.put(packageName.replace('.', '/') + "/" + plan.newClassName + "Extras.kt", extras.toString());
+                    }
+                } else {
+                    try {
+                        result = new JavaLogicConverter(ctx).convert(source, plan.info.simpleName());
+                    } catch (Exception javaParserFailed) {
+                        // Keep the screen: the code is kept as source blocks / custom members instead
+                        result = new SourceActivityConverter(ctx, false).convert(source, plan.info.simpleName());
+                        result.warnings.add("Blocks couldn't be created (" + javaParserFailed.getMessage()
+                                + "), the code was kept as source blocks");
+                    }
+                }
                 applyLogic(dataManager, plan, result);
                 plan.converted = true;
                 for (String w : result.warnings) warn(plan.newClassName + ": " + w);
@@ -347,6 +380,10 @@ public class AndroidProjectImporter {
             String ext = src.getName().substring(src.getName().lastIndexOf('.'));
             File out = new File(javaDir, fqcn.replace('.', '/') + ext);
             writeText(out, text);
+            report.javaFiles++;
+        }
+        for (Map.Entry<String, String> extra : kotlinExtras.entrySet()) {
+            writeText(new File(javaDir, extra.getKey()), extra.getValue());
             report.javaFiles++;
         }
         for (ScreenPlan plan : failed) {
@@ -399,10 +436,6 @@ public class AndroidProjectImporter {
         for (AndroidProjectScanner.ActivityInfo a : ordered) {
             if (a.sourceFile == null) {
                 log("Activity " + a.className + " has no source in this module, it stays a manifest entry");
-                continue;
-            }
-            if (a.isKotlin()) {
-                warn("Activity " + a.simpleName() + " is written in Kotlin - copied to the Java manager without block conversion");
                 continue;
             }
             String text;
@@ -458,7 +491,7 @@ public class AndroidProjectImporter {
                 first.xmlName = "main.xml";
                 first.bean = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, "main",
                         first.bean.orientation, first.bean.keyboardSetting, 0);
-                warn("No Java launcher activity found, " + first.info.simpleName() + " is used as the main screen");
+                warn("No launcher activity found, " + first.info.simpleName() + " is used as the main screen");
             } else {
                 ScreenPlan empty = new ScreenPlan();
                 warn("No convertible activity found, an empty main screen was created");
@@ -505,13 +538,35 @@ public class AndroidProjectImporter {
     }
 
     private ArrayList<ViewBean> parseLayout(File layout, String xmlName, InjectRootLayoutManager rootManager) throws Exception {
-        String xml = AndroidProjectScanner.readText(layout);
-        if (xml.contains("<layout") && xml.contains("</layout>")) {
-            xml = unwrapDataBindingLayout(xml);
+        String original = AndroidProjectScanner.readText(layout);
+        String xml = original;
+        /* Android Studio layouts (ConstraintLayout, Material views, fragments, tools:, @string/@dimen/@color
+           references, Data Binding) → XML the Designer understands */
+        try {
+            LayoutXmlConverter.Result converted = new LayoutXmlConverter().useResourcesOf(layout).convert(original);
+            xml = converted.xml;
+            for (String warning : converted.warnings) log(layout.getName() + ": " + warning);
+        } catch (Exception e) {
+            log(layout.getName() + ": loaded without conversion (" + e.getMessage() + ")");
+            if (xml.contains("<layout") && xml.contains("</layout>")) {
+                xml = unwrapDataBindingLayout(xml);
+            }
         }
-        ViewBeanParser parser = new ViewBeanParser(xml);
-        parser.setSkipRoot(true);
-        ArrayList<ViewBean> views = parser.parse();
+        ViewBeanParser parser;
+        ArrayList<ViewBean> views;
+        try {
+            parser = new ViewBeanParser(xml);
+            parser.setSkipRoot(true);
+            views = parser.parse();
+        } catch (Exception e) {
+            if (xml.equals(original)) throw e;
+            // the converted XML didn't load: try the original one
+            xml = original.contains("<layout") && original.contains("</layout>") ? unwrapDataBindingLayout(original) : original;
+            parser = new ViewBeanParser(xml);
+            parser.setSkipRoot(true);
+            views = parser.parse();
+        }
+        if (views == null) views = new ArrayList<>();
         Pair<String, Map<String, String>> root = parser.getRootAttributes();
         if (root == null) throw new IOException("empty layout");
         rootManager.set(xmlName, InjectRootLayoutManager.toRoot(root));
@@ -676,35 +731,34 @@ public class AndroidProjectImporter {
 
     private boolean copyProjectIcon(AndroidProjectScanner.ProjectInfo info, String sc) {
         try {
-            if (info.resDir == null) return false;
-            String icon = isEmpty(info.appIcon) ? "@mipmap/ic_launcher" : info.appIcon;
-            if (!icon.startsWith("@")) return false;
-            String type = icon.substring(1, icon.indexOf('/'));
-            String name = icon.substring(icon.indexOf('/') + 1);
-            File best = null;
-            int bestDensity = -1;
-            File[] dirs = info.resDir.listFiles(File::isDirectory);
-            if (dirs == null) return false;
-            for (File dir : dirs) {
-                if (!dir.getName().startsWith(type)) continue;
-                for (String ext : new String[]{".png", ".webp", ".jpg"}) {
-                    File f = new File(dir, name + ext);
-                    if (f.isFile() && densityOf(dir.getName()) > bestDensity) {
-                        best = f;
-                        bestDensity = densityOf(dir.getName());
-                    }
+            if (info.resDir == null || !info.resDir.isDirectory()) return false;
+            List<String> candidates = new ArrayList<>();
+            if (!isEmpty(info.appIcon)) candidates.add(info.appIcon);
+            if (!isEmpty(info.appRoundIcon)) candidates.add(info.appRoundIcon);
+            candidates.add("@mipmap/ic_launcher");
+            candidates.add("@mipmap/ic_launcher_round");
+            candidates.add("@drawable/ic_launcher");
+            ResourceIconRenderer renderer = new ResourceIconRenderer(info.resDir);
+            for (String icon : candidates) {
+                Bitmap bitmap = null;
+                try {
+                    bitmap = renderer.render(icon);
+                } catch (Throwable t) {
+                    warn("Couldn't render app icon " + icon + ": " + t.getMessage());
                 }
+                if (bitmap == null) continue;
+                File out = new File(wq.e() + File.separator + sc, "icon.png");
+                out.getParentFile().mkdirs();
+                try (FileOutputStream os = new FileOutputStream(out)) {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, os);
+                }
+                log("App icon imported from " + icon);
+                return true;
             }
-            if (best == null) return false;
-            Bitmap bitmap = BitmapFactory.decodeFile(best.getAbsolutePath());
-            if (bitmap == null) return false;
-            File out = new File(wq.e() + File.separator + sc, "icon.png");
-            out.getParentFile().mkdirs();
-            try (FileOutputStream os = new FileOutputStream(out)) {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, os);
-            }
-            return true;
+            warn("App icon " + (isEmpty(info.appIcon) ? "@mipmap/ic_launcher" : info.appIcon) + " couldn't be found in res/");
+            return false;
         } catch (Exception e) {
+            warn("Couldn't import the app icon: " + e.getMessage());
             return false;
         }
     }

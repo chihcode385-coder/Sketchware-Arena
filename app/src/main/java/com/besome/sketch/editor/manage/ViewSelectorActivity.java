@@ -356,7 +356,7 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
                 viewHolder.itemBinding.imgView.setImageResource(getViewIcon(projectFileBean.options));
                 viewHolder.itemBinding.tvFilename.setText(xmlName);
                 viewHolder.itemBinding.tvLinkedFilename.setVisibility(View.VISIBLE);
-                viewHolder.itemBinding.tvLinkedFilename.setText(javaName);
+                viewHolder.itemBinding.tvLinkedFilename.setText(pro.sketchware.project.ProjectLanguage.getSourceFileName(sc_id, javaName));
             } else if (selectedTab == TAB_CUSTOM_VIEW) {
                 viewHolder.itemBinding.imgEdit.setVisibility(View.GONE);
                 viewHolder.itemBinding.tvLinkedFilename.setVisibility(View.GONE);

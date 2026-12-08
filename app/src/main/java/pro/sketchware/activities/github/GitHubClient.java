@@ -184,6 +184,30 @@ public final class GitHubClient {
         return list;
     }
 
+    public List<JSONObject> searchUsers(String query) throws IOException, JSONException {
+        JSONObject result = new JSONObject(request("GET", "/search/users?per_page=50&q=" + Uri.encode(query), null));
+        JSONArray items = result.optJSONArray("items");
+        List<JSONObject> list = new ArrayList<>();
+        if (items != null) for (int i = 0; i < items.length(); i++) list.add(items.getJSONObject(i));
+        return list;
+    }
+
+    public JSONObject getUser(String login) throws IOException, JSONException {
+        return new JSONObject(request("GET", "/users/" + Uri.encode(login), null));
+    }
+
+    /** Public repositories of a user or organization, most recently updated first. */
+    public List<JSONObject> listUserRepos(String login) throws IOException, JSONException {
+        List<JSONObject> repos = new ArrayList<>();
+        for (int page = 1; page <= 10; page++) {
+            JSONArray array = new JSONArray(request("GET", "/users/" + Uri.encode(login)
+                    + "/repos?per_page=100&sort=updated&type=owner&page=" + page, null));
+            for (int i = 0; i < array.length(); i++) repos.add(array.getJSONObject(i));
+            if (array.length() < 100) break;
+        }
+        return repos;
+    }
+
     public JSONObject getRepo(String fullName) throws IOException, JSONException {
         return new JSONObject(request("GET", "/repos/" + fullName, null));
     }

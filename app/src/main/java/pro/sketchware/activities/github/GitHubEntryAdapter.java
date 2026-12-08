@@ -43,6 +43,11 @@ public class GitHubEntryAdapter extends RecyclerView.Adapter<GitHubEntryAdapter.
         void onClick(Entry entry);
 
         void onLongClick(Entry entry);
+
+        /** The round image (owner avatar) of an entry was tapped. */
+        default void onImageClick(Entry entry) {
+            onClick(entry);
+        }
     }
 
     private final List<Entry> entries = new ArrayList<>();
@@ -75,11 +80,14 @@ public class GitHubEntryAdapter extends RecyclerView.Adapter<GitHubEntryAdapter.
         if (entry.imageUrl != null) {
             holder.binding.icon.setPadding(0, 0, 0, 0);
             Glide.with(holder.binding.icon).load(entry.imageUrl).circleCrop().placeholder(entry.icon).into(holder.binding.icon);
+            holder.binding.icon.setOnClickListener(v -> listener.onImageClick(entry));
         } else {
             Glide.with(holder.binding.icon).clear(holder.binding.icon);
             int padding = (int) (6 * holder.binding.icon.getResources().getDisplayMetrics().density);
             holder.binding.icon.setPadding(padding, padding, padding, padding);
             holder.binding.icon.setImageResource(entry.icon);
+            holder.binding.icon.setOnClickListener(null);
+            holder.binding.icon.setClickable(false);
         }
         holder.binding.getRoot().setOnClickListener(v -> listener.onClick(entry));
         holder.binding.getRoot().setOnLongClickListener(v -> {

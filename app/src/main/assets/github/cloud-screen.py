@@ -406,6 +406,67 @@ async def websocket(request):
     return ws
 
 
+async def launch_app(pkg):
+    if not pkg:
+        return
+    await adb("shell", "am", "force-stop", pkg, timeout=20)
+    await adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1", timeout=30)
+
+
+def valid_package(pkg):
+    return bool(pkg) and all(c.isalnum() or c in "._" for c in pkg)
+
+
+async def install(request):
+    """POST /install?pkg=<package>: body = APK. Installs it on the running emulator and opens the app."""
+    pkg = request.query.get("pkg", "")
+    if pkg and not valid_package(pkg):
+        return web.json_response({"ok": False, "output": "invalid package"}, status=400)
+    path = os.path.join(os.path.expanduser("~"), "live-update-%d.apk" % int(time.time()))
+    size = 0
+    with open(path, "wb") as f:
+        async for chunk in request.content.iter_chunked(1 << 16):
+            f.write(chunk)
+            size += len(chunk)
+    if size == 0:
+        return web.json_response({"ok": False, "output": "empty APK"}, status=400)
+    flags = ["-r"]
+    if API >= 21:
+        flags.append("-t")
+    if API >= 23:
+        flags.append("-g")
+    log("installing an updated APK (%.1f MB)" % (size / 1048576.0))
+    code, out = await adb("install", *flags, path, timeout=240)
+    text = out.decode("utf-8", "replace").strip()
+    if code != 0 and "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in text and pkg:
+        # signed with another key: uninstall the old build first
+        await adb("uninstall", pkg, timeout=60)
+        code, out = await adb("install", *flags, path, timeout=240)
+        text = out.decode("utf-8", "replace").strip()
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    if code != 0:
+        log("install failed:", text[-300:])
+        return web.json_response({"ok": False, "output": text[-2000:]})
+    await adb("logcat", "-c", timeout=10)
+    await launch_app(pkg)
+    return web.json_response({"ok": True, "output": text[-500:]})
+
+
+async def open_app(request):
+    """POST /open?pkg=<package>: brings the installed app to the front (restarts it)."""
+    pkg = request.query.get("pkg", "")
+    if not valid_package(pkg):
+        return web.json_response({"ok": False, "output": "invalid package"}, status=400)
+    code, out = await adb("shell", "pm", "path", pkg, timeout=20)
+    if code != 0 or b"package:" not in out:
+        return web.json_response({"ok": False, "installed": False, "output": "not installed"})
+    await launch_app(pkg)
+    return web.json_response({"ok": True, "installed": True})
+
+
 async def index(request):
     return web.Response(text=PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
 
@@ -498,12 +559,14 @@ async def on_startup(app):
 
 
 def main():
-    app = web.Application()
+    app = web.Application(client_max_size=512 * 1024 * 1024)
     app.on_startup.append(on_startup)
     app.router.add_get("/", index)
     app.router.add_get("/index.html", index)
     app.router.add_get("/health", health)
     app.router.add_get("/ws", websocket)
+    app.router.add_post("/install", install)
+    app.router.add_post("/open", open_app)
     log("screen streamer on port", PORT, "API", API, "scrcpy" if API >= 21 and os.path.isfile(SERVER_JAR) else "screenshots")
     web.run_app(app, host="127.0.0.1", port=PORT, print=None, access_log=None)
 

@@ -792,7 +792,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 + "\nRules: work only inside the working directory and the folders the README names as editable; never touch other files "
                 + "of the phone. No interactive programs (no nano/vim/less; use -y). Keep outputs short (grep -n, head, sed -n 'a,bp', wc). "
                 + "Read before you edit, make the smallest correct change that fixes the root cause, then check your edit "
-                + "(grep / sed -n) before DONE. Write explanations in " + language + ".\n\n"
+                + "(grep / sed -n) before DONE. Write explanations in " + language + ".\n"
+                + (workspace.mode == AgentWorkspace.Mode.SKETCHWARE
+                ? "Design requests (look, layout, colors, new buttons/fields, …): edit layouts/<screen>.xml — NEVER create or style views "
+                + "from Java code (no new LinearLayout(this), addView, setBackground… in addSourceDirectly or the Java manager). Change the "
+                + "existing views of the layout before adding new ones. Logic: write it in blocks/<Activity>.java so it becomes real "
+                + "blocks; use addSourceDirectly only for code that has no block equivalent.\n" : "")
+                + "\n"
                 + "README of the workspace:\n" + workspace.readme();
     }
 

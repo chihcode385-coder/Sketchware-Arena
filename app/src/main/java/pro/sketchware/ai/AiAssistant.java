@@ -58,16 +58,100 @@ public final class AiAssistant {
 
     // ------------------------------------------------------------------ settings
 
+    // ------------------------------------------------------------------ custom AIs
+
+    /** An OpenAI-compatible endpoint added by the user ("Add AI" under Custom). */
+    public static final class CustomAi {
+        public String id;
+        public String name;
+        public String url;
+        public String key;
+        public String model;
+
+        String selectionId() {
+            return CUSTOM_PREFIX + id;
+        }
+
+        String label() {
+            if (name != null && !name.trim().isEmpty()) return name.trim();
+            try {
+                String host = android.net.Uri.parse(url).getHost();
+                if (host != null && !host.isEmpty()) return host;
+            } catch (Exception ignored) {
+            }
+            return url;
+        }
+    }
+
+    private static final String CUSTOM_PREFIX = "custom:";
+    private static final String KEY_CUSTOM_AIS = "custom_ais";
+
+    public static List<CustomAi> customAis(SharedPreferences prefs) {
+        List<CustomAi> list = new ArrayList<>();
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(prefs.getString(KEY_CUSTOM_AIS, "[]"));
+            for (int i = 0; i < array.length(); i++) {
+                org.json.JSONObject o = array.getJSONObject(i);
+                CustomAi ai = new CustomAi();
+                ai.id = o.optString("id");
+                ai.name = o.optString("name");
+                ai.url = o.optString("url");
+                ai.key = o.optString("key");
+                ai.model = o.optString("model");
+                if (!ai.id.isEmpty()) list.add(ai);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    private static void saveCustomAis(SharedPreferences prefs, List<CustomAi> list) {
+        org.json.JSONArray array = new org.json.JSONArray();
+        for (CustomAi ai : list) {
+            try {
+                array.put(new org.json.JSONObject()
+                        .put("id", ai.id)
+                        .put("name", ai.name == null ? "" : ai.name)
+                        .put("url", ai.url == null ? "" : ai.url)
+                        .put("key", ai.key == null ? "" : ai.key)
+                        .put("model", ai.model == null ? "" : ai.model));
+            } catch (Exception ignored) {
+            }
+        }
+        prefs.edit().putString(KEY_CUSTOM_AIS, array.toString()).apply();
+    }
+
+    @Nullable
+    private static CustomAi findCustomAi(SharedPreferences prefs, String selectionId) {
+        if (selectionId == null || !selectionId.startsWith(CUSTOM_PREFIX)) return null;
+        String id = selectionId.substring(CUSTOM_PREFIX.length());
+        for (CustomAi ai : customAis(prefs)) if (ai.id.equals(id)) return ai;
+        return null;
+    }
+
+    private static AiClient.Provider providerOf(String selectionId) {
+        if (selectionId != null && selectionId.startsWith(CUSTOM_PREFIX)) return AiClient.Provider.CUSTOM;
+        try {
+            return AiClient.Provider.valueOf(selectionId);
+        } catch (Exception e) {
+            return AiClient.Provider.OPENAI;
+        }
+    }
+
+    // ------------------------------------------------------------------ settings
+
     /** The configured client, or null if no API key has been set up yet. */
     @Nullable
     public static AiClient client(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        AiClient.Provider provider;
-        try {
-            provider = AiClient.Provider.valueOf(prefs.getString("provider", AiClient.Provider.OPENAI.name()));
-        } catch (IllegalArgumentException e) {
-            provider = AiClient.Provider.OPENAI;
+        String selection = prefs.getString("provider", AiClient.Provider.OPENAI.name());
+        if (selection.startsWith(CUSTOM_PREFIX)) {
+            CustomAi ai = findCustomAi(prefs, selection);
+            if (ai == null || ai.url == null || ai.url.trim().isEmpty()) return null;
+            return new AiClient(AiClient.Provider.CUSTOM, ai.url, ai.model == null || ai.model.isEmpty()
+                    ? AiClient.Provider.CUSTOM.defaultModel : ai.model, ai.key == null ? "" : ai.key);
         }
+        AiClient.Provider provider = providerOf(selection);
         String key = prefs.getString("key_" + provider.name(), "");
         if (key.isEmpty() && provider != AiClient.Provider.CUSTOM) return null;
         return new AiClient(provider, prefs.getString("base_" + provider.name(), provider.defaultBaseUrl),
@@ -81,12 +165,9 @@ public final class AiAssistant {
 
     public static void showSettings(Activity activity, @Nullable Runnable onSaved) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        AiClient.Provider[] providers = AiClient.Provider.values();
-        final AiClient.Provider[] selected = {AiClient.Provider.OPENAI};
-        try {
-            selected[0] = AiClient.Provider.valueOf(prefs.getString("provider", AiClient.Provider.OPENAI.name()));
-        } catch (IllegalArgumentException ignored) {
-        }
+        final String[] selected = {prefs.getString("provider", AiClient.Provider.OPENAI.name())};
+        if (!selected[0].startsWith(CUSTOM_PREFIX)) selected[0] = providerOf(selected[0]).name();
+        else if (findCustomAi(prefs, selected[0]) == null) selected[0] = AiClient.Provider.OPENAI.name();
 
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -117,33 +198,41 @@ public final class AiAssistant {
         box.addView(privacy);
 
         Runnable fill = () -> {
-            AiClient.Provider p = selected[0];
-            providerButton.setText(activity.getString(R.string.ai_settings_provider, p.label));
-            key.setText(prefs.getString("key_" + p.name(), ""));
-            model.setText(prefs.getString("model_" + p.name(), p.defaultModel));
-            base.setText(prefs.getString("base_" + p.name(), p.defaultBaseUrl));
-            baseLayout.setVisibility(p == AiClient.Provider.CUSTOM || !prefs.getString("base_" + p.name(), p.defaultBaseUrl).equals(p.defaultBaseUrl)
-                    ? View.VISIBLE : View.GONE);
+            CustomAi custom = findCustomAi(prefs, selected[0]);
+            if (custom != null) {
+                providerButton.setText(activity.getString(R.string.ai_settings_provider, custom.label()));
+                key.setText(custom.key);
+                model.setText(custom.model);
+                base.setText(custom.url);
+                baseLayout.setVisibility(View.VISIBLE);
+            } else {
+                AiClient.Provider p = providerOf(selected[0]);
+                providerButton.setText(activity.getString(R.string.ai_settings_provider, p.label));
+                key.setText(prefs.getString("key_" + p.name(), ""));
+                model.setText(prefs.getString("model_" + p.name(), p.defaultModel));
+                base.setText(prefs.getString("base_" + p.name(), p.defaultBaseUrl));
+                baseLayout.setVisibility(p == AiClient.Provider.CUSTOM || !prefs.getString("base_" + p.name(), p.defaultBaseUrl).equals(p.defaultBaseUrl)
+                        ? View.VISIBLE : View.GONE);
+            }
+            keyLayout.setError(null);
             status.setText("");
         };
         fill.run();
-        providerButton.setOnClickListener(v -> {
-            String[] labels = new String[providers.length];
-            for (int i = 0; i < providers.length; i++) labels[i] = providers[i].label;
-            new MaterialAlertDialogBuilder(activity)
-                    .setTitle(R.string.ai_settings_choose_provider)
-                    .setSingleChoiceItems(labels, selected[0].ordinal(), (d, which) -> {
-                        selected[0] = providers[which];
-                        fill.run();
-                        d.dismiss();
-                    })
-                    .show();
-        });
+        providerButton.setOnClickListener(v -> showProviderPicker(activity, prefs, selected[0], id -> {
+            selected[0] = id;
+            fill.run();
+        }, () -> {
+            // the selected custom AI was edited or deleted
+            if (selected[0].startsWith(CUSTOM_PREFIX) && findCustomAi(prefs, selected[0]) == null) {
+                selected[0] = AiClient.Provider.OPENAI.name();
+            }
+            fill.run();
+        }));
         modelLayout.setEndIconMode(TextInputLayout.END_ICON_CUSTOM);
         modelLayout.setEndIconDrawable(R.drawable.ic_mtrl_refresh);
         modelLayout.setEndIconContentDescription(activity.getString(R.string.ai_settings_list_models));
         modelLayout.setEndIconOnClickListener(v -> {
-            AiClient probe = new AiClient(selected[0], text(base), text(model), text(key));
+            AiClient probe = new AiClient(providerOf(selected[0]), text(base), text(model), text(key));
             status.setText(R.string.ai_settings_loading_models);
             new Thread(() -> {
                 try {
@@ -174,7 +263,21 @@ public final class AiAssistant {
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         Runnable save = () -> {
-            AiClient.Provider p = selected[0];
+            CustomAi custom = findCustomAi(prefs, selected[0]);
+            if (custom != null) {
+                List<CustomAi> all = customAis(prefs);
+                for (CustomAi ai : all) {
+                    if (ai.id.equals(custom.id)) {
+                        ai.key = text(key);
+                        ai.model = text(model);
+                        if (!text(base).isEmpty()) ai.url = text(base);
+                    }
+                }
+                saveCustomAis(prefs, all);
+                prefs.edit().putString("provider", selected[0]).apply();
+                return;
+            }
+            AiClient.Provider p = providerOf(selected[0]);
             prefs.edit()
                     .putString("provider", p.name())
                     .putString("key_" + p.name(), text(key))
@@ -184,7 +287,7 @@ public final class AiAssistant {
         };
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                if (text(key).isEmpty() && selected[0] != AiClient.Provider.CUSTOM) {
+                if (text(key).isEmpty() && providerOf(selected[0]) != AiClient.Provider.CUSTOM) {
                     keyLayout.setError(activity.getString(R.string.ai_settings_key_needed));
                     return;
                 }
@@ -193,7 +296,7 @@ public final class AiAssistant {
                 if (onSaved != null) onSaved.run();
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                AiClient test = new AiClient(selected[0], text(base), text(model), text(key));
+                AiClient test = new AiClient(providerOf(selected[0]), text(base), text(model), text(key));
                 test.maxTokens = 20;
                 status.setText(R.string.ai_settings_testing);
                 new Thread(() -> {
@@ -207,6 +310,181 @@ public final class AiAssistant {
             });
         });
         dialog.show();
+    }
+
+    /**
+     * Provider list: the built-in providers, the user's own AIs right under DeepSeek, and "Add AI" under Custom.
+     * Long press on an added AI: edit or delete it.
+     */
+    private static void showProviderPicker(Activity activity, SharedPreferences prefs, String current,
+                                           Consumer<String> onPick, Runnable onCustomChanged) {
+        NestedScrollView scroll = new NestedScrollView(activity);
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(activity, 8), 0, 0);
+        scroll.addView(list);
+        AlertDialog[] dialog = new AlertDialog[1];
+
+        java.util.function.BiConsumer<String, String[]> addRow = (id, texts) -> {
+            android.widget.CheckedTextView row = (android.widget.CheckedTextView) android.view.LayoutInflater.from(activity)
+                    .inflate(android.R.layout.simple_list_item_single_choice, list, false);
+            CharSequence label = texts[0];
+            if (texts.length > 1 && texts[1] != null && !texts[1].isEmpty()) {
+                android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(texts[0]).append('\n');
+                int start = sb.length();
+                sb.append(texts[1]);
+                sb.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, sb.length(), 0);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(0x99888888), start, sb.length(), 0);
+                label = sb;
+                row.setSingleLine(false);
+                row.setMinHeight(dp(activity, 56));
+            }
+            row.setText(label);
+            row.setChecked(id.equals(current));
+            row.setPadding(dp(activity, 24), row.getPaddingTop(), dp(activity, 16), row.getPaddingBottom());
+            row.setOnClickListener(v -> {
+                if (dialog[0] != null) dialog[0].dismiss();
+                onPick.accept(id);
+            });
+            if (id.startsWith(CUSTOM_PREFIX)) {
+                row.setOnLongClickListener(v -> {
+                    CustomAi ai = findCustomAi(prefs, id);
+                    if (ai == null) return true;
+                    new pro.sketchware.utility.OptionsBottomSheet(activity)
+                            .setTitle(ai.label())
+                            .setSubtitle(ai.url)
+                            .addOption(R.drawable.ic_mtrl_edit, activity.getString(R.string.ai_settings_custom_edit), null, () ->
+                                    showCustomAiSheet(activity, prefs, ai, saved -> {
+                                        if (dialog[0] != null) dialog[0].dismiss();
+                                        onCustomChanged.run();
+                                        showProviderPicker(activity, prefs, current, onPick, onCustomChanged);
+                                    }))
+                            .addOption(R.drawable.ic_mtrl_delete, activity.getString(R.string.ai_settings_custom_delete), null, () -> {
+                                List<CustomAi> all = customAis(prefs);
+                                all.removeIf(x -> x.id.equals(ai.id));
+                                saveCustomAis(prefs, all);
+                                if (id.equals(prefs.getString("provider", ""))) {
+                                    prefs.edit().putString("provider", AiClient.Provider.OPENAI.name()).apply();
+                                }
+                                if (dialog[0] != null) dialog[0].dismiss();
+                                onCustomChanged.run();
+                                showProviderPicker(activity, prefs, id.equals(current) ? AiClient.Provider.OPENAI.name() : current,
+                                        onPick, onCustomChanged);
+                            })
+                            .show();
+                    return true;
+                });
+            }
+            list.addView(row);
+        };
+
+        for (AiClient.Provider p : AiClient.Provider.values()) {
+            addRow.accept(p.name(), new String[]{p.label});
+            if (p == AiClient.Provider.DEEPSEEK) {
+                for (CustomAi ai : customAis(prefs)) {
+                    addRow.accept(ai.selectionId(), new String[]{ai.label(),
+                            (ai.model == null || ai.model.isEmpty() ? "" : ai.model + " · ") + ai.url});
+                }
+            }
+        }
+        MaterialButton add = new MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle);
+        add.setText(R.string.ai_settings_add_ai);
+        add.setIconResource(R.drawable.ic_mtrl_add);
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        addParams.leftMargin = dp(activity, 16);
+        list.addView(add, addParams);
+        add.setOnClickListener(v -> showCustomAiSheet(activity, prefs, null, saved -> {
+            if (dialog[0] != null) dialog[0].dismiss();
+            onPick.accept(saved.selectionId());
+        }));
+        TextView hint = new TextView(activity);
+        hint.setText(R.string.ai_settings_custom_hint);
+        hint.setAlpha(0.7f);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setPadding(dp(activity, 24), 0, dp(activity, 24), dp(activity, 8));
+        list.addView(hint);
+
+        dialog[0] = new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.ai_settings_choose_provider)
+                .setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Bottom sheet to add (ai == null) or edit one of the user's own AIs. */
+    private static void showCustomAiSheet(Activity activity, SharedPreferences prefs, @Nullable CustomAi ai,
+                                          Consumer<CustomAi> onSaved) {
+        BottomSheetDialog sheet = new BottomSheetDialog(activity);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(activity, 20);
+        box.setPadding(pad, pad, pad, pad);
+        TextView title = new TextView(activity);
+        title.setText(ai == null ? R.string.ai_settings_add_ai : R.string.ai_settings_custom_edit);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+        TextInputLayout urlLayout = field(activity, activity.getString(R.string.ai_settings_custom_url));
+        TextInputEditText url = (TextInputEditText) urlLayout.getEditText();
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlLayout.setHelperText(activity.getString(R.string.ai_settings_custom_url_help));
+        box.addView(urlLayout);
+        TextInputLayout keyLayout = field(activity, activity.getString(R.string.ai_settings_key));
+        TextInputEditText key = (TextInputEditText) keyLayout.getEditText();
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+        box.addView(keyLayout);
+        TextInputLayout modelLayout = field(activity, activity.getString(R.string.ai_settings_model));
+        TextInputEditText model = (TextInputEditText) modelLayout.getEditText();
+        box.addView(modelLayout);
+        TextInputLayout nameLayout = field(activity, activity.getString(R.string.ai_settings_custom_name));
+        TextInputEditText name = (TextInputEditText) nameLayout.getEditText();
+        box.addView(nameLayout);
+        if (ai != null) {
+            url.setText(ai.url);
+            key.setText(ai.key);
+            model.setText(ai.model);
+            name.setText(ai.name);
+        }
+        MaterialButton save = new MaterialButton(activity);
+        save.setText(R.string.ai_settings_save);
+        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        saveParams.topMargin = dp(activity, 16);
+        box.addView(save, saveParams);
+        save.setOnClickListener(v -> {
+            String u = text(url);
+            if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                urlLayout.setError(activity.getString(R.string.ai_settings_custom_url_invalid));
+                return;
+            }
+            if (text(model).isEmpty()) {
+                modelLayout.setError(activity.getString(R.string.ai_settings_custom_model_needed));
+                return;
+            }
+            List<CustomAi> all = customAis(prefs);
+            CustomAi target = null;
+            if (ai != null) {
+                for (CustomAi x : all) if (x.id.equals(ai.id)) target = x;
+            }
+            if (target == null) {
+                target = new CustomAi();
+                target.id = Long.toString(System.currentTimeMillis(), 36);
+                all.add(target);
+            }
+            target.url = u;
+            target.key = text(key);
+            target.model = text(model);
+            target.name = text(name);
+            saveCustomAis(prefs, all);
+            sheet.dismiss();
+            onSaved.accept(target);
+        });
+        NestedScrollView scroll = new NestedScrollView(activity);
+        scroll.addView(box);
+        sheet.setContentView(scroll);
+        sheet.show();
     }
 
     // ------------------------------------------------------------------ explain

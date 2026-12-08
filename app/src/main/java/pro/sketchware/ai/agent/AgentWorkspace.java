@@ -58,11 +58,14 @@ public final class AgentWorkspace {
     public final String scId;
     public final Mode mode;
     public final File dir;
+    /** layouts/*.xml and blocks/*.java ↔ the Designer and the blocks (Sketchware mode). */
+    private final AgentDesignBridge design;
 
     private AgentWorkspace(String scId, Mode mode, File dir) {
         this.scId = scId;
         this.mode = mode;
         this.dir = dir;
+        design = mode == Mode.SKETCHWARE ? new AgentDesignBridge(scId, dir) : null;
     }
 
     public static File gradleDir(String scId) {
@@ -129,6 +132,7 @@ public final class AgentWorkspace {
             write(new File(originals, name), text);
         }
         AgentWorkspace ws = new AgentWorkspace(scId, mode, d);
+        ws.design.export(context);
         write(new File(d, "README.md"), ws.readme());
         // A version in the history: the files of the Java / Resource managers are edited in place
         // (waits for an "AI Agent: …" version that is still being written: the agent edits these files in place)
@@ -175,6 +179,18 @@ public final class AgentWorkspace {
                 + "- view     : layouts. `@main.xml` = views of main.xml (one JSON per view, \"parent\" = parent view id), `@main.xml_fab`.\n"
                 + "- file     : screens (`@activity`, `@customview`, `@drawer`), one JSON per line.\n"
                 + "- library  : Firebase / AdMob / AppCompat / Google Maps settings.\n"
+                + "- layouts/<screen>.xml : the Designer layout of each screen as normal Android XML (main.xml = MainActivity).\n"
+                + "    DESIGN CHANGES GO HERE: edit the XML (add/move/restyle views, colors, sizes, texts). It is loaded back into the\n"
+                + "    Designer when you finish (it replaces the screen's `@<screen>.xml` section of `view`; don't edit both).\n"
+                + "    Reuse the views that already exist (keep their android:id so their blocks keep working) instead of adding copies.\n"
+                + "    Use LinearLayout/RelativeLayout/FrameLayout/ScrollView/CardView and normal widgets; every view needs an android:id.\n"
+                + "- blocks/<Activity>.java : write Java logic here to have it converted into REAL BLOCKS (e.g. blocks/MainActivity.java).\n"
+                + "    Format: class MainActivity extends AppCompatActivity { private TextView textview1; ... private void initialize(Bundle\n"
+                + "    _savedInstanceState) { textview1 = findViewById(R.id.textview1); button1.setOnClickListener(new View.OnClickListener() {\n"
+                + "    @Override public void onClick(View _view) { ... } }); } private void initializeLogic() { ... } private void _myBlock() { ... } }\n"
+                + "    Only write the events / More Blocks (`_name` methods) / initializeLogic you add or change: each one replaces the\n"
+                + "    same event / More Block / onCreate of the screen, the others stay. Fields become variables / components.\n"
+                + "    Use the ids of views that exist in layouts/. Prefer this over `addSourceDirectly` blocks.\n"
                 + "- resource : images, sounds and fonts of the project.\n\n"
                 + "Edited live (no copy, changes apply immediately): " + new File(dataDir(scId), "files").getAbsolutePath()
                 + " — java/ (Java manager), resource/ (Resource manager: res files), assets/, plus "
@@ -192,6 +208,7 @@ public final class AgentWorkspace {
     public List<String> changedFiles() {
         List<String> out = new ArrayList<>();
         if (mode != Mode.SKETCHWARE) return out;
+        design.sync();
         for (String name : PROJECT_FILES) {
             try {
                 String now = read(new File(dir, name));
@@ -229,6 +246,8 @@ public final class AgentWorkspace {
     public String validate() {
         if (mode != Mode.SKETCHWARE) return null;
         StringBuilder problems = new StringBuilder();
+        String designProblems = design.sync();
+        if (designProblems != null) problems.append(designProblems);
         for (String name : changedFiles()) {
             String text;
             try {
@@ -327,7 +346,15 @@ public final class AgentWorkspace {
     /** Encrypts the edited data files back into the project (Sketchware mode). Background thread. */
     public List<String> apply(Context context) throws IOException {
         List<String> changed = changedFiles();
-        if (mode != Mode.SKETCHWARE || changed.isEmpty()) return changed;
+        if (mode != Mode.SKETCHWARE) return changed;
+        if (changed.isEmpty()) {
+            if (design.hasPendingRoots()) {
+                design.applyRoots();
+                changed.add("view");
+                deleteRecursive(new File(wq.a(scId)));
+            }
+            return changed;
+        }
         for (String name : changed) {
             byte[] data = encrypt(read(new File(dir, name)));
             File target = new File(dataDir(scId), name);
@@ -343,6 +370,8 @@ public final class AgentWorkspace {
             // what is applied becomes the new "original"
             write(new File(dir, ORIGINALS + "/" + name), read(new File(dir, name)));
         }
+        // root layouts of the layouts edited as XML
+        design.applyRoots();
         // unsaved editor copies would be loaded over the new files
         deleteRecursive(new File(wq.a(scId)));
         snapshotLater(context, scId, "AI Agent: " + String.join(", ", changed), true);

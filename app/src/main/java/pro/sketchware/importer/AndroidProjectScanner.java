@@ -76,6 +76,7 @@ public class AndroidProjectScanner {
         public String applicationId = "";
         public String appLabel = "";
         public String appIcon = "";
+        public String appRoundIcon = "";
         public String applicationClass = "";
         public String versionCode = "1";
         public String versionName = "1.0";
@@ -319,6 +320,7 @@ public class AndroidProjectScanner {
         Element app = (Element) apps.item(0);
         info.appLabel = attr(app, "label");
         info.appIcon = attr(app, "icon");
+        info.appRoundIcon = attr(app, "roundIcon");
         String appClass = attr(app, "name");
         if (!appClass.isEmpty()) info.applicationClass = resolveClassName(pkg, appClass);
 
@@ -422,6 +424,23 @@ public class AndroidProjectScanner {
         }
         for (ActivityInfo activity : info.activities) {
             activity.sourceFile = info.sourceFiles.get(activity.className);
+            if (activity.sourceFile == null) {
+                // Manifest package / namespace differs from the source package: match the class by its simple name
+                String simple = activity.simpleName();
+                String match = null;
+                int matches = 0;
+                for (String fqcn : info.sourceFiles.keySet()) {
+                    if (fqcn.equals(simple) || fqcn.endsWith("." + simple)) {
+                        match = fqcn;
+                        matches++;
+                    }
+                }
+                if (matches == 1) {
+                    logger.log("Activity " + activity.className + " found as " + match);
+                    activity.className = match;
+                    activity.sourceFile = info.sourceFiles.get(match);
+                }
+            }
         }
     }
 

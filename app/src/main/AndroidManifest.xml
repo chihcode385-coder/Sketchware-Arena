@@ -329,6 +329,10 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
+            android:name="pro.sketchware.activities.github.GitHubUserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
             android:name="pro.sketchware.activities.github.GitHubBrowserActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity

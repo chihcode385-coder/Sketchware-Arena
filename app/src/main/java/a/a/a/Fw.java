@@ -294,7 +294,7 @@ public class Fw extends qA {
 
             viewHolder.binding.imgActivity.setImageResource(getImageResByOptions(projectFileBean.options));
             viewHolder.binding.tvScreenName.setText(projectFileBean.getXmlName());
-            viewHolder.binding.tvActivityName.setText(projectFileBean.getJavaName());
+            viewHolder.binding.tvActivityName.setText(pro.sketchware.project.ProjectLanguage.getSourceFileName(sc_id, projectFileBean.getJavaName()));
         }
 
         @Override

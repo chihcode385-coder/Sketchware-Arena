@@ -332,6 +332,23 @@ public class KotlinActivityGenerator {
         imports.addAll(events.getImports());
         imports.addAll(components.getImports());
 
+        // "Custom Variable" / "Initializer" blocks (e.g. members kept by the Android project importer)
+        if (allBlocks != null) {
+            for (ArrayList<BlockBean> eventBlocks : allBlocks.values()) {
+                if (eventBlocks == null) continue;
+                for (BlockBean block : eventBlocks) {
+                    if (block.parameters == null || block.parameters.isEmpty()) continue;
+                    String code = block.parameters.get(0);
+                    if (code == null || code.trim().isEmpty()) continue;
+                    if (!"addCustomVariable".equals(block.opCode) && !"addInitializer".equals(block.opCode)) continue;
+                    code = code.startsWith(" @") ? code.substring(1) : code;
+                    String kotlinCode = KotlinCodeConverter.looksLikeKotlin(code) ? code : KotlinCodeConverter.convert(code);
+                    if ("addCustomVariable".equals(block.opCode)) fields.add(kotlinCode);
+                    else initializeCode.add(kotlinCode);
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- class
         StringBuilder sb = new StringBuilder(4096);
         sb.append("package ").append(escapePackage(packageName)).append(EOL).append(EOL);

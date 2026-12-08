@@ -289,67 +289,10 @@ public final class CodeImportSheet {
     }
 
     private void apply(JavaLogicConverter.Result r, boolean replace) {
-        eC dm = jC.a(scId);
-        String jn = projectFile.getJavaName();
-        int added = 0;
+        int added;
         try {
-            // variables / lists / components: only the missing ones
-            Set<String> variables = new HashSet<>();
-            ArrayList<Pair<Integer, String>> currentVariables = dm.k(jn);
-            if (currentVariables != null) for (Pair<Integer, String> v : currentVariables) variables.add(v.second);
-            for (JavaLogicConverter.VarDef v : r.variables) {
-                if (variables.add(v.name)) dm.c(jn, v.type, v.name);
-            }
-            Set<String> lists = new HashSet<>();
-            ArrayList<Pair<Integer, String>> currentLists = dm.j(jn);
-            if (currentLists != null) for (Pair<Integer, String> l : currentLists) lists.add(l.second);
-            for (JavaLogicConverter.VarDef l : r.lists) {
-                if (lists.add(l.name)) dm.b(jn, l.type, l.name);
-            }
-            Set<String> components = new HashSet<>();
-            ArrayList<ComponentBean> currentComponents = dm.e(jn);
-            if (currentComponents != null) for (ComponentBean c : currentComponents) components.add(c.componentId);
-            for (JavaLogicConverter.ComponentDef c : r.components) {
-                if (components.add(c.id)) {
-                    dm.h.computeIfAbsent(jn, k -> new ArrayList<>()).add(new ComponentBean(c.type, c.id, c.param1));
-                }
-            }
-
-            // events
-            Set<String> events = existingEventKeys(dm, jn);
-            for (JavaLogicConverter.EventDef e : r.events) {
-                String key = e.key();
-                if (events.contains(key)) {
-                    dm.a(jn, key, replace ? e.blocks : merge(dm.a(jn, key), e.blocks));
-                } else {
-                    dm.a(jn, e.bean);
-                    dm.a(jn, key, e.blocks);
-                    events.add(key);
-                }
-                added++;
-            }
-
-            // More Blocks
-            Map<String, String> currentMoreBlocks = new HashMap<>();
-            ArrayList<Pair<String, String>> moreBlockPairs = dm.i(jn);
-            if (moreBlockPairs != null) for (Pair<String, String> mb : moreBlockPairs) currentMoreBlocks.put(baseName(mb.first), mb.first);
-            for (JavaLogicConverter.MoreBlockDef mb : r.moreBlocks) {
-                String existing = currentMoreBlocks.get(baseName(mb.name));
-                if (existing == null) {
-                    dm.a(jn, mb.name, mb.spec);
-                    dm.a(jn, mb.name + "_moreBlock", mb.blocks);
-                } else {
-                    dm.a(jn, existing + "_moreBlock", replace ? mb.blocks : merge(dm.a(jn, existing + "_moreBlock"), mb.blocks));
-                }
-                added++;
-            }
-
-            // onCreate
-            if (!r.initializeLogic.isEmpty()) {
-                String key = "onCreate_initializeLogic";
-                dm.a(jn, key, replace ? r.initializeLogic : merge(dm.a(jn, key), r.initializeLogic));
-                added++;
-            }
+            eC dm = jC.a(scId);
+            added = applyResult(dm, projectFile.getJavaName(), r, replace);
             dm.k();
         } catch (Exception e) {
             SketchwareUtil.toastError(activity.getString(R.string.code_import_failed, String.valueOf(e.getMessage())));
@@ -358,6 +301,74 @@ public final class CodeImportSheet {
         dialog.dismiss();
         onImported.run();
         SketchwareUtil.toast(activity.getString(R.string.code_import_done, added));
+    }
+
+    /**
+     * Merges converted logic into screen {@code jn} of {@code dm}: missing variables / lists / components are added,
+     * events, More Blocks and onCreate are replaced ({@code replace}) or appended to.
+     *
+     * @return the number of events / More Blocks / onCreate parts written
+     */
+    public static int applyResult(eC dm, String jn, JavaLogicConverter.Result r, boolean replace) {
+        int added = 0;
+        // variables / lists / components: only the missing ones
+        Set<String> variables = new HashSet<>();
+        ArrayList<Pair<Integer, String>> currentVariables = dm.k(jn);
+        if (currentVariables != null) for (Pair<Integer, String> v : currentVariables) variables.add(v.second);
+        for (JavaLogicConverter.VarDef v : r.variables) {
+            if (variables.add(v.name)) dm.c(jn, v.type, v.name);
+        }
+        Set<String> lists = new HashSet<>();
+        ArrayList<Pair<Integer, String>> currentLists = dm.j(jn);
+        if (currentLists != null) for (Pair<Integer, String> l : currentLists) lists.add(l.second);
+        for (JavaLogicConverter.VarDef l : r.lists) {
+            if (lists.add(l.name)) dm.b(jn, l.type, l.name);
+        }
+        Set<String> components = new HashSet<>();
+        ArrayList<ComponentBean> currentComponents = dm.e(jn);
+        if (currentComponents != null) for (ComponentBean c : currentComponents) components.add(c.componentId);
+        for (JavaLogicConverter.ComponentDef c : r.components) {
+            if (components.add(c.id)) {
+                dm.h.computeIfAbsent(jn, k -> new ArrayList<>()).add(new ComponentBean(c.type, c.id, c.param1));
+            }
+        }
+
+        // events
+        Set<String> events = existingEventKeys(dm, jn);
+        for (JavaLogicConverter.EventDef e : r.events) {
+            String key = e.key();
+            if (events.contains(key)) {
+                dm.a(jn, key, replace ? e.blocks : merge(dm.a(jn, key), e.blocks));
+            } else {
+                dm.a(jn, e.bean);
+                dm.a(jn, key, e.blocks);
+                events.add(key);
+            }
+            added++;
+        }
+
+        // More Blocks
+        Map<String, String> currentMoreBlocks = new HashMap<>();
+        ArrayList<Pair<String, String>> moreBlockPairs = dm.i(jn);
+        if (moreBlockPairs != null) for (Pair<String, String> mb : moreBlockPairs) currentMoreBlocks.put(baseName(mb.first), mb.first);
+        for (JavaLogicConverter.MoreBlockDef mb : r.moreBlocks) {
+            String existing = currentMoreBlocks.get(baseName(mb.name));
+            if (existing == null) {
+                dm.a(jn, mb.name, mb.spec);
+                dm.a(jn, mb.name + "_moreBlock", mb.blocks);
+            } else {
+                dm.a(jn, existing + "_moreBlock", replace ? mb.blocks : merge(dm.a(jn, existing + "_moreBlock"), mb.blocks));
+            }
+            added++;
+        }
+
+        // onCreate
+        if (!r.initializeLogic.isEmpty()) {
+            String key = "onCreate_initializeLogic";
+            dm.a(jn, key, replace ? r.initializeLogic : merge(dm.a(jn, key), r.initializeLogic));
+            added++;
+        }
+        return added;
     }
 
     /**

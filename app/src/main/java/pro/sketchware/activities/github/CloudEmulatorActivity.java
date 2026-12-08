@@ -32,6 +32,10 @@ import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
+
+import org.json.JSONObject;
+
+import com.google.android.material.snackbar.Snackbar;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +53,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
 
     public static final String EXTRA_SC_ID = "sc_id";
     public static final String EXTRA_APK = "apk";
+    public static final String EXTRA_INSTALL_APK = "install_apk";
     public static final String EXTRA_GRADLE_DIR = "gradle_dir";
     public static final String EXTRA_PACKAGE = "package";
     public static final String EXTRA_NAME = "name";
@@ -128,6 +133,20 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 .putExtra(EXTRA_APK, apk == null ? null : apk.getAbsolutePath())
                 .putExtra(EXTRA_GRADLE_DIR, gradleDir == null ? null : gradleDir.getAbsolutePath())
                 .putExtra(EXTRA_PACKAGE, packageName));
+    }
+
+    /**
+     * Opens the app in the running session: installs {@code apk} first when it isn't the build that is
+     * already installed there, otherwise just brings the app to the front.
+     */
+    public static void openInSession(Activity activity, File apk, @Nullable String packageName) {
+        activity.startActivity(new Intent(activity, CloudEmulatorActivity.class)
+                .putExtra(EXTRA_INSTALL_APK, apk.getAbsolutePath())
+                .putExtra(EXTRA_PACKAGE, packageName));
+    }
+
+    static String apkStamp(File apk) {
+        return apk.length() + ":" + apk.lastModified();
     }
 
     /** Reopens the running session without starting a new one. */
@@ -229,11 +248,25 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 return;
             }
             if (scId == null) scId = session.projectId;
-            if (packageName == null) packageName = session.packageName;
+            if (packageName == null || packageName.isEmpty()) packageName = session.packageName;
             if (session.url != null) showStream();
             else waitForLink(session);
+            String installApk = intent.getStringExtra(EXTRA_INSTALL_APK);
+            if (installApk != null && savedInstanceState == null) updateApp(session, new File(installApk));
         } else if (savedInstanceState == null) {
             askSettingsAndStart();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        /* singleTop: "Open app" while this screen is already in front */
+        String installApk = intent.getStringExtra(EXTRA_INSTALL_APK);
+        CloudEmulator.Session session = current;
+        if (installApk != null && session != null) {
+            setIntent(intent);
+            updateApp(session, new File(installApk));
         }
     }
 
@@ -359,6 +392,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 if (old != null) CloudEmulator.stop(getApplicationContext(), old);
                 CloudEmulator.Session session = CloudEmulator.start(getApplicationContext(), scId == null ? "app" : scId,
                         apk, gradle, packageName, api, minutes, listener());
+                if (apk != null && apk.isFile()) session.installedApk = apkStamp(apk);
                 current = session;
                 runOnUiThread(() -> waitForLink(session));
             } catch (CancellationException ignored) {
@@ -366,6 +400,101 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 runOnUiThread(() -> showError(e));
             }
         });
+    }
+
+    /** Installs a new build in the running session (or just reopens the app when it's the same build). */
+    private void updateApp(CloudEmulator.Session session, File apk) {
+        String pkg = packageName == null || packageName.isEmpty() ? session.packageName : packageName;
+        boolean same = apk.isFile() && apkStamp(apk).equals(session.installedApk);
+        if (!apk.isFile()) return;
+        Snackbar.make(binding.getRoot(), same ? R.string.cloud_emulator_opening_app : R.string.cloud_emulator_installing_update,
+                Snackbar.LENGTH_LONG).show();
+        executor.execute(() -> {
+            String error = null;
+            try {
+                // the link may not be published yet when the session is still starting
+                for (int i = 0; i < 120 && session.url == null && !canceled; i++) Thread.sleep(2000);
+                if (session.url == null) return;
+                if (same) {
+                    JSONObject result = post(session, "/open", pkg, null);
+                    if (!result.optBoolean("installed", true)) {
+                        result = post(session, "/install", pkg, apk);
+                        if (!result.optBoolean("ok")) error = result.optString("output");
+                    }
+                } else {
+                    JSONObject result = post(session, "/install", pkg, apk);
+                    if (result.optBoolean("ok")) session.installedApk = apkStamp(apk);
+                    else error = result.optString("output");
+                }
+            } catch (InterruptedException ignored) {
+                return;
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            String finalError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (finalError == null) {
+                    Snackbar.make(binding.getRoot(), same ? R.string.cloud_emulator_app_opened : R.string.cloud_emulator_update_installed,
+                            Snackbar.LENGTH_SHORT).show();
+                } else {
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.cloud_emulator_update_failed)
+                            .setMessage(finalError)
+                            .setPositiveButton(R.string.common_word_ok, null)
+                            .show();
+                }
+            });
+        });
+    }
+
+    /** POST to the streamer of the session (through Caddy, authenticated with ?k=). */
+    private static JSONObject post(CloudEmulator.Session session, String path, String pkg, @Nullable File body) throws Exception {
+        String url = session.url.replaceAll("/+$", "") + path + "?k=" + android.net.Uri.encode(session.password)
+                + "&pkg=" + android.net.Uri.encode(pkg == null ? "" : pkg);
+        java.net.HttpURLConnection connection = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        try {
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(30_000);
+            connection.setReadTimeout(300_000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/vnd.android.package-archive");
+            if (body != null) {
+                connection.setFixedLengthStreamingMode(body.length());
+                try (java.io.InputStream in = new java.io.FileInputStream(body);
+                     java.io.OutputStream out = connection.getOutputStream()) {
+                    byte[] buffer = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                }
+            } else {
+                connection.setFixedLengthStreamingMode(0);
+                connection.getOutputStream().close();
+            }
+            int code = connection.getResponseCode();
+            if (code == 404 || code == 405) {
+                throw new java.io.IOException("This cloud emulator was started by an older version and can't update the app."
+                        + " Use \"New build\" to start a new one.");
+            }
+            java.io.InputStream in = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            String text = "";
+            if (in != null) {
+                try (java.io.InputStream stream = in) {
+                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = stream.read(buffer)) > 0) bytes.write(buffer, 0, n);
+                    text = bytes.toString("UTF-8");
+                }
+            }
+            try {
+                return new JSONObject(text);
+            } catch (Exception e) {
+                throw new java.io.IOException("HTTP " + code + ": " + (text.length() > 300 ? text.substring(0, 300) : text));
+            }
+        } finally {
+            connection.disconnect();
+        }
     }
 
     private void waitForLink(CloudEmulator.Session session) {

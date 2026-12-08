@@ -97,7 +97,12 @@ public final class AiClient {
 
     private String base() {
         String b = baseUrl == null || baseUrl.trim().isEmpty() ? provider.defaultBaseUrl : baseUrl.trim();
-        return b.endsWith("/") ? b.substring(0, b.length() - 1) : b;
+        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+        // users often paste the full endpoint of an OpenAI-compatible API
+        if (provider.openAiCompatible() && b.endsWith("/chat/completions")) {
+            b = b.substring(0, b.length() - "/chat/completions".length());
+        }
+        return b;
     }
 
     private String modelName() {

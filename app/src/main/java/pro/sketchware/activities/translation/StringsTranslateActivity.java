@@ -99,7 +99,9 @@ public class StringsTranslateActivity extends BaseAppCompatActivity {
         Menu menu = binding.toolbar.getMenu();
         menu.add(Menu.NONE, 1, Menu.NONE, R.string.common_word_save).setIcon(R.drawable.ic_mtrl_save)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        menu.add(Menu.NONE, 2, Menu.NONE, R.string.strings_translate_pick_file);
+        String projectScId = getIntent().getStringExtra(EXTRA_SC_ID);
+        boolean insideProject = projectScId != null && !projectScId.isEmpty();
+        if (!insideProject) menu.add(Menu.NONE, 2, Menu.NONE, R.string.strings_translate_pick_file);
         binding.toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 askSave();
@@ -116,7 +118,26 @@ public class StringsTranslateActivity extends BaseAppCompatActivity {
         binding.fab.setOnClickListener(v -> translate());
         binding.swapLanguages.setOnClickListener(v -> swapLanguages());
         setupLanguagePickers();
-        setupProjects(getIntent().getStringExtra(EXTRA_SC_ID));
+        if (insideProject) {
+            setupSingleProject(projectScId);
+        } else {
+            setupProjects(null);
+        }
+    }
+
+    /** Opened from a project's editor: only that project's strings, no project picker. */
+    private void setupSingleProject(String scId) {
+        binding.projectLayout.setVisibility(View.GONE);
+        HashMap<String, Object> project = null;
+        try {
+            project = lC.b(scId);
+        } catch (Exception ignored) {
+        }
+        if (project == null) project = new HashMap<>();
+        project.put("sc_id", scId);
+        String name = value(project, "my_ws_name");
+        binding.toolbar.setSubtitle(name.isEmpty() ? scId : name);
+        loadProject(project);
     }
 
     @Override

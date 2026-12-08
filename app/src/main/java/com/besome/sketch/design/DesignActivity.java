@@ -1721,8 +1721,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.cloud_emulator_running_title)
                     .setMessage(R.string.cloud_emulator_running_message)
-                    .setPositiveButton(R.string.cloud_emulator_reload, (d, w) ->
-                            pro.sketchware.activities.github.CloudEmulatorActivity.reconnect(this))
+                    .setPositiveButton(R.string.cloud_emulator_open_app, (d, w) -> openInRunningCloudSession())
                     .setNeutralButton(R.string.cloud_emulator_new_build, (d, w) -> startCloudBuild())
                     .setNegativeButton(R.string.common_word_cancel, null)
                     .show();
@@ -1731,7 +1730,30 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         startCloudBuild();
     }
 
+    /** Set while building for the running cloud emulator: the APK is installed there instead of a new session. */
+    private boolean cloudInstallInSession;
+
+    /** "Open" on a running cloud emulator: open the app directly, or build first when the project changed. */
+    private void openInRunningCloudSession() {
+        if (GradleBuildMode.isGitHub(sc_id)) {
+            pro.sketchware.activities.github.CloudEmulatorActivity.reconnect(this);
+            return;
+        }
+        if (isBuiltApkUpToDate()) {
+            pro.sketchware.activities.github.CloudEmulatorActivity.openInSession(this,
+                    new File(q.finalToInstallApkPath), q.packageName);
+            return;
+        }
+        SketchwareUtil.toast(getString(R.string.cloud_emulator_building));
+        cloudInstallInSession = true;
+        BuildTask buildTask = new BuildTask(this, null);
+        buildTask.runInCloud = true;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
     private void startCloudBuild() {
+        cloudInstallInSession = false;
         if (isBuiltApkUpToDate() && !GradleBuildMode.isGitHub(sc_id)) {
             openBuiltApkInCloud();
             return;
@@ -1755,6 +1777,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void openBuiltApkInCloud() {
+        if (cloudInstallInSession && cloudTestsToRun == null) {
+            cloudInstallInSession = false;
+            if (pro.sketchware.activities.github.CloudEmulatorActivity.runningSession(q.packageName) != null) {
+                pro.sketchware.activities.github.CloudEmulatorActivity.openInSession(this,
+                        new File(q.finalToInstallApkPath), q.packageName);
+                return;
+            }
+        }
         if (cloudTestsToRun != null) {
             String[] tests = cloudTestsToRun;
             cloudTestsToRun = null;

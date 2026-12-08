@@ -57,6 +57,8 @@ public final class CloudEmulator {
         public volatile String url;
         public volatile String lastStatus = "";
         public final long startedAt = System.currentTimeMillis();
+        /** "size:lastModified" of the APK installed on the emulator (null: unknown / Gradle project) */
+        public volatile String installedApk;
         public final int minutes;
 
         Session(String repo, String branch, String password, String packageName, int minutes) {

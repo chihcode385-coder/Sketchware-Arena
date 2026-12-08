@@ -561,6 +561,11 @@ public class KotlinBlockGenerator {
                 imports.add("java.text.DecimalFormat");
                 opcode = String.format("DecimalFormat(%s).format(%s)", params.get(1), params.get(0));
                 break;
+            case "addCustomVariable":
+            case "addInitializer":
+                // emitted as class members / initializer code by KotlinActivityGenerator
+                opcode = "";
+                break;
             case "addSourceDirectly": {
                 String source = bean.parameters.isEmpty() ? null : bean.parameters.get(0);
                 if (source != null) {
