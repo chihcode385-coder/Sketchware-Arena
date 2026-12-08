@@ -289,7 +289,7 @@ mv $R.tmp $R
 SH
 adb push "$OUT/apt-test.sh" /sdcard/apt-test.sh > /dev/null 2>&1
 adb shell rm -f /sdcard/apt-test.txt
-start com.example.ubuntuterminal.MainActivity --es com.example.ubuntuterminal.extra.RUN_COMMAND "bash /sdcard/apt-test.sh"
+start com.example.ubuntuterminal.MainActivity --es com.example.ubuntuterminal.extra.RUN_COMMAND "'bash /sdcard/apt-test.sh'"
 $UI tap --res "$PKG:id/btnInstall" --timeout 20 > /dev/null 2>&1 || true
 APT_OUT=""
 for _ in $(seq 1 100); do   # ~15 min: download + extract Ubuntu, then apt-get update
