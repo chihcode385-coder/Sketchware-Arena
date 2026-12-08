@@ -23,7 +23,18 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"
 export ANDROID_EMULATOR_HOME="$HOME/.android"
 mkdir -p "$ANDROID_AVD_HOME"
 
-# Smaller screen = less work for the software GPU and the H.264 encoder
+# Device size (workflow inputs): RAM and internal storage in GB
+RAM_GB="${LIVE_RAM_GB:-5}"; case "$RAM_GB" in ''|*[!0-9]*) RAM_GB=5 ;; esac
+DISK_GB="${LIVE_STORAGE_GB:-64}"; case "$DISK_GB" in ''|*[!0-9]*) DISK_GB=64 ;; esac
+HOST_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+RAM_MB=$(( RAM_GB * 1024 ))
+# leave the host (software GPU, encoder, tunnel) at least 3 GB
+[ "$RAM_MB" -gt $(( HOST_MB - 3072 )) ] && RAM_MB=$(( HOST_MB - 3072 ))
+[ "$RAM_MB" -lt 2048 ] && RAM_MB=2048
+[ "$DISK_GB" -lt 8 ] && DISK_GB=8
+[ "$DISK_GB" -gt 256 ] && DISK_GB=256
+
+# 720p: sharp enough on a phone, light for the software GPU and the H.264 encoder
 LCD_W=720
 LCD_H=1560
 LCD_DPI=320
@@ -82,7 +93,28 @@ open_tunnel() { # open_tunnel <local port>
 
 urlenc() { python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
 
+free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}'; }
+
+# The AVD (its data partition is a sparse file) goes to the disk with the most free space
+pick_avd_home() {
+  local best="$ANDROID_AVD_HOME" bestfree f
+  bestfree=$(free_kb "$best")
+  for d in /mnt; do
+    [ -d "$d" ] || continue
+    f=$(free_kb "$d"); [ -n "$f" ] || continue
+    if [ "$f" -gt "${bestfree:-0}" ] && sudo -n mkdir -p "$d/avd" 2>/dev/null; then
+      sudo -n chown "$(id -u):$(id -g)" "$d/avd"
+      best="$d/avd"; bestfree=$f
+    fi
+  done
+  export ANDROID_AVD_HOME="$best"
+  mkdir -p "$ANDROID_AVD_HOME"
+  echo "AVD home: $ANDROID_AVD_HOME ($(( ${bestfree:-0} / 1024 / 1024 )) GB free)"
+  echo "$ANDROID_AVD_HOME" > "$LOG/avd-home.txt"
+}
+
 start() {
+  pick_avd_home
   echo "::group::SDK packages (API $API)"
   IMG="system-images;android-$API;google_apis;x86_64"
   yes | sdkmanager --licenses > /dev/null 2>&1 || true
@@ -101,11 +133,11 @@ start() {
     echo "hw.lcd.width=$LCD_W"
     echo "hw.lcd.height=$LCD_H"
     echo "hw.lcd.density=$LCD_DPI"
-    echo "hw.cpu.ncore=$(( NCPU > 4 ? 4 : NCPU ))"
-    echo "hw.ramSize=4096"
-    echo "vm.heapSize=512"
+    echo "hw.cpu.ncore=$(( NCPU > 8 ? 8 : NCPU ))"
+    echo "hw.ramSize=$RAM_MB"
+    echo "vm.heapSize=576"
     echo "hw.keyboard=yes"
-    echo "disk.dataPartition.size=6000M"
+    echo "disk.dataPartition.size=${DISK_GB}G"
     echo "hw.gpu.enabled=yes"
     echo "hw.gpu.mode=swiftshader_indirect"
     echo "hw.audioInput=no"
@@ -119,13 +151,13 @@ start() {
 
   echo "::group::Boot emulator"
   emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
-    -accel on -netfast -no-metrics > "$LOG/emulator.txt" 2>&1 &
+    -accel on -netfast -memory "$RAM_MB" -partition-size $(( DISK_GB * 1024 )) -no-metrics > "$LOG/emulator.txt" 2>&1 &
   EMU_PID=$!
   sleep 10
   if ! kill -0 "$EMU_PID" 2>/dev/null; then
     # older emulators do not know -no-metrics
     emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
-      -accel on -netfast > "$LOG/emulator.txt" 2>&1 &
+      -accel on -netfast -memory "$RAM_MB" -partition-size $(( DISK_GB * 1024 )) > "$LOG/emulator.txt" 2>&1 &
     EMU_PID=$!
     sleep 10
     kill -0 "$EMU_PID" 2>/dev/null || { echo "::error::Emulator exited"; cat "$LOG/emulator.txt"; exit 1; }
@@ -148,9 +180,16 @@ start() {
   for p in com.google.android.apps.youtube.music com.google.android.youtube com.google.android.projection.gearhead \
            com.google.android.apps.maps com.google.android.gm com.google.android.apps.photos com.google.android.apps.docs \
            com.google.android.videos com.google.android.music com.google.android.apps.tachyon \
-           com.google.android.apps.wellbeing com.google.android.apps.googleassistant; do
+           com.google.android.apps.wellbeing com.google.android.apps.googleassistant \
+           com.google.android.googlequicksearchbox com.google.android.apps.messaging com.android.chrome \
+           com.google.android.apps.youtube.kids com.google.android.feedback; do
     adb shell pm disable-user --user 0 "$p" > /dev/null 2>&1 || true
   done
+  adb shell settings put global package_verifier_enable 0 > /dev/null 2>&1 || true
+  adb shell settings put global verifier_verify_adb_installs 0 > /dev/null 2>&1 || true
+  DEV_DATA=$(adb shell df -h /data 2>/dev/null | tail -1 | awk '{print $2}' | tr -d '\r')
+  DEV_RAM=$(adb shell cat /proc/meminfo 2>/dev/null | awk '/MemTotal/ {printf "%.1f GB", $2/1024/1024}')
+  echo "Device: $(adb shell nproc 2>/dev/null | tr -d '\r') cores, RAM $DEV_RAM, /data $DEV_DATA"
   echo "::endgroup::"
 
   APK=$(find apk -name '*.apk' 2>/dev/null | head -1)
@@ -159,6 +198,8 @@ start() {
     adb install -r -g "$APK" || true
     adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow > /dev/null 2>&1 || true
     adb shell pm grant "$PKG" android.permission.READ_LOGS > /dev/null 2>&1 || true
+    # ahead-of-time compile Sketchware Arena: no JIT warm-up, much snappier UI
+    timeout 300 adb shell cmd package compile -m speed -f "$PKG" || true
     adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true
     echo "::endgroup::"
   fi
@@ -229,8 +270,11 @@ EOF
     echo "LIVE_STREAM=$STREAM"
   } >> "${GITHUB_ENV:-/dev/null}"
 
+  SPEC="$(adb shell nproc 2>/dev/null | tr -d '\r') cores · RAM $DEV_RAM · storage $DEV_DATA · ${LCD_W}x${LCD_H} · stream 8 Mbit/s, 60 fps"
   echo "::notice title=Live emulator::$URL/$STREAM"
   summary "## 📱 Live emulator (ws-scrcpy)"
+  summary ""
+  summary "Device: $SPEC"
   summary ""
   summary "| Player | Link |"
   summary "|---|---|"
@@ -255,12 +299,24 @@ EOF
 - H264 Converter: $URL/$STREAM_MSE
 - Broadway (any browser): $URL/$STREAM_BW
 
+Device: $SPEC
+
 Run: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}" > /dev/null 2>&1 || true
   fi
 }
 
+# Frees host disk space for big data partitions (low priority, after the link is out)
+free_host_disk() {
+  local need=$(( DISK_GB * 1024 * 1024 )) have
+  have=$(free_kb "$(cat "$LOG/avd-home.txt" 2>/dev/null || echo "$ANDROID_AVD_HOME")")
+  [ "${have:-0}" -ge "$need" ] && return 0
+  sudo -n nice -n 19 ionice -c3 rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+    /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk /usr/share/swift /usr/local/julia* 2>/dev/null || true
+}
+
 keep() {
   MIN="${1:-60}"
+  ( free_host_disk ) > /dev/null 2>&1 &
   END=$(( $(date +%s) + MIN * 60 ))
   echo "Online until $(date -u -d "@$END" '+%H:%M UTC'). Cancel the run to stop earlier."
   while [ "$(date +%s)" -lt "$END" ]; do

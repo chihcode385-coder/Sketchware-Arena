@@ -17,6 +17,14 @@ on:
         default: "30"
         type: choice
         options: ["30", "33", "34", "35"]
+      ram:
+        description: "RAM in GB"
+        required: true
+        default: "5"
+      storage:
+        description: "Internal storage in GB"
+        required: true
+        default: "64"
       install:
         description: "Install the latest Sketchware Arena debug APK"
         type: boolean
@@ -78,7 +86,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/ws-scrcpy-dist
-          key: ws-scrcpy-cd6cea6ebde17af6685c2b325183fc24bef9d52b-v1
+          key: ws-scrcpy-cd6cea6ebde17af6685c2b325183fc24bef9d52b-hq-${{ hashFiles('.github/emulator/ws-scrcpy-quality.py') }}
 
       - name: Build ws-scrcpy (browser scrcpy client)
         if: steps.wscache.outputs.cache-hit != 'true'
@@ -86,6 +94,8 @@ jobs:
           git clone -q https://github.com/NetrisTV/ws-scrcpy.git ~/ws-src
           cd ~/ws-src
           git checkout -q cd6cea6ebde17af6685c2b325183fc24bef9d52b
+          # sharp, smooth stream: 8 Mbit/s, 60 fps, full resolution (defaults are 512 kbit/s, 24 fps, 480 px)
+          python3 "$GITHUB_WORKSPACE/.github/emulator/ws-scrcpy-quality.py" .
           echo '{"INCLUDE_ADB_SHELL": false, "INCLUDE_DEV_TOOLS": false, "USE_QVH_SERVER": false, "INCLUDE_APPL": false}' > build.config.override.json
           npm ci --no-audit --no-fund > ~/ws-npm.txt 2>&1 || { tail -40 ~/ws-npm.txt; exit 1; }
           npm run dist > ~/ws-dist.txt 2>&1 || { tail -40 ~/ws-dist.txt; exit 1; }
@@ -109,12 +119,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LIVE_API: ${{ inputs.api }}
           LIVE_MINUTES: ${{ inputs.minutes }}
+          LIVE_RAM_GB: ${{ inputs.ram }}
+          LIVE_STORAGE_GB: ${{ inputs.storage }}
         timeout-minutes: 30
         run: bash .github/emulator/live.sh start
 
       - name: Keep online
         env:
           M: ${{ inputs.minutes }}
+          LIVE_RAM_GB: ${{ inputs.ram }}
+          LIVE_STORAGE_GB: ${{ inputs.storage }}
         run: |
           case "$M" in ''|*[!0-9]*) M=60 ;; esac
           [ "$M" -gt 330 ] && M=330
