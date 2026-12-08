@@ -65,7 +65,7 @@ open_tunnel() { # open_tunnel <local port>
   # shellcheck disable=SC2086
   # no tty: localhost.run prints plain text / JSON instead of its full-screen UI
   ( sleep infinity | ssh -T $SSH_OPTS -R "80:localhost:$port" nokey@localhost.run -- --output json ) > "$LOG/tunnel-localhostrun.txt" 2>&1 &
-  if u=$(wait_url "$LOG/tunnel-localhostrun.txt" '[a-z0-9]+\.lhr\.(life|pro)' 40); then
+  if u=$(wait_url "$LOG/tunnel-localhostrun.txt" '[a-z0-9]{8,}(\.app)?\.lhr\.(life|pro)' 40); then
     echo "https://$u"; return 0
   fi
   echo "localhost.run failed" >&2
