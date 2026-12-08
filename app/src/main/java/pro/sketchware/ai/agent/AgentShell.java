@@ -212,7 +212,8 @@ public final class AgentShell {
         Map<String, String> env = pb.environment();
         env.put("LD_LIBRARY_PATH", nativeDir);
         env.put("PROOT_TMP_DIR", app.getCacheDir().getAbsolutePath());
-        env.put("PROOT_NO_SECCOMP", "1");
+        // no PROOT_NO_SECCOMP: on x86_64 it makes rename() fail with ENOSYS (termux/proot#390)
+        env.remove("PROOT_NO_SECCOMP");
         env.put("PROOT_LOADER", new File(nativeDir, "libproot-loader.so").getAbsolutePath());
         File loader32 = new File(nativeDir, "libproot-loader32.so");
         if (loader32.isFile()) env.put("PROOT_LOADER_32", loader32.getAbsolutePath());

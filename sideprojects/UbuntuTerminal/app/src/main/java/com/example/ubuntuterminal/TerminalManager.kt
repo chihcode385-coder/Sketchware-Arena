@@ -594,7 +594,7 @@ object TerminalManager {
             val pb = ProcessBuilder(args).redirectErrorStream(true)
             pb.environment()["LD_LIBRARY_PATH"] = nativeDir
             pb.environment()["PROOT_TMP_DIR"] = app.cacheDir.absolutePath
-            pb.environment()["PROOT_NO_SECCOMP"] = "1"
+            // no PROOT_NO_SECCOMP: with it, rename() fails with ENOSYS on x86_64 (termux/proot#390)
             pb.environment()["PROOT_LOADER"] = File(nativeDir, "libproot-loader.so").absolutePath
             File(nativeDir, "libproot-loader32.so").takeIf { it.isFile }?.let {
                 pb.environment()["PROOT_LOADER_32"] = it.absolutePath
@@ -712,7 +712,9 @@ object TerminalManager {
         val env = mutableListOf(
             "LD_LIBRARY_PATH=$nativeDir", // resolves libtalloc.so & libandroid-shmem.so
             "PROOT_TMP_DIR=${app.cacheDir.absolutePath}",
-            "PROOT_NO_SECCOMP=1",         // some kernels restrict seccomp for apps
+            // PROOT_NO_SECCOMP must NOT be set: on x86_64 (emulators, Chromebooks) it makes every
+            // rename() fail with ENOSYS, so apt/dpkg break (termux/proot#390). PRoot detects
+            // kernels without seccomp support by itself.
             "PROOT_LOADER=${File(nativeDir, "libproot-loader.so").absolutePath}"
         )
         File(nativeDir, "libproot-loader32.so").takeIf { it.isFile }?.let {

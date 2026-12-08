@@ -280,6 +280,37 @@ for screen in \
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done
 
+# ------------------------------------------------------------------ embedded Ubuntu terminal: apt works (x86_64 PRoot)
+# PROOT_NO_SECCOMP=1 made every rename() fail with ENOSYS on x86_64, so "apt-get update" broke.
+cat > "$OUT/apt-test.sh" <<'SH'
+R=/sdcard/apt-test.txt
+{ touch /tmp/mv-a && mv /tmp/mv-a /tmp/mv-b && echo MV_OK; apt-get update; echo "APT_RC=$?"; } > $R.tmp 2>&1
+mv $R.tmp $R
+SH
+adb push "$OUT/apt-test.sh" /sdcard/apt-test.sh > /dev/null 2>&1
+adb shell rm -f /sdcard/apt-test.txt
+start com.example.ubuntuterminal.MainActivity --es com.example.ubuntuterminal.extra.RUN_COMMAND "bash /sdcard/apt-test.sh"
+$UI tap --res "$PKG:id/btnInstall" --timeout 20 > /dev/null 2>&1 || true
+APT_OUT=""
+for _ in $(seq 1 100); do   # ~15 min: download + extract Ubuntu, then apt-get update
+  sleep 9
+  APT_OUT=$(adb shell cat /sdcard/apt-test.txt 2>/dev/null)
+  [ -n "$APT_OUT" ] && break
+done
+shot terminal-apt
+echo "$APT_OUT" > "$OUT/terminal-apt.txt"
+if [ -z "$APT_OUT" ]; then
+  result "Terminal: apt-get update" warn "no result in 15 min (download?)"
+elif echo "$APT_OUT" | grep -q "Function not implemented"; then
+  result "Terminal: apt-get update" fail "rename ENOSYS: $(echo "$APT_OUT" | grep -m1 'Function not implemented' | cut -c1-120 | tr '|' '/')"
+elif echo "$APT_OUT" | grep -q "APT_RC=0" && echo "$APT_OUT" | grep -q MV_OK; then
+  result "Terminal: apt-get update" ok
+else
+  result "Terminal: apt-get update" warn "$(echo "$APT_OUT" | tail -1 | cut -c1-120 | tr '|' '/')"
+fi
+crash_check "Terminal"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
 # ------------------------------------------------------------------ recorded UI tests (replay.py of the cloud emulator)
 REPLAY=app/src/main/assets/github/replay.py
 python3 "$REPLAY" --apk "$APK" --package "$PKG" --tests .github/emulator/replay-pass.json --out "$OUT/replay-pass" > "$OUT/replay-pass.txt" 2>&1

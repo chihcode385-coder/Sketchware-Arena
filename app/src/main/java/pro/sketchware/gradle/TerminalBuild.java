@@ -46,7 +46,8 @@ public final class TerminalBuild {
                 for t in wget curl unzip rsync; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
                 if [ -n "$NEED" ]; then
                   step "Installing:$NEED (first time only)"
-                  apt-get update || fail "apt-get update failed (check the internet connection)"
+                  apt-get update || { rm -rf /var/lib/apt/lists/partial/* /var/cache/apt/*.bin; apt-get update; } \\
+                    || fail "apt-get update failed (check the internet connection)"
                   apt-get install -y $NEED ca-certificates || fail "apt-get install failed"
                   pick_java
                 fi

@@ -132,7 +132,8 @@ public final class FlutterBuild {
             done
             if [ -n "$NEED" ]; then
               step "Installing:$NEED (first time only)"
-              apt-get update || fail "apt-get update failed (check the internet connection)"
+              apt-get update || { rm -rf /var/lib/apt/lists/partial/* /var/cache/apt/*.bin; apt-get update; } \\
+                || fail "apt-get update failed (check the internet connection)"
               apt-get install -y $NEED ca-certificates || fail "apt-get install failed"
             fi
             # the SDK is a git checkout owned by another uid when the rootfs was extracted by Android
