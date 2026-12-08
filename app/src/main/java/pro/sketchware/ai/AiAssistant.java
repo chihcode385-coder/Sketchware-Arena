@@ -658,7 +658,7 @@ public final class AiAssistant {
                         user.append("\n\nThe screen currently has this layout, change or replace it as asked:\n```xml\n")
                                 .append(currentXml.length() > 12000 ? currentXml.substring(0, 12000) : currentXml).append("\n```");
                     }
-                    runWithProgress(activity, activity.getString(R.string.ai_generating), LAYOUT_SYSTEM, user.toString(), answer -> {
+                    runWithProgress(activity, activity.getString(R.string.ai_generating), LAYOUT_SYSTEM, user.toString(), "xml", answer -> {
                         String xml = AiClient.extractCode(answer, "xml");
                         if (!xml.trim().startsWith("<")) {
                             showText(activity, activity.getString(R.string.ai_layout_title), answer);
@@ -720,8 +720,9 @@ public final class AiAssistant {
                     String user = "What the screen should do: " + prompt + "\n\nViews in " + screen.getXmlName() + ":\n"
                             + (views.length() == 0 ? "(none)\n" : views)
                             + (variables.length() > 0 ? "\nExisting variables (reuse them): " + variables.toString().trim() : "");
-                    runWithProgress(activity, activity.getString(R.string.ai_generating), system, user, answer -> {
-                        String java = AiClient.extractCode(answer, "java");
+                    runWithProgress(activity, activity.getString(R.string.ai_generating), system, user, "java", answer -> {
+                        // still cut off after the continuations: close the open blocks so it can be converted
+                        String java = AiClient.closeOpenBraces(AiClient.extractCode(answer, "java"));
                         if (!java.contains("class ")) {
                             showText(activity, activity.getString(R.string.ai_logic_title), answer);
                             return;
@@ -770,6 +771,12 @@ public final class AiAssistant {
      * extracting, applying), the answer while it is being written (streamed), its size and the time.
      */
     private static void runWithProgress(Activity activity, String message, String system, String user, Consumer<String> onAnswer) {
+        runWithProgress(activity, message, system, user, null, onAnswer);
+    }
+
+    /** @param language code block language of the expected answer: cut-off answers are continued automatically */
+    private static void runWithProgress(Activity activity, String message, String system, String user, @Nullable String language,
+                                        Consumer<String> onAnswer) {
         AiClient client = client(activity);
         if (client == null) return;
         AtomicBoolean cancelled = new AtomicBoolean();
@@ -866,7 +873,7 @@ public final class AiAssistant {
             String answer = null;
             String error = null;
             try {
-                answer = client.askStream(system, user, new AiClient.StreamListener() {
+                answer = client.askStreamComplete(system, user, language, new AiClient.StreamListener() {
                     @Override
                     public void onDelta(String piece) {
                         synchronized (text) {

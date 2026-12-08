@@ -545,6 +545,141 @@ public final class AiClient {
     private static final Pattern FENCE = Pattern.compile("```([\\w+-]*)[ \\t]*\\r?\\n(.*?)```", Pattern.DOTALL);
 
     /** The first fenced code block (preferring one tagged with {@code language}), or the whole answer. */
+    /**
+     * Streams an answer and makes sure it is complete: a bigger output limit (falls back when the provider refuses it)
+     * and, when the answer was cut off (open code fence / unbalanced braces), asks the model to continue up to 3 times.
+     */
+    public String askStreamComplete(String system, String prompt, @androidx.annotation.Nullable String language,
+                                    StreamListener listener) throws IOException {
+        int wanted = Math.max(maxTokens, 8192);
+        maxTokens = wanted;
+        List<Message> messages = new ArrayList<>();
+        messages.add(Message.user(prompt));
+        String answer;
+        try {
+            answer = chatStream(system, messages, listener);
+        } catch (AiException e) {
+            String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (cancelled || e.code != 400 || !(m.contains("max_tokens") || m.contains("maximum") || m.contains("max tokens")
+                    || m.contains("maxoutputtokens") || m.contains("range"))) throw e;
+            maxTokens = 4096;
+            answer = chatStream(system, messages, listener);
+        }
+        for (int round = 0; round < 3 && !cancelled && isCutOff(answer, language); round++) {
+            listener.onDelta("\n");
+            List<Message> more = new ArrayList<>(messages);
+            more.add(Message.assistant(answer));
+            more.add(Message.user("Your answer was cut off. Continue EXACTLY where it stopped: output only the missing rest, "
+                    + "without repeating anything, without explanations and without starting a new code block."));
+            String rest = chatStream(system, more, listener);
+            if (rest == null || rest.trim().isEmpty()) break;
+            answer = joinContinuation(answer, rest);
+        }
+        return answer;
+    }
+
+    /** The answer stops inside a code block, or the code in it has unclosed braces / tags. */
+    public static boolean isCutOff(@androidx.annotation.Nullable String answer, @androidx.annotation.Nullable String language) {
+        if (answer == null || answer.trim().isEmpty()) return false;
+        int fences = 0;
+        for (int i = answer.indexOf("```"); i >= 0; i = answer.indexOf("```", i + 3)) fences++;
+        if (fences % 2 == 1) return true;
+        String code = extractCode(answer, language);
+        if ("java".equals(language) || "kotlin".equals(language) || "dart".equals(language)) return braceDepth(code) > 0;
+        if ("xml".equals(language)) {
+            String t = code.trim();
+            return t.startsWith("<") && !t.endsWith(">");
+        }
+        return false;
+    }
+
+    /** Glues a continuation to a cut-off answer (drops a code fence the model opened again). */
+    static String joinContinuation(String answer, String rest) {
+        String r = rest;
+        String trimmed = r.stripLeading();
+        boolean insideFence = false;
+        for (int i = answer.indexOf("```"); i >= 0; i = answer.indexOf("```", i + 3)) insideFence = !insideFence;
+        if (insideFence && trimmed.startsWith("```")) {
+            int nl = trimmed.indexOf('\n');
+            r = nl < 0 ? "" : trimmed.substring(nl + 1);
+        }
+        if (!answer.endsWith("\n") && !r.startsWith("\n")) {
+            // the model usually restarts at a line boundary: avoid gluing two lines
+            String lastLine = answer.substring(answer.lastIndexOf('\n') + 1);
+            if (lastLine.trim().isEmpty() || r.startsWith(" ") || lastLine.endsWith(";") || lastLine.endsWith("{") || lastLine.endsWith("}")) {
+                return answer + "\n" + r;
+            }
+        }
+        return answer + r;
+    }
+
+    /** Open { minus closing } outside strings, chars and comments. */
+    public static int braceDepth(String code) {
+        return openBlocks(code).size();
+    }
+
+    /**
+     * Scans {@code code} (skipping strings, chars and comments) and returns, for every block that is still open, the
+     * number of parentheses that were open when it started (innermost last).
+     */
+    private static java.util.ArrayDeque<Integer> openBlocks(String code) {
+        java.util.ArrayDeque<Integer> blocks = new java.util.ArrayDeque<>();
+        int parens = 0;
+        int n = code.length();
+        for (int i = 0; i < n; i++) {
+            char c = code.charAt(i);
+            char next = i + 1 < n ? code.charAt(i + 1) : 0;
+            if (c == '/' && next == '/') {
+                while (i < n && code.charAt(i) != '\n') i++;
+            } else if (c == '/' && next == '*') {
+                int end = code.indexOf("*/", i + 2);
+                i = end < 0 ? n : end + 1;
+            } else if (c == '"' && code.startsWith("\"\"\"", i)) {
+                int end = code.indexOf("\"\"\"", i + 3);
+                i = end < 0 ? n : end + 2;
+            } else if (c == '"' || c == '\'') {
+                for (i++; i < n && code.charAt(i) != c && code.charAt(i) != '\n'; i++) {
+                    if (code.charAt(i) == '\\') i++;
+                }
+            } else if (c == '(') {
+                parens++;
+            } else if (c == ')') {
+                if (parens > 0) parens--;
+            } else if (c == '{') {
+                blocks.addLast(parens);
+            } else if (c == '}') {
+                if (!blocks.isEmpty()) parens = blocks.removeLast();
+            }
+        }
+        return blocks;
+    }
+
+    /**
+     * Last resort for code that is still cut off: drops the unfinished last statement and closes the open blocks
+     * (and the calls they are passed to, e.g. {@code setOnClickListener(new …{ … })}) so it can at least be parsed.
+     */
+    public static String closeOpenBraces(String code) {
+        if (openBlocks(code).isEmpty()) return code;
+        String c = code.stripTrailing();
+        int cut = Math.max(Math.max(c.lastIndexOf(';'), c.lastIndexOf('{')), c.lastIndexOf('}'));
+        if (cut >= 0 && cut < c.length() - 1) c = c.substring(0, cut + 1);
+        java.util.ArrayDeque<Integer> blocks = openBlocks(c);
+        StringBuilder sb = new StringBuilder(c);
+        while (!blocks.isEmpty()) {
+            int parensAtOpen = blocks.removeLast();
+            int outer = blocks.isEmpty() ? 0 : blocks.peekLast();
+            sb.append('\n');
+            for (int k = 0; k < blocks.size(); k++) sb.append("    ");
+            sb.append('}');
+            int calls = parensAtOpen - outer;
+            if (calls > 0) {
+                for (int k = 0; k < calls; k++) sb.append(')');
+                sb.append(';');
+            }
+        }
+        return sb.append('\n').toString();
+    }
+
     public static String extractCode(String answer, String language) {
         if (answer == null) return "";
         Matcher m = FENCE.matcher(answer);

@@ -35,6 +35,19 @@ BIT_RATE = int(os.environ.get("LIVE_BITRATE", "4000000"))
 MAX_FPS = int(os.environ.get("LIVE_FPS", "24"))
 MAX_SIZE = int(os.environ.get("LIVE_MAX_SIZE", "0"))
 DEVICE_JAR_FORMAT = "/data/local/tmp/scrcpy-server-%08x.jar"
+# Video frames the viewer hasn't confirmed yet. Above this the network (tunnel / phone connection) is behind:
+# frames are dropped until the next key frame instead of queueing up, so the screen never lags behind the touches.
+MAX_IN_FLIGHT = int(os.environ.get("LIVE_MAX_IN_FLIGHT", "6"))
+
+
+def nodelay(writer):
+    """Small control packets (touches) must not wait for Nagle / delayed ACKs (~40 ms each)."""
+    try:
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
 
 _push_lock = asyncio.Lock()
 # the device's H.264 encoder doesn't work with scrcpy (Android 5.0 emulator): screenshots from then on
@@ -96,6 +109,16 @@ class Scrcpy:
         self.video = None
         self.control = None
         self.scid = None
+        self.sent = 0          # video packets sent
+        self.acked = -1        # packets the page confirmed (-1: the page doesn't send acks)
+        self.last_keyframe_request = 0.0
+        self.dropped = 0
+
+    def on_ack(self, n):
+        try:
+            self.acked = max(self.acked, int(n))
+        except (TypeError, ValueError):
+            pass
 
     async def run(self):
         await self.status("Starting the screen")
@@ -127,8 +150,26 @@ class Scrcpy:
         log("video", hex(codec), width, height)
         await self.ws.send_bytes(b"\x01" + struct.pack(">II", width, height))
         await self.ws.send_bytes(first)
+        dropping = False
         while True:
-            await self.ws.send_bytes(await self.packet(reader))
+            pkt = await self.packet(reader)
+            kind = pkt[0]
+            if kind == 3:
+                dropping = False  # a key frame: the picture is complete again
+            elif kind == 4:
+                behind = self.acked >= 0 and self.sent - self.acked > MAX_IN_FLIGHT
+                if dropping or behind:
+                    if not dropping:
+                        dropping = True
+                    self.dropped += 1
+                    now = time.monotonic()
+                    if now - self.last_keyframe_request > 1.0:
+                        self.last_keyframe_request = now
+                        asyncio.ensure_future(self.keyframe())
+                    continue
+            if kind in (3, 4):
+                self.sent += 1
+            await self.ws.send_bytes(pkt)
 
     @staticmethod
     async def packet(reader):
@@ -176,6 +217,7 @@ class Scrcpy:
                 continue
             try:
                 await asyncio.wait_for(reader.readexactly(1), 2)  # dummy byte: the server is listening
+                nodelay(writer)
                 self.video = (reader, writer)
                 break
             except Exception:
@@ -184,6 +226,7 @@ class Scrcpy:
         if self.video is None:
             raise RuntimeError("scrcpy-server didn't start")
         self.control = await asyncio.open_connection("127.0.0.1", self.port)
+        nodelay(self.control[1])
 
     async def server_log(self, proc):
         try:
@@ -344,6 +387,11 @@ class Screenshots:
 async def websocket(request):
     ws = web.WebSocketResponse(max_msg_size=8 * 1024 * 1024, heartbeat=25)
     await ws.prepare(request)
+    if request.transport is not None:
+        try:
+            request.transport.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
     mode = request.query.get("mode", "h264")
     session = Scrcpy(ws) if API >= 21 and mode != "jpeg" and os.path.isfile(SERVER_JAR) and not _scrcpy_broken \
         else Screenshots(ws)
@@ -398,6 +446,8 @@ async def websocket(request):
                     cmd = None
                 if cmd == "keyframe":
                     await session.keyframe()
+                elif cmd == "ack" and hasattr(session, "on_ack"):
+                    session.on_ack(json.loads(msg.data).get("n"))
     finally:
         task.cancel()
         _sessions.discard(session)
@@ -496,7 +546,7 @@ canvas{max-width:100%;max-height:100%;touch-action:none;image-rendering:auto;out
 var q=new URLSearchParams(location.search);
 var mode=q.get('mode')||(typeof VideoDecoder==='function'?'h264':'jpeg');
 var cv=document.getElementById('screen'),ctx=cv.getContext('2d'),msg=document.getElementById('msg');
-var W=0,H=0,ws=null,dec=null,cfg=null,codec=null,needKey=true,ts=0,down={};
+var W=0,H=0,ws=null,dec=null,cfg=null,codec=null,needKey=true,ts=0,down={},got=0,pend={},raf=0;
 function show(t){msg.textContent=t||'';msg.style.display=t?'block':'none';}
 function size(w,h){if(w!==W||h!==H){W=w;H=h;cv.width=w;cv.height=h;}}
 function hx(x){return (x<16?'0':'')+x.toString(16).toUpperCase();}
@@ -509,7 +559,8 @@ function makeDec(c){closeDec();codec=c;
 function onFrame(b){var t=b[0],d=b.subarray(1);
  if(t===1){var v=new DataView(b.buffer,b.byteOffset+1,8);size(v.getUint32(0),v.getUint32(4));return;}
  if(t===2){cfg=d.slice();var c=codecOf(cfg);if(!dec||c!==codec)makeDec(c);needKey=true;return;}
- if(t===3||t===4){if(!dec)return;if(t===4&&needKey)return;var data=d;
+ if(t===3||t===4){got++;if((got&1)===0&&ws&&ws.readyState===1)ws.send('{"cmd":"ack","n":'+got+'}');
+  if(!dec)return;if(t===4&&needKey)return;var data=d;
   if(t===3){if(cfg){data=new Uint8Array(cfg.length+d.length);data.set(cfg);data.set(d,cfg.length);}needKey=false;}
   try{dec.decode(new EncodedVideoChunk({type:t===3?'key':'delta',timestamp:(ts+=16666),data:data}));}
   catch(e){closeDec();if(ws.readyState===1)ws.send(JSON.stringify({cmd:'keyframe'}));}
@@ -520,7 +571,7 @@ function onFrame(b){var t=b[0],d=b.subarray(1);
 function connect(){
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?mode='+mode);
  ws.binaryType='arraybuffer';window.__arenaWs=ws;
- ws.onopen=function(){retry=0;show('Starting the screen…');};
+ ws.onopen=function(){retry=0;got=0;show('Starting the screen…');};
  ws.onmessage=function(e){if(typeof e.data==='string'){try{var m=JSON.parse(e.data);if(m.replaced)replaced=true;if(m.status!==undefined)show(m.status);}catch(x){}return;}onFrame(new Uint8Array(e.data));};
  ws.onclose=function(){closeDec();if(replaced){show('Opened in another window - tap to show it here');return;}
   show('Disconnected, reconnecting…');retry=Math.min(retry*2||2000,15000);setTimeout(connect,retry);};}
@@ -534,8 +585,13 @@ function touch(a,id,e){if(!W)return;var p=pos(e),b=new ArrayBuffer(32),v=new Dat
  v.setUint8(0,2);v.setUint8(1,a);if(id<0){v.setUint32(2,0xFFFFFFFF);v.setUint32(6,0x100000000+id);}else{v.setUint32(2,0);v.setUint32(6,id);}
  v.setInt32(10,p[0]);v.setInt32(14,p[1]);v.setUint16(18,W);v.setUint16(20,H);v.setUint16(22,a===1?0:0xFFFF);v.setInt32(24,0);v.setInt32(28,0);send(b);}
 cv.addEventListener('pointerdown',function(e){cv.focus();try{cv.setPointerCapture(e.pointerId);}catch(x){}down[e.pointerId]=1;touch(0,ptr(e),e);e.preventDefault();});
-cv.addEventListener('pointermove',function(e){if(down[e.pointerId]){touch(2,ptr(e),e);e.preventDefault();}});
-['pointerup','pointercancel'].forEach(function(n){cv.addEventListener(n,function(e){if(down[e.pointerId]){delete down[e.pointerId];touch(1,ptr(e),e);}});});
+function flushMoves(){raf=0;for(var k in pend){var m=pend[k];if(down[k])touch(2,m.id,m);}pend={};}
+cv.addEventListener('pointermove',function(e){if(down[e.pointerId]){
+ // one move per frame and pointer: swipes don't flood the connection with stale positions
+ pend[e.pointerId]={id:ptr(e),clientX:e.clientX,clientY:e.clientY};if(!raf)raf=requestAnimationFrame(flushMoves);e.preventDefault();}});
+['pointerup','pointercancel'].forEach(function(n){cv.addEventListener(n,function(e){if(down[e.pointerId]){
+ if(pend[e.pointerId]){var m=pend[e.pointerId];delete pend[e.pointerId];touch(2,m.id,m);}
+ delete down[e.pointerId];touch(1,ptr(e),e);}});});
 cv.addEventListener('wheel',function(e){e.preventDefault();if(!W)return;var p=pos(e),b=new ArrayBuffer(21),v=new DataView(b);
  v.setUint8(0,3);v.setInt32(1,p[0]);v.setInt32(5,p[1]);v.setUint16(9,W);v.setUint16(11,H);v.setInt32(13,-Math.sign(e.deltaX));v.setInt32(17,-Math.sign(e.deltaY));send(b);},{passive:false});
 function key(c){[0,1].forEach(function(a){var b=new ArrayBuffer(14),v=new DataView(b);v.setUint8(0,0);v.setUint8(1,a);v.setInt32(2,c);v.setInt32(6,0);v.setInt32(10,0);send(b);});}

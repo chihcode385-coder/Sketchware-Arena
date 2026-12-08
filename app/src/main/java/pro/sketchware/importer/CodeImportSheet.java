@@ -143,7 +143,17 @@ public final class CodeImportSheet {
                 String source = file != null ? AndroidProjectScanner.readText(file) : text;
                 String simpleName = file != null ? file.getName().replaceFirst("\\.java$", "") : classNameOf(text, ctx.activityName);
                 ctx.classRenames.put(simpleName, ctx.activityName);
-                converted = new JavaLogicConverter(ctx).convert(source, simpleName);
+                try {
+                    converted = new JavaLogicConverter(ctx).convert(source, simpleName);
+                } catch (JavaLogicConverter.ConversionException e) {
+                    // code that was cut off (e.g. an AI answer that hit its length limit): close the open blocks and retry
+                    String repaired = pro.sketchware.ai.AiClient.closeOpenBraces(source);
+                    if (String.valueOf(e.getMessage()).contains("EOF") && !repaired.equals(source)) {
+                        converted = new JavaLogicConverter(ctx).convert(repaired, simpleName);
+                    } else {
+                        throw e;
+                    }
+                }
             } catch (Throwable e) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
             }
