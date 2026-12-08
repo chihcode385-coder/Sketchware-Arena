@@ -1648,6 +1648,18 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             SketchwareUtil.toast(getString(R.string.build_system_now, getString(R.string.build_system_gradle)));
             btnRun.performClick();
         });
+        if (ProjectLanguage.isFlutter(sc_id)) {
+            // Flutter projects only build with the Flutter SDK: in the terminal or on GitHub Actions
+            sheet.buildSketchware.setVisibility(View.GONE);
+            sheet.buildGradle.setVisibility(View.GONE);
+            sheet.buildTerminal.setBackgroundResource(R.drawable.project_item_shape_top);
+            sheet.terminalDesc.setText(R.string.build_system_terminal_flutter_desc);
+            sheet.githubDesc.setText(R.string.build_system_github_flutter_desc);
+            // every non-GitHub build system is built in the terminal for Flutter
+            sheet.checkTerminal.setVisibility(github ? View.INVISIBLE : View.VISIBLE);
+            sheet.openBuildLog.setVisibility(View.GONE);
+            sheet.resetGradle.setVisibility(View.GONE);
+        }
         sheet.githubSigning.setVisibility(github ? View.VISIBLE : View.GONE);
         sheet.githubSigning.setText(pro.sketchware.activities.github.GitHubSigning.load(this, sc_id).enabled
                 ? R.string.github_signing_title_on : R.string.github_signing_title);
@@ -1660,7 +1672,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             startActivity(new Intent(this, GradleBuildLogActivity.class));
         });
         File gradleDir = GradleBuildMode.getGradleProjectDir(sc_id);
-        sheet.resetGradle.setVisibility(gradleDir.exists() ? View.VISIBLE : View.GONE);
+        if (!ProjectLanguage.isFlutter(sc_id)) {
+            sheet.resetGradle.setVisibility(gradleDir.exists() ? View.VISIBLE : View.GONE);
+        }
         sheet.resetGradle.setOnClickListener(v -> {
             dialog.dismiss();
             new MaterialAlertDialogBuilder(this)
