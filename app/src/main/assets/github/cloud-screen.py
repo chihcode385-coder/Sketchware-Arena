@@ -37,6 +37,12 @@ MAX_SIZE = int(os.environ.get("LIVE_MAX_SIZE", "0"))
 DEVICE_JAR_FORMAT = "/data/local/tmp/scrcpy-server-%08x.jar"
 
 _push_lock = asyncio.Lock()
+# the device's H.264 encoder doesn't work with scrcpy (Android 5.0 emulator): screenshots from then on
+_scrcpy_broken = False
+
+
+class EncoderBroken(Exception):
+    """scrcpy-server started but couldn't encode a single frame."""
 # Only one viewer streams at a time: every viewer has its own encoder on the device, and a page reconnecting
 # (or the app + a browser tab) used to pile them up until the emulator hung.
 _sessions = set()
@@ -93,8 +99,54 @@ class Scrcpy:
 
     async def run(self):
         await self.status("Starting the screen")
+        no_frames = 0
+        for attempt in range(4):
+            header = None
+            try:
+                await self.launch()
+                reader = self.video[0]
+                header = struct.unpack(">III", await reader.readexactly(12))
+                first = await self.packet(reader)
+                break
+            except (RuntimeError, asyncio.IncompleteReadError, ConnectionError, OSError) as e:
+                # right after boot (Android 6.0) or while the previous viewer's server stops, a server can stop
+                # before its first frame: start another one
+                if self.ws.closed:
+                    raise asyncio.IncompleteReadError(b"", None)
+                await self.stop_server()
+                if header is not None:
+                    no_frames += 1
+                    if no_frames >= 2:
+                        raise EncoderBroken()
+                if attempt == 3:
+                    raise RuntimeError(str(e) or type(e).__name__)
+                log("scrcpy-server stopped before the first frame, retrying")
+                await asyncio.sleep(1.5 * (attempt + 1))
+        asyncio.ensure_future(self.drain_device_messages())
+        codec, width, height = header
+        log("video", hex(codec), width, height)
+        await self.ws.send_bytes(b"\x01" + struct.pack(">II", width, height))
+        await self.ws.send_bytes(first)
+        while True:
+            await self.ws.send_bytes(await self.packet(reader))
+
+    @staticmethod
+    async def packet(reader):
+        """The next H.264 packet: kind byte (2 config, 3 key frame, 4 frame) + data."""
+        pts_flags, size = struct.unpack(">QI", await reader.readexactly(12))
+        data = await reader.readexactly(size)
+        if pts_flags & (1 << 63):
+            kind = 2  # codec config (SPS/PPS)
+        elif pts_flags & (1 << 62):
+            kind = 3  # key frame
+        else:
+            kind = 4
+        return bytes([kind]) + data
+
+    async def launch(self):
         scid = random.randint(1, 0x7FFFFFFF)
         self.scid = scid
+        self.video = None
         # scrcpy-server deletes its jar when it starts: every server gets its own copy
         jar = DEVICE_JAR_FORMAT % scid
         async with _push_lock:
@@ -105,12 +157,14 @@ class Scrcpy:
         await adb("forward", "tcp:%d" % self.port, "localabstract:scrcpy_%08x" % scid)
         args = ["scid=%08x" % scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_size=%d" % MAX_SIZE, "video_bit_rate=%d" % BIT_RATE, "max_fps=%d" % MAX_FPS,
-                "video_codec_options=i-frame-interval:int=3", "send_device_meta=false", "stay_awake=true",
+                "video_codec_options=i-frame-interval:int=3", "send_device_meta=false",
                 "clipboard_autosync=false", "power_off_on_close=false"]
+        # no stay_awake: live.sh keeps the screen on (svc power stayon), and on Android 6.0 scrcpy's cleanup
+        # thread crashed saving that setting, taking the server down
         cmd = "CLASSPATH=%s app_process / com.genymobile.scrcpy.Server %s %s" % (jar, SERVER_VERSION, " ".join(args))
         self.proc = await asyncio.create_subprocess_exec("adb", "shell", cmd, stdout=asyncio.subprocess.PIPE,
                                                          stderr=asyncio.subprocess.STDOUT)
-        asyncio.ensure_future(self.server_log())
+        asyncio.ensure_future(self.server_log(self.proc))
 
         for _ in range(150):
             if self.proc.returncode is not None:
@@ -130,27 +184,11 @@ class Scrcpy:
         if self.video is None:
             raise RuntimeError("scrcpy-server didn't start")
         self.control = await asyncio.open_connection("127.0.0.1", self.port)
-        asyncio.ensure_future(self.drain_device_messages())
 
-        reader = self.video[0]
-        codec, width, height = struct.unpack(">III", await reader.readexactly(12))
-        log("video", hex(codec), width, height)
-        await self.ws.send_bytes(b"\x01" + struct.pack(">II", width, height))
-        while True:
-            pts_flags, size = struct.unpack(">QI", await reader.readexactly(12))
-            data = await reader.readexactly(size)
-            if pts_flags & (1 << 63):
-                kind = 2  # codec config (SPS/PPS)
-            elif pts_flags & (1 << 62):
-                kind = 3  # key frame
-            else:
-                kind = 4
-            await self.ws.send_bytes(bytes([kind]) + data)
-
-    async def server_log(self):
+    async def server_log(self, proc):
         try:
             while True:
-                line = await self.proc.stdout.readline()
+                line = await proc.stdout.readline()
                 if not line:
                     break
                 log("[scrcpy]", line.decode(errors="replace").rstrip())
@@ -178,6 +216,9 @@ class Scrcpy:
             await self.ws.send_str(json.dumps({"status": text}))
 
     async def close(self):
+        await self.stop_server()
+
+    async def stop_server(self):
         for pair in (self.video, self.control):
             if pair:
                 try:
@@ -195,6 +236,8 @@ class Scrcpy:
             await kill_device_servers("scid=%08x" % self.scid)
             # the jar is left when the server stopped before it started
             await adb("shell", "rm -f " + DEVICE_JAR_FORMAT % self.scid, timeout=10)
+        self.video = self.control = self.proc = None
+        self.port = self.scid = None
 
 
 async def kill_device_servers(match="com.genymobile.scrcpy.Server"):
@@ -302,7 +345,8 @@ async def websocket(request):
     ws = web.WebSocketResponse(max_msg_size=8 * 1024 * 1024, heartbeat=25)
     await ws.prepare(request)
     mode = request.query.get("mode", "h264")
-    session = Scrcpy(ws) if API >= 21 and mode != "jpeg" and os.path.isfile(SERVER_JAR) else Screenshots(ws)
+    session = Scrcpy(ws) if API >= 21 and mode != "jpeg" and os.path.isfile(SERVER_JAR) and not _scrcpy_broken \
+        else Screenshots(ws)
     log("viewer connected", request.remote, type(session).__name__)
     for old in list(_sessions):  # a newer viewer replaces the older ones
         try:
@@ -313,8 +357,19 @@ async def websocket(request):
     _sessions.add(session)
 
     async def stream():
+        nonlocal session
+        global _scrcpy_broken
         try:
-            await session.run()
+            try:
+                await session.run()
+            except EncoderBroken:
+                log("scrcpy couldn't encode the screen, using screenshots")
+                _scrcpy_broken = True
+                await session.close()
+                _sessions.discard(session)
+                session = Screenshots(ws)
+                _sessions.add(session)
+                await session.run()
         except (asyncio.IncompleteReadError, ConnectionError):
             pass
         except Exception as e:  # noqa

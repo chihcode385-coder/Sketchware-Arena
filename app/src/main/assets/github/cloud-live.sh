@@ -94,7 +94,13 @@ android_name() {
 image_candidates() {
   local p="android-$API"
   [ "$API" -ge 37 ] && p="android-$API.0"
-  if [ "$API" -ge 21 ]; then
+  if [ "$API" -ge 21 ] && [ "$API" -le 25 ]; then
+    # Android 5.0 - 7.1: the x86_64 images can hang before adb starts (Android 6.0 did on the runners)
+    echo "system-images;$p;google_apis;x86"
+    echo "system-images;$p;google_apis;x86_64"
+    echo "system-images;$p;default;x86"
+    echo "system-images;$p;default;x86_64"
+  elif [ "$API" -ge 21 ]; then
     echo "system-images;$p;google_apis;x86_64"
     echo "system-images;$p;default;x86_64"
     [ "$API" -le 30 ] && echo "system-images;$p;google_apis;x86"
@@ -125,6 +131,8 @@ boot() {
   fi
   IMG=""
   for c in $(image_candidates); do
+    # an image that didn't boot (device_ready retries with the next one)
+    grep -qxF "$c" "$HOME/live-tried-images" 2>/dev/null && continue
     DIR="$SDK/$(echo "$c" | tr ';' '/')"
     echo "installing $c"
     sdkm --install "$c" >> "$LOG/sdkmanager.txt" 2>&1 || echo "sdkmanager returned an error for $c"
@@ -136,6 +144,7 @@ boot() {
   done
   [ -n "$IMG" ] || { sdk_log_tail; status failure "No Android $(android_name "$API") system image could be installed"; exit 1; }
   echo "system image: $IMG"
+  echo "$IMG" > "$HOME/live-image"
   RAM=4096
   [ "$API" -lt 21 ] && RAM=1536
   case "$IMG" in *";x86") [ "$RAM" -gt 2048 ] && RAM=2048 ;; esac
@@ -191,15 +200,31 @@ boot() {
   fi
 }
 
-device_ready() {
+# Waits for adb and sys.boot_completed; 1 if the emulator didn't come up.
+wait_boot() {
   EMU_PID=$(cat "$HOME/emulator.pid" 2>/dev/null)
-  status pending "Waiting for Android to finish booting"
-  timeout 300 adb wait-for-device || { tail -n 40 "$LOG/emulator.txt"; status failure "The emulator didn't start"; exit 1; }
+  timeout "$1" adb wait-for-device || { echo "adb didn't see the emulator after $1 s"; return 1; }
   for _ in $(seq 1 120); do
-    kill -0 "$EMU_PID" 2>/dev/null || { tail -n 40 "$LOG/emulator.txt"; status failure "The emulator crashed"; exit 1; }
-    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+    kill -0 "$EMU_PID" 2>/dev/null || { echo "the emulator stopped"; return 1; }
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && return 0
     sleep 4
   done
+  echo "Android didn't finish booting"
+  return 1
+}
+
+device_ready() {
+  status pending "Waiting for Android to finish booting"
+  if ! wait_boot 240; then
+    tail -n 25 "$LOG/emulator.txt"
+    # the image hung: boot the next image of this Android version once
+    cat "$HOME/live-image" >> "$HOME/live-tried-images" 2>/dev/null
+    kill "$(cat "$HOME/emulator.pid" 2>/dev/null)" 2>/dev/null; sleep 3
+    pkill -9 -f qemu-system 2>/dev/null; adb kill-server > /dev/null 2>&1
+    if ! (boot); then exit 1; fi
+    status pending "Waiting for Android to finish booting (another system image)"
+    wait_boot 300 || { tail -n 40 "$LOG/emulator.txt"; status failure "The emulator didn't start"; exit 1; }
+  fi
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard > /dev/null 2>&1 || adb shell input keyevent 82
   if [ "$API" -ge 17 ]; then
