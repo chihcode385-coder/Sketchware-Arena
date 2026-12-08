@@ -1044,10 +1044,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             runOnCloudEmulator();
             return true;
         });
-        bottomMenu.add(Menu.NONE, 26, Menu.NONE, R.string.vphone_menu).setOnMenuItemClickListener(item -> {
-            runInVPhone();
-            return true;
-        });
         bottomMenu.add(Menu.NONE, 25, Menu.NONE, R.string.tests_menu).setOnMenuItemClickListener(item -> {
             if (q == null) return true;
             openRecordedTests.launch(pro.sketchware.tests.RecordedTestsActivity.intent(this, sc_id, q.packageName));
@@ -1583,8 +1579,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     /** Started time of the last "Terminal Android" build (0 = none pending). */
     private long terminalBuildStartedAt;
-    /** The pending terminal build was started by "Run in VPhoneGaGa". */
-    private boolean terminalBuildForVPhone;
 
     /** Back from the terminal: offer to install the APK the Terminal Android build produced. */
     private void maybeOfferTerminalBuildOutput() {
@@ -1593,11 +1587,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         File apk = flutter ? pro.sketchware.flutter.FlutterProject.outputApk(sc_id) : TerminalBuild.outputApk(sc_id);
         if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
         terminalBuildStartedAt = 0;
-        if (terminalBuildForVPhone) {
-            terminalBuildForVPhone = false;
-            if (adoptTerminalOutput(flutter)) openBuiltApkInVPhone();
-            return;
-        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.build_system_terminal_done)
                 .setMessage(getString(R.string.build_system_terminal_done_message, apk.getAbsolutePath()))
@@ -1722,37 +1711,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         buildTask.runInEmulator = true;
         currentBuildTask = buildTask;
         buildTask.execute();
-    }
-
-    /**
-     * Run ▾ → Run in VPhoneGaGa: build if needed, copy the APK to Download/Sketchware-VM and open the
-     * VPhoneGaGa virtual phone (offline Android 7.1 / 10) to install it there.
-     */
-    private void runInVPhone() {
-        if (!pro.sketchware.blackbox.VPhoneGaGaBridge.checkInstalled(this)) return;
-        if (!EmbeddedBlackBox.checkAllFilesAccess(this)) return;
-        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
-            SketchwareUtil.toast(getString(R.string.vphone_building));
-            currentBuildTask.runInEmulator = false;
-            currentBuildTask.runInCloud = false;
-            currentBuildTask.runInVPhone = true;
-            return;
-        }
-        if (q == null) return;
-        if (isBuiltApkUpToDate() && !GradleBuildMode.isGitHub(sc_id)) {
-            openBuiltApkInVPhone();
-            return;
-        }
-        SketchwareUtil.toast(getString(R.string.vphone_building));
-        BuildTask buildTask = new BuildTask(this, null);
-        buildTask.runInVPhone = true;
-        currentBuildTask = buildTask;
-        buildTask.execute();
-    }
-
-    private void openBuiltApkInVPhone() {
-        if (q == null) return;
-        pro.sketchware.blackbox.VPhoneGaGaBridge.open(this, new File(q.finalToInstallApkPath), q.applicationName);
     }
 
     /** Run ▾ → Run on Cloud Emulator: build, then run the APK on an emulator in GitHub Actions. */
@@ -2166,8 +2124,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile boolean runInEmulator;
         /** Run on Cloud Emulator after the build */
         volatile boolean runInCloud;
-        /** Run in VPhoneGaGa: copy the APK for the VPhoneGaGa virtual phone after the build. */
-        volatile boolean runInVPhone;
         /** AI Fix: this build checks the agent's fix (failure → next attempt, success → summary). */
         volatile boolean aiFixCheck;
         /** Apply Changes ⚡ build (null = normal Run). */
@@ -2250,8 +2206,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 Runnable action = () -> {
                     if (runInCloud) {
                         activity.openBuiltApkInCloud();
-                    } else if (runInVPhone) {
-                        activity.openBuiltApkInVPhone();
                     } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
                     } else {
@@ -2316,7 +2270,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 activity.terminalBuildStartedAt = System.currentTimeMillis();
-                activity.terminalBuildForVPhone = runInVPhone;
                 SketchwareUtil.toast(Helper.getResString(R.string.flutter_build_started));
                 TerminalBuild.launch(activity, command);
             });
@@ -2393,7 +2346,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     activity.runOnUiThread(() -> {
                         if (activity.isFinishing() || activity.isDestroyed()) return;
                         activity.terminalBuildStartedAt = System.currentTimeMillis();
-                        activity.terminalBuildForVPhone = runInVPhone;
                         SketchwareUtil.toast(Helper.getResString(R.string.build_system_terminal_started));
                         TerminalBuild.launch(activity, command);
                     });
@@ -2573,8 +2525,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         activity.deliverAppliedChanges(applyMode, runTarget, applyOutput);
                     } else if (runInCloud) {
                         activity.openBuiltApkInCloud();
-                    } else if (runInVPhone) {
-                        activity.openBuiltApkInVPhone();
                     } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
                     } else {
