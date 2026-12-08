@@ -368,10 +368,16 @@ public class AndroidProjectImporter {
             fqcnRenames.remove(plan.info.className);
             simpleRenames.remove(plan.info.simpleName());
         }
+        // Kotlin files whose activity became a screen: the other declarations of the file went to <Screen>Extras.kt
+        Set<File> convertedKotlinFiles = new HashSet<>();
+        for (ScreenPlan plan : screens) {
+            if (plan.info != null && plan.converted && plan.info.isKotlin()) convertedKotlinFiles.add(plan.info.sourceFile);
+        }
         for (Map.Entry<String, File> entry : info.sourceFiles.entrySet()) {
             String fqcn = entry.getKey();
             if (convertedFqcns.contains(fqcn)) continue;
             File src = entry.getValue();
+            if (convertedKotlinFiles.contains(src)) continue;
             String text = AndroidProjectScanner.readText(src);
             text = JavaLogicConverter.rewriteReferences(text, fqcnRenames, simpleRenames);
             int dot = fqcn.lastIndexOf('.');

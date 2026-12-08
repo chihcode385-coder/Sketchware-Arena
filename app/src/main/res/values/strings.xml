@@ -1418,11 +1418,12 @@ ACTION_VIEW
     <!-- Code import (Logic palette) -->
     <string name="code_import_short">Code import</string>
     <string name="code_import_title">Import Java code</string>
-    <string name="code_import_description">Pick the Java file of an Activity. Its activity events, view/widget events, More Blocks, blocks, variables, lists and components are converted into Sketchware blocks of %1$s.</string>
-    <string name="code_import_pick">Pick Java file</string>
+    <string name="code_import_description">Pick the Java or Kotlin file of an Activity. Its activity events, view/widget events, More Blocks, blocks, variables, lists and components are converted into Sketchware blocks of %1$s.</string>
+    <string name="code_import_pick">Pick Java / Kotlin file</string>
     <string name="code_import_convert_blocks">Convert statements to real blocks (otherwise source blocks)</string>
     <string name="code_import_failed">Couldn\'t convert the code: %1$s</string>
     <string name="code_import_summary">Activity events: %1$d\nWidget events: %2$d\nComponent events: %3$d\nMore Blocks: %4$d\nVariables: %5$d · Lists: %6$d · Components: %7$d\nStatements: %8$d as blocks, %9$d as source blocks</string>
+    <string name="code_import_kotlin_in_java">This is Kotlin code but the project is a Java project: the source blocks contain Kotlin code. Change the project language to Kotlin (project settings) so it builds.</string>
     <string name="code_import_kotlin_warning">This is a Kotlin project: source blocks contain Java code and must be adapted.</string>
     <string name="code_import_warnings">Warnings:</string>
     <string name="code_import_existing">%1$d events / More Blocks already exist:</string>
@@ -1858,6 +1859,8 @@ ACTION_VIEW
     <string name="ai_agent_preparing">Preparing the workspace…</string>
     <string name="ai_agent_workspace">Workspace: %1$s\nShell: %2$s</string>
     <string name="ai_agent_thinking">AI is thinking (step %1$d of %2$d)…</string>
+    <string name="ai_agent_thinking_live">💭 Thinking… %1$d s</string>
+    <string name="ai_agent_thought_for">💭 Thought for %1$d s</string>
     <string name="ai_agent_retrying">The provider is busy, retrying…</string>
     <string name="ai_agent_confirm">Run this command?</string>
     <string name="ai_agent_running_command">Running the command…</string>

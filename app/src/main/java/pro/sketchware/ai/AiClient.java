@@ -130,9 +130,123 @@ public final class AiClient {
         /** Status changes: "connecting", "waiting", "receiving". */
         default void onStatus(String status) {
         }
+
+        /** A piece of the model's reasoning ("thinking"), shown apart from the answer and never part of it. */
+        default void onThinking(String text) {
+        }
+    }
+
+    /**
+     * Splits a streamed answer into reasoning and answer: many models (DeepSeek R1, Qwen, local servers) write their
+     * reasoning inline between {@code <think>} and {@code </think>} instead of in a separate field.
+     */
+    static final class ThinkSplitter {
+        private static final String OPEN = "<think>";
+        private static final String CLOSE = "</think>";
+        private static final int START = 0, THINK = 1, AFTER = 2, ANSWER = 3;
+        private final StreamListener listener;
+        private final StringBuilder answer;
+        private final StringBuilder pending = new StringBuilder();
+        private int state = START;
+
+        ThinkSplitter(StreamListener listener, StringBuilder answer) {
+            this.listener = listener;
+            this.answer = answer;
+        }
+
+        void feed(String piece) {
+            pending.append(piece);
+            while (true) {
+                String buf = pending.toString();
+                switch (state) {
+                    case START, AFTER -> {
+                        String lead = stripLeading(buf);
+                        if (lead.isEmpty()) return; // wait for more
+                        if (state == START && lead.startsWith(OPEN)) {
+                            pending.setLength(0);
+                            pending.append(lead.substring(OPEN.length()));
+                            state = THINK;
+                        } else if (state == START && OPEN.startsWith(lead)) {
+                            return; // maybe "<thi" of "<think>"
+                        } else {
+                            pending.setLength(0);
+                            pending.append(lead);
+                            state = ANSWER;
+                        }
+                    }
+                    case THINK -> {
+                        int at = buf.indexOf(CLOSE);
+                        if (at >= 0) {
+                            thinking(buf.substring(0, at));
+                            pending.delete(0, at + CLOSE.length());
+                            state = AFTER;
+                            continue;
+                        }
+                        int keep = 0;
+                        for (int k = Math.min(CLOSE.length() - 1, buf.length()); k > 0; k--) {
+                            if (buf.endsWith(CLOSE.substring(0, k))) {
+                                keep = k;
+                                break;
+                            }
+                        }
+                        thinking(buf.substring(0, buf.length() - keep));
+                        pending.delete(0, buf.length() - keep);
+                        return;
+                    }
+                    default -> {
+                        pending.setLength(0);
+                        if (!buf.isEmpty()) {
+                            answer.append(buf);
+                            listener.onDelta(buf);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        void finish() {
+            String rest = pending.toString();
+            pending.setLength(0);
+            if (state == THINK) {
+                thinking(rest);
+            } else if (!rest.trim().isEmpty()) {
+                answer.append(rest);
+                listener.onDelta(rest);
+            }
+        }
+
+        private void thinking(String text) {
+            if (!text.isEmpty()) listener.onThinking(text);
+        }
+
+        private static String stripLeading(String s) {
+            int i = 0;
+            while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+            return s.substring(i);
+        }
+    }
+
+    /** Removes a leading {@code <think>…</think>} block from a complete answer. */
+    public static String stripThinking(String answer) {
+        if (answer == null) return null;
+        String out = answer.replaceFirst("^\\s*<think>[\\s\\S]*?</think>\\s*", "");
+        // some chat templates already contain the opening tag: the answer then only has the closing one
+        int close = out.indexOf("</think>");
+        if (close >= 0 && !out.substring(0, close).contains("<think>") && !out.substring(0, close).contains("```")) {
+            out = out.substring(close + "</think>".length()).replaceFirst("^\\s+", "");
+        }
+        return out;
     }
 
     private volatile HttpURLConnection activeConnection;
+    private boolean noGeminiThoughts;
+
+    /** Gemini models that think (2.5, 3, …): ask them to send their thoughts. */
+    private boolean thinkingModel() {
+        String m = modelName().toLowerCase();
+        return m.contains("thinking") || m.matches(".*gemini-(2\\.5|[3-9]).*");
+    }
     private volatile boolean cancelled;
 
     /** Aborts the request in progress (any thread). */
@@ -167,6 +281,10 @@ public final class AiClient {
             };
         } catch (AiException e) {
             String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+            if (!cancelled && provider == Provider.GEMINI && e.code == 400 && m.contains("think") && !noGeminiThoughts) {
+                noGeminiThoughts = true; // this model can't send its thoughts
+                return chatStream(system, messages, listener);
+            }
             if (!cancelled && (e.code == 400 || e.code == 404 || e.code == 422 || e.code == 501) && m.contains("stream")) {
                 listener.onStatus("waiting");
                 String answer = chat(system, messages);
@@ -191,10 +309,12 @@ public final class AiClient {
         for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array).put("temperature", temperature).put("stream", true);
         if (maxTokens > 0) body.put("max_tokens", maxTokens);
+        if (provider == Provider.OPENROUTER) body.put("include_reasoning", true);
         String[] headers = provider == Provider.OPENROUTER
                 ? new String[]{"Authorization", "Bearer " + apiKey, "HTTP-Referer", "https://github.com/Sketchware-Pro", "X-Title", "Sketchware Arena"}
                 : new String[]{"Authorization", "Bearer " + (apiKey == null ? "" : apiKey)};
         StringBuilder answer = new StringBuilder();
+        ThinkSplitter splitter = new ThinkSplitter(listener, answer);
         stream(base() + "/chat/completions", body.toString(), listener, data -> {
             if (data.equals("[DONE]")) return;
             JSONObject json = new JSONObject(data);
@@ -205,18 +325,29 @@ public final class AiClient {
             JSONObject delta = choice.optJSONObject("delta");
             if (delta == null) delta = choice.optJSONObject("message"); // non-standard servers
             if (delta == null) return;
+            // DeepSeek / Qwen / vLLM: reasoning_content, OpenRouter / Groq: reasoning
+            for (String field : new String[]{"reasoning_content", "reasoning"}) {
+                Object r = delta.opt(field);
+                if (r instanceof String rs && !rs.isEmpty()) {
+                    listener.onThinking(rs);
+                    break;
+                }
+            }
             Object content = delta.opt("content");
             String piece = content instanceof String s ? s : "";
-            if (!piece.isEmpty()) {
-                answer.append(piece);
-                listener.onDelta(piece);
-            }
+            if (!piece.isEmpty()) splitter.feed(piece);
         }, full -> {
-            String text = parseOpenAi(new JSONObject(full));
-            answer.append(text);
-            listener.onDelta(text);
+            JSONObject json = new JSONObject(full);
+            JSONArray ch = json.optJSONArray("choices");
+            JSONObject msg = ch == null || ch.length() == 0 ? null : ch.getJSONObject(0).optJSONObject("message");
+            if (msg != null) {
+                String r = msg.optString("reasoning_content", msg.optString("reasoning", ""));
+                if (!r.isEmpty() && !r.equals("null")) listener.onThinking(r);
+            }
+            splitter.feed(parseOpenAi(json));
         }, headers);
-        return answer.toString();
+        splitter.finish();
+        return stripThinking(answer.toString());
     }
 
     private String geminiStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
@@ -231,6 +362,9 @@ public final class AiClient {
         if (system != null) {
             body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", system))));
         }
+        if (thinkingModel() && !noGeminiThoughts) {
+            body.getJSONObject("generationConfig").put("thinkingConfig", new JSONObject().put("includeThoughts", true));
+        }
         String url = base() + "/models/" + modelName() + ":streamGenerateContent?alt=sse&key=" + URLEncoder.encode(apiKey == null ? "" : apiKey, "UTF-8");
         StringBuilder answer = new StringBuilder();
         JsonHandler handler = data -> {
@@ -242,7 +376,11 @@ public final class AiClient {
             if (parts == null) return;
             for (int i = 0; i < parts.length(); i++) {
                 JSONObject part = parts.getJSONObject(i);
-                if (part.optBoolean("thought")) continue;
+                if (part.optBoolean("thought")) {
+                    String t = part.optString("text");
+                    if (!t.isEmpty()) listener.onThinking(t);
+                    continue;
+                }
                 String piece = part.optString("text");
                 if (!piece.isEmpty()) {
                     answer.append(piece);
@@ -278,6 +416,11 @@ public final class AiClient {
             }
             if (!type.equals("content_block_delta")) return;
             JSONObject delta = json.optJSONObject("delta");
+            if (delta != null && "thinking_delta".equals(delta.optString("type"))) {
+                String t = delta.optString("thinking");
+                if (!t.isEmpty()) listener.onThinking(t);
+                return;
+            }
             if (delta == null || !"text_delta".equals(delta.optString("type"))) return;
             String piece = delta.optString("text");
             if (!piece.isEmpty()) {
@@ -388,16 +531,7 @@ public final class AiClient {
                 ? new String[]{"Authorization", "Bearer " + apiKey, "HTTP-Referer", "https://github.com/Sketchware-Pro", "X-Title", "Sketchware Arena"}
                 : new String[]{"Authorization", "Bearer " + (apiKey == null ? "" : apiKey)};
         JSONObject response = new JSONObject(post(base() + "/chat/completions", body.toString(), headers));
-        JSONArray choices = response.getJSONArray("choices");
-        if (choices.length() == 0) throw new IOException("Empty answer");
-        JSONObject message = choices.getJSONObject(0).getJSONObject("message");
-        Object content = message.opt("content");
-        if (content instanceof JSONArray parts) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < parts.length(); i++) sb.append(parts.getJSONObject(i).optString("text"));
-            return sb.toString();
-        }
-        return message.optString("content", "");
+        return stripThinking(parseOpenAi(response));
     }
 
     private String gemini(String system, List<Message> messages) throws IOException, JSONException {

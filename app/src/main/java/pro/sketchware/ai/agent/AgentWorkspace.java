@@ -118,6 +118,11 @@ public final class AgentWorkspace {
         }
         File d = new File(SketchwarePaths.getRoot(), "agent/" + scId);
         deleteRecursive(d);
+        // the README points the AI at these: a project that never used them doesn't have them yet
+        //noinspection ResultOfMethodCallIgnored
+        new File(dataDir(scId), "Injection").mkdirs();
+        //noinspection ResultOfMethodCallIgnored
+        new File(dataDir(scId), "files").mkdirs();
         File originals = new File(d, ORIGINALS);
         if (!originals.mkdirs()) throw new IOException("Can't create " + originals);
         for (String name : PROJECT_FILES) {
@@ -194,7 +199,8 @@ public final class AgentWorkspace {
                 + "- resource : images, sounds and fonts of the project.\n\n"
                 + "Edited live (no copy, changes apply immediately): " + new File(dataDir(scId), "files").getAbsolutePath()
                 + " — java/ (Java manager), resource/ (Resource manager: res files), assets/, plus "
-                + new File(dataDir(scId), "Injection").getAbsolutePath() + " (AndroidManifest / AppCompat injections).\n\n"
+                + new File(dataDir(scId), "Injection").getAbsolutePath() + " (AndroidManifest / AppCompat injections).\n"
+                + "Sub-folders there that don't exist yet are normal (the project never used them): create them with mkdir -p.\n\n"
                 + "Read-only: the code Sketchware generated from the blocks at the last build: " + generatedDir(scId).getAbsolutePath()
                 + " (java/…, res/layout/…, AndroidManifest.xml). Use it to understand which block produces which line; never edit it,\n"
                 + "fix the blocks / files above instead (it is regenerated on every build).\n\n"

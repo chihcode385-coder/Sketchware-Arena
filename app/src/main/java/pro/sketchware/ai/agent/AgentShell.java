@@ -173,6 +173,10 @@ public final class AgentShell {
         if (external.isDirectory()) {
             args.add("-b");
             args.add(external.getAbsolutePath() + ":/sdcard");
+            // also at its real path: the workspace, the project data and the README all use /storage/emulated/0/…
+            // (without this every such path was "No such file or directory" inside Ubuntu)
+            args.add("-b");
+            args.add(external.getAbsolutePath() + ":" + external.getAbsolutePath());
             bound.add(external.getAbsolutePath());
         }
         List<File> all = new ArrayList<>(binds);

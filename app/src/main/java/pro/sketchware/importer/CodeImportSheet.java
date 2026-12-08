@@ -57,6 +57,11 @@ public final class CodeImportSheet {
     private String presetLabel;
     @Nullable
     private JavaLogicConverter.Result result;
+    /** The converted source was Kotlin */
+    private boolean kotlinSource;
+    /** Kotlin declarations outside the activity class, written to <Activity>Extras.kt on import */
+    @Nullable
+    private String kotlinExtras;
 
     private CodeImportSheet(Fragment fragment, String scId, ProjectFileBean projectFile, Runnable onImported) {
         this.fragment = fragment;
@@ -110,7 +115,7 @@ public final class CodeImportSheet {
 
     private void pickFile() {
         FilePickerOptions options = new FilePickerOptions();
-        options.setExtensions(new String[]{"java"});
+        options.setExtensions(new String[]{"java", "kt"});
         options.setTitle(activity.getString(R.string.code_import_pick));
         new FilePickerDialogFragment(options, new FilePickerCallback() {
             @Override
@@ -136,22 +141,48 @@ public final class CodeImportSheet {
         binding.summary.setVisibility(View.GONE);
         boolean convertBlocks = binding.convertBlocks.isChecked();
         JavaLogicConverter.Context ctx = buildContext(convertBlocks);
+        kotlinSource = false;
+        kotlinExtras = null;
         new Thread(() -> {
             JavaLogicConverter.Result converted = null;
             String error = null;
             try {
                 String source = file != null ? AndroidProjectScanner.readText(file) : text;
-                String simpleName = file != null ? file.getName().replaceFirst("\\.java$", "") : classNameOf(text, ctx.activityName);
+                boolean kotlin = file != null ? file.getName().endsWith(".kt") : looksLikeKotlin(source);
+                String simpleName = classNameOf(source, file != null
+                        ? file.getName().replaceFirst("\\.(java|kt)$", "") : ctx.activityName);
                 ctx.classRenames.put(simpleName, ctx.activityName);
-                try {
-                    converted = new JavaLogicConverter(ctx).convert(source, simpleName);
-                } catch (JavaLogicConverter.ConversionException e) {
-                    // code that was cut off (e.g. an AI answer that hit its length limit): close the open blocks and retry
-                    String repaired = pro.sketchware.ai.AiClient.closeOpenBraces(source);
-                    if (String.valueOf(e.getMessage()).contains("EOF") && !repaired.equals(source)) {
-                        converted = new JavaLogicConverter(ctx).convert(repaired, simpleName);
-                    } else {
-                        throw e;
+                if (kotlin) {
+                    // a Kotlin Activity: same converter as the Android project importer
+                    SourceActivityConverter converter = new SourceActivityConverter(ctx, true);
+                    try {
+                        converted = converter.convert(source, simpleName);
+                    } catch (SourceActivityConverter.ConversionException e) {
+                        String repaired = pro.sketchware.ai.AiClient.closeOpenBraces(source);
+                        if (!String.valueOf(e.getMessage()).contains("Unbalanced") || repaired.equals(source)) throw e;
+                        converter = new SourceActivityConverter(ctx, true);
+                        converted = converter.convert(repaired, simpleName);
+                    }
+                    kotlinSource = true;
+                    if (converter.topLevelCode != null) {
+                        StringBuilder extras = new StringBuilder("package ").append(ctx.targetPackage).append("\n\n");
+                        for (String imp : new java.util.LinkedHashSet<>(converter.topLevelImports)) {
+                            extras.append("import ").append(imp).append('\n');
+                        }
+                        extras.append('\n').append(converter.topLevelCode).append('\n');
+                        kotlinExtras = extras.toString();
+                    }
+                } else {
+                    try {
+                        converted = new JavaLogicConverter(ctx).convert(source, simpleName);
+                    } catch (JavaLogicConverter.ConversionException e) {
+                        // code that was cut off (e.g. an AI answer that hit its length limit): close the open blocks and retry
+                        String repaired = pro.sketchware.ai.AiClient.closeOpenBraces(source);
+                        if (String.valueOf(e.getMessage()).contains("EOF") && !repaired.equals(source)) {
+                            converted = new JavaLogicConverter(ctx).convert(repaired, simpleName);
+                        } else {
+                            throw e;
+                        }
                     }
                 }
             } catch (Throwable e) {
@@ -174,6 +205,13 @@ public final class CodeImportSheet {
                 binding.importButton.setEnabled(true);
             });
         }, "code-import").start();
+    }
+
+    /** Kotlin source (pasted / written by the AI, no file name to tell). */
+    static boolean looksLikeKotlin(String source) {
+        if (source == null) return false;
+        return java.util.regex.Pattern.compile("\\bfun\\s+[\\w.<>]+\\s*\\(|\\boverride\\s+fun\\b|\\bclass\\s+\\w+\\s*(?:\\([^)]*\\))?\\s*:\\s*\\w+\\s*\\(")
+                .matcher(source).find();
     }
 
     private static String classNameOf(String source, String fallback) {
@@ -222,7 +260,10 @@ public final class CodeImportSheet {
                 activityEvents + (r.initializeLogic.isEmpty() ? 0 : 1), viewEvents, componentEvents,
                 r.moreBlocks.size(), r.variables.size(), r.lists.size(), r.components.size(),
                 r.blockStatements, r.sourceStatements));
-        if (pro.sketchware.project.ProjectLanguage.isKotlin(scId)) {
+        boolean kotlinProject = pro.sketchware.project.ProjectLanguage.isKotlin(scId);
+        if (kotlinSource && !kotlinProject) {
+            sb.append("\n\n").append(activity.getString(R.string.code_import_kotlin_in_java));
+        } else if (kotlinProject && !kotlinSource) {
             sb.append("\n\n").append(activity.getString(R.string.code_import_kotlin_warning));
         }
         if (!r.warnings.isEmpty()) {
@@ -304,6 +345,15 @@ public final class CodeImportSheet {
             eC dm = jC.a(scId);
             added = applyResult(dm, projectFile.getJavaName(), r, replace);
             dm.k();
+            if (kotlinSource && kotlinExtras != null) {
+                String jn = projectFile.getJavaName();
+                String name = (jn.endsWith(".java") ? jn.substring(0, jn.length() - 5) : jn) + "Extras.kt";
+                String pkg = kotlinExtras.substring(8, kotlinExtras.indexOf('\n')).trim();
+                File out = new File(a.a.a.wq.b(scId), "files/java/" + pkg.replace('.', '/') + "/" + name);
+                //noinspection ResultOfMethodCallIgnored
+                out.getParentFile().mkdirs();
+                java.nio.file.Files.write(out.toPath(), kotlinExtras.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
         } catch (Exception e) {
             SketchwareUtil.toastError(activity.getString(R.string.code_import_failed, String.valueOf(e.getMessage())));
             return;

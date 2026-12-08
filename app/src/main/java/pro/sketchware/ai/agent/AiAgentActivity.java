@@ -479,36 +479,50 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         for (int step = 1; step <= maxSteps && !stopped; step++) {
             int s = step;
             status(getString(R.string.ai_agent_thinking, s, maxSteps));
-            TextView bubble = postAndGet(this::addAiBubble);
+            AiTurn turn = postAndGet(this::addAiTurn);
             StringBuilder partial = new StringBuilder();
             boolean[] pending = {false};
             String answer;
             try {
-                answer = client.chatStream(system, compact(messages), piece -> {
-                    synchronized (partial) {
-                        partial.append(piece);
+                answer = client.chatStream(system, compact(messages), new AiClient.StreamListener() {
+                    @Override
+                    public void onDelta(String piece) {
+                        synchronized (partial) {
+                            partial.append(piece);
+                        }
+                        main.post(() -> {
+                            if (pending[0]) return;
+                            pending[0] = true;
+                            main.postDelayed(() -> {
+                                pending[0] = false;
+                                String text;
+                                synchronized (partial) {
+                                    text = partial.toString();
+                                }
+                                if (turn != null && !text.trim().isEmpty()) turn.setAnswer(AiAssistant.plainText(text));
+                                scrollDown();
+                            }, 90);
+                        });
                     }
-                    main.post(() -> {
-                        if (pending[0]) return;
-                        pending[0] = true;
-                        main.postDelayed(() -> {
-                            pending[0] = false;
-                            String text;
-                            synchronized (partial) {
-                                text = partial.toString();
-                            }
-                            if (bubble != null) bubble.setText(AiAssistant.plainText(text));
-                            scrollDown();
-                        }, 90);
-                    });
+
+                    @Override
+                    public void onThinking(String piece) {
+                        if (turn != null) turn.onThinking(piece);
+                    }
                 });
             } catch (Exception e) {
+                post(() -> {
+                    if (turn != null) turn.end(null);
+                });
                 if (stopped) break;
                 String msg = e.getMessage();
                 post(() -> addNote("❌ " + msg, true));
-                if (msg != null && (msg.contains("HTTP 429") || msg.contains("HTTP 5"))) {
+                boolean busy = msg != null && (msg.contains("HTTP 429") || msg.contains("HTTP 5"));
+                // dropped connection / timeout on the phone's network: try again instead of ending the task
+                boolean network = isNetworkError(e);
+                if (busy || network) {
                     status(getString(R.string.ai_agent_retrying));
-                    sleep(8000);
+                    sleep(busy ? 8000 : 3000);
                     step--;
                     if (++nudges > 6) break;
                     continue;
@@ -517,7 +531,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
             String finalAnswer = answer;
             post(() -> {
-                if (bubble != null) bubble.setText(AiAssistant.plainText(finalAnswer));
+                if (turn != null) turn.end(finalAnswer);
             });
             log("AI", answer);
             messages.add(AiClient.Message.assistant(answer));
@@ -527,11 +541,18 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 String command = m.group(1).trim();
                 if (command.isEmpty()) continue;
                 if (!autoRun) {
-                    post(() -> addCommand(command));
+                    TerminalNode preview = postAndGet(() -> addCommand(command));
                     status(getString(R.string.ai_agent_confirm));
                     post(() -> decisionRow.setVisibility(View.VISIBLE));
                     Boolean run = take(decisions);
-                    post(() -> decisionRow.setVisibility(View.GONE));
+                    post(() -> {
+                        decisionRow.setVisibility(View.GONE);
+                        // the command is shown again below while it runs: fold the question
+                        if (preview != null) {
+                            preview.badge(Boolean.TRUE.equals(run) ? "▶" : "skipped", Boolean.TRUE.equals(run) ? 0xFF8BC34A : 0xFF9E9E9E);
+                            preview.node.setExpanded(false);
+                        }
+                    });
                     if (run == null || stopped) break;
                     if (!run) {
                         messages.add(AiClient.Message.user("The user did NOT allow this command. Propose something else, or reply DONE: / ASK:."));
@@ -539,7 +560,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     }
                 }
                 status(getString(R.string.ai_agent_running_command));
-                TextView terminal = postAndGet(() -> addTerminal(command));
+                TerminalNode terminal = postAndGet(() -> addTerminal(command));
                 StringBuilder shown = new StringBuilder();
                 boolean[] termPending = {false};
                 AgentShell.Result result = shell.run(command, workspace.dir, workspace.binds(), COMMAND_TIMEOUT, line -> {
@@ -556,21 +577,22 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                             synchronized (shown) {
                                 out = shown.toString();
                             }
-                            if (terminal != null) terminal.setText(terminalText(command, out, null));
+                            if (terminal != null) terminal.update(out, null, false);
                             scrollDown();
                         }, 120);
                     });
                 });
                 if (stopped) break;
                 post(() -> {
-                    if (terminal != null) terminal.setText(terminalText(command, tail(result.output, 20000), result.exitCode));
+                    if (terminal != null) terminal.update(tail(result.output, 20000), result.exitCode, result.timedOut);
                     scrollDown();
                 });
                 log("$ " + command, result.output + "\n(exit " + result.exitCode + ")");
                 String out = tail(result.output, 7000);
                 messages.add(AiClient.Message.user("Exit code: " + result.exitCode + (result.timedOut ? " (timeout)" : "")
                         + "\nOutput" + (result.output.length() > 7000 ? " (last 7000 characters)" : "") + ":\n```\n"
-                        + (out.trim().isEmpty() ? "(no output)" : out) + "\n```"));
+                        + (out.trim().isEmpty() ? "(no output)" : out) + "\n```"
+                        + (result.exitCode != 0 && !result.timedOut ? failureHint(result.output) : "")));
                 nudges = 0;
                 continue;
             }
@@ -604,7 +626,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 messages.add(AiClient.Message.user(reply));
                 continue;
             }
-            if (++nudges > 2) break;
+            if (++nudges > 3) break;
             messages.add(AiClient.Message.user("Reply with exactly one ```bash block to run, or a line starting with DONE: when the task is complete."));
         }
         String summary = doneSummary;
@@ -802,6 +824,34 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 + "README of the workspace:\n" + workspace.readme();
     }
 
+    private static boolean isNetworkError(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.SocketTimeoutException || t instanceof java.net.UnknownHostException
+                    || t instanceof java.net.ConnectException || t instanceof javax.net.ssl.SSLException
+                    || t instanceof java.io.EOFException) return true;
+            String m = t.getMessage() == null ? "" : t.getMessage().toLowerCase(Locale.ROOT);
+            if (m.contains("connection reset") || m.contains("unexpected end of stream") || m.contains("timeout")
+                    || m.contains("timed out") || m.contains("broken pipe")) return true;
+        }
+        return false;
+    }
+
+    /** Tells the AI that a failed command is normal and how to go on (it used to give up after e.g. a missing folder). */
+    static String failureHint(String output) {
+        StringBuilder sb = new StringBuilder("\nThe command failed. That's fine: read the error, fix the command and continue "
+                + "with the next ```bash block. Don't stop because of a failed command.");
+        String o = output == null ? "" : output;
+        if (o.contains("No such file or directory") || o.contains("cannot access") || o.contains("not found")) {
+            sb.append(" A file or folder doesn't exist: it may simply not have been created yet (e.g. the Injection folder or ")
+                    .append("files/ of a project that never used them). Check the parent folder with ls, and create what you ")
+                    .append("need with mkdir -p (and write the file with a heredoc) instead of reading it.");
+        }
+        if (o.contains("Permission denied") || o.contains("Read-only file system")) {
+            sb.append(" Only the workspace and the folders named in the README are writable.");
+        }
+        return sb.toString();
+    }
+
     /** Older command outputs are shortened so long sessions fit the model's context. */
     private static List<AiClient.Message> compact(List<AiClient.Message> messages) {
         List<AiClient.Message> out = new ArrayList<>(messages.size());
@@ -820,53 +870,280 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     // ------------------------------------------------------------------ transcript views
 
-    private TextView addAiBubble() {
-        TextView view = new TextView(this);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        view.setTextIsSelectable(true);
-        view.setText("…");
-        MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainerHigh));
-        view.setPadding(dp(12), dp(10), dp(12), dp(10));
-        card.addView(view);
+    /**
+     * A collapsible node of the transcript ("tree" row): a header with an arrow, and its content below that is
+     * shown / hidden by tapping the header.
+     */
+    private final class TreeNode {
+        final MaterialCardView card = new MaterialCardView(AiAgentActivity.this);
+        final LinearLayout header = new LinearLayout(AiAgentActivity.this);
+        final TextView arrow = new TextView(AiAgentActivity.this);
+        final TextView title = new TextView(AiAgentActivity.this);
+        final TextView badge = new TextView(AiAgentActivity.this);
+        final TextView preview = new TextView(AiAgentActivity.this);
+        final LinearLayout body = new LinearLayout(AiAgentActivity.this);
+        final TextView content = new TextView(AiAgentActivity.this);
+        boolean expanded;
+        boolean userToggled;
+        boolean hasContent;
+
+        TreeNode(int background, int textColor, int accent, boolean monospace) {
+            card.setCardBackgroundColor(background);
+            card.setStrokeWidth(0);
+            LinearLayout column = new LinearLayout(AiAgentActivity.this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            card.addView(column);
+
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(dp(8), dp(8), dp(10), dp(8));
+            TypedValue ripple = new TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+                header.setBackgroundResource(ripple.resourceId);
+            }
+            arrow.setTextColor(accent);
+            arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            arrow.setMinWidth(dp(18));
+            arrow.setText("▸");
+            header.addView(arrow);
+            LinearLayout titles = new LinearLayout(AiAgentActivity.this);
+            titles.setOrientation(LinearLayout.VERTICAL);
+            title.setTextColor(textColor);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, monospace ? 12 : 13);
+            if (monospace) title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            titles.addView(title);
+            preview.setTextColor((textColor & 0x00FFFFFF) | 0x99000000);
+            preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            if (monospace) preview.setTypeface(Typeface.MONOSPACE);
+            preview.setSingleLine(true);
+            preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            preview.setVisibility(View.GONE);
+            titles.addView(preview);
+            header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setPadding(dp(8), 0, 0, 0);
+            header.addView(badge);
+            column.addView(header);
+
+            // the children: indented under the arrow with a guide line, like a tree view
+            body.setOrientation(LinearLayout.HORIZONTAL);
+            body.setPadding(dp(16), 0, dp(10), dp(10));
+            View guide = new View(AiAgentActivity.this);
+            guide.setBackgroundColor((accent & 0x00FFFFFF) | 0x66000000);
+            body.addView(guide, new LinearLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT));
+            content.setTextColor(textColor);
+            content.setTextSize(TypedValue.COMPLEX_UNIT_SP, monospace ? 11 : 13);
+            if (monospace) content.setTypeface(Typeface.MONOSPACE);
+            content.setTextIsSelectable(true);
+            content.setPadding(dp(10), 0, 0, 0);
+            body.addView(content, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            body.setVisibility(View.GONE);
+            column.addView(body);
+
+            header.setOnClickListener(v -> {
+                if (!hasContent) return;
+                userToggled = true;
+                setExpanded(!expanded);
+            });
+        }
+
+        void setExpanded(boolean value) {
+            expanded = value && hasContent;
+            body.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            arrow.setText(!hasContent ? "•" : expanded ? "▾" : "▸");
+            preview.setVisibility(!expanded && preview.getText().length() > 0 ? View.VISIBLE : View.GONE);
+        }
+
+        void setContent(CharSequence text) {
+            hasContent = text != null && text.length() > 0;
+            content.setText(text);
+            setExpanded(expanded);
+        }
+
+        void setPreview(@Nullable String text) {
+            preview.setText(text == null ? "" : text);
+            setExpanded(expanded);
+        }
+
+        void addTo(LinearLayout parent, int topMargin) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = topMargin;
+            parent.addView(card, lp);
+        }
+    }
+
+    /** One answer of the AI: its reasoning ("Thinking", collapsible) and the answer bubble. */
+    private final class AiTurn {
+        final LinearLayout box = new LinearLayout(AiAgentActivity.this);
+        final TreeNode think;
+        final MaterialCardView bubbleCard = new MaterialCardView(AiAgentActivity.this);
+        final TextView bubble = new TextView(AiAgentActivity.this);
+        final StringBuilder thinking = new StringBuilder();
+        final long started = android.os.SystemClock.elapsedRealtime();
+        boolean answering;
+        boolean ended;
+        boolean thinkPending;
+        private final Runnable ticker = new Runnable() {
+            @Override
+            public void run() {
+                if (answering || ended) return;
+                think.title.setText(getString(R.string.ai_agent_thinking_live, seconds()));
+                main.postDelayed(this, 1000);
+            }
+        };
+
+        AiTurn() {
+            box.setOrientation(LinearLayout.VERTICAL);
+            int onSurface = ThemeUtils.getColor(AiAgentActivity.this, R.attr.colorOnSurfaceVariant);
+            think = new TreeNode(ThemeUtils.getColor(AiAgentActivity.this, R.attr.colorSurfaceContainer), onSurface,
+                    ThemeUtils.getColor(AiAgentActivity.this, R.attr.colorPrimary), false);
+            think.content.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+            think.title.setText(getString(R.string.ai_agent_thinking_live, 0));
+            think.setContent(null);
+            think.addTo(box, 0);
+
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            bubble.setTextIsSelectable(true);
+            bubble.setPadding(dp(12), dp(10), dp(12), dp(10));
+            bubbleCard.setCardBackgroundColor(ThemeUtils.getColor(AiAgentActivity.this, R.attr.colorSurfaceContainerHigh));
+            bubbleCard.addView(bubble);
+            bubbleCard.setVisibility(View.GONE);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(6);
+            box.addView(bubbleCard, lp);
+            main.postDelayed(ticker, 1000);
+        }
+
+        int seconds() {
+            return (int) ((android.os.SystemClock.elapsedRealtime() - started) / 1000);
+        }
+
+        /** Any thread. */
+        void onThinking(String piece) {
+            synchronized (thinking) {
+                thinking.append(piece);
+            }
+            main.post(() -> {
+                if (thinkPending) return;
+                thinkPending = true;
+                main.postDelayed(() -> {
+                    thinkPending = false;
+                    String text;
+                    synchronized (thinking) {
+                        text = thinking.toString().trim();
+                    }
+                    think.setContent(text);
+                    think.setPreview(lastLine(text));
+                    // shown while the AI thinks, folded once it answers (unless the user opened / closed it)
+                    if (!think.userToggled && !answering) think.setExpanded(true);
+                    scrollDown();
+                }, 120);
+            });
+        }
+
+        /** Main thread: the answer started (or the request ended). */
+        void startAnswer() {
+            if (answering) return;
+            answering = true;
+            String text;
+            synchronized (thinking) {
+                text = thinking.toString().trim();
+            }
+            if (text.isEmpty()) {
+                think.card.setVisibility(View.GONE);
+            } else {
+                think.setContent(text);
+                think.setPreview(lastLine(text));
+                think.title.setText(getString(R.string.ai_agent_thought_for, Math.max(1, seconds())));
+                if (!think.userToggled) think.setExpanded(false);
+                log("AI thinking", text.length() > 4000 ? text.substring(0, 4000) + "…" : text);
+            }
+            bubbleCard.setVisibility(View.VISIBLE);
+        }
+
+        void setAnswer(CharSequence text) {
+            startAnswer();
+            bubble.setText(text);
+        }
+
+        /** Main thread: the request is over. */
+        void end(@Nullable String answer) {
+            boolean empty = answer == null || answer.trim().isEmpty();
+            if (!empty) setAnswer(AiAssistant.plainText(answer));
+            else {
+                startAnswer();
+                if (bubble.getText().length() == 0) bubbleCard.setVisibility(View.GONE);
+            }
+            ended = true;
+        }
+    }
+
+    private static String lastLine(String text) {
+        String t = text.replaceAll("\\s+$", "");
+        int nl = t.lastIndexOf('\n');
+        return (nl < 0 ? t : t.substring(nl + 1)).trim();
+    }
+
+    private AiTurn addAiTurn() {
+        AiTurn turn = new AiTurn();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(10);
-        transcript.addView(card, lp);
+        transcript.addView(turn.box, lp);
         scrollDown();
-        return view;
+        return turn;
     }
 
-    private void addCommand(String command) {
-        TextView view = terminalView();
-        view.setText(terminalText(command, "", null));
-        addTerminalCard(view);
+    /** A command of the AI as a tree node: "$ command" + status; tap it to see the output below. */
+    private final class TerminalNode {
+        final TreeNode node = new TreeNode(0xFF1E1E1E, 0xFFE0E0E0, 0xFF8BC34A, true);
+        final String command;
+
+        TerminalNode(String command, boolean showCommand) {
+            this.command = command;
+            String first = command.trim();
+            int nl = first.indexOf('\n');
+            if (nl >= 0) first = first.substring(0, nl) + "  …";
+            node.title.setText("$ " + first);
+            node.title.setTextColor(0xFF8BC34A);
+            node.setContent(terminalText(command, "", null));
+            if (showCommand) {
+                // waiting for the user's OK: the whole command must be readable
+                badge("?", 0xFFFFC107);
+                node.setExpanded(true);
+            } else {
+                badge("…", 0xFF90CAF9);
+            }
+        }
+
+        void badge(String text, int color) {
+            node.badge.setText(text);
+            node.badge.setTextColor(color);
+        }
+
+        void update(String output, @Nullable Integer exit, boolean timedOut) {
+            node.setContent(terminalText(command, output, exit));
+            node.setPreview(lastLine(output));
+            if (exit == null) badge("…", 0xFF90CAF9);
+            else if (timedOut) badge("⏱ timeout", 0xFFFFC107);
+            else if (exit == 0) badge("✓", 0xFF8BC34A);
+            else badge("✗ exit " + exit, 0xFFEF5350);
+        }
     }
 
-    private TextView addTerminal(String command) {
-        TextView view = terminalView();
-        view.setText(terminalText(command, "", null));
-        addTerminalCard(view);
-        return view;
-    }
-
-    private TextView terminalView() {
-        TextView view = new TextView(this);
-        view.setTypeface(Typeface.MONOSPACE);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        view.setTextColor(0xFFE0E0E0);
-        view.setTextIsSelectable(true);
-        view.setPadding(dp(10), dp(8), dp(10), dp(8));
-        return view;
-    }
-
-    private void addTerminalCard(TextView view) {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(0xFF1E1E1E);
-        card.addView(view);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(6);
-        transcript.addView(card, lp);
+    private TerminalNode addCommand(String command) {
+        TerminalNode t = new TerminalNode(command, true);
+        t.node.addTo(transcript, dp(6));
         scrollDown();
+        return t;
+    }
+
+    private TerminalNode addTerminal(String command) {
+        TerminalNode t = new TerminalNode(command, false);
+        t.node.addTo(transcript, dp(6));
+        scrollDown();
+        return t;
     }
 
     private static CharSequence terminalText(String command, String output, @Nullable Integer exit) {

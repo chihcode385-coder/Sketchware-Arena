@@ -94,6 +94,11 @@ public class AndroidProjectScanner {
 
         /** All source files keyed by fully qualified class name (top level classes only). */
         public final Map<String, File> sourceFiles = new LinkedHashMap<>();
+        /**
+         * Classes declared in a Kotlin file with another name (Kotlin allows e.g. Screens.kt with class MainActivity):
+         * fully qualified class name -> file. Only used to find the source of activities.
+         */
+        public final Map<String, File> kotlinClasses = new LinkedHashMap<>();
         /** Layout name (without .xml) -> file from res/layout */
         public final Map<String, File> layouts = new LinkedHashMap<>();
 
@@ -441,7 +446,47 @@ public class AndroidProjectScanner {
                     activity.sourceFile = info.sourceFiles.get(match);
                 }
             }
+            if (activity.sourceFile == null) {
+                // Kotlin: the activity class can live in a file with another name
+                File file = info.kotlinClasses.get(activity.className);
+                String found = activity.className;
+                if (file == null) {
+                    String simple = activity.simpleName();
+                    int matches = 0;
+                    for (Map.Entry<String, File> e : info.kotlinClasses.entrySet()) {
+                        if (e.getKey().equals(simple) || e.getKey().endsWith("." + simple)) {
+                            file = e.getValue();
+                            found = e.getKey();
+                            matches++;
+                        }
+                    }
+                    if (matches != 1) file = null;
+                }
+                if (file != null) {
+                    logger.log("Activity " + activity.className + " found in " + file.getName());
+                    activity.className = found;
+                    activity.sourceFile = file;
+                }
+            }
         }
+    }
+
+    /** Top level classes of a Kotlin file (not nested ones: only declarations at brace depth 0). */
+    static List<String> kotlinTopLevelClasses(String text) {
+        List<String> out = new ArrayList<>();
+        String masked = text.replaceAll("\"\"\"[\\s\\S]*?\"\"\"", "\"\"")
+                .replaceAll("\"(?:\\\\.|[^\"\\\\\\n])*\"", "\"\"")
+                .replaceAll("'(?:\\\\.|[^'\\\\\\n])'", "' '")
+                .replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//.*$", "");
+        int depth = 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[{}]|\\bclass\\s+(\\w+)").matcher(masked);
+        while (m.find()) {
+            String t = m.group();
+            if (t.equals("{")) depth++;
+            else if (t.equals("}")) depth = Math.max(0, depth - 1);
+            else if (depth == 0) out.add(m.group(1));
+        }
+        return out;
     }
 
     private void collectSourceFiles(File root, File dir, ProjectInfo info) {
@@ -466,7 +511,18 @@ public class AndroidProjectScanner {
                 } catch (IOException ignored) {
                 }
                 info.sourceFiles.put(fqcn, f);
-                if (f.getName().endsWith(".kt")) info.usesKotlin = true;
+                if (f.getName().endsWith(".kt")) {
+                    info.usesKotlin = true;
+                    try {
+                        String text = readText(f);
+                        String declared = firstGroup(text, "(?m)^\\s*package\\s+([\\w.]+)");
+                        for (String cls : kotlinTopLevelClasses(text)) {
+                            String name = declared.isEmpty() ? cls : declared + "." + cls;
+                            if (!name.equals(fqcn)) info.kotlinClasses.put(name, f);
+                        }
+                    } catch (IOException ignored) {
+                    }
+                }
             }
         }
     }
