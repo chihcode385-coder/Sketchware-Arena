@@ -160,7 +160,12 @@ public final class FlutterGenerator {
         public Map<String, String> fonts = new LinkedHashMap<>();
         /** sound resource name → file name in assets/sounds (with extension) */
         public Map<String, String> sounds = new LinkedHashMap<>();
+        /** string resource name → its value (res/values/strings.xml of the project) */
+        public Map<String, String> strings = new LinkedHashMap<>();
     }
+
+    /** key of the FloatingActionButton in the dynamic properties (fabIcon / fabSize / fabVisibility) */
+    private static final String FAB_ID = "_fab";
 
     private final Project project;
     private boolean usesWebView;
@@ -247,6 +252,8 @@ public final class FlutterGenerator {
         if (helpers.contains("sensors")) out.append("import 'package:sensors_plus/sensors_plus.dart';\n");
         if (helpers.contains("location")) out.append("import 'package:geolocator/geolocator.dart';\n");
         if (helpers.contains("urlLauncher")) out.append("import 'package:url_launcher/url_launcher.dart';\n");
+        if (helpers.contains("bitmap")) out.append("import 'package:image/image.dart' as img;\n");
+        if (helpers.contains("video")) out.append("import 'package:video_player/video_player.dart';\n");
         if (helpers.contains("prefs")) {
             out.append("""
 
@@ -602,6 +609,139 @@ public final class FlutterGenerator {
                     }
                     """);
         }
+        if (helpers.contains("imageNames")) {
+            StringBuilder map = new StringBuilder("\n/// The images of the project by name (\"set image by name\" block).\n")
+                    .append("const Map<String, String> sketchImageAssets = {\n");
+            for (Map.Entry<String, String> e : project.images.entrySet()) {
+                map.append("  ").append(str(e.getKey())).append(": ").append(str("assets/images/" + e.getValue())).append(",\n");
+            }
+            out.append(map).append("};\n");
+        }
+        if (helpers.contains("video")) {
+            out.append("""
+
+                    /// VideoView: a controller for a URL, a file or an asset of the project.
+                    VideoPlayerController sketchVideoController(String uri) {
+                      if (uri.startsWith('http://') || uri.startsWith('https://')) {
+                        return VideoPlayerController.networkUrl(Uri.parse(uri));
+                      }
+                      if (uri.startsWith('assets/')) return VideoPlayerController.asset(uri);
+                      return VideoPlayerController.file(File(uri.replaceFirst('file://', '')));
+                    }
+                    """);
+        }
+        if (helpers.contains("bitmap")) {
+            out.append("""
+
+                    /// Sketchware's bitmap file blocks (package:image): the image at fromPath is changed and saved to destPath.
+                    class BitmapUtil {
+                      static void _edit(String fromPath, String destPath, img.Image Function(img.Image src) edit) {
+                        try {
+                          final src = img.decodeImage(File(fromPath).readAsBytesSync());
+                          if (src == null) return;
+                          final result = edit(src);
+                          final bytes = img.encodeNamedImage(destPath, result) ?? img.encodePng(result);
+                          final file = File(destPath);
+                          file.parent.createSync(recursive: true);
+                          file.writeAsBytesSync(bytes);
+                        } catch (error) {
+                          debugPrint('bitmap: $error');
+                        }
+                      }
+
+                      static img.Image _rgba(img.Image src) => src.numChannels < 4 ? src.convert(numChannels: 4) : src;
+
+                      static int _size(num value) => value.round() < 1 ? 1 : value.round();
+
+                      static void resizeRetainRatio(String fromPath, String destPath, num max) => _edit(fromPath, destPath,
+                          (src) => src.width >= src.height
+                              ? img.copyResize(src, width: _size(max))
+                              : img.copyResize(src, height: _size(max)));
+
+                      static void resizeToSquare(String fromPath, String destPath, num max) =>
+                          _edit(fromPath, destPath, (src) => img.copyResize(src, width: _size(max), height: _size(max)));
+
+                      static void resizeToCircle(String fromPath, String destPath) =>
+                          _edit(fromPath, destPath, (src) => img.copyCropCircle(_rgba(src)));
+
+                      static void roundedBorder(String fromPath, String destPath, num pixels) => _edit(fromPath, destPath,
+                          (src) => img.copyCrop(_rgba(src), x: 0, y: 0, width: src.width, height: src.height, radius: pixels));
+
+                      static void cropFromCenter(String fromPath, String destPath, num w, num h) => _edit(fromPath, destPath, (src) {
+                            final width = w.toInt() < src.width ? w.toInt() : src.width;
+                            final height = h.toInt() < src.height ? h.toInt() : src.height;
+                            return img.copyCrop(src,
+                                x: (src.width - width) ~/ 2, y: (src.height - height) ~/ 2, width: width, height: height);
+                          });
+
+                      static void rotate(String fromPath, String destPath, num angle) =>
+                          _edit(fromPath, destPath, (src) => img.copyRotate(src, angle: angle));
+
+                      static void scale(String fromPath, String destPath, num x, num y) => _edit(fromPath, destPath,
+                          (src) => img.copyResize(src, width: _size(src.width * x), height: _size(src.height * y)));
+
+                      static void skew(String fromPath, String destPath, num x, num y) => _edit(fromPath, destPath, (src) {
+                            final source = _rgba(src);
+                            final width = _size(source.width + x.abs() * source.height);
+                            final height = _size(source.height + y.abs() * source.width);
+                            final result = img.Image(width: width, height: height, numChannels: 4);
+                            final offsetX = x < 0 ? -x * source.height : 0;
+                            final offsetY = y < 0 ? -y * source.width : 0;
+                            for (final p in source) {
+                              final tx = (p.x + x * p.y + offsetX).round();
+                              final ty = (p.y + y * p.x + offsetY).round();
+                              if (tx >= 0 && ty >= 0 && tx < width && ty < height) result.setPixel(tx, ty, p);
+                            }
+                            return result;
+                          });
+
+                      static void colorFilter(String fromPath, String destPath, Color color) => _edit(fromPath, destPath, (src) {
+                            final argb = color.toARGB32();
+                            final r = ((argb >> 16) & 0xff) / 255, g = ((argb >> 8) & 0xff) / 255, b = (argb & 0xff) / 255;
+                            for (final p in src) {
+                              p
+                                ..r = p.r * r
+                                ..g = p.g * g
+                                ..b = p.b * b;
+                            }
+                            return src;
+                          });
+
+                      static void brightness(String fromPath, String destPath, num value) =>
+                          _edit(fromPath, destPath, (src) => img.colorOffset(src, red: value, green: value, blue: value));
+
+                      static void contrast(String fromPath, String destPath, num value) => _edit(fromPath, destPath, (src) {
+                            for (final p in src) {
+                              final max = p.maxChannelValue;
+                              p
+                                ..r = (p.r * value).clamp(0, max)
+                                ..g = (p.g * value).clamp(0, max)
+                                ..b = (p.b * value).clamp(0, max);
+                            }
+                            return src;
+                          });
+
+                      /// Rotation (degrees) of a JPEG photo from its EXIF orientation.
+                      static int jpegRotate(String path) {
+                        try {
+                          final exif = img.decodeJpgExif(File(path).readAsBytesSync());
+                          switch (exif?.imageIfd.orientation) {
+                            case 3:
+                              return 180;
+                            case 6:
+                              return 90;
+                            case 8:
+                              return 270;
+                            default:
+                              return 0;
+                          }
+                        } catch (_) {
+                          return 0;
+                        }
+                      }
+                    }
+                    """);
+        }
         if (helpers.contains("sortListMap")) {
             out.append("""
 
@@ -826,6 +966,8 @@ public final class FlutterGenerator {
         if (helpers.contains("sensors")) out.append("  sensors_plus: ^7.0.0\n");
         if (helpers.contains("location")) out.append("  geolocator: ^14.0.0\n");
         if (helpers.contains("urlLauncher")) out.append("  url_launcher: ^6.3.0\n");
+        if (helpers.contains("bitmap")) out.append("  image: ^4.5.0\n");
+        if (helpers.contains("video")) out.append("  video_player: ^2.10.0\n");
         out.append("\ndev_dependencies:\n")
                 .append("  flutter_test:\n")
                 .append("    sdk: flutter\n\n")
@@ -1038,11 +1180,15 @@ public final class FlutterGenerator {
             ViewBean f = s.fab;
             String icon = imageWidget(f.image == null ? null : f.image.resName, null, false);
             if (icon == null) icon = "Icon(Icons.add)";
+            /* fabIcon / fabSize / fabVisibility blocks */
+            if (screenScope.has("fabIcon", FAB_ID)) icon = "sketchFabIcon.isEmpty ? " + icon + " : Image.asset(sketchFabIcon)";
             fab = call("FloatingActionButton",
+                    screenScope.has("fabMini", FAB_ID) ? "mini: sketchFabMini" : null,
                     "onPressed: " + clickHandler(f.id, true),
                     "backgroundColor: " + color(isSet(f.layout.backgroundColor) ? f.layout.backgroundColor : project.colorAccent),
                     "foregroundColor: Colors.white",
                     "child: " + icon);
+            if (screenScope.has("fabVisible", FAB_ID)) fab = "sketchFabVisible ? " + fab + " : null";
         }
 
         List<String> scaffold = new ArrayList<>();
@@ -1141,6 +1287,11 @@ public final class FlutterGenerator {
         logicScope.decls.putIfAbsent(name, type + " " + name + ("null".equals(initial) ? "" : " = " + initial) + ";");
         logicScope.dynamic.computeIfAbsent(kind, k -> new HashSet<>()).add(v.id);
         return name;
+    }
+
+    /** A field of the screen (or a local variable of the ListView item) with this name exists. */
+    boolean isDeclared(String name) {
+        return fields.containsKey(name) || logicScope.decls.containsKey(name);
     }
 
     boolean inItem() {
@@ -1253,8 +1404,8 @@ public final class FlutterGenerator {
             }
             if ("onBindCustomView".equals(e.eventName) && e.type == Event.VIEW && blocks != null && !blocks.isEmpty()) {
                 ViewBean list = screenScope.views.get(viewIdOf(e.targetId));
-                if (list != null && (list.type == LISTVIEW || list.type == GRIDVIEW || list.type == RECYCLERVIEW)
-                        && list.customView != null && project.customViews.containsKey(list.customView)) {
+                if (list != null && (list.type == LISTVIEW || list.type == GRIDVIEW || list.type == RECYCLERVIEW
+                        || list.type == VIEWPAGER) && list.customView != null && project.customViews.containsKey(list.customView)) {
                     /* converted with the item (its views are in the custom view) */
                     bindBlocks.put(list.id, blocks);
                     continue;
@@ -1473,7 +1624,19 @@ public final class FlutterGenerator {
     }
 
     private boolean hasClick(String viewId) {
-        return screen != null && (screen.clickEvents.contains(viewId) || wired.contains(viewId + ":onClick"));
+        return screen != null && (screen.clickEvents.contains(viewId) || wired.contains(viewId + ":onClick")
+                || screenScope != null && screenScope.has("OnClick", viewId));
+    }
+
+    /** onLongPress of a view: its onLongClick event and/or the listener set by a "When view long clicked" block. */
+    private String longPressHandler(ViewBean v, Ctx ctx) {
+        if (screen == null || ctx.item) return null;
+        boolean event = isWired(v.id, "onLongClick");
+        boolean listener = screenScope != null && screenScope.has("OnLongClick", v.id);
+        if (!event && !listener) return null;
+        String method = eventMethodName(v.id, "LongClick");
+        if (!listener) return method;
+        return event ? "(() => (" + ident(v.id) + "OnLongClick ?? " + method + ")())" : "(() => " + ident(v.id) + "OnLongClick?.call())";
     }
 
     /** onChanged / onPressed of a widget, null while it is disabled. */
@@ -1534,7 +1697,12 @@ public final class FlutterGenerator {
     void useHelper(String name) {
         helpers.add(name);
         if (name.equals("random") || name.equals("orientation")) imports.add("math");
-        if (name.equals("fileUtil") || name.equals("sketchImage")) imports.add("io");
+        if (name.equals("fileUtil") || name.equals("sketchImage") || name.equals("bitmap") || name.equals("video")) imports.add("io");
+        if (name.equals("bitmap")) {
+            androidPermissions.add("android.permission.READ_EXTERNAL_STORAGE");
+            androidPermissions.add("android.permission.WRITE_EXTERNAL_STORAGE");
+        }
+        if (name.equals("video")) androidPermissions.add("android.permission.INTERNET");
         if (name.equals("fileUtil")) {
             androidPermissions.add("android.permission.READ_EXTERNAL_STORAGE");
             androidPermissions.add("android.permission.WRITE_EXTERNAL_STORAGE");
@@ -2559,12 +2727,161 @@ public final class FlutterGenerator {
 
     /** State field with the data of a ListView/GridView/RecyclerView, or null. */
     String listDataField(ViewBean v) {
-        if (logicScope.item || !(v.type == LISTVIEW || v.type == GRIDVIEW || v.type == RECYCLERVIEW)) return null;
+        if (logicScope.item || !(v.type == LISTVIEW || v.type == GRIDVIEW || v.type == RECYCLERVIEW || v.type == VIEWPAGER)) {
+            return null;
+        }
+        logicScope.dynamic.computeIfAbsent("data", k -> new HashSet<>()).add(v.id);
         return ident(v.id) + "Data";
     }
 
     boolean isSpinner(ViewBean v) {
         return !logicScope.item && v.type == SPINNER;
+    }
+
+    // ---- blocks of the basic palette: string resources, FAB, CalendarView, ListView checks, pager, video, ...
+
+    /** Value of a string resource (getResStr / getResString blocks) as a Dart string. */
+    String resString(String name) {
+        String n = name == null ? "" : name.trim();
+        if (n.length() >= 2 && n.startsWith("'") && n.endsWith("'")) n = n.substring(1, n.length() - 1);
+        if (n.startsWith("R.string.")) n = n.substring("R.string.".length());
+        String value = project.strings.get(n);
+        if (value == null && n.equals("app_name")) value = project.appName;
+        return str(value != null ? value : n);
+    }
+
+    /** Position (px) of a widget on the screen (getLocationX / getLocationY), or null. */
+    String locationOf(ViewBean v, boolean x) {
+        String key = sizeKey(v);
+        if (key == null) return null;
+        return "(((" + key + ".currentContext?.findRenderObject() as RenderBox?)?.localToGlobal(Offset.zero)."
+                + (x ? "dx" : "dy") + " ?? 0) * MediaQuery.of(context).devicePixelRatio).round()";
+    }
+
+    boolean hasDrawer() {
+        return screen != null && screen.drawerViews != null;
+    }
+
+    /**
+     * State field of the FloatingActionButton changed by fabIcon ("Icon"), fabSize ("Mini") and fabVisibility
+     * ("Visible") blocks, or null if the screen has no FAB.
+     */
+    String fabField(String kind) {
+        if (screen == null || screen.fab == null || logicScope.item) return null;
+        String name = "sketchFab" + kind;
+        switch (kind) {
+            case "Icon" -> field(name, "String " + name + " = '';");
+            case "Mini" -> field(name, "bool " + name + " = false;");
+            default -> field(name, "bool " + name + " = true;");
+        }
+        screenScope.dynamic.computeIfAbsent("fab" + kind, k -> new HashSet<>()).add(FAB_ID);
+        return name;
+    }
+
+    /** Selected ("Date"), first ("Min") or last ("Max") date of a CalendarView (calendarView* blocks), or null. */
+    String calendarField(ViewBean v, String kind) {
+        if (logicScope.item || !(v.type == CALENDAR || v.type == DATEPICKER)) return null;
+        calendarFields(v);
+        logicScope.dynamic.computeIfAbsent("calendar", k -> new HashSet<>()).add(v.id);
+        return ident(v.id) + kind;
+    }
+
+    private void calendarFields(ViewBean v) {
+        String id = ident(v.id);
+        field(id + "Date", "DateTime " + id + "Date = DateTime.now();");
+        field(id + "Min", "DateTime " + id + "Min = DateTime(1900);");
+        field(id + "Max", "DateTime " + id + "Max = DateTime(2100);");
+    }
+
+    /** Checked items of a ListView (listSetItemChecked / listGetChecked* blocks), or null. */
+    String checkedItemsField(ViewBean v) {
+        if (logicScope.item || v.type != LISTVIEW && v.type != GRIDVIEW) return null;
+        String name = ident(v.id) + "CheckedItems";
+        field(name, "final Set<int> " + name + " = <int>{};");
+        logicScope.dynamic.computeIfAbsent("checkedItems", k -> new HashSet<>()).add(v.id);
+        return name;
+    }
+
+    /** PageController + current page of a ViewPager (pagerSetCurrentItem / pagerGetCurrentItem); its id or null. */
+    String pagerField(ViewBean v) {
+        if (logicScope.item || v.type != VIEWPAGER) return null;
+        String id = ident(v.id);
+        if (!fields.containsKey(id + "Pager")) {
+            field(id + "Pager", "final PageController " + id + "Pager = PageController();");
+            disposals.add(id + "Pager.dispose();");
+        }
+        field(id + "Page", "int " + id + "Page = 0;");
+        logicScope.dynamic.computeIfAbsent("pager", k -> new HashSet<>()).add(v.id);
+        return id;
+    }
+
+    /** RatingBar of the screen: the name of its rating field, or null. */
+    String ratingField(ViewBean v) {
+        return logicScope.item || v.type != RATINGBAR ? null : ident(v.id);
+    }
+
+    String numStarsField(ViewBean v) {
+        if (ratingField(v) == null) return null;
+        return dynamic(v, "numStars", "NumStars", "int", String.valueOf(intAttr(v.inject, "numStars", 5)));
+    }
+
+    /** VideoPlayerController of a VideoView (videoview* blocks), or null. */
+    String videoField(ViewBean v) {
+        if (logicScope.item || v.type != VIDEOVIEW) return null;
+        useHelper("video");
+        String name = ident(v.id) + "Video";
+        if (!fields.containsKey(name)) {
+            field(name, "VideoPlayerController? " + name + ";");
+            disposals.add(name + "?.dispose();");
+        }
+        logicScope.dynamic.computeIfAbsent("video", k -> new HashSet<>()).add(v.id);
+        return name;
+    }
+
+    /** SwipeRefreshLayout whose refresh state the blocks control (setRefreshing / onSwipeRefreshLayout); its id or null. */
+    String refreshField(ViewBean v) {
+        if (logicScope.item || v.type != SWIPEREFRESH) return null;
+        imports.add("async");
+        String id = ident(v.id);
+        field(id + "Refresh", "Completer<void>? " + id + "Refresh;");
+        field(id + "RefreshManual", "bool " + id + "RefreshManual = false;");
+        field(id + "OnRefresh", "VoidCallback? " + id + "OnRefresh;");
+        field(id + "RefreshKey", "final GlobalKey<RefreshIndicatorState> " + id + "RefreshKey = GlobalKey<RefreshIndicatorState>();");
+        logicScope.dynamic.computeIfAbsent("refresh", k -> new HashSet<>()).add(v.id);
+        return id;
+    }
+
+    /**
+     * Listener of a view set by an event block ("When view clicked" → "OnClick", "When view long clicked" →
+     * "OnLongClick", "When checkbox checked" → "OnChecked"); the name of its field, or null.
+     */
+    String listenerField(ViewBean v, String kind) {
+        if (logicScope.item) return null;
+        String name = ident(v.id) + kind;
+        field(name, (kind.equals("OnChecked") ? "ValueChanged<bool>? " : "VoidCallback? ") + name + ";");
+        logicScope.dynamic.computeIfAbsent(kind, k -> new HashSet<>()).add(v.id);
+        return name;
+    }
+
+    /** Background (radius, stroke, gradient) of a view set by blocks. */
+    String decorationField(ViewBean v) {
+        return dynamic(v, "decoration", "Decoration", "BoxDecoration?", "null");
+    }
+
+    /** Number of columns of a GridView (gridSetNumColumns), or null. */
+    String columnsField(ViewBean v) {
+        if (v.type != GRIDVIEW) return null;
+        return dynamic(v, "columns", "Columns", "int", String.valueOf(Math.max(1, intAttr(v.inject, "numColumns", 2))));
+    }
+
+    /** Views whose parent is the given layout (removeView / removeAllViews / TextInputLayout blocks). */
+    List<ViewBean> childrenOf(ViewBean parent) {
+        List<ViewBean> out = new ArrayList<>();
+        for (ViewBean v : logicScope.views.values()) {
+            if (v != null && parent.id.equals(v.parent)) out.add(v);
+        }
+        out.sort((a, b) -> Integer.compare(a.index, b.index));
+        return out;
     }
 
     /** Route of a screen selected in a block ("SecondActivity"), or null. */
@@ -2760,6 +3077,12 @@ public final class FlutterGenerator {
         boolean ownBackground = v.type == BUTTON || v.type == MATERIALBUTTON || v.type == CARDVIEW || v.type == FAB;
         String bg = ownBackground ? null : background(l, dyn(ctx, "bg", v.id) ? ident(v.id) + "BgColor" : null,
                 dyn(ctx, "bgImage", v.id) ? ident(v.id) + "BgImage" : null);
+        if (dyn(ctx, "decoration", v.id)) {
+            /* setCornerRadius / setStroke / setGradientBackground blocks */
+            String fallback = bg == null ? "const BoxDecoration()" : bg.startsWith("decoration: ")
+                    ? bg.substring("decoration: ".length()) : "BoxDecoration(" + bg + ")";
+            bg = "decoration: " + ident(v.id) + "Decoration ?? " + fallback;
+        }
         String padding = edgeInsets(l.paddingLeft, l.paddingTop, l.paddingRight, l.paddingBottom);
         String margin = edgeInsets(l.marginLeft, l.marginTop, l.marginRight, l.marginBottom);
         if (v.type == BUTTON || v.type == MATERIALBUTTON) {
@@ -2769,11 +3092,11 @@ public final class FlutterGenerator {
 
         String w = content;
         boolean tap = screen != null && !ctx.item && hasClick(v.id) && !isClickable(v);
-        boolean longPress = screen != null && !ctx.item && isWired(v.id, "onLongClick") && !isButton(v);
-        if (tap || longPress) {
+        String longPress = isButton(v) ? null : longPressHandler(v, ctx);
+        if (tap || longPress != null) {
             w = call("InkWell",
                     tap ? "onTap: " + clickHandler(v.id, true) : null,
-                    longPress ? "onLongPress: " + eventMethodName(v.id, "LongClick") : null,
+                    longPress != null ? "onLongPress: " + longPress : null,
                     "child: " + w);
         }
         if (dyn(ctx, "enabled", v.id) && !handlesEnabled(v)) {
@@ -2956,8 +3279,29 @@ public final class FlutterGenerator {
                 String column = flex(true, kids, l.gravity, c, false);
                 if (wFill && wB) column = call("SizedBox", "width: double.infinity", "child: " + column);
                 if (v.type == SWIPEREFRESH) {
+                    String onRefresh = "() async {}";
+                    String key = null;
+                    if (!ctx.item && dyn(ctx, "refresh", v.id)) {
+                        /* the indicator stays until a "setRefreshing false" block */
+                        key = "key: " + id + "RefreshKey";
+                        onRefresh = "() {\n"
+                                + "  final completer = Completer<void>();\n"
+                                + "  final manual = " + id + "RefreshManual;\n"
+                                + "  " + id + "RefreshManual = false;\n"
+                                + "  " + id + "Refresh = completer;\n"
+                                + "  if (!manual) {\n"
+                                + "    if (" + id + "OnRefresh != null) {\n"
+                                + "      " + id + "OnRefresh!();\n"
+                                + "    } else {\n"
+                                + "      completer.complete();\n"
+                                + "    }\n"
+                                + "  }\n"
+                                + "  return completer.future;\n"
+                                + "}";
+                    }
                     return call("RefreshIndicator",
-                            "onRefresh: () async {}",
+                            key,
+                            "onRefresh: " + onRefresh,
                             "child: " + call("SingleChildScrollView",
                                     "physics: const AlwaysScrollableScrollPhysics()", "child: " + column));
                 }
@@ -2991,10 +3335,10 @@ public final class FlutterGenerator {
                 if (padding != null) style.add("padding: " + padding);
                 String kind = v.type == MATERIALBUTTON ? "FilledButton" : v.type == SIGNINBUTTON ? "OutlinedButton" : "ElevatedButton";
                 String label = v.type == SIGNINBUTTON && (t.text == null || t.text.isEmpty()) ? "Sign in with Google" : t.text;
-                boolean longPress = !ctx.item && isWired(v.id, "onLongClick");
+                String longPress = longPressHandler(v, ctx);
                 return call(kind,
                         "onPressed: " + handler,
-                        longPress ? "onLongPress: " + eventMethodName(v.id, "LongClick") : null,
+                        longPress != null ? "onLongPress: " + longPress : null,
                         style.isEmpty() ? null : "style: " + call(kind + ".styleFrom", style.toArray(new String[0])),
                         "child: " + textWidget(textOf(v, label, ctx), t, l.gravity, false));
             }
@@ -3079,6 +3423,7 @@ public final class FlutterGenerator {
                     String newValue = "value" + (v.type == CHECKBOX ? " ?? false" : "");
                     List<String> calls = new ArrayList<>();
                     if (isWired(v.id, "onCheckedChange")) calls.add(eventMethodName(v.id, "CheckedChange") + "(" + newValue + ");");
+                    if (screenScope != null && screenScope.has("OnChecked", v.id)) calls.add(id + "OnChecked?.call(" + newValue + ");");
                     if (hasClick(v.id)) calls.add(clickHandler(v.id, true) + "();");
                     onChanged = calls.isEmpty() ? "(value) => setState(() => " + id + " = " + newValue + ")"
                             : "(value) {\n  setState(() => " + id + " = " + newValue + ");\n  " + String.join("\n  ", calls) + "\n}";
@@ -3122,6 +3467,17 @@ public final class FlutterGenerator {
                         isWired(v.id, "onStopTrackingTouch") ? "onChangeEnd: (value) => " + eventMethodName(v.id, "StopTrackingTouch") + "()" : null);
             }
             case CALENDAR, DATEPICKER -> {
+                if (!ctx.item && dyn(ctx, "calendar", v.id)) {
+                    /* calendarViewSetDate / SetMinDate / SetMaxDate blocks */
+                    calendarFields(v);
+                    String d = id + "Date", min = id + "Min", max = id + "Max";
+                    return call("CalendarDatePicker",
+                            "key: ValueKey(Object.hash(" + d + ", " + min + ", " + max + "))",
+                            "initialDate: " + d + ".isBefore(" + min + ") ? " + min + " : " + d + ".isAfter(" + max + ") ? " + max + " : " + d,
+                            "firstDate: " + min,
+                            "lastDate: " + max,
+                            "onDateChanged: (date) => setState(() => " + d + " = date)");
+                }
                 return call("CalendarDatePicker",
                         "initialDate: DateTime.now()",
                         "firstDate: DateTime(1900)",
@@ -3151,7 +3507,8 @@ public final class FlutterGenerator {
                 }
                 field(id, "double " + id + " = 0;");
                 return call("Row", "mainAxisSize: MainAxisSize.min",
-                        "children: List.generate(" + stars + ", (i) => " + call("IconButton",
+                        "children: List.generate(" + (dyn(ctx, "numStars", v.id) ? id + "NumStars" : String.valueOf(stars))
+                                + ", (i) => " + call("IconButton",
                                 "icon: Icon(i < " + id + " ? Icons.star : Icons.star_border, color: Colors.amber)",
                                 "onPressed: () => setState(() => " + id + " = i + 1.0)") + ")");
             }
@@ -3160,6 +3517,8 @@ public final class FlutterGenerator {
                         "child: TabBar(tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')])");
             }
             case VIEWPAGER -> {
+                boolean custom = v.customView != null && project.customViews.containsKey(v.customView);
+                if (custom || dyn(ctx, "pager", v.id) || dyn(ctx, "data", v.id)) return listView(v, ctx);
                 return "PageView(children: const [Center(child: Text('Page 1')), Center(child: Text('Page 2')), Center(child: Text('Page 3'))])";
             }
             case BOTTOMNAV -> {
@@ -3181,6 +3540,13 @@ public final class FlutterGenerator {
             }
             case BADGE -> {
                 return "Badge(label: Text(" + str(t.text == null || t.text.isEmpty() ? "1" : t.text) + "))";
+            }
+            case VIDEOVIEW -> {
+                if (ctx.item || !dyn(ctx, "video", v.id)) return placeholder(typeName(v));
+                String c = id + "Video";
+                return c + " != null && " + c + "!.value.isInitialized\n"
+                        + "    ? Center(child: AspectRatio(aspectRatio: " + c + "!.value.aspectRatio, child: VideoPlayer(" + c + "!)))\n"
+                        + "    : const ColoredBox(color: Colors.black)";
             }
             case FAB -> {
                 return call("FloatingActionButton", "onPressed: " + clickHandler(v.id, !ctx.item), "child: const Icon(Icons.add)");
@@ -3397,22 +3763,37 @@ public final class FlutterGenerator {
                 item = "(context, index) => InkWell(\n  onTap: () => " + eventMethodName(v.id, "ItemClicked")
                         + "(index),\n  child: " + method + "(context, index),\n)";
             }
-        } else if (!ctx.item && isWired(v.id, "onItemClicked")) {
-            item = "(context, index) => ListTile(\n  title: Text('${" + data + "[index]}'),\n  onTap: () => "
-                    + eventMethodName(v.id, "ItemClicked") + "(index),\n)";
         } else {
-            item = "(context, index) => ListTile(title: Text('${" + data + "[index]}'))";
+            boolean checked = !ctx.item && dyn(ctx, "checkedItems", v.id);
+            String selected = checked ? "  selected: " + id + "CheckedItems.contains(index),\n" : "";
+            if (!ctx.item && isWired(v.id, "onItemClicked")) {
+                item = "(context, index) => ListTile(\n  title: Text('${" + data + "[index]}'),\n" + selected + "  onTap: () => "
+                        + eventMethodName(v.id, "ItemClicked") + "(index),\n)";
+            } else if (checked) {
+                item = "(context, index) => ListTile(\n  title: Text('${" + data + "[index]}'),\n" + selected + ")";
+            } else {
+                item = "(context, index) => ListTile(title: Text('${" + data + "[index]}'))";
+            }
         }
         if (ctx.item) {
-            return placeholder(grid ? "GridView" : "ListView");
+            return placeholder(v.type == VIEWPAGER ? "ViewPager" : grid ? "GridView" : "ListView");
         }
         field(data, "List<dynamic> " + data + " = [];");
+        if (v.type == VIEWPAGER) {
+            boolean pager = dyn(ctx, "pager", v.id);
+            return call("PageView.builder",
+                    pager ? "controller: " + id + "Pager" : null,
+                    pager ? "onPageChanged: (page) => setState(() => " + id + "Page = page)" : null,
+                    "itemCount: " + data + ".length",
+                    "itemBuilder: " + item);
+        }
         if (grid) {
             int columns = intAttr(v.inject, "numColumns", 2);
             return call("GridView.builder",
                     "shrinkWrap: true",
                     dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
-                    "gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: " + Math.max(1, columns) + ")",
+                    "gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: "
+                            + (dyn(ctx, "columns", v.id) ? id + "Columns" : String.valueOf(Math.max(1, columns))) + ")",
                     "itemCount: " + data + ".length",
                     "itemBuilder: " + item);
         }
@@ -3473,6 +3854,10 @@ public final class FlutterGenerator {
                     : "  // Called when " + viewId + " is clicked.\n")
                     + navigationHint()
                     + "}");
+        }
+        if (screenScope != null && screenScope.has("OnClick", viewId)) {
+            /* a "When view clicked" block replaces the listener (like setOnClickListener) */
+            return "(() => (" + ident(viewId) + "OnClick ?? " + name + ")())";
         }
         return name;
     }

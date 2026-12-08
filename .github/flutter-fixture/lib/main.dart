@@ -20,6 +20,8 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:image/image.dart' as img;
+import 'package:video_player/video_player.dart';
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
@@ -49,6 +51,7 @@ class SketchwareApp extends StatelessWidget {
         '/media': (context) => const MediaScreen(),
         '/device': (context) => const DeviceScreen(),
         '/tools': (context) => const ToolsScreen(),
+        '/extra': (context) => const ExtraScreen(),
       },
     );
   }
@@ -1705,6 +1708,495 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 }
 
+/// extra.xml (ExtraActivity)
+class ExtraScreen extends StatefulWidget {
+  const ExtraScreen({super.key});
+
+  @override
+  State<ExtraScreen> createState() => _ExtraScreenState();
+}
+
+class _ExtraScreenState extends State<ExtraScreen> {
+  num num6 = 0;
+  String str6 = '';
+  bool flag6 = false;
+  List<num> nums6 = [];
+  List<Map<String, dynamic>> rows6 = [];
+  final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
+  String sketchFabIcon = '';
+  bool sketchFabMini = false;
+  bool sketchFabVisible = true;
+  VoidCallback? img6OnClick;
+  VoidCallback? boxOnLongClick;
+  ValueChanged<bool>? chk6OnChecked;
+  Completer<void>? swipeRefresh;
+  bool swipeRefreshManual = false;
+  VoidCallback? swipeOnRefresh;
+  final GlobalKey<RefreshIndicatorState> swipeRefreshKey = GlobalKey<RefreshIndicatorState>();
+  final GlobalKey img6Key = GlobalKey();
+  DateTime calDate = DateTime.now();
+  DateTime calMin = DateTime(1900);
+  DateTime calMax = DateTime(2100);
+  final Set<int> chkCheckedItems = <int>{};
+  final PageController pager1Pager = PageController();
+  int pager1Page = 0;
+  int rateNumStars = 5;
+  VideoPlayerController? vidVideo;
+  BoxDecoration? boxDecoration;
+  BoxDecoration? swipetextDecoration;
+  BoxDecoration? card6Decoration;
+  BoxDecoration? img6Decoration;
+  double card6Elevation = 1.0;
+  String? ed6Error;
+  int? ed6MaxLines;
+  int grid1Columns = 2;
+  final ScrollController chkScroll = ScrollController();
+  String boxchildVisibility = 'VISIBLE';
+  String boxchild2Visibility = 'VISIBLE';
+  String img6Image = '';
+  String boxBgImage = '';
+  final TextEditingController ed6 = TextEditingController();
+  List<dynamic> chkData = [];
+  List<dynamic> grid1Data = [];
+  List<dynamic> pager1Data = [];
+  double rate = 0;
+  List<String> spn6Items = [];
+  String? spn6Value;
+  bool chk6 = false;
+  bool switch6 = false;
+
+  @override
+  void dispose() {
+    pager1Pager.dispose();
+    vidVideo?.dispose();
+    chkScroll.dispose();
+    ed6.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      key: scaffoldKey,
+      appBar: AppBar(
+        title: Text('Extra'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      drawer: Drawer(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [Text('Drawer', style: TextStyle(fontSize: 12))],
+            ),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                decoration: boxDecoration ?? BoxDecoration(
+                  image: boxBgImage.isEmpty ? null : DecorationImage(image: AssetImage(boxBgImage), fit: BoxFit.cover),
+                ),
+                child: InkWell(
+                  onLongPress: (() => boxOnLongClick?.call()),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Visibility(
+                        visible: boxchildVisibility == 'VISIBLE',
+                        maintainState: true,
+                        maintainAnimation: true,
+                        maintainSize: boxchildVisibility == 'INVISIBLE',
+                        child: Text('child', style: TextStyle(fontSize: 12)),
+                      ),
+                      Visibility(
+                        visible: boxchild2Visibility == 'VISIBLE',
+                        maintainState: true,
+                        maintainAnimation: true,
+                        maintainSize: boxchild2Visibility == 'INVISIBLE',
+                        child: Text('child2', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              KeyedSubtree(
+                key: img6Key,
+                child: Container(
+                  decoration: img6Decoration ?? const BoxDecoration(),
+                  child: InkWell(
+                    onTap: (() => (img6OnClick ?? onImg6Click)()),
+                    child: img6Image.isEmpty
+                        ? const Icon(Icons.image, size: 48, color: Colors.grey)
+                        : sketchImage(img6Image, fit: BoxFit.none),
+                  ),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      child: TextField(
+                        controller: ed6,
+                        decoration: InputDecoration(border: const OutlineInputBorder(), errorText: ed6Error),
+                        style: TextStyle(fontSize: 12),
+                        maxLines: ed6MaxLines,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              CalendarDatePicker(
+                key: ValueKey(Object.hash(calDate, calMin, calMax)),
+                initialDate: calDate.isBefore(calMin) ? calMin : calDate.isAfter(calMax) ? calMax : calDate,
+                firstDate: calMin,
+                lastDate: calMax,
+                onDateChanged: (date) => setState(() => calDate = date),
+              ),
+              Container(
+                width: double.infinity,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  controller: chkScroll,
+                  itemCount: chkData.length,
+                  itemBuilder: (context, index) => ListTile(
+                    title: Text('${chkData[index]}'),
+                    selected: chkCheckedItems.contains(index),
+                  ),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: grid1Columns),
+                  itemCount: grid1Data.length,
+                  itemBuilder: (context, index) => ListTile(title: Text('${grid1Data[index]}')),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                height: 200,
+                child: PageView.builder(
+                  controller: pager1Pager,
+                  onPageChanged: (page) => setState(() => pager1Page = page),
+                  itemCount: pager1Data.length,
+                  itemBuilder: (context, index) => _buildPager1Item(context, index),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                child: RefreshIndicator(
+                  key: swipeRefreshKey,
+                  onRefresh: () {
+                    final completer = Completer<void>();
+                    final manual = swipeRefreshManual;
+                    swipeRefreshManual = false;
+                    swipeRefresh = completer;
+                    if (!manual) {
+                      if (swipeOnRefresh != null) {
+                        swipeOnRefresh!();
+                      } else {
+                        completer.complete();
+                      }
+                    }
+                    return completer.future;
+                  },
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            decoration: swipetextDecoration ?? const BoxDecoration(),
+                            child: Text('pull', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(rateNumStars, (i) => IconButton(
+                  icon: Icon(i < rate ? Icons.star : Icons.star_border, color: Colors.amber),
+                  onPressed: () => setState(() => rate = i + 1.0),
+                )),
+              ),
+              Container(
+                height: 250,
+                child: vidVideo != null && vidVideo!.value.isInitialized
+                    ? Center(child: AspectRatio(aspectRatio: vidVideo!.value.aspectRatio, child: VideoPlayer(vidVideo!)))
+                    : const ColoredBox(color: Colors.black),
+              ),
+              DropdownButton<String>(
+                value: spn6Value,
+                items: spn6Items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                onChanged: (value) => setState(() => spn6Value = value),
+              ),
+              Container(
+                decoration: card6Decoration ?? const BoxDecoration(),
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  elevation: card6Elevation,
+                  clipBehavior: Clip.antiAlias,
+                  child: SizedBox(width: 48, height: 48),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: chk6,
+                    onChanged: (value) {
+                      setState(() => chk6 = value ?? false);
+                      chk6OnChecked?.call(value ?? false);
+                    },
+                  ),
+                  Text('check', style: TextStyle(fontSize: 12)),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('sw', style: TextStyle(fontSize: 12)),
+                  Switch(value: switch6, onChanged: (value) => setState(() => switch6 = value)),
+                ],
+              ),
+              ElevatedButton(
+                onPressed: onGo6Click,
+                child: Text('Go', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+      floatingActionButton: sketchFabVisible ? FloatingActionButton(
+        mini: sketchFabMini,
+        onPressed: onFabClick,
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+        child: sketchFabIcon.isEmpty ? Icon(Icons.add) : Image.asset(sketchFabIcon),
+      ) : null,
+    );
+  }
+
+  /// go6 onClick
+  void onGo6Click() {
+    setState(() {
+      str6 = 'Hi "there" \$x';
+      str6 = 'My "Cool" App\'s & <x>';
+      flag6 = (scaffoldKey.currentState?.isDrawerOpen ?? false);
+      sketchFabIcon = 'assets/images/logo.png';
+      sketchFabMini = true;
+      sketchFabVisible = false;
+      // setThumbResource: the Switch keeps the colors of the theme (drawables aren't used by Flutter)
+      img6OnClick = () {
+        if (!mounted) return;
+        setState(() {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('image clicked')));
+        });
+      };
+      boxOnLongClick = () {
+        if (!mounted) return;
+        setState(() {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('long')));
+        });
+      };
+      chk6OnChecked = (isChecked) {
+        if (!mounted) return;
+        setState(() {
+          flag6 = isChecked;
+        });
+      };
+      swipeOnRefresh = () {
+        if (!mounted) return;
+        setState(() {
+          if (swipeRefresh != null && !swipeRefresh!.isCompleted) {
+            swipeRefresh!.complete();
+          }
+        });
+      };
+      if (swipeRefreshKey.currentState != null) {
+        swipeRefreshManual = true;
+        swipeRefreshKey.currentState!.show();
+      }
+      if (flag6) {
+        if (swipeRefreshKey.currentState != null) {
+          swipeRefreshManual = true;
+          swipeRefreshKey.currentState!.show();
+        }
+      } else {
+        if (swipeRefresh != null && !swipeRefresh!.isCompleted) {
+          swipeRefresh!.complete();
+        }
+      }
+      BitmapUtil.resizeRetainRatio('/sdcard/a.png', '/sdcard/b.png', 100);
+      BitmapUtil.resizeToCircle('/sdcard/a.png', '/sdcard/c.png');
+      BitmapUtil.cropFromCenter('/sdcard/a.png', '/sdcard/d.png', 60, 50);
+      BitmapUtil.scale('/sdcard/a.png', '/sdcard/e.png', 0.5, 2);
+      BitmapUtil.skew('/sdcard/a.png', '/sdcard/f.png', 0.2, -0.1);
+      BitmapUtil.colorFilter('/sdcard/a.png', '/sdcard/g.png', const Color(0xFFFF0000));
+      BitmapUtil.brightness('/sdcard/a.png', '/sdcard/h.png', 40);
+      BitmapUtil.contrast('/sdcard/a.png', '/sdcard/i.png', 1.5);
+      BitmapUtil.roundedBorder('/sdcard/a.png', '/sdcard/j.png', 12);
+      BitmapUtil.rotate('/sdcard/a.png', '/sdcard/k.png', 90);
+      BitmapUtil.resizeToSquare('/sdcard/a.png', '/sdcard/l.png', 64);
+      num6 = BitmapUtil.jpegRotate('/sdcard/a.jpg');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('hi', style: TextStyle(color: const Color(0xFFFFFFFF), fontSize: 14.0)),
+        backgroundColor: const Color(0xFF000000),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
+      ));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Row(children: [Image.asset('assets/images/logo.png', width: 24, height: 24), const SizedBox(width: 8), Flexible(child: Text('hi', style: TextStyle(color: const Color(0xFFFFFFFF), fontSize: 14.0)))]),
+        backgroundColor: const Color(0xFF000000),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
+      ));
+      str6 = '<b>bold</b> &amp; more<br/>x'.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n').replaceAll(RegExp(r'<[^>]*>'), '').replaceAll('&nbsp;', ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+      num6 = (num6 + 1);
+      SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+        statusBarColor: Colors.white,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ));
+      SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(statusBarColor: const Color(0xFF2196F3)));
+      str6 = 'Accelerate';
+      num6 = (((img6Key.currentContext?.findRenderObject() as RenderBox?)?.localToGlobal(Offset.zero).dx ?? 0) * MediaQuery.of(context).devicePixelRatio).round();
+      calDate = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      calMin = DateTime.fromMillisecondsSinceEpoch(0);
+      calMax = DateTime.fromMillisecondsSinceEpoch(4102444800000);
+      num6 = calDate.millisecondsSinceEpoch;
+      chkCheckedItems.add(1);
+      if (flag6) {
+        chkCheckedItems.add(2);
+      } else {
+        chkCheckedItems.remove(2);
+      }
+      num6 = chkCheckedItems.length;
+      num6 = (chkCheckedItems.isEmpty ? -1 : chkCheckedItems.first);
+      nums6.clear();
+      nums6.addAll(chkCheckedItems.toList()..sort());
+      chkData = rows6;
+      spn6Items = [for (final item in rows6) '${item is Map && item.isNotEmpty ? item.values.first : item}'];
+      if (!spn6Items.contains(spn6Value)) {
+        spn6Value = spn6Items.isEmpty ? null : spn6Items.first;
+      }
+      pager1Data = rows6;
+      pager1Page = 1;
+      if (pager1Pager.hasClients) {
+        pager1Pager.animateToPage(1, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      }
+      num6 = pager1Page;
+      rate = 3.0;
+      rateNumStars = 7;
+      num6 = rate;
+      vidVideo?.dispose();
+      vidVideo = sketchVideoController('https://example.com/v.mp4');
+      vidVideo!.initialize().then((_) {
+        if (mounted) setState(() {});
+      });
+      vidVideo?.play();
+      vidVideo?.pause();
+      vidVideo?.pause();
+      vidVideo?.seekTo(Duration.zero);
+      flag6 = (vidVideo?.value.isPlaying ?? false);
+      num6 = (vidVideo?.value.duration.inMilliseconds ?? 0);
+      boxDecoration = BoxDecoration(color: const Color(0xFFFF0000), borderRadius: BorderRadius.circular(12.0));
+      swipetextDecoration = BoxDecoration(color: const Color(0xFFFFFFFF), border: Border.all(color: const Color(0xFF000000), width: 2.0));
+      card6Decoration = BoxDecoration(
+        color: const Color(0xFFEEEEEE),
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(color: const Color(0xFF000000), width: 1.0),
+      );
+      img6Decoration = BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomRight, end: Alignment.topLeft, colors: [const Color(0xFFFF0000), const Color(0xFF0000FF)]));
+      card6Elevation = 6.0;
+      ed6Error = 'bad email';
+      ed6Error = null;
+      ed6MaxLines = 3;
+      grid1Columns = 3;
+      if (chkScroll.hasClients) {
+        chkScroll.animateTo((4) * 56.0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      }
+      boxchildVisibility = 'GONE';
+      boxchildVisibility = 'GONE';
+      boxchild2Visibility = 'GONE';
+      img6Image = sketchImageAssets['logo'] ?? '';
+      img6Image = 'assets/images/logo.png';
+      boxBgImage = 'assets/images/logo.png';
+      str6 = /* TODO: asdString */ '';
+      // TODO: block "fb push key k value map" (firebaseAdd) needs Firebase (firebase_core + google-services.json), which Flutter projects of Sketchware don't set up yet
+    });
+  }
+
+  /// img6 onClick
+  void onImg6Click() {
+    // Called when img6 is clicked.
+    // Open another screen: Navigator.pushNamed(context, '/');
+  }
+
+  /// Item of pager1 (custom view item.xml).
+  /// pager1Data[index] holds the data of the item.
+  Widget _buildPager1Item(BuildContext context, int index) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.all(8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover)),
+              ),
+              Expanded(child: Text('Title', style: TextStyle(fontSize: 12))),
+              Checkbox(value: false, onChanged: (value) {}),
+              Container(width: 80, child: Slider(value: 20, max: 100, onChanged: (value) {})),
+              Container(
+                width: 80,
+                child: TextField(
+                  decoration: InputDecoration(hintText: 'note'),
+                  style: TextStyle(fontSize: 12),
+                  maxLines: null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// _fab onClick
+  void onFabClick() {
+    // Called when _fab is clicked.
+    // Open another screen: Navigator.pushNamed(context, '/');
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -1979,6 +2471,128 @@ Widget sketchImage(String source, {BoxFit? fit}) {
     return Image.file(File(source.replaceFirst('file://', '')), fit: fit, errorBuilder: broken);
   }
   return Image.asset(source, fit: fit, errorBuilder: broken);
+}
+
+/// The images of the project by name ("set image by name" block).
+const Map<String, String> sketchImageAssets = {
+  'logo': 'assets/images/logo.png',
+};
+
+/// VideoView: a controller for a URL, a file or an asset of the project.
+VideoPlayerController sketchVideoController(String uri) {
+  if (uri.startsWith('http://') || uri.startsWith('https://')) {
+    return VideoPlayerController.networkUrl(Uri.parse(uri));
+  }
+  if (uri.startsWith('assets/')) return VideoPlayerController.asset(uri);
+  return VideoPlayerController.file(File(uri.replaceFirst('file://', '')));
+}
+
+/// Sketchware's bitmap file blocks (package:image): the image at fromPath is changed and saved to destPath.
+class BitmapUtil {
+  static void _edit(String fromPath, String destPath, img.Image Function(img.Image src) edit) {
+    try {
+      final src = img.decodeImage(File(fromPath).readAsBytesSync());
+      if (src == null) return;
+      final result = edit(src);
+      final bytes = img.encodeNamedImage(destPath, result) ?? img.encodePng(result);
+      final file = File(destPath);
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync(bytes);
+    } catch (error) {
+      debugPrint('bitmap: $error');
+    }
+  }
+
+  static img.Image _rgba(img.Image src) => src.numChannels < 4 ? src.convert(numChannels: 4) : src;
+
+  static int _size(num value) => value.round() < 1 ? 1 : value.round();
+
+  static void resizeRetainRatio(String fromPath, String destPath, num max) => _edit(fromPath, destPath,
+      (src) => src.width >= src.height
+          ? img.copyResize(src, width: _size(max))
+          : img.copyResize(src, height: _size(max)));
+
+  static void resizeToSquare(String fromPath, String destPath, num max) =>
+      _edit(fromPath, destPath, (src) => img.copyResize(src, width: _size(max), height: _size(max)));
+
+  static void resizeToCircle(String fromPath, String destPath) =>
+      _edit(fromPath, destPath, (src) => img.copyCropCircle(_rgba(src)));
+
+  static void roundedBorder(String fromPath, String destPath, num pixels) => _edit(fromPath, destPath,
+      (src) => img.copyCrop(_rgba(src), x: 0, y: 0, width: src.width, height: src.height, radius: pixels));
+
+  static void cropFromCenter(String fromPath, String destPath, num w, num h) => _edit(fromPath, destPath, (src) {
+        final width = w.toInt() < src.width ? w.toInt() : src.width;
+        final height = h.toInt() < src.height ? h.toInt() : src.height;
+        return img.copyCrop(src,
+            x: (src.width - width) ~/ 2, y: (src.height - height) ~/ 2, width: width, height: height);
+      });
+
+  static void rotate(String fromPath, String destPath, num angle) =>
+      _edit(fromPath, destPath, (src) => img.copyRotate(src, angle: angle));
+
+  static void scale(String fromPath, String destPath, num x, num y) => _edit(fromPath, destPath,
+      (src) => img.copyResize(src, width: _size(src.width * x), height: _size(src.height * y)));
+
+  static void skew(String fromPath, String destPath, num x, num y) => _edit(fromPath, destPath, (src) {
+        final source = _rgba(src);
+        final width = _size(source.width + x.abs() * source.height);
+        final height = _size(source.height + y.abs() * source.width);
+        final result = img.Image(width: width, height: height, numChannels: 4);
+        final offsetX = x < 0 ? -x * source.height : 0;
+        final offsetY = y < 0 ? -y * source.width : 0;
+        for (final p in source) {
+          final tx = (p.x + x * p.y + offsetX).round();
+          final ty = (p.y + y * p.x + offsetY).round();
+          if (tx >= 0 && ty >= 0 && tx < width && ty < height) result.setPixel(tx, ty, p);
+        }
+        return result;
+      });
+
+  static void colorFilter(String fromPath, String destPath, Color color) => _edit(fromPath, destPath, (src) {
+        final argb = color.toARGB32();
+        final r = ((argb >> 16) & 0xff) / 255, g = ((argb >> 8) & 0xff) / 255, b = (argb & 0xff) / 255;
+        for (final p in src) {
+          p
+            ..r = p.r * r
+            ..g = p.g * g
+            ..b = p.b * b;
+        }
+        return src;
+      });
+
+  static void brightness(String fromPath, String destPath, num value) =>
+      _edit(fromPath, destPath, (src) => img.colorOffset(src, red: value, green: value, blue: value));
+
+  static void contrast(String fromPath, String destPath, num value) => _edit(fromPath, destPath, (src) {
+        for (final p in src) {
+          final max = p.maxChannelValue;
+          p
+            ..r = (p.r * value).clamp(0, max)
+            ..g = (p.g * value).clamp(0, max)
+            ..b = (p.b * value).clamp(0, max);
+        }
+        return src;
+      });
+
+  /// Rotation (degrees) of a JPEG photo from its EXIF orientation.
+  static int jpegRotate(String path) {
+    try {
+      final exif = img.decodeJpgExif(File(path).readAsBytesSync());
+      switch (exif?.imageIfd.orientation) {
+        case 3:
+          return 180;
+        case 6:
+          return 90;
+        case 8:
+          return 270;
+        default:
+          return 0;
+      }
+    } catch (_) {
+      return 0;
+    }
+  }
 }
 
 /// Sketchware's "sort List Map by key" block.

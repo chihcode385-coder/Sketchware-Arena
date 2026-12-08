@@ -132,7 +132,31 @@ public final class FlutterProject {
             for (List<ViewBean> views : p.customViews.values()) collectFonts(resources, views, p.fonts);
         } catch (Exception ignored) {
         }
+        loadStrings(new File(wq.b(scId) + "/files/resource/values/strings.xml"), p.strings);
         return p;
+    }
+
+    /** String resources of the project (getResStr / getResString blocks). */
+    static void loadStrings(File file, Map<String, String> out) {
+        if (!file.isFile()) return;
+        try {
+            String xml = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("<string\\s+[^>]*name=\"([^\"]+)\"[^>]*>(.*?)</string>", java.util.regex.Pattern.DOTALL)
+                    .matcher(xml);
+            while (m.find()) {
+                String value = m.group(2);
+                if (value.startsWith("<![CDATA[") && value.endsWith("]]>")) {
+                    value = value.substring(9, value.length() - 3);
+                } else {
+                    value = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                            .replace("&apos;", "'").replace("&amp;", "&")
+                            .replace("\\n", "\n").replace("\\t", "\t").replace("\\'", "'").replace("\\\"", "\"");
+                }
+                out.put(m.group(1), value);
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
     }
 
     /** Blocks, variables, lists and More Blocks of an activity (for the Dart code of its events). */

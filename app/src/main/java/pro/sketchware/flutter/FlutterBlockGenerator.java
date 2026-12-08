@@ -82,6 +82,11 @@ final class FlutterBlockGenerator {
         String code = code(bean, params(bean));
         if (code == null) {
             unsupported++;
+            String plugin = pluginOf(bean.opCode);
+            if (plugin != null) {
+                return "// TODO: block \"" + describe(bean) + "\" (" + bean.opCode + ") needs " + plugin
+                        + ", which Flutter projects of Sketchware don't set up yet";
+            }
             return "// TODO: block \"" + describe(bean) + "\" (" + bean.opCode + ") isn't converted to Dart yet";
         }
         if (isExpression(bean) && !code.isEmpty()) {
@@ -89,6 +94,16 @@ final class FlutterBlockGenerator {
             return code + ";";
         }
         return code;
+    }
+
+    /** The Flutter plugin (with its own setup) a block of Firebase / AdMob / Bluetooth / Maps needs, or null. */
+    private static String pluginOf(String opCode) {
+        String op = opCode == null ? "" : opCode.toLowerCase(Locale.ROOT);
+        if (op.startsWith("firebase")) return "Firebase (firebase_core + google-services.json)";
+        if (op.startsWith("adview") || op.startsWith("interstitialad") || op.startsWith("rewardedad")) return "AdMob (google_mobile_ads)";
+        if (op.startsWith("bluetooth")) return "Bluetooth (a Bluetooth plugin)";
+        if (op.startsWith("mapview")) return "Google Maps (google_maps_flutter + an API key)";
+        return null;
     }
 
     private static boolean isExpression(BlockBean bean) {
@@ -984,6 +999,146 @@ final class FlutterBlockGenerator {
             case "notificationCancelAll":
                 return gen.notificationVar(p.get(0)) ? "cancelNotification(null);" : null;
 
+            /* ---------------- the rest of the basic palette */
+            case "Accelerate", "Decelerate", "AccelerateDeccelerate", "Bounce":
+                /* interpolators of objectanimatorSetInterpolator */
+                return FlutterGenerator.str(op);
+            case "getResStr":
+                return gen.resString(bean.spec);
+            case "getResString":
+                return gen.resString(p.isEmpty() ? "" : p.get(0));
+            case "isDrawerOpen":
+                return gen.hasDrawer() ? "(" + gen.scaffoldKey() + ".currentState?.isDrawerOpen ?? false)" : "false";
+            case "fabIcon": {
+                String path = gen.imageAsset(p.get(0));
+                String f = path == null ? null : gen.fabField("Icon");
+                return f == null ? null : f + " = " + FlutterGenerator.str(path) + ";";
+            }
+            case "fabSize": {
+                String f = gen.fabField("Mini");
+                return f == null ? null : f + " = " + unquote(p.get(0)).toUpperCase(Locale.ROOT).contains("MINI") + ";";
+            }
+            case "fabVisibility": {
+                String f = gen.fabField("Visible");
+                return f == null ? null : f + " = " + !unquote(p.get(0)).trim().equalsIgnoreCase("hide") + ";";
+            }
+            case "setThumbResource", "setTrackResource":
+                return "// " + op + ": the Switch keeps the colors of the theme (drawables aren't used by Flutter)";
+            case "viewOnClick", "viewOnLongClick", "checkboxOnChecked", "onSwipeRefreshLayout": {
+                ViewBean v = gen.logicView(p.isEmpty() ? "" : p.get(0));
+                if (v == null) return null;
+                String listener = subStack(bean.subStack1);
+                if (op.equals("onSwipeRefreshLayout")) {
+                    String r = gen.refreshField(v);
+                    if (r == null) return null;
+                    return r + "OnRefresh = () {\n  if (!mounted) return;\n" + stateCallback(listener, "  ") + "};";
+                }
+                String kind = op.equals("viewOnClick") ? "OnClick" : op.equals("viewOnLongClick") ? "OnLongClick" : "OnChecked";
+                if (kind.equals("OnChecked") && !FlutterGenerator.isCheckable(v)) return null;
+                String f = gen.listenerField(v, kind);
+                if (f == null) return null;
+                return f + " = (" + (kind.equals("OnChecked") ? "isChecked" : "") + ") {\n  if (!mounted) return;\n"
+                        + stateCallback(listener, "  ") + "};";
+            }
+            case "checkboxIsChecked":
+                return "isChecked";
+
+            /* ---------------- bitmap files (package:image) */
+            case "resizeBitmapFileRetainRatio", "resizeBitmapFileToSquare", "resizeBitmapFileWithRoundedBorder", "rotateBitmapFile",
+                 "setBitmapFileBrightness", "setBitmapFileContrast", "resizeBitmapFileToCircle", "cropBitmapFileFromCenter",
+                 "scaleBitmapFile", "skewBitmapFile", "setBitmapFileColorFilter": {
+                if (p.size() < 2 || p.get(0).equals("''") || p.get(1).equals("''")) return "";
+                gen.useHelper("bitmap");
+                String method = switch (op) {
+                    case "resizeBitmapFileRetainRatio" -> "resizeRetainRatio";
+                    case "resizeBitmapFileToSquare" -> "resizeToSquare";
+                    case "resizeBitmapFileWithRoundedBorder" -> "roundedBorder";
+                    case "rotateBitmapFile" -> "rotate";
+                    case "setBitmapFileBrightness" -> "brightness";
+                    case "setBitmapFileContrast" -> "contrast";
+                    case "resizeBitmapFileToCircle" -> "resizeToCircle";
+                    case "cropBitmapFileFromCenter" -> "cropFromCenter";
+                    case "scaleBitmapFile" -> "scale";
+                    case "skewBitmapFile" -> "skew";
+                    default -> "colorFilter";
+                };
+                List<String> args = new ArrayList<>(List.of(p.get(0), p.get(1)));
+                switch (op) {
+                    case "resizeBitmapFileToCircle" -> {
+                    }
+                    case "cropBitmapFileFromCenter" -> {
+                        args.add(p.get(3));
+                        args.add(p.get(2));
+                    }
+                    case "scaleBitmapFile", "skewBitmapFile" -> {
+                        args.add(p.get(2));
+                        args.add(p.get(3));
+                    }
+                    case "setBitmapFileColorFilter" -> {
+                        String color = FlutterGenerator.colorExpr(p.get(2));
+                        args.add(color != null ? color : "Color(" + toInt(p.get(2)) + ")");
+                    }
+                    default -> args.add(p.get(2));
+                }
+                return "BitmapUtil." + method + "(" + String.join(", ", args) + ");";
+            }
+            case "getJpegRotate":
+                if (p.get(0).equals("''")) return "0";
+                gen.useHelper("bitmap");
+                return "BitmapUtil.jpegRotate(" + p.get(0) + ")";
+
+            /* ---------------- more blocks of Sketchware Pro */
+            case "customToast", "customToastWithIcon": {
+                String textColor = FlutterGenerator.colorExpr(p.get(1));
+                String bgColor = FlutterGenerator.colorExpr(p.get(3));
+                String text = "Text(" + p.get(0) + ", style: TextStyle(" + (textColor == null ? "" : "color: " + textColor + ", ")
+                        + "fontSize: " + toDouble(p.get(2)) + "))";
+                String icon = op.equals("customToastWithIcon") && p.size() > 6 ? gen.imageAsset(p.get(6)) : null;
+                String content = icon == null ? text
+                        : "Row(children: [Image.asset(" + FlutterGenerator.str(icon) + ", width: 24, height: 24), "
+                        + "const SizedBox(width: 8), Flexible(child: " + text + ")])";
+                return "ScaffoldMessenger.of(context).showSnackBar(SnackBar(\n"
+                        + "  content: " + content + ",\n"
+                        + (bgColor == null ? "" : "  backgroundColor: " + bgColor + ",\n")
+                        + "  behavior: SnackBarBehavior.floating,\n"
+                        + "  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(" + toDouble(p.get(4)) + ")),\n"
+                        + "));";
+            }
+            case "html":
+                return recv(p.get(0)) + ".replaceAll(RegExp(r'<br\\s*/?>', caseSensitive: false), '\\n')"
+                        + ".replaceAll(RegExp(r'<[^>]*>'), '').replaceAll('&nbsp;', ' ').replaceAll('&lt;', '<')"
+                        + ".replaceAll('&gt;', '>').replaceAll('&quot;', '\"').replaceAll('&amp;', '&')";
+            case "notifyDataSetChanged", "refreshingList", "ViewPagerNotifyOnDtatChange":
+                /* the blocks run in setState: the widgets are rebuilt with the new data */
+                return "";
+            case "returnMap", "returnListStr", "returnListMap":
+                return "return " + var(p.get(0)) + ";";
+            case "asdBoolean", "asdNumber", "asdString": {
+                /* code typed in the block: kept when it is also valid Dart (names, numbers, operators, strings) */
+                String raw = bean.parameters == null || bean.parameters.isEmpty() || bean.parameters.get(0) == null
+                        ? "" : bean.parameters.get(0).trim();
+                if (raw.isEmpty()) return null;
+                if (!raw.matches("[\\w\\s.+\\-*/%<>=!&|?:()\"']*")) return null;
+                /* every name must be a variable of the screen (string literals aside) */
+                Matcher names = Pattern.compile("[A-Za-z_]\\w*").matcher(raw.replaceAll("\"[^\"]*\"|'[^']*'", "''"));
+                while (names.find()) {
+                    String name = names.group();
+                    if (!name.equals("true") && !name.equals("false") && !gen.isDeclared(name)) return null;
+                }
+                return raw.contains(" ") ? "(" + raw + ")" : raw;
+            }
+            case "LightStatusBar":
+                gen.useImport("services");
+                return "SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(\n"
+                        + "  statusBarColor: Colors.white,\n  statusBarIconBrightness: Brightness.dark,\n"
+                        + "  statusBarBrightness: Brightness.light,\n));";
+            case "changeStatebarColour": {
+                String color = FlutterGenerator.colorExpr(p.get(p.size() - 1));
+                if (color == null) return null;
+                gen.useImport("services");
+                return "SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(statusBarColor: " + color + "));";
+            }
+
             /* ---------------- widgets */
             case "setText", "getText", "setEnable", "getEnable", "setVisible", "setChecked", "getChecked",
                  "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint",
@@ -999,7 +1154,17 @@ final class FlutterBlockGenerator {
                  "setBgResource", "setTypeface", "listSmoothScrollTo", "listViewSetSelection", "setCardBackgroundColor",
                  "setCardRadius", "progressBarSetIndeterminate", "EditTextSelectAll", "EditTextSetSelection",
                  "EditTextShowError", "EditTextSetMaxLines", "EditTextSingleLine", "EdittextGetselectionStart",
-                 "EdittextGetselectionEnd":
+                 "EdittextGetselectionEnd",
+                 "getLocationX", "getLocationY", "calendarViewGetDate", "calendarViewSetDate", "calendarViewSetMinDate",
+                 "calnedarViewSetMaxDate", "listGetCheckedCount", "listGetCheckedPosition", "listGetCheckedPositions",
+                 "listSetItemChecked", "spnSetCustomViewData", "pagerSetCustomViewData", "setRefreshing", "pagerSetCurrentItem",
+                 "pagerGetCurrentItem", "getRating", "setRating", "setNumStars", "setStepSize", "videoviewSetVideoUri",
+                 "videoviewStart", "videoviewPause", "videoviewStop", "videoviewIsPlaying", "videoviewCanPause",
+                 "videoviewCanSeekForward", "videoviewCanSeekBackward", "videoviewGetDuration", "videoviewGetCurrentPosition",
+                 "setCornerRadiusView", "setStrokeView", "setRadiusAndStrokeView", "setGradientBackground", "setCardElevation",
+                 "setPreventCornerOverlap", "setUseCompatPadding", "tilSetError", "tilSetErrorEnabled", "EditTextLines",
+                 "gridSetNumColumns", "recyclerSmoothScrollToPosition", "removeView", "removeViews", "setImageIdentifier",
+                 "setImageCustomRes", "setBgDrawable", "recyclerSetLayoutManager", "recyclerSetHasFixedSize":
                 return widget(op, p);
             default:
                 return null;
@@ -1149,13 +1314,13 @@ final class FlutterBlockGenerator {
             }
 
             /* ---- ListView */
-            case "listSmoothScrollTo", "listViewSetSelection": {
+            case "listSmoothScrollTo", "listViewSetSelection", "recyclerSmoothScrollToPosition": {
                 String s = gen.scrollController(v);
                 if (s == null) return null;
                 /* ListTile height (56); custom items may differ */
                 String offset = recv(p.get(1)) + " * 56.0";
                 return "if (" + s + ".hasClients) {\n  " + s
-                        + (op.equals("listSmoothScrollTo")
+                        + (!op.equals("listViewSetSelection")
                         ? ".animateTo(" + offset + ", duration: const Duration(milliseconds: 300), curve: Curves.easeOut);"
                         : ".jumpTo(" + offset + ");")
                         + "\n}";
@@ -1238,6 +1403,213 @@ final class FlutterBlockGenerator {
             case "progressBarSetIndeterminate": {
                 String f = gen.indeterminateField(v);
                 return f == null ? null : f + " = " + p.get(1) + ";";
+            }
+
+            /* ---- position, CalendarView */
+            case "getLocationX", "getLocationY":
+                return item ? null : gen.locationOf(v, op.endsWith("X"));
+            case "calendarViewGetDate": {
+                String f = gen.calendarField(v, "Date");
+                return f == null ? null : f + ".millisecondsSinceEpoch";
+            }
+            case "calendarViewSetDate", "calendarViewSetMinDate", "calnedarViewSetMaxDate": {
+                String kind = op.equals("calendarViewSetDate") ? "Date" : op.equals("calendarViewSetMinDate") ? "Min" : "Max";
+                String f = gen.calendarField(v, kind);
+                return f == null ? null : f + " = DateTime.fromMillisecondsSinceEpoch(" + toInt(p.get(1)) + ");";
+            }
+
+            /* ---- ListView checked items, Spinner / ViewPager data */
+            case "listGetCheckedCount": {
+                String f = gen.checkedItemsField(v);
+                return f == null ? null : f + ".length";
+            }
+            case "listGetCheckedPosition": {
+                String f = gen.checkedItemsField(v);
+                return f == null ? null : "(" + f + ".isEmpty ? -1 : " + f + ".first)";
+            }
+            case "listGetCheckedPositions": {
+                String f = gen.checkedItemsField(v);
+                if (f == null) return null;
+                String list = var(p.get(1));
+                return list + ".clear();\n" + list + ".addAll(" + f + ".toList()..sort());";
+            }
+            case "listSetItemChecked": {
+                String f = gen.checkedItemsField(v);
+                if (f == null) return null;
+                String position = toInt(p.get(1));
+                if (p.get(2).equals("true")) return f + ".add(" + position + ");";
+                if (p.get(2).equals("false")) return f + ".remove(" + position + ");";
+                return "if (" + p.get(2) + ") {\n  " + f + ".add(" + position + ");\n} else {\n  " + f + ".remove(" + position + ");\n}";
+            }
+            case "spnSetCustomViewData": {
+                if (!gen.isSpinner(v)) return null;
+                String name = FlutterGenerator.ident(v.id);
+                /* a Spinner shows text: the first value of each map */
+                return name + "Items = [for (final item in " + var(p.get(1)) + ") '${item is Map && item.isNotEmpty ? item.values.first : item}'];\n"
+                        + "if (!" + name + "Items.contains(" + name + "Value)) {\n"
+                        + "  " + name + "Value = " + name + "Items.isEmpty ? null : " + name + "Items.first;\n}";
+            }
+            case "pagerSetCustomViewData": {
+                String data = gen.listDataField(v);
+                return data == null ? null : data + " = " + var(p.get(1)) + ";";
+            }
+            case "pagerSetCurrentItem": {
+                String pager = gen.pagerField(v);
+                if (pager == null) return null;
+                String page = toInt(p.get(1));
+                return pager + "Page = " + page + ";\n"
+                        + "if (" + pager + "Pager.hasClients) {\n"
+                        + "  " + pager + "Pager.animateToPage(" + page + ", duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);\n"
+                        + "}";
+            }
+            case "pagerGetCurrentItem": {
+                String pager = gen.pagerField(v);
+                return pager == null ? null : pager + "Page";
+            }
+
+            /* ---- SwipeRefreshLayout */
+            case "setRefreshing": {
+                String r = gen.refreshField(v);
+                if (r == null) return null;
+                String on = "if (" + r + "RefreshKey.currentState != null) {\n"
+                        + "  " + r + "RefreshManual = true;\n"
+                        + "  " + r + "RefreshKey.currentState!.show();\n"
+                        + "}";
+                String off = "if (" + r + "Refresh != null && !" + r + "Refresh!.isCompleted) {\n"
+                        + "  " + r + "Refresh!.complete();\n"
+                        + "}";
+                if (p.get(1).equals("true")) return on;
+                if (p.get(1).equals("false")) return off;
+                return "if (" + p.get(1) + ") {\n" + FlutterGenerator.indent(on, "  ") + "\n} else {\n"
+                        + FlutterGenerator.indent(off, "  ") + "\n}";
+            }
+
+            /* ---- RatingBar */
+            case "getRating":
+                return gen.ratingField(v);
+            case "setRating": {
+                String f = gen.ratingField(v);
+                return f == null ? null : f + " = " + toDouble(p.get(1)) + ";";
+            }
+            case "setNumStars": {
+                String f = gen.numStarsField(v);
+                return f == null ? null : f + " = " + toInt(p.get(1)) + ";";
+            }
+            case "setStepSize":
+                /* the rating is changed by whole stars */
+                return gen.ratingField(v) == null ? null : "";
+
+            /* ---- VideoView (video_player) */
+            case "videoviewSetVideoUri": {
+                String c = gen.videoField(v);
+                if (c == null) return null;
+                return c + "?.dispose();\n"
+                        + c + " = sketchVideoController(" + p.get(1) + ");\n"
+                        + c + "!.initialize().then((_) {\n"
+                        + "  if (mounted) setState(() {});\n"
+                        + "});";
+            }
+            case "videoviewStart", "videoviewPause", "videoviewStop": {
+                String c = gen.videoField(v);
+                if (c == null) return null;
+                if (op.equals("videoviewStart")) return c + "?.play();";
+                if (op.equals("videoviewPause")) return c + "?.pause();";
+                return c + "?.pause();\n" + c + "?.seekTo(Duration.zero);";
+            }
+            case "videoviewIsPlaying": {
+                String c = gen.videoField(v);
+                return c == null ? null : "(" + c + "?.value.isPlaying ?? false)";
+            }
+            case "videoviewCanPause", "videoviewCanSeekForward", "videoviewCanSeekBackward": {
+                String c = gen.videoField(v);
+                return c == null ? null : "(" + c + "?.value.isInitialized ?? false)";
+            }
+            case "videoviewGetDuration", "videoviewGetCurrentPosition": {
+                String c = gen.videoField(v);
+                if (c == null) return null;
+                return "(" + c + "?.value." + (op.equals("videoviewGetDuration") ? "duration" : "position") + ".inMilliseconds ?? 0)";
+            }
+
+            /* ---- backgrounds (radius, stroke, gradient), CardView */
+            case "setCornerRadiusView": {
+                String color = FlutterGenerator.colorExpr(p.get(2));
+                if (color == null) return null;
+                return gen.decorationField(v) + " = BoxDecoration(color: " + color + ", borderRadius: BorderRadius.circular("
+                        + toDouble(p.get(1)) + "));";
+            }
+            case "setStrokeView": {
+                String stroke = FlutterGenerator.colorExpr(p.get(2)), color = FlutterGenerator.colorExpr(p.get(3));
+                if (stroke == null || color == null) return null;
+                return gen.decorationField(v) + " = BoxDecoration(color: " + color + ", border: Border.all(color: " + stroke
+                        + ", width: " + toDouble(p.get(1)) + "));";
+            }
+            case "setRadiusAndStrokeView": {
+                String stroke = FlutterGenerator.colorExpr(p.get(3)), color = FlutterGenerator.colorExpr(p.get(4));
+                if (stroke == null || color == null) return null;
+                return gen.decorationField(v) + " = BoxDecoration(\n  color: " + color + ",\n  borderRadius: BorderRadius.circular("
+                        + toDouble(p.get(1)) + "),\n  border: Border.all(color: " + stroke + ", width: " + toDouble(p.get(2)) + "),\n);";
+            }
+            case "setGradientBackground": {
+                String from = FlutterGenerator.colorExpr(p.get(1)), to = FlutterGenerator.colorExpr(p.get(2));
+                if (from == null || to == null) return null;
+                return gen.decorationField(v) + " = BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomRight, "
+                        + "end: Alignment.topLeft, colors: [" + from + ", " + to + "]));";
+            }
+            case "setCardElevation":
+                return gen.isCard(v) ? gen.elevationField(v) + " = " + toDouble(p.get(1)) + ";" : null;
+            case "setPreventCornerOverlap", "setUseCompatPadding":
+                return gen.isCard(v) ? "" : null;
+            case "recyclerSetLayoutManager", "recyclerSetHasFixedSize":
+                return gen.listDataField(v) != null ? "" : null;
+
+            /* ---- TextInputLayout, EditText, GridView */
+            case "tilSetError", "tilSetErrorEnabled": {
+                String f = null;
+                for (ViewBean child : gen.childrenOf(v)) {
+                    if (FlutterGenerator.isTextInput(child)) {
+                        f = gen.errorField(child);
+                        break;
+                    }
+                }
+                if (f == null) return null;
+                if (op.equals("tilSetErrorEnabled")) return p.get(1).equals("true") ? "" : f + " = null;";
+                return p.get(1).equals("''") ? f + " = null;" : f + " = " + p.get(1) + ";";
+            }
+            case "EditTextLines": {
+                String f = gen.maxLinesField(v);
+                return f == null ? null : f + " = " + toInt(p.get(1)) + ";";
+            }
+            case "gridSetNumColumns": {
+                String f = gen.columnsField(v);
+                return f == null ? null : f + " = " + toInt(p.get(1)) + ";";
+            }
+
+            /* ---- layouts, images */
+            case "removeView": {
+                ViewBean child = gen.logicView(p.get(1));
+                return child == null ? null : gen.visibilityField(child) + " = 'GONE';";
+            }
+            case "removeViews": {
+                List<String> lines = new ArrayList<>();
+                for (ViewBean child : gen.childrenOf(v)) lines.add(gen.visibilityField(child) + " = 'GONE';");
+                return String.join("\n", lines);
+            }
+            case "setImageIdentifier": {
+                String f = gen.imageField(v);
+                if (f == null) return null;
+                gen.useHelper("imageNames");
+                gen.useHelper("sketchImage");
+                return f + " = sketchImageAssets[" + p.get(1) + "] ?? '';";
+            }
+            case "setImageCustomRes": {
+                String path = gen.imageAsset(p.get(1));
+                String f = gen.imageField(v);
+                return path == null || f == null ? null : f + " = " + FlutterGenerator.str(path) + ";";
+            }
+            case "setBgDrawable": {
+                String res = unquote(p.get(1));
+                String path = res.equals("NONE") ? "" : gen.imageAsset(res);
+                return path == null ? null : gen.bgImageField(v) + " = " + FlutterGenerator.str(path) + ";";
             }
             default:
                 return null;
