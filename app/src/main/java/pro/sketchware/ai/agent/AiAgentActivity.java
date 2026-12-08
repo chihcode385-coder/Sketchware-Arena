@@ -87,6 +87,12 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private final BlockingQueue<Boolean> decisions = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> replies = new LinkedBlockingQueue<>();
     private final StringBuilder transcriptLog = new StringBuilder();
+    /** The project's chat (kept between tasks and visits), null in AI Fix mode. */
+    @Nullable
+    private AgentChat chat;
+    /** Rebuilding the saved transcript: the views must not be recorded again. */
+    private boolean restoring;
+    private String currentTask = "";
 
     private LinearLayout setupBox;
     private MaterialButtonToggleGroup modeGroup;
@@ -118,7 +124,9 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         client = AiAssistant.client(this);
         shell = new AgentShell(this);
+        if (!fixMode) chat = AgentChat.load(scId);
         buildUi();
+        restoreChat();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -158,6 +166,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     @Override
     public void onDestroy() {
         stopAgent();
+        AgentChat c = chat;
+        if (c != null) new Thread(c::save, "ai-agent-save").start();
         super.onDestroy();
     }
 
@@ -180,6 +190,26 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     openTerminal();
                     return true;
                 });
+        if (!fixMode) toolbar.getMenu().add(R.string.ai_agent_clear_chat).setOnMenuItemClickListener(item -> {
+            if (running) {
+                SketchwareUtil.toast(getString(R.string.ai_agent_clear_chat_running));
+                return true;
+            }
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.ai_agent_clear_chat)
+                    .setMessage(R.string.ai_agent_clear_chat_message)
+                    .setPositiveButton(R.string.ai_agent_clear_chat, (d, w) -> {
+                        AgentChat c = chat;
+                        if (c != null) new Thread(c::clear, "ai-agent-clear").start();
+                        transcript.removeAllViews();
+                        actionsRow.setVisibility(View.GONE);
+                        setupBox.setVisibility(View.VISIBLE);
+                        scroll.post(() -> scroll.fullScroll(View.FOCUS_UP));
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        });
         toolbar.getMenu().add(R.string.ai_settings_title).setOnMenuItemClickListener(item -> {
             AiAssistant.showSettings(this, () -> client = AiAssistant.client(this));
             return true;
@@ -194,14 +224,15 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+        // the chat first, the box for the next task below it (like a chat)
+        transcript = new LinearLayout(this);
+        transcript.setOrientation(LinearLayout.VERTICAL);
+        content.addView(transcript);
+
         setupBox = new LinearLayout(this);
         setupBox.setOrientation(LinearLayout.VERTICAL);
         content.addView(setupBox);
         buildSetup();
-
-        transcript = new LinearLayout(this);
-        transcript.setOrientation(LinearLayout.VERTICAL);
-        content.addView(transcript);
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
@@ -319,7 +350,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         taskInput.setMinLines(3);
         taskInput.setGravity(Gravity.TOP);
         taskInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        taskInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_task", ""));
+        if (chat == null || chat.isEmpty()) taskInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_task", ""));
         setupBox.addView(taskLayout);
 
         autoRunSwitch = new MaterialSwitch(this);
@@ -363,6 +394,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     .putBoolean("gradle_" + scId, mode == AgentWorkspace.Mode.GRADLE)
                     .apply();
             setupBox.setVisibility(View.GONE);
+            taskInput.setText("");
             startAgent(task, autoRunSwitch.isChecked());
         });
         LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -448,6 +480,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     // ------------------------------------------------------------------ the agent loop
 
     private void startAgent(String task, boolean autoRun) {
+        currentTask = task;
         running = true;
         stopped = false;
         stopButton.setVisibility(View.VISIBLE);
@@ -471,8 +504,17 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             return;
         }
         String system = systemPrompt();
-        List<AiClient.Message> messages = new ArrayList<>();
-        messages.add(AiClient.Message.user("Task:\n" + task + "\n\nStart by looking at the workspace (the README is above)."));
+        List<AiClient.Message> messages = chat != null ? chat.messages : new ArrayList<>();
+        if (messages.isEmpty()) {
+            addUser(messages, ("Task:\n" + task + "\n\nStart by looking at the workspace (the README is above)."));
+        } else {
+            // same chat: the AI keeps everything the user said and what it did before
+            addUser(messages, "NEW TASK from the user, in the same chat (the messages above are the earlier tasks of this "
+                    + "project: what the user asked and what you did, use them):\n" + task + "\n\nThe workspace was prepared again "
+                    + "from the current project: your earlier edits are only in it if the user applied them, so look at the files "
+                    + "again before editing.");
+        }
+        saveChat();
         int maxSteps = fixMode ? MAX_STEPS_FIX : MAX_STEPS;
         int nudges = 0;
         String doneSummary = null;
@@ -484,7 +526,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             boolean[] pending = {false};
             String answer;
             try {
-                answer = client.chatStream(system, compact(messages), new AiClient.StreamListener() {
+                answer = client.chatStream(system, fit(compact(messages)), new AiClient.StreamListener() {
                     @Override
                     public void onDelta(String piece) {
                         synchronized (partial) {
@@ -535,6 +577,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             });
             log("AI", answer);
             messages.add(AiClient.Message.assistant(answer));
+            saveChat();
 
             Matcher m = CODE.matcher(answer);
             if (m.find()) {
@@ -555,7 +598,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     });
                     if (run == null || stopped) break;
                     if (!run) {
-                        messages.add(AiClient.Message.user("The user did NOT allow this command. Propose something else, or reply DONE: / ASK:."));
+                        addUser(messages, ("The user did NOT allow this command. Propose something else, or reply DONE: / ASK:."));
                         continue;
                     }
                 }
@@ -589,10 +632,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 });
                 log("$ " + command, result.output + "\n(exit " + result.exitCode + ")");
                 String out = tail(result.output, 7000);
-                messages.add(AiClient.Message.user("Exit code: " + result.exitCode + (result.timedOut ? " (timeout)" : "")
+                addUser(messages, ("Exit code: " + result.exitCode + (result.timedOut ? " (timeout)" : "")
                         + "\nOutput" + (result.output.length() > 7000 ? " (last 7000 characters)" : "") + ":\n```\n"
                         + (out.trim().isEmpty() ? "(no output)" : out) + "\n```"
                         + (result.exitCode != 0 && !result.timedOut ? failureHint(result.output) : "")));
+                saveChat();
                 nudges = 0;
                 continue;
             }
@@ -602,7 +646,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 String problems = workspace.validate();
                 if (problems != null) {
                     post(() -> addNote(getString(R.string.ai_agent_validation_failed) + "\n" + problems, true));
-                    messages.add(AiClient.Message.user("Sketchware checked the edited files and found problems. Fix them, then reply DONE: again.\n"
+                    addUser(messages, ("Sketchware checked the edited files and found problems. Fix them, then reply DONE: again.\n"
                             + problems));
                     continue;
                 }
@@ -612,7 +656,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             String ask = lineStarting(answer, "ASK:");
             if (ask != null) {
                 if (fixMode) {
-                    messages.add(AiClient.Message.user("The user isn't available: decide yourself (keep what the user wanted the app to do) and continue."));
+                    addUser(messages, ("The user isn't available: decide yourself (keep what the user wanted the app to do) and continue."));
                     continue;
                 }
                 status(getString(R.string.ai_agent_waiting_reply));
@@ -623,11 +667,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 String reply = take(replies);
                 if (reply == null || stopped) break;
                 post(() -> addNote("🧑 " + reply, false));
-                messages.add(AiClient.Message.user(reply));
+                addUser(messages, (reply));
                 continue;
             }
             if (++nudges > 3) break;
-            messages.add(AiClient.Message.user("Reply with exactly one ```bash block to run, or a line starting with DONE: when the task is complete."));
+            addUser(messages, ("Reply with exactly one ```bash block to run, or a line starting with DONE: when the task is complete."));
         }
         String summary = doneSummary;
         post(() -> onAgentFinished(summary));
@@ -635,8 +679,17 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     private void onAgentFinished(@Nullable String summary) {
         boolean wasStopped = stopped;
+        AgentChat c = chat;
+        if (c != null && !currentTask.isEmpty()) {
+            c.addTask(currentTask, summary != null ? summary : wasStopped ? "stopped by the user" : "not finished");
+            if (wasStopped) {
+                // the user stopped it: the AI must know when the next task comes
+                addUser(c.messages, "(The user stopped this task.)");
+            }
+        }
         finishRun(summary != null);
         writeLog();
+        if (c != null) new Thread(c::save, "ai-agent-save").start();
         if (wasStopped) {
             addNote(getString(R.string.ai_agent_stopped), true);
             if (fixMode) AiFixLoop.stop();
@@ -700,7 +753,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         again.setOnClickListener(v -> {
             actionsRow.setVisibility(View.GONE);
             setupBox.setVisibility(View.VISIBLE);
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_UP));
+            if (taskInput != null) {
+                taskInput.setText("");
+                taskInput.requestFocus();
+            }
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         });
         if (!fixMode) actionsRow.addView(again, 0);
     }
@@ -834,6 +891,76 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     || m.contains("timed out") || m.contains("broken pipe")) return true;
         }
         return false;
+    }
+
+    /** Adds a user message, merged with the previous one if that's also from the user (some APIs need alternating roles). */
+    private static void addUser(List<AiClient.Message> messages, String text) {
+        int last = messages.size() - 1;
+        if (last >= 0 && "user".equals(messages.get(last).role)) {
+            messages.set(last, AiClient.Message.user(messages.get(last).content + "\n\n" + text));
+        } else {
+            messages.add(AiClient.Message.user(text));
+        }
+    }
+
+    /** Long chats: the oldest messages are replaced by a list of the earlier tasks so the request fits the model. */
+    private List<AiClient.Message> fit(List<AiClient.Message> messages) {
+        final int budget = 90000;
+        int total = 0;
+        for (AiClient.Message m : messages) total += m.content.length();
+        if (total <= budget) return messages;
+        int from = messages.size();
+        int size = 0;
+        while (from > 0 && size + messages.get(from - 1).content.length() < budget) size += messages.get(--from).content.length();
+        while (from < messages.size() - 1 && !"user".equals(messages.get(from).role)) from++;
+        List<AiClient.Message> out = new ArrayList<>(messages.subList(from, messages.size()));
+        if (out.isEmpty()) return messages.subList(messages.size() - 1, messages.size());
+        String summary = chat != null ? chat.taskSummary() : "";
+        out.set(0, AiClient.Message.user("(Older messages of this chat were left out to save space."
+                + (summary.isEmpty() ? "" : " Earlier tasks:\n" + summary) + ")\n\n" + out.get(0).content));
+        return out;
+    }
+
+    private void saveChat() {
+        AgentChat c = chat;
+        if (c != null) c.save();
+    }
+
+    private void record(String type, Object... keyValues) {
+        AgentChat c = chat;
+        if (c == null || restoring) return;
+        try {
+            org.json.JSONObject e = new org.json.JSONObject().put("t", type);
+            for (int i = 0; i + 1 < keyValues.length; i += 2) e.put((String) keyValues[i], keyValues[i + 1]);
+            c.addEntry(e);
+        } catch (org.json.JSONException ignored) {
+        }
+    }
+
+    /** Shows the saved chat of the project again. */
+    private void restoreChat() {
+        AgentChat c = chat;
+        if (c == null) return;
+        List<org.json.JSONObject> entries = c.entries();
+        if (entries.isEmpty()) return;
+        restoring = true;
+        try {
+            for (org.json.JSONObject e : entries) {
+                switch (e.optString("t")) {
+                    case "note" -> addNote(e.optString("text"), e.optBoolean("error"));
+                    case "ai" -> addAiTurn().restore(e.optString("think"), e.optInt("secs"), e.optString("text"));
+                    case "term" -> addTerminal(e.optString("cmd")).update(e.optString("out"),
+                            e.has("exit") ? e.optInt("exit") : -1, e.optBoolean("timeout"));
+                    case "done" -> addDone(e.optString("text"));
+                    default -> {
+                    }
+                }
+            }
+            addNote(getString(R.string.ai_agent_chat_restored), false);
+        } finally {
+            restoring = false;
+        }
+        scrollDown();
     }
 
     /** Tells the AI that a failed command is normal and how to go on (it used to give up after e.g. a missing folder). */
@@ -985,6 +1112,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         boolean answering;
         boolean ended;
         boolean thinkPending;
+        int thoughtSecs;
         private final Runnable ticker = new Runnable() {
             @Override
             public void run() {
@@ -1056,7 +1184,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             } else {
                 think.setContent(text);
                 think.setPreview(lastLine(text));
-                think.title.setText(getString(R.string.ai_agent_thought_for, Math.max(1, seconds())));
+                thoughtSecs = Math.max(1, seconds());
+                think.title.setText(getString(R.string.ai_agent_thought_for, thoughtSecs));
                 if (!think.userToggled) think.setExpanded(false);
                 log("AI thinking", text.length() > 4000 ? text.substring(0, 4000) + "…" : text);
             }
@@ -1071,12 +1200,41 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         /** Main thread: the request is over. */
         void end(@Nullable String answer) {
             boolean empty = answer == null || answer.trim().isEmpty();
+            String thought;
+            synchronized (thinking) {
+                thought = thinking.toString().trim();
+            }
+            if (!empty || !thought.isEmpty()) {
+                record("ai", "text", empty ? "" : answer,
+                        "think", thought.length() > 6000 ? thought.substring(0, 6000) + "…" : thought, "secs", thoughtSecs);
+            }
             if (!empty) setAnswer(AiAssistant.plainText(answer));
             else {
                 startAnswer();
                 if (bubble.getText().length() == 0) bubbleCard.setVisibility(View.GONE);
             }
             ended = true;
+        }
+
+        /** A saved answer (the chat was opened again). */
+        void restore(String thought, int secs, String answer) {
+            ended = true;
+            answering = true;
+            String t = thought == null ? "" : thought.trim();
+            if (t.isEmpty()) {
+                think.card.setVisibility(View.GONE);
+            } else {
+                think.setContent(t);
+                think.setPreview(lastLine(t));
+                think.title.setText(getString(R.string.ai_agent_thought_for, Math.max(1, secs)));
+                think.setExpanded(false);
+            }
+            if (answer == null || answer.trim().isEmpty()) {
+                bubbleCard.setVisibility(View.GONE);
+            } else {
+                bubbleCard.setVisibility(View.VISIBLE);
+                bubble.setText(AiAssistant.plainText(answer));
+            }
         }
     }
 
@@ -1129,6 +1287,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             else if (timedOut) badge("⏱ timeout", 0xFFFFC107);
             else if (exit == 0) badge("✓", 0xFF8BC34A);
             else badge("✗ exit " + exit, 0xFFEF5350);
+            if (exit != null) {
+                record("term", "cmd", command, "out", output.length() > 6000 ? "…\n" + output.substring(output.length() - 6000) : output,
+                        "exit", exit, "timeout", timedOut);
+            }
         }
     }
 
@@ -1177,11 +1339,14 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         view.setTextColor(ThemeUtils.getColor(this, error ? R.attr.colorError : R.attr.colorOnSurfaceVariant));
         view.setPadding(dp(4), dp(8), dp(4), 0);
         transcript.addView(view);
+        if (restoring) return;
         log(error ? "ERROR" : "NOTE", text);
+        record("note", "text", text, "error", error);
         scrollDown();
     }
 
     private void addDone(String summary) {
+        record("done", "text", summary);
         MaterialCardView card = new MaterialCardView(this);
         card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorPrimaryContainer));
         TextView view = new TextView(this);

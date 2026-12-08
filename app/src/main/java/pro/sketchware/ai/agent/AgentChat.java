@@ -1,0 +1,149 @@
+package pro.sketchware.ai.agent;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+
+import pro.sketchware.ai.AiClient;
+import pro.sketchware.utility.SketchwarePaths;
+
+/**
+ * The AI Agent chat of one project, kept between tasks and visits: what the AI was told and answered
+ * ({@link #messages}, sent again with the next task so it remembers), a short line per finished task, and the
+ * transcript shown on screen ({@link #entries}). Saved in .sketchware/agent/chats/&lt;sc_id&gt;.json.
+ */
+public final class AgentChat {
+
+    private static final int MAX_MESSAGES = 240;
+    private static final int MAX_ENTRIES = 400;
+    private static final int MAX_TASKS = 60;
+
+    public final String scId;
+    /** The conversation with the AI (only the agent thread changes it). */
+    public final List<AiClient.Message> messages = new ArrayList<>();
+    /** "Task: … → Result: …" of finished tasks, used when old messages don't fit anymore. */
+    private final List<String> tasks = new ArrayList<>();
+    private final List<JSONObject> entries = new ArrayList<>();
+
+    private AgentChat(String scId) {
+        this.scId = scId;
+    }
+
+    public static File file(String scId) {
+        return new File(SketchwarePaths.getRoot(), "agent/chats/" + scId + ".json");
+    }
+
+    /**
+     * Identifies the project: a project created later with the same id (after deleting this one) must not get
+     * its chat.
+     */
+    private static String stamp(String scId) {
+        try {
+            HashMap<String, Object> meta = a.a.a.lC.b(scId);
+            if (meta == null) return "";
+            Object date = meta.get("my_sc_reg_dt");
+            Object pkg = meta.get("my_sc_pkg_name");
+            return (date == null ? "" : date) + "|" + (pkg == null ? "" : pkg);
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    public static AgentChat load(String scId) {
+        AgentChat chat = new AgentChat(scId);
+        File f = file(scId);
+        if (!f.isFile()) return chat;
+        try {
+            JSONObject json = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            String saved = json.optString("stamp", "");
+            String now = stamp(scId);
+            if (!saved.isEmpty() && !now.isEmpty() && !saved.equals(now)) return chat; // another project
+            JSONArray m = json.optJSONArray("messages");
+            if (m != null) for (int i = 0; i < m.length(); i++) {
+                JSONObject o = m.getJSONObject(i);
+                chat.messages.add(new AiClient.Message(o.optString("role", "user"), o.optString("content")));
+            }
+            JSONArray t = json.optJSONArray("tasks");
+            if (t != null) for (int i = 0; i < t.length(); i++) chat.tasks.add(t.optString(i));
+            JSONArray e = json.optJSONArray("entries");
+            if (e != null) for (int i = 0; i < e.length(); i++) chat.entries.add(e.getJSONObject(i));
+        } catch (Exception ignored) {
+            // unreadable: start a new chat
+        }
+        return chat;
+    }
+
+    public synchronized boolean isEmpty() {
+        return messages.isEmpty() && entries.isEmpty();
+    }
+
+    public synchronized void addEntry(JSONObject entry) {
+        entries.add(entry);
+        while (entries.size() > MAX_ENTRIES) entries.remove(0);
+    }
+
+    public synchronized List<JSONObject> entries() {
+        return new ArrayList<>(entries);
+    }
+
+    public synchronized void addTask(String task, String result) {
+        String t = task.length() > 400 ? task.substring(0, 400) + "…" : task;
+        String r = result.length() > 600 ? result.substring(0, 600) + "…" : result;
+        tasks.add("Task: " + t.replace('\n', ' ') + " → Result: " + r.replace('\n', ' '));
+        while (tasks.size() > MAX_TASKS) tasks.remove(0);
+    }
+
+    /** Summary of the earlier tasks, for when the oldest messages are left out. */
+    public synchronized String taskSummary() {
+        StringBuilder sb = new StringBuilder();
+        for (String t : tasks) sb.append("- ").append(t).append('\n');
+        return sb.toString();
+    }
+
+    public synchronized void clear() {
+        messages.clear();
+        tasks.clear();
+        entries.clear();
+        //noinspection ResultOfMethodCallIgnored
+        file(scId).delete();
+    }
+
+    /** Writes the chat (any thread; the file is replaced atomically). */
+    public synchronized void save() {
+        try {
+            // keep the file small: the oldest messages are covered by the task summary
+            while (messages.size() > MAX_MESSAGES) {
+                messages.remove(0);
+                while (!messages.isEmpty() && !"user".equals(messages.get(0).role)) messages.remove(0);
+            }
+            JSONObject json = new JSONObject();
+            json.put("version", 1);
+            json.put("stamp", stamp(scId));
+            JSONArray m = new JSONArray();
+            for (AiClient.Message msg : messages) m.put(new JSONObject().put("role", msg.role).put("content", msg.content));
+            json.put("messages", m);
+            json.put("tasks", new JSONArray(tasks));
+            JSONArray e = new JSONArray();
+            for (JSONObject entry : entries) e.put(entry);
+            json.put("entries", e);
+            File f = file(scId);
+            File dir = f.getParentFile();
+            if (dir != null) //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+            File tmp = new File(f.getPath() + ".tmp");
+            Files.write(tmp.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
+            if (!tmp.renameTo(f)) {
+                Files.write(f.toPath(), json.toString().getBytes(StandardCharsets.UTF_8));
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+}

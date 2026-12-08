@@ -1859,6 +1859,10 @@ ACTION_VIEW
     <string name="ai_agent_preparing">Preparing the workspace…</string>
     <string name="ai_agent_workspace">Workspace: %1$s\nShell: %2$s</string>
     <string name="ai_agent_thinking">AI is thinking (step %1$d of %2$d)…</string>
+    <string name="ai_agent_clear_chat">Clear chat</string>
+    <string name="ai_agent_clear_chat_message">Delete the AI Agent chat of this project? The AI forgets everything that was said in it.</string>
+    <string name="ai_agent_clear_chat_running">Stop the task first</string>
+    <string name="ai_agent_chat_restored">— Chat of this project: the AI remembers it, write the next task below —</string>
     <string name="ai_agent_thinking_live">💭 Thinking… %1$d s</string>
     <string name="ai_agent_thought_for">💭 Thought for %1$d s</string>
     <string name="ai_agent_retrying">The provider is busy, retrying…</string>
