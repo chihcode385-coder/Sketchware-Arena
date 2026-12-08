@@ -178,6 +178,13 @@ public final class CloudEmulator {
         String scopes = null;
         try {
             scopes = client.fetchTokenScopes();
+        } catch (GitHubClient.ApiException e) {
+            if (e.code == 401) {
+                throw new GitHubClient.ApiException(401, GitHubClient.AUTH_ERROR_MARK + " (HTTP 401: Bad credentials)."
+                        + " The saved GitHub token has expired, was revoked or is wrong, so the emulator can't start.\n\n"
+                        + "Tap \"Sign in again\", sign out and sign in (or paste a new token with the repo and workflow permissions).");
+            }
+            Log.w(TAG, "Couldn't read the token scopes", e);
         } catch (IOException e) {
             Log.w(TAG, "Couldn't read the token scopes", e);
         }

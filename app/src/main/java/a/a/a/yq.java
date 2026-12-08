@@ -311,7 +311,7 @@ public class yq {
                 android.enableR8.fullMode=false
                 android.enableJetifier=true
                 android.useAndroidX=true
-                """.trim());
+                """.trim() + "\n");
     }
 
     /** Local libraries are repackaged as AARs so Gradle merges their resources, manifest and rules. */

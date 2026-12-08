@@ -80,13 +80,49 @@ public final class GitHubClient {
 
     @Nullable
     public String getToken() {
-        String token = prefs.getString("token", null);
-        return token == null || token.isEmpty() ? null : token;
+        String token = normalizeToken(prefs.getString("token", null));
+        return token.isEmpty() ? null : token;
     }
 
     public void setToken(@Nullable String token) {
-        prefs.edit().putString("token", token).remove("user").apply();
+        prefs.edit().putString("token", token == null ? null : normalizeToken(token)).remove("user").apply();
     }
+
+    /** A pasted token often comes with spaces, line breaks, quotes or a "Bearer " / "token " prefix. */
+    public static String normalizeToken(@Nullable String token) {
+        if (token == null) return "";
+        String t = token.replaceAll("\\s+", "").replace("\"", "").replace("'", "");
+        if (t.regionMatches(true, 0, "Bearer", 0, 6) && t.length() > 6 && !t.startsWith("github_pat_")) t = t.substring(6);
+        if (t.regionMatches(true, 0, "token", 0, 5) && t.length() > 5 && !t.startsWith("github_pat_")) t = t.substring(5);
+        return t;
+    }
+
+    /**
+     * Checks a token with GitHub without saving it.
+     *
+     * @return the user JSON
+     * @throws ApiException 401 when GitHub rejects it
+     */
+    public JSONObject verifyToken(String token) throws IOException, JSONException {
+        Request request = new Request.Builder()
+                .url(API + "/user")
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .header("Authorization", "Bearer " + normalizeToken(token))
+                .build();
+        return new JSONObject(execute(request));
+    }
+
+    /** True for "HTTP 401" from GitHub: the saved token expired, was revoked or is wrong. */
+    public static boolean isAuthError(@Nullable Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ApiException api && api.code == 401) return true;
+            if (t.getMessage() != null && t.getMessage().contains(AUTH_ERROR_MARK)) return true;
+        }
+        return false;
+    }
+
+    static final String AUTH_ERROR_MARK = "GitHub rejected your sign-in";
 
     public void signOut() {
         prefs.edit().clear().apply();
@@ -554,6 +590,10 @@ public final class GitHubClient {
                 try {
                     message = new JSONObject(text).optString("message", text);
                 } catch (JSONException ignored) {
+                }
+                if (response.code() == 401) {
+                    throw new ApiException(401, AUTH_ERROR_MARK + " (HTTP 401: " + message + "). The saved token has expired,"
+                            + " was revoked or is wrong. Open the drawer → GitHub, sign out and sign in again.");
                 }
                 throw new ApiException(response.code(), "HTTP " + response.code() + ": " + message);
             }

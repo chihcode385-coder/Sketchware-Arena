@@ -1546,6 +1546,9 @@ ACTION_VIEW
     <string name="crash_block_in">Error in block %1$s inside %2$s (%3$s)</string>
     <string name="cloud_emulator_title">Cloud Emulator</string>
     <string name="cloud_emulator_menu">Run on Cloud Emulator</string>
+    <string name="cloud_emulator_auth_title">GitHub sign-in expired</string>
+    <string name="cloud_emulator_auth_message">GitHub answered 401 (Bad credentials): the saved token has expired, was revoked or is wrong. Sign in again (device sign-in, or a new token with the repo and workflow permissions), then start the emulator again.</string>
+    <string name="cloud_emulator_auth_sign_in">Sign in again</string>
     <string name="cloud_emulator_building">Building the APK for the cloud emulator…</string>
     <string name="cloud_emulator_starting">Starting the cloud emulator</string>
     <string name="cloud_emulator_hint">Your app runs on an Android emulator inside GitHub Actions (private repository sketchware-cloud-emulator in your account). The first start takes 3-5 minutes; the screen then appears here and you can tap, swipe and type.</string>

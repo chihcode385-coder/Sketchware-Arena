@@ -550,6 +550,18 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         binding.statusLog.setText(rest);
         binding.statusLog.setVisibility(rest.isEmpty() ? View.GONE : View.VISIBLE);
         binding.btnRetry.setVisibility(apkPath != null || gradleDir != null ? View.VISIBLE : View.GONE);
+        if (GitHubClient.isAuthError(e)) {
+            // the saved token is dead: clearing it makes the GitHub screen show the sign-in buttons
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.cloud_emulator_auth_title)
+                    .setMessage(R.string.cloud_emulator_auth_message)
+                    .setPositiveButton(R.string.cloud_emulator_auth_sign_in, (d, w) -> {
+                        GitHubClient.get(this).signOut();
+                        startActivity(new Intent(this, GitHubActivity.class));
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
     }
 
     private void showStream() {

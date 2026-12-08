@@ -184,12 +184,15 @@ public class GitHubActivity extends GitHubBaseActivity {
     private void signInWithToken() {
         OptionsBottomSheet.showTextInputDialog(this, getString(R.string.github_sign_in_token),
                 getString(R.string.github_token_hint), null, false, text -> {
-                    String token = text.trim();
+                    String token = GitHubClient.normalizeToken(text);
                     if (token.isEmpty()) return getString(R.string.github_token_hint);
-                    client.setToken(token);
-                    runAsync(client::fetchUser, user -> {
-                        SketchwareUtil.toast(getString(R.string.github_signed_in));
-                        updateAccount();
+                    // check it first: a rejected token must not be saved (it would look signed in and fail with 401 later)
+                    runAsync(() -> client.verifyToken(token), user -> {
+                        client.setToken(token);
+                        runAsync(client::fetchUser, u -> {
+                            SketchwareUtil.toast(getString(R.string.github_signed_in));
+                            updateAccount();
+                        });
                     });
                     return null;
                 });

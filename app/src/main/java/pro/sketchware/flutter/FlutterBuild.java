@@ -176,6 +176,7 @@ public final class FlutterBuild {
             P=android/gradle.properties
             touch "$P"
             sed -i '/^org.gradle.jvmargs/d;/^android.aapt2FromMavenOverride/d;/^kotlin.compiler.execution.strategy/d' "$P"
+            if [ -n "$(tail -c1 "$P")" ]; then echo >> "$P"; fi
             {
               echo "org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8"
               echo "kotlin.compiler.execution.strategy=in-process"

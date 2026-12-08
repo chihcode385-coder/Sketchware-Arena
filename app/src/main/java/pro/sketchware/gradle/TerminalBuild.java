@@ -204,11 +204,14 @@ public final class TerminalBuild {
                 rsync -a --delete --exclude '/build' --exclude '/app/build' --exclude '/.gradle' --exclude '/.sketchware' \\
                   --exclude '/local.properties' "$SRC/" "$WORK/" || fail "rsync failed"
                 echo "sdk.dir=$SDK" > "$WORK/local.properties"
-                touch "$WORK/gradle.properties"
-                grep -q '^android.aapt2FromMavenOverride' "$WORK/gradle.properties" \\
-                  || echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$WORK/gradle.properties"
-                grep -q '^org.gradle.jvmargs' "$WORK/gradle.properties" \\
-                  || echo "org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8" >> "$WORK/gradle.properties"
+                GP="$WORK/gradle.properties"
+                touch "$GP"
+                # older projects: the last line had no newline, so appended keys were glued to it ("trueandroid.…")
+                sed -i -E 's/^(.+[^[:space:]])(android\.aapt2FromMavenOverride=|org\.gradle\.jvmargs=)/\1\n\2/' "$GP"
+                if [ -n "$(tail -c1 "$GP")" ]; then echo >> "$GP"; fi
+                sed -i '/^android.aapt2FromMavenOverride/d;/^org.gradle.jvmargs/d' "$GP"
+                if [ -x "$SDK/sketchware/aapt2" ]; then echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$GP"; fi
+                echo "org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8" >> "$GP"
 
                 step "Building with Gradle (the first build downloads the dependencies and takes a while)"
                 cd "$WORK" || fail "cd failed"
