@@ -21,3 +21,93 @@ fi
 LABEL_SED=$(printf '%s' "$LABEL" | sed -e 's/[\\&#]/\\&/g')
 sed -i -E "s#android:label=\"[^\"]*\"#android:label=\"$LABEL_SED\"#" android/app/src/main/AndroidManifest.xml
 echo "Android runner: $PKG"
+
+# Permissions and plugin settings of the components used by the app
+M=android/app/src/main/AndroidManifest.xml
+add_permission() {
+  grep -q "android:name=\"$1\"" "$M" || sed -i "0,/<application/s//<uses-permission android:name=\"$1\" \/>\n    &/" "$M"
+}
+add_permission android.permission.RECORD_AUDIO
+add_permission android.permission.ACCESS_FINE_LOCATION
+add_permission android.permission.ACCESS_COARSE_LOCATION
+add_permission android.permission.POST_NOTIFICATIONS
+add_permission android.permission.INTERNET
+if ! grep -q 'android.speech.RecognitionService' "$M"; then
+  if grep -q '<queries>' "$M"; then
+    sed -i '0,/<queries>/s//<queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>/' "$M"
+  else
+    sed -i 's/<\/manifest>/    <queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>\n    <\/queries>\n<\/manifest>/' "$M"
+  fi
+fi
+# Notification blocks: MainActivity shows the notifications (MethodChannel "sketchware/notification")
+MAIN=$(find android/app/src/main -name MainActivity.kt | head -1)
+if [ -n "$MAIN" ] && ! grep -q 'sketchware/notification' "$MAIN"; then
+  MAIN_PKG=$(sed -n 's/^package //p' "$MAIN" | head -1)
+  echo "package $MAIN_PKG" > "$MAIN"
+  cat >> "$MAIN" <<'KOTLIN'
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sketchware/notification").setMethodCallHandler { call, result ->
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            when (call.method) {
+                "show" -> {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+                        result.success(false)
+                    } else {
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            manager.createNotificationChannel(
+                                NotificationChannel("sketchware_default", "Notifications", NotificationManager.IMPORTANCE_DEFAULT))
+                        }
+                        val builder = if (Build.VERSION.SDK_INT >= 26) {
+                            Notification.Builder(this, "sketchware_default")
+                        } else {
+                            @Suppress("DEPRECATION")
+                            Notification.Builder(this)
+                        }
+                        val text = call.argument<String>("text") ?: ""
+                        val open = PendingIntent.getActivity(this, 0,
+                            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                        builder.setSmallIcon(applicationInfo.icon)
+                            .setContentTitle(call.argument<String>("title") ?: "")
+                            .setContentText(text)
+                            .setStyle(Notification.BigTextStyle().bigText(text))
+                            .setContentIntent(open)
+                            .setAutoCancel(true)
+                        manager.notify(call.argument<Int>("id") ?: 0, builder.build())
+                        result.success(true)
+                    }
+                }
+                "cancel" -> {
+                    manager.cancel(call.argument<Int>("id") ?: 0)
+                    result.success(null)
+                }
+                "cancelAll" -> {
+                    manager.cancelAll()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+}
+KOTLIN
+  echo "MainActivity: notification blocks"
+fi

@@ -164,6 +164,36 @@ public class BlocksHandler {
         arrayList.add(hashMap);
 
         hashMap = new HashMap<>();
+        hashMap.put("name", "notificationShow");
+        hashMap.put("type", " ");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "if (android.os.Build.VERSION.SDK_INT >= 26) {\n((android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE)).createNotificationChannel(new android.app.NotificationChannel(\"sketchware_default\", \"Notifications\", android.app.NotificationManager.IMPORTANCE_DEFAULT));\n}\nif (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(\"android.permission.POST_NOTIFICATIONS\") != android.content.pm.PackageManager.PERMISSION_GRANTED) {\nrequestPermissions(new String[] {\"android.permission.POST_NOTIFICATIONS\"}, 1001);\n} else {\n%1$s = new android.app.Notification.Builder(getApplicationContext()).setSmallIcon(getApplicationInfo().icon).setContentTitle(%3$s).setContentText(%4$s).setStyle(new android.app.Notification.BigTextStyle().bigText(%4$s)).setContentIntent(android.app.PendingIntent.getActivity(getApplicationContext(), 0, new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(getPackageName()), android.app.PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build();\nif (android.os.Build.VERSION.SDK_INT >= 26) {\n%1$s = android.app.Notification.Builder.recoverBuilder(getApplicationContext(), %1$s).setChannelId(\"sketchware_default\").build();\n}\n((android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE)).notify((int)(%2$s), %1$s);\n}");
+        hashMap.put("color", "#29A7E4");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.notification show id %d title %s text %s");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
+        hashMap.put("name", "notificationCancel");
+        hashMap.put("type", " ");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "((android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE)).cancel((int)(%2$s));");
+        hashMap.put("color", "#29A7E4");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.notification cancel id %d");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
+        hashMap.put("name", "notificationCancelAll");
+        hashMap.put("type", " ");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "((android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE)).cancelAll();");
+        hashMap.put("color", "#29A7E4");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.notification cancel all");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
         hashMap.put("name", "progressdialogCreate");
         hashMap.put("type", " ");
         hashMap.put("typeName", "");

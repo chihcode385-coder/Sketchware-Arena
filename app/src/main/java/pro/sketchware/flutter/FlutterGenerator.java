@@ -87,7 +87,9 @@ public final class FlutterGenerator {
     /** A component of the Logic editor. */
     public static final class Component {
         public static final int INTENT = 1, SHAREDPREF = 2, CALENDAR = 3, VIBRATOR = 4, TIMERTASK = 5, DIALOG = 7,
-                MEDIAPLAYER = 8, REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, DATE_PICKER = 24, TIME_PICKER = 25;
+                MEDIAPLAYER = 8, SOUNDPOOL = 9, OBJECTANIMATOR = 10, GYROSCOPE = 11, CAMERA = 15, FILE_PICKER = 16,
+                REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, SPEECH_TO_TEXT = 19, LOCATION_MANAGER = 21,
+                PROGRESS_DIALOG = 23, DATE_PICKER = 24, TIME_PICKER = 25, NOTIFICATION = 26;
         public int type;
         public String name;
         /** SharedPreferences: the file name */
@@ -194,6 +196,13 @@ public final class FlutterGenerator {
     private String initializeLogic;
     private String onDestroy;
     private boolean hasBackPressed;
+    /** the State needs a TickerProvider (ObjectAnimator components) */
+    private boolean usesTicker;
+    /** ObjectAnimator → the views it animates / the properties it changes ("*": any) */
+    private final Map<String, Set<String>> animatorTargets = new LinkedHashMap<>();
+    private final Map<String, Set<String>> animatorProperties = new LinkedHashMap<>();
+    /** Android permissions (and manifest entries) the generated app needs */
+    private final Set<String> androidPermissions = new LinkedHashSet<>();
     /* whole file */
     private final Set<String> imports = new LinkedHashSet<>();
     private final Set<String> helpers = new LinkedHashSet<>();
@@ -226,6 +235,11 @@ public final class FlutterGenerator {
         if (helpers.contains("audio")) out.append("import 'package:audioplayers/audioplayers.dart';\n");
         if (helpers.contains("tts")) out.append("import 'package:flutter_tts/flutter_tts.dart';\n");
         if (helpers.contains("requestNetwork")) out.append("import 'package:http/http.dart' as http;\n");
+        if (helpers.contains("filePicker")) out.append("import 'package:file_picker/file_picker.dart';\n");
+        if (helpers.contains("imagePicker")) out.append("import 'package:image_picker/image_picker.dart';\n");
+        if (helpers.contains("speech")) out.append("import 'package:speech_to_text/speech_to_text.dart';\n");
+        if (helpers.contains("sensors")) out.append("import 'package:sensors_plus/sensors_plus.dart';\n");
+        if (helpers.contains("location")) out.append("import 'package:geolocator/geolocator.dart';\n");
         if (helpers.contains("prefs")) {
             out.append("""
 
@@ -431,6 +445,143 @@ public final class FlutterGenerator {
                         min.toInt() + math.Random().nextInt(max.toInt() - min.toInt() + 1);
                     """);
         }
+        if (helpers.contains("orientation")) {
+            out.append("""
+
+                    /// Sketchware's Gyroscope: the orientation in degrees (azimuth, pitch, roll) of a device held upright,
+                    /// like SensorManager.getRotationMatrix + remapCoordinateSystem(AXIS_X, AXIS_Z) + getOrientation.
+                    /// Without a magnetometer the azimuth stays 0.
+                    List<double>? sensorOrientation(List<double> gravity, List<double>? geomagnetic) {
+                      final normA = math.sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2]);
+                      if (normA < 0.1) return null;
+                      final ax = gravity[0] / normA, ay = gravity[1] / normA, az = gravity[2] / normA;
+                      const degrees = 180 / math.pi;
+                      final pitch = math.asin(az.clamp(-1.0, 1.0)) * degrees;
+                      final roll = math.atan2(-ax, ay) * degrees;
+                      if (geomagnetic == null) return [0.0, pitch, roll];
+                      final ex = geomagnetic[0], ey = geomagnetic[1], ez = geomagnetic[2];
+                      var hx = ey * az - ez * ay, hy = ez * ax - ex * az, hz = ex * ay - ey * ax;
+                      final normH = math.sqrt(hx * hx + hy * hy + hz * hz);
+                      if (normH < 0.1) return [0.0, pitch, roll];
+                      hx /= normH;
+                      hy /= normH;
+                      hz /= normH;
+                      final mz = ax * hy - ay * hx;
+                      return [math.atan2(-hz, -mz) * degrees, pitch, roll];
+                    }
+                    """);
+        }
+        if (helpers.contains("notification")) {
+            out.append("""
+
+                    /// Sketchware's Notification blocks: the notifications are shown by the Android runner
+                    /// (MainActivity, written by sketchware/configure_android.sh).
+                    const notificationChannel = MethodChannel('sketchware/notification');
+
+                    Future<void> showNotification(int id, String title, String text) async {
+                      try {
+                        await notificationChannel.invokeMethod('show', {'id': id, 'title': title, 'text': text});
+                      } catch (error) {
+                        debugPrint('notification: $error');
+                      }
+                    }
+
+                    Future<void> cancelNotification(int? id) async {
+                      try {
+                        await notificationChannel.invokeMethod(id == null ? 'cancelAll' : 'cancel', {'id': id ?? 0});
+                      } catch (error) {
+                        debugPrint('notification: $error');
+                      }
+                    }
+                    """);
+        }
+        if (helpers.contains("progressDialog")) {
+            out.append("""
+
+                    /// Sketchware's ProgressDialog: a spinner or a horizontal progress bar with a title and a message.
+                    class SketchProgressDialog extends ChangeNotifier {
+                      String _title = '';
+                      String _message = '';
+                      int _max = 100;
+                      int _progress = 0;
+                      bool _horizontal = false;
+                      bool cancelable = true;
+                      bool canceledOnTouchOutside = true;
+                      NavigatorState? _navigator;
+                      Route<void>? _route;
+
+                      set title(String value) => _update(() => _title = value);
+
+                      set message(String value) => _update(() => _message = value);
+
+                      set max(int value) => _update(() => _max = value);
+
+                      set progress(int value) => _update(() => _progress = value);
+
+                      set horizontal(bool value) => _update(() => _horizontal = value);
+
+                      bool get isShowing => _route != null;
+
+                      void _update(VoidCallback change) {
+                        change();
+                        notifyListeners();
+                      }
+
+                      void show(BuildContext context) {
+                        if (_route != null) return;
+                        final navigator = Navigator.of(context);
+                        final route = DialogRoute<void>(
+                          context: context,
+                          barrierDismissible: cancelable && canceledOnTouchOutside,
+                          builder: (dialogContext) => PopScope(
+                            canPop: cancelable,
+                            child: ListenableBuilder(listenable: this, builder: (context, child) => _build()),
+                          ),
+                        );
+                        _navigator = navigator;
+                        _route = route;
+                        navigator.push(route).whenComplete(() {
+                          if (identical(_route, route)) _route = null;
+                        });
+                      }
+
+                      void dismiss() {
+                        final route = _route;
+                        _route = null;
+                        if (route != null && route.isActive) _navigator?.removeRoute(route);
+                      }
+
+                      Widget _build() {
+                        final fraction = _max > 0 ? (_progress / _max).clamp(0.0, 1.0) : 0.0;
+                        return AlertDialog(
+                          title: _title.isEmpty ? null : Text(_title),
+                          content: _horizontal
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (_message.isNotEmpty)
+                                      Padding(padding: const EdgeInsets.only(bottom: 16), child: Text(_message)),
+                                    LinearProgressIndicator(value: fraction),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [Text('${(fraction * 100).round()}%'), Text('$_progress/$_max')],
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    const CircularProgressIndicator(),
+                                    const SizedBox(width: 24),
+                                    Expanded(child: Text(_message)),
+                                  ],
+                                ),
+                        );
+                      }
+                    }
+                    """);
+        }
         if (usesPlaceholder) {
             out.append("""
 
@@ -476,6 +627,11 @@ public final class FlutterGenerator {
         if (helpers.contains("audio")) out.append("  audioplayers: ^6.5.0\n");
         if (helpers.contains("tts")) out.append("  flutter_tts: ^4.2.0\n");
         if (helpers.contains("requestNetwork")) out.append("  http: ^1.4.0\n");
+        if (helpers.contains("filePicker")) out.append("  file_picker: ^13.0.0\n");
+        if (helpers.contains("imagePicker")) out.append("  image_picker: ^1.1.2\n");
+        if (helpers.contains("speech")) out.append("  speech_to_text: ^7.0.0\n");
+        if (helpers.contains("sensors")) out.append("  sensors_plus: ^7.0.0\n");
+        if (helpers.contains("location")) out.append("  geolocator: ^14.0.0\n");
         out.append("\ndev_dependencies:\n")
                 .append("  flutter_test:\n")
                 .append("    sdk: flutter\n\n")
@@ -525,7 +681,7 @@ public final class FlutterGenerator {
         String org = dot > 0 ? pkg.substring(0, dot) : "com.sketchware";
         String label = project.appName == null || project.appName.isEmpty() ? "App" : project.appName;
         String xmlLabel = label.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
-        return "#!/bin/bash\n"
+        String script = "#!/bin/bash\n"
                 + "# Generated by Sketchware Arena: adds/configures the Android runner of this Flutter project.\n"
                 + "# Usage: bash sketchware/configure_android.sh [--no-ndk]   (run in the project folder)\n"
                 + "set -e\n"
@@ -550,6 +706,110 @@ public final class FlutterGenerator {
                 sed -i -E "s#android:label=\\"[^\\"]*\\"#android:label=\\"$LABEL_SED\\"#" android/app/src/main/AndroidManifest.xml
                 echo "Android runner: $PKG"
                 """;
+        return script + manifestScript();
+    }
+
+    /** Part of configure_android.sh: permissions / queries of the plugins and the notification runner. */
+    private String manifestScript() {
+        Set<String> needs = new LinkedHashSet<>(androidPermissions);
+        if (usesWebView || helpers.contains("requestNetwork")) needs.add("android.permission.INTERNET");
+        if (needs.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\n# Permissions and plugin settings of the components used by the app\n")
+                .append("M=android/app/src/main/AndroidManifest.xml\n")
+                .append("add_permission() {\n")
+                .append("  grep -q \"android:name=\\\"$1\\\"\" \"$M\" || sed -i \"0,/<application/s//<uses-permission android:name=\\\"$1\\\" \\/>\\n    &/\" \"$M\"\n")
+                .append("}\n");
+        for (String need : needs) {
+            if (need.startsWith("android.permission.")) sb.append("add_permission ").append(need).append('\n');
+        }
+        if (needs.contains("queries:android.speech.RecognitionService")) {
+            String intent = "<intent>\\n            <action android:name=\"android.speech.RecognitionService\" \\/>\\n        <\\/intent>";
+            sb.append("if ! grep -q 'android.speech.RecognitionService' \"$M\"; then\n")
+                    .append("  if grep -q '<queries>' \"$M\"; then\n")
+                    .append("    sed -i '0,/<queries>/s//<queries>\\n        ").append(intent).append("/' \"$M\"\n")
+                    .append("  else\n")
+                    .append("    sed -i 's/<\\/manifest>/    <queries>\\n        ").append(intent)
+                    .append("\\n    <\\/queries>\\n<\\/manifest>/' \"$M\"\n")
+                    .append("  fi\n")
+                    .append("fi\n");
+        }
+        if (needs.contains("notification-runner")) {
+            sb.append("""
+                    # Notification blocks: MainActivity shows the notifications (MethodChannel "sketchware/notification")
+                    MAIN=$(find android/app/src/main -name MainActivity.kt | head -1)
+                    if [ -n "$MAIN" ] && ! grep -q 'sketchware/notification' "$MAIN"; then
+                      MAIN_PKG=$(sed -n 's/^package //p' "$MAIN" | head -1)
+                      echo "package $MAIN_PKG" > "$MAIN"
+                      cat >> "$MAIN" <<'KOTLIN'
+
+                    import android.Manifest
+                    import android.app.Notification
+                    import android.app.NotificationChannel
+                    import android.app.NotificationManager
+                    import android.app.PendingIntent
+                    import android.content.Context
+                    import android.content.Intent
+                    import android.content.pm.PackageManager
+                    import android.os.Build
+                    import io.flutter.embedding.android.FlutterActivity
+                    import io.flutter.embedding.engine.FlutterEngine
+                    import io.flutter.plugin.common.MethodChannel
+
+                    class MainActivity : FlutterActivity() {
+                        override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                            super.configureFlutterEngine(flutterEngine)
+                            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sketchware/notification").setMethodCallHandler { call, result ->
+                                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                                when (call.method) {
+                                    "show" -> {
+                                        if (Build.VERSION.SDK_INT >= 33 &&
+                                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+                                            result.success(false)
+                                        } else {
+                                            if (Build.VERSION.SDK_INT >= 26) {
+                                                manager.createNotificationChannel(
+                                                    NotificationChannel("sketchware_default", "Notifications", NotificationManager.IMPORTANCE_DEFAULT))
+                                            }
+                                            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                                                Notification.Builder(this, "sketchware_default")
+                                            } else {
+                                                @Suppress("DEPRECATION")
+                                                Notification.Builder(this)
+                                            }
+                                            val text = call.argument<String>("text") ?: ""
+                                            val open = PendingIntent.getActivity(this, 0,
+                                                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                                                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                                            builder.setSmallIcon(applicationInfo.icon)
+                                                .setContentTitle(call.argument<String>("title") ?: "")
+                                                .setContentText(text)
+                                                .setStyle(Notification.BigTextStyle().bigText(text))
+                                                .setContentIntent(open)
+                                                .setAutoCancel(true)
+                                            manager.notify(call.argument<Int>("id") ?: 0, builder.build())
+                                            result.success(true)
+                                        }
+                                    }
+                                    "cancel" -> {
+                                        manager.cancel(call.argument<Int>("id") ?: 0)
+                                        result.success(null)
+                                    }
+                                    "cancelAll" -> {
+                                        manager.cancelAll()
+                                        result.success(null)
+                                    }
+                                    else -> result.notImplemented()
+                                }
+                            }
+                        }
+                    }
+                    KOTLIN
+                      echo "MainActivity: notification blocks"
+                    fi
+                    """);
+        }
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ screens
@@ -601,7 +861,8 @@ public final class FlutterGenerator {
                 .append("  @override\n")
                 .append("  State<").append(s.className).append("> createState() => _").append(s.className).append("State();\n")
                 .append("}\n\n");
-        out.append("class _").append(s.className).append("State extends State<").append(s.className).append("> {\n");
+        out.append("class _").append(s.className).append("State extends State<").append(s.className).append(">")
+                .append(usesTicker ? " with TickerProviderStateMixin" : "").append(" {\n");
         for (String field : fields.values()) {
             out.append("  ").append(field).append('\n');
         }
@@ -701,6 +962,9 @@ public final class FlutterGenerator {
         initializeLogic = null;
         onDestroy = null;
         hasBackPressed = false;
+        usesTicker = false;
+        animatorTargets.clear();
+        animatorProperties.clear();
 
         for (Variable variable : s.variables) {
             String raw = variable.name == null ? "" : variable.name.trim();
@@ -826,6 +1090,7 @@ public final class FlutterGenerator {
         for (MoreBlock mb : s.moreBlocks) {
             moreBlock(mb, blocks(s.blocks.get(mb.blocksKey)));
         }
+        finishAnimators();
     }
 
     private String blocks(List<BlockBean> blocks) {
@@ -853,6 +1118,17 @@ public final class FlutterGenerator {
             case "onCompletion" -> c.type == Component.MEDIAPLAYER ? "" : null;
             case "onDateSet" -> c.type == Component.DATE_PICKER ? "int year, int month, int day" : null;
             case "onTimeSet" -> c.type == Component.TIME_PICKER ? "int hour, int minute" : null;
+            case "onAnimationStart", "onAnimationEnd", "onAnimationCancel", "onAnimationRepeat" ->
+                    c.type == Component.OBJECTANIMATOR ? "" : null;
+            case "onSensorChanged" -> c.type == Component.GYROSCOPE ? "double x, double y, double z" : null;
+            case "onAccuracyChanged" -> c.type == Component.GYROSCOPE ? "" : null;
+            case "onPictureTaken" -> c.type == Component.CAMERA ? "String filePath" : null;
+            case "onPictureTakenCancel" -> c.type == Component.CAMERA ? "" : null;
+            case "onFilesPicked" -> c.type == Component.FILE_PICKER ? "List<String> filePath" : null;
+            case "onFilesPickedCancel" -> c.type == Component.FILE_PICKER ? "" : null;
+            case "onSpeechResult" -> c.type == Component.SPEECH_TO_TEXT ? "String result" : null;
+            case "onSpeechError" -> c.type == Component.SPEECH_TO_TEXT ? "String errorMessage" : null;
+            case "onLocationChanged" -> c.type == Component.LOCATION_MANAGER ? "double lat, double lng, double acc" : null;
             default -> null;
         };
     }
@@ -1043,7 +1319,7 @@ public final class FlutterGenerator {
 
     void useHelper(String name) {
         helpers.add(name);
-        if (name.equals("random")) imports.add("math");
+        if (name.equals("random") || name.equals("orientation")) imports.add("math");
     }
 
     /** A view of the screen selected in a block, or null. */
@@ -1358,6 +1634,444 @@ public final class FlutterGenerator {
         String show = "showTimePicker(context: context, initialTime: TimeOfDay.now())";
         if (then == null) return show + ";";
         return show + ".then((time) {\n  if (time == null || !mounted) return;\n  " + then + "\n});";
+    }
+
+    // ---- SoundPool, ProgressDialog, ObjectAnimator, Gyroscope, Camera, FilePicker, SpeechToText, LocationManager,
+    //      Notification
+
+    /** Fields + methods of a SoundPool component (an audioplayers player per stream); null if it isn't one. */
+    String soundPoolVar(String name) {
+        if (!isComponent(name, Component.SOUNDPOOL)) return null;
+        helpers.add("audio");
+        String sp = ident(name.trim());
+        if (!fields.containsKey(sp + "Sounds")) {
+            field(sp + "MaxStreams", "int " + sp + "MaxStreams = 4;");
+            field(sp + "Sounds", "final List<String> " + sp + "Sounds = [];");
+            field(sp + "Streams", "final Map<int, AudioPlayer> " + sp + "Streams = {};");
+            field(sp + "LastStream", "int " + sp + "LastStream = 0;");
+            methods.put(sp + "Create", "/// SoundPool " + name.trim() + ": create (max streams playing at the same time).\n"
+                    + "void " + sp + "Create(num maxStreams) {\n"
+                    + "  " + sp + "Release();\n"
+                    + "  " + sp + "Sounds.clear();\n"
+                    + "  " + sp + "MaxStreams = maxStreams < 1 ? 1 : maxStreams.toInt();\n"
+                    + "}");
+            methods.put(sp + "Load", "/// SoundPool " + name.trim() + ": the sound id (1, 2, ...) of a sound.\n"
+                    + "int " + sp + "Load(String asset) {\n"
+                    + "  final index = " + sp + "Sounds.indexOf(asset);\n"
+                    + "  if (index >= 0) return index + 1;\n"
+                    + "  " + sp + "Sounds.add(asset);\n"
+                    + "  return " + sp + "Sounds.length;\n"
+                    + "}");
+            methods.put(sp + "Play", "/// SoundPool " + name.trim() + ": plays a sound 1 + loop times (loop -1: forever); returns the"
+                    + " stream id (0: the sound isn't loaded).\n"
+                    + "int " + sp + "Play(num soundId, num loop) {\n"
+                    + "  final id = soundId.toInt();\n"
+                    + "  if (id < 1 || id > " + sp + "Sounds.length) return 0;\n"
+                    + "  while (" + sp + "Streams.length >= " + sp + "MaxStreams) {\n"
+                    + "    " + sp + "Stop(" + sp + "Streams.keys.first);\n"
+                    + "  }\n"
+                    + "  final streamId = ++" + sp + "LastStream;\n"
+                    + "  final player = AudioPlayer();\n"
+                    + "  " + sp + "Streams[streamId] = player;\n"
+                    + "  var remaining = loop.toInt();\n"
+                    + "  player.setReleaseMode(remaining < 0 ? ReleaseMode.loop : ReleaseMode.stop);\n"
+                    + "  player.onPlayerComplete.listen((_) {\n"
+                    + "    if (remaining > 0) {\n"
+                    + "      remaining--;\n"
+                    + "      player.resume();\n"
+                    + "    } else if (remaining == 0) {\n"
+                    + "      " + sp + "Stop(streamId);\n"
+                    + "    }\n"
+                    + "  });\n"
+                    + "  player.play(AssetSource(" + sp + "Sounds[id - 1]));\n"
+                    + "  return streamId;\n"
+                    + "}");
+            methods.put(sp + "Stop", "void " + sp + "Stop(num streamId) {\n"
+                    + "  final player = " + sp + "Streams.remove(streamId.toInt());\n"
+                    + "  if (player == null) return;\n"
+                    + "  player.stop();\n"
+                    + "  player.dispose();\n"
+                    + "}");
+            methods.put(sp + "Release", "void " + sp + "Release() {\n"
+                    + "  for (final player in " + sp + "Streams.values) {\n"
+                    + "    player.dispose();\n"
+                    + "  }\n"
+                    + "  " + sp + "Streams.clear();\n"
+                    + "}");
+            disposals.add(sp + "Release();");
+        }
+        return sp;
+    }
+
+    /** Field of a ProgressDialog component (SketchProgressDialog); null if it isn't one. */
+    String progressDialogVar(String name) {
+        if (!isComponent(name, Component.PROGRESS_DIALOG)) return null;
+        helpers.add("progressDialog");
+        String pd = ident(name.trim());
+        if (!fields.containsKey(pd)) {
+            field(pd, "final SketchProgressDialog " + pd + " = SketchProgressDialog();");
+            disposals.add(pd + ".dismiss();");
+        }
+        return pd;
+    }
+
+    /** Fields + methods of an ObjectAnimator component (AnimationController); null if it isn't one. */
+    String animatorVar(String name) {
+        if (!isComponent(name, Component.OBJECTANIMATOR)) return null;
+        String oa = ident(name.trim());
+        if (!fields.containsKey(oa)) {
+            usesTicker = true;
+            String n = name.trim();
+            field(oa, "late final AnimationController " + oa + " = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));");
+            field(oa + "Target", "String " + oa + "Target = '';");
+            field(oa + "Property", "String " + oa + "Property = 'alpha';");
+            field(oa + "Values", "List<double> " + oa + "Values = [];");
+            field(oa + "Active", "List<double> " + oa + "Active = [];");
+            field(oa + "Curve", "Curve " + oa + "Curve = Curves.easeInOutSine;");
+            field(oa + "Reverse", "bool " + oa + "Reverse = false;");
+            field(oa + "RepeatCount", "int " + oa + "RepeatCount = 0;");
+            field(oa + "Repeated", "int " + oa + "Repeated = 0;");
+            field(oa + "Running", "bool " + oa + "Running = false;");
+            inits.add(oa + ".addListener(() {\n"
+                    + "  if (" + oa + "Active.length < 2) return;\n"
+                    + "  final t = " + oa + "Curve.transform(" + oa + ".value);\n"
+                    + "  setState(() => " + oa + "Apply(" + oa + "Active.first + (" + oa + "Active.last - " + oa + "Active.first) * t));\n"
+                    + "});");
+            inits.add(oa + ".addStatusListener(" + oa + "Status);");
+            disposals.add(oa + ".dispose();");
+            String start = componentEventCall(n, "onAnimationStart", "");
+            String end = componentEventCall(n, "onAnimationEnd", "");
+            String cancel = componentEventCall(n, "onAnimationCancel", "");
+            String repeat = componentEventCall(n, "onAnimationRepeat", "");
+            methods.put(oa + "Start", "/// ObjectAnimator " + n + ": animates the property of the target view.\n"
+                    + "void " + oa + "Start() {\n"
+                    + "  if (" + oa + "Values.isEmpty) return;\n"
+                    + "  " + oa + "Active = " + oa + "Values.length == 1 ? [" + oa + "Current(), " + oa + "Values.first] : [" + oa + "Values.first, " + oa + "Values.last];\n"
+                    + "  " + oa + "Repeated = 0;\n"
+                    + "  " + oa + "Running = false;\n"
+                    + "  " + oa + ".value = 0;\n"
+                    + "  " + oa + "Running = true;\n"
+                    + (start != null ? "  " + start + "\n" : "")
+                    + "  " + oa + ".forward();\n"
+                    + "}");
+            methods.put(oa + "Cancel", "void " + oa + "Cancel() {\n"
+                    + "  if (!" + oa + "Running) return;\n"
+                    + "  " + oa + "Running = false;\n"
+                    + "  " + oa + ".stop();\n"
+                    + (cancel != null ? "  " + cancel + "\n" : "")
+                    + (end != null ? "  " + end + "\n" : "")
+                    + "}");
+            methods.put(oa + "Status", "void " + oa + "Status(AnimationStatus status) {\n"
+                    + "  if (!" + oa + "Running || !(status == AnimationStatus.completed || status == AnimationStatus.dismissed)) return;\n"
+                    + "  if (" + oa + "RepeatCount < 0 || " + oa + "Repeated < " + oa + "RepeatCount) {\n"
+                    + "    " + oa + "Repeated++;\n"
+                    + (repeat != null ? "    " + repeat + "\n" : "")
+                    + "    if (!" + oa + "Reverse) {\n"
+                    + "      " + oa + "Running = false;\n"
+                    + "      " + oa + ".value = 0;\n"
+                    + "      " + oa + "Running = true;\n"
+                    + "      " + oa + ".forward();\n"
+                    + "    } else if (status == AnimationStatus.completed) {\n"
+                    + "      " + oa + ".reverse();\n"
+                    + "    } else {\n"
+                    + "      " + oa + ".forward();\n"
+                    + "    }\n"
+                    + "  } else {\n"
+                    + "    " + oa + "Running = false;\n"
+                    + (end != null ? "    " + end + "\n" : "")
+                    + "  }\n"
+                    + "}");
+        }
+        return oa;
+    }
+
+    /** "ObjectAnimator set target": the view (of the screen) it animates; null if it isn't one. */
+    String animatorTarget(String name, String viewId) {
+        String oa = animatorVar(name);
+        ViewBean v = oa == null ? null : logicView(viewId);
+        if (v == null || logicScope.item) return null;
+        animatorTargets.computeIfAbsent(oa, k -> new LinkedHashSet<>()).add(v.id);
+        return oa + "Target = " + str(v.id) + ";";
+    }
+
+    static final List<String> ANIMATOR_PROPERTIES = List.of("rotation", "translationX", "translationY", "alpha", "scaleX", "scaleY");
+
+    /** "ObjectAnimator set property": alpha, rotation, translationX/Y, scaleX/Y. */
+    String animatorProperty(String name, String property) {
+        String oa = animatorVar(name);
+        if (oa == null) return null;
+        String value = property == null ? "" : property.trim();
+        if (value.startsWith("'") && value.endsWith("'") && value.length() >= 2) value = value.substring(1, value.length() - 1);
+        if (!ANIMATOR_PROPERTIES.contains(value)) return null;
+        animatorProperties.computeIfAbsent(oa, k -> new LinkedHashSet<>()).add(value);
+        return oa + "Property = " + str(value) + ";";
+    }
+
+    /** The methods that read / write the animated properties (the views' properties become dynamic). */
+    private void finishAnimators() {
+        logicScope = screenScope;
+        for (Map.Entry<String, Set<String>> e : animatorTargets.entrySet()) {
+            String oa = e.getKey();
+            Set<String> props = animatorProperties.getOrDefault(oa, Collections.emptySet());
+            if (props.isEmpty()) props = new LinkedHashSet<>(ANIMATOR_PROPERTIES);
+            StringBuilder apply = new StringBuilder();
+            StringBuilder current = new StringBuilder();
+            for (String id : e.getValue()) {
+                ViewBean v = screenScope.views.get(id);
+                if (v == null) continue;
+                for (String prop : props) {
+                    String f = animatedField(v, prop);
+                    String key = str(id + "." + prop);
+                    apply.append("    case ").append(key).append(":\n      ").append(f).append(" = value;\n");
+                    current.append("    ").append(key).append(" => ").append(f).append(",\n");
+                }
+            }
+            methods.put(oa + "Apply", "void " + oa + "Apply(double value) {\n"
+                    + "  switch ('$" + oa + "Target.$" + oa + "Property') {\n" + apply + "  }\n}");
+            methods.put(oa + "Current", "double " + oa + "Current() {\n"
+                    + "  return switch ('$" + oa + "Target.$" + oa + "Property') {\n" + current + "    _ => 0.0,\n  };\n}");
+        }
+        for (String oa : new ArrayList<>(fieldsOfAnimators())) {
+            if (!methods.containsKey(oa + "Apply")) {
+                methods.put(oa + "Apply", "void " + oa + "Apply(double value) {}");
+                methods.put(oa + "Current", "double " + oa + "Current() => 0.0;");
+            }
+        }
+    }
+
+    private List<String> fieldsOfAnimators() {
+        List<String> out = new ArrayList<>();
+        for (Component c : screen.components) {
+            if (c.type == Component.OBJECTANIMATOR && c.name != null && fields.containsKey(ident(c.name.trim()) + "Running")) {
+                out.add(ident(c.name.trim()));
+            }
+        }
+        return out;
+    }
+
+    /** Dynamic State field of an animated property of a view. */
+    private String animatedField(ViewBean v, String property) {
+        return switch (property) {
+            case "alpha" -> alphaField(v);
+            case "rotation" -> rotationField(v);
+            case "translationX" -> dynamic(v, "translationX", "TranslationX", "double", num(v.translationX));
+            case "translationY" -> dynamic(v, "translationY", "TranslationY", "double", num(v.translationY));
+            case "scaleX" -> dynamic(v, "scaleX", "ScaleX", "double", num(v.scaleX > 0f ? v.scaleX : 1f));
+            default -> dynamic(v, "scaleY", "ScaleY", "double", num(v.scaleY > 0f ? v.scaleY : 1f));
+        };
+    }
+
+    /** "ObjectAnimator set interpolator" → a Curve. */
+    static String animatorCurve(String interpolator) {
+        String v = interpolator == null ? "" : interpolator.trim();
+        if (v.startsWith("'") && v.endsWith("'") && v.length() >= 2) v = v.substring(1, v.length() - 1);
+        return switch (v) {
+            case "Linear" -> "Curves.linear";
+            case "Accelerate" -> "Curves.easeInQuad";
+            case "Decelerate" -> "Curves.easeOutQuad";
+            case "Bounce" -> "Curves.bounceOut";
+            default -> "Curves.easeInOutSine";
+        };
+    }
+
+    /** Fields + methods of a Gyroscope component (sensors_plus); null if it isn't one. */
+    String gyroscopeVar(String name) {
+        if (!isComponent(name, Component.GYROSCOPE)) return null;
+        helpers.add("sensors");
+        helpers.add("orientation");
+        imports.add("async");
+        imports.add("math");
+        String g = ident(name.trim());
+        if (!fields.containsKey(g + "Accelerometer")) {
+            field(g + "Accelerometer", "StreamSubscription<AccelerometerEvent>? " + g + "Accelerometer;");
+            field(g + "Magnetometer", "StreamSubscription<MagnetometerEvent>? " + g + "Magnetometer;");
+            field(g + "Geomagnetic", "List<double>? " + g + "Geomagnetic;");
+            String changed = componentEventCall(name.trim(), "onSensorChanged", "orientation[0], orientation[1], orientation[2]");
+            methods.put(g + "StartListen", "/// Gyroscope " + name.trim() + ": the orientation of the device in degrees (x: azimuth,"
+                    + " y: pitch, z: roll) goes to onSensorChanged.\n"
+                    + "void " + g + "StartListen() {\n"
+                    + "  " + g + "StopListen();\n"
+                    + "  " + g + "Magnetometer = magnetometerEventStream().listen(\n"
+                    + "    (event) => " + g + "Geomagnetic = [event.x, event.y, event.z],\n"
+                    + "    onError: (error) => debugPrint('" + g + ": $error'),\n"
+                    + "  );\n"
+                    + "  " + g + "Accelerometer = accelerometerEventStream().listen(\n"
+                    + "    (event) {\n"
+                    + "      final orientation = sensorOrientation([event.x, event.y, event.z], " + g + "Geomagnetic);\n"
+                    + "      if (orientation == null || !mounted) return;\n"
+                    + (changed != null ? "      " + changed + "\n" : "      debugPrint('" + g + ": $orientation');\n")
+                    + "    },\n"
+                    + "    onError: (error) => debugPrint('" + g + ": $error'),\n"
+                    + "  );\n"
+                    + "}");
+            methods.put(g + "StopListen", "void " + g + "StopListen() {\n"
+                    + "  " + g + "Accelerometer?.cancel();\n"
+                    + "  " + g + "Magnetometer?.cancel();\n"
+                    + "  " + g + "Accelerometer = null;\n"
+                    + "  " + g + "Magnetometer = null;\n"
+                    + "}");
+            disposals.add(g + "StopListen();");
+        }
+        return g;
+    }
+
+    /** Method of a Camera component (image_picker); null if it isn't one. */
+    String cameraVar(String name) {
+        if (!isComponent(name, Component.CAMERA)) return null;
+        helpers.add("imagePicker");
+        String c = ident(name.trim());
+        if (!methods.containsKey(c + "TakePicture")) {
+            String taken = componentEventCall(name.trim(), "onPictureTaken", "photo.path");
+            String cancel = componentEventCall(name.trim(), "onPictureTakenCancel", "");
+            methods.put(c + "TakePicture", "/// Camera " + name.trim() + ": takes a picture with the camera app; its file goes to"
+                    + " onPictureTaken.\n"
+                    + "Future<void> " + c + "TakePicture() async {\n"
+                    + "  XFile? photo;\n"
+                    + "  try {\n"
+                    + "    photo = await ImagePicker().pickImage(source: ImageSource.camera);\n"
+                    + "  } catch (error) {\n"
+                    + "    debugPrint('" + c + ": $error');\n"
+                    + "  }\n"
+                    + "  if (!mounted) return;\n"
+                    + "  if (photo != null) {\n"
+                    + "    " + (taken != null ? taken : "debugPrint('" + c + ": ${photo.path}');") + "\n"
+                    + "  } else {\n"
+                    + "    " + (cancel != null ? cancel : "debugPrint('" + c + ": cancelled');") + "\n"
+                    + "  }\n"
+                    + "}");
+        }
+        return c;
+    }
+
+    /** Method of a FilePicker component (file_picker); null if it isn't one. */
+    String filePickerVar(String name) {
+        if (!isComponent(name, Component.FILE_PICKER)) return null;
+        helpers.add("filePicker");
+        String fp = ident(name.trim());
+        if (!methods.containsKey(fp + "PickFiles")) {
+            Component comp = component(name.trim());
+            String mime = comp == null || comp.param1 == null ? "" : comp.param1.trim();
+            String type = mime.startsWith("image/") ? "FileType.image"
+                    : mime.startsWith("video/") ? "FileType.video"
+                    : mime.startsWith("audio/") ? "FileType.audio" : "FileType.any";
+            String picked = componentEventCall(name.trim(), "onFilesPicked", "files");
+            String cancel = componentEventCall(name.trim(), "onFilesPickedCancel", "");
+            methods.put(fp + "PickFiles", "/// FilePicker " + name.trim() + " (" + (mime.isEmpty() ? "*/*" : mime) + "): the paths of the"
+                    + " picked files go to onFilesPicked.\n"
+                    + "Future<void> " + fp + "PickFiles() async {\n"
+                    + "  var files = <String>[];\n"
+                    + "  try {\n"
+                    + "    final picked = await FilePicker.pickFiles(type: " + type + ");\n"
+                    + "    files = picked.map((file) => file.path ?? file.uri.toString()).toList();\n"
+                    + "  } catch (error) {\n"
+                    + "    debugPrint('" + fp + ": $error');\n"
+                    + "  }\n"
+                    + "  if (!mounted) return;\n"
+                    + "  if (files.isNotEmpty) {\n"
+                    + "    " + (picked != null ? picked : "debugPrint('" + fp + ": $files');") + "\n"
+                    + "  } else {\n"
+                    + "    " + (cancel != null ? cancel : "debugPrint('" + fp + ": cancelled');") + "\n"
+                    + "  }\n"
+                    + "}");
+        }
+        return fp;
+    }
+
+    /** Field + method of a SpeechToText component (speech_to_text); null if it isn't one. */
+    String speechToTextVar(String name) {
+        if (!isComponent(name, Component.SPEECH_TO_TEXT)) return null;
+        helpers.add("speech");
+        androidPermissions.add("android.permission.RECORD_AUDIO");
+        androidPermissions.add("queries:android.speech.RecognitionService");
+        String stt = ident(name.trim());
+        if (!fields.containsKey(stt)) {
+            field(stt, "final SpeechToText " + stt + " = SpeechToText();");
+            disposals.add(stt + ".cancel();");
+            String result = componentEventCall(name.trim(), "onSpeechResult", "result.recognizedWords");
+            String error = componentEventCall(name.trim(), "onSpeechError", "message");
+            methods.put(stt + "StartListening", "/// SpeechToText " + name.trim() + ": the recognized text goes to onSpeechResult.\n"
+                    + "Future<void> " + stt + "StartListening() async {\n"
+                    + "  void failed(String message) {\n"
+                    + "    if (!mounted) return;\n"
+                    + "    " + (error != null ? error : "debugPrint('" + stt + ": $message');") + "\n"
+                    + "  }\n"
+                    + "\n"
+                    + "  try {\n"
+                    + "    final available = await " + stt + ".initialize(onError: (error) => failed(error.errorMsg));\n"
+                    + "    if (!available) {\n"
+                    + "      failed('speech recognition is not available');\n"
+                    + "      return;\n"
+                    + "    }\n"
+                    + "    if (!mounted) return;\n"
+                    + "    await " + stt + ".listen(\n"
+                    + "      onResult: (result) {\n"
+                    + "        if (!result.finalResult || !mounted) return;\n"
+                    + "        " + (result != null ? result : "debugPrint('" + stt + ": ${result.recognizedWords}');") + "\n"
+                    + "      },\n"
+                    + "      listenOptions: SpeechListenOptions(partialResults: false),\n"
+                    + "    );\n"
+                    + "  } catch (error) {\n"
+                    + "    failed(error.toString());\n"
+                    + "  }\n"
+                    + "}");
+        }
+        return stt;
+    }
+
+    /** Field + methods of a LocationManager component (geolocator); null if it isn't one. */
+    String locationVar(String name) {
+        if (!isComponent(name, Component.LOCATION_MANAGER)) return null;
+        helpers.add("location");
+        imports.add("async");
+        androidPermissions.add("android.permission.ACCESS_FINE_LOCATION");
+        androidPermissions.add("android.permission.ACCESS_COARSE_LOCATION");
+        String lm = ident(name.trim());
+        if (!fields.containsKey(lm)) {
+            field(lm, "StreamSubscription<Position>? " + lm + ";");
+            disposals.add(lm + "?.cancel();");
+            String changed = componentEventCall(name.trim(), "onLocationChanged", "position.latitude, position.longitude, position.accuracy");
+            methods.put(lm + "RequestUpdates", "/// LocationManager " + name.trim() + ": the locations go to onLocationChanged (asks for the"
+                    + " permission first).\n"
+                    + "Future<void> " + lm + "RequestUpdates(bool gps, num minTime, num minDistance) async {\n"
+                    + "  " + lm + "RemoveUpdates();\n"
+                    + "  try {\n"
+                    + "    var permission = await Geolocator.checkPermission();\n"
+                    + "    if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();\n"
+                    + "    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever || !mounted) return;\n"
+                    + "    " + lm + "?.cancel();\n"
+                    + "    " + lm + " = Geolocator.getPositionStream(\n"
+                    + "      locationSettings: AndroidSettings(\n"
+                    + "        accuracy: gps ? LocationAccuracy.high : LocationAccuracy.medium,\n"
+                    + "        distanceFilter: minDistance.toInt(),\n"
+                    + "        intervalDuration: Duration(milliseconds: minTime.toInt()),\n"
+                    + "      ),\n"
+                    + "    ).listen(\n"
+                    + "      (position) {\n"
+                    + "        if (!mounted) return;\n"
+                    + "        " + (changed != null ? changed : "debugPrint('" + lm + ": $position');") + "\n"
+                    + "      },\n"
+                    + "      onError: (error) => debugPrint('" + lm + ": $error'),\n"
+                    + "    );\n"
+                    + "  } catch (error) {\n"
+                    + "    debugPrint('" + lm + ": $error');\n"
+                    + "  }\n"
+                    + "}");
+            methods.put(lm + "RemoveUpdates", "void " + lm + "RemoveUpdates() {\n"
+                    + "  " + lm + "?.cancel();\n"
+                    + "  " + lm + " = null;\n"
+                    + "}");
+        }
+        return lm;
+    }
+
+    /** Notification component: the helpers (MethodChannel to the Android runner); false if it isn't one. */
+    boolean notificationVar(String name) {
+        if (!isComponent(name, Component.NOTIFICATION)) return false;
+        helpers.add("notification");
+        imports.add("services");
+        androidPermissions.add("android.permission.POST_NOTIFICATIONS");
+        androidPermissions.add("notification-runner");
+        return true;
     }
 
     // ---- colors, images, list data
@@ -1705,6 +2419,22 @@ public final class FlutterGenerator {
         } else if (v.image != null && v.image.rotate != 0 && (v.type == IMAGEVIEW || v.type == CIRCLEIMAGE)) {
             w = call("Transform.rotate", "angle: " + v.image.rotate + " * 3.141592653589793 / 180", "child: " + w);
         }
+        /* scale / translation (the ObjectAnimator properties) */
+        boolean dynScaleX = dyn(ctx, "scaleX", v.id), dynScaleY = dyn(ctx, "scaleY", v.id);
+        float scaleX = v.scaleX > 0f ? v.scaleX : 1f, scaleY = v.scaleY > 0f ? v.scaleY : 1f;
+        if (dynScaleX || dynScaleY || scaleX != 1f || scaleY != 1f) {
+            w = call("Transform.scale",
+                    "scaleX: " + (dynScaleX ? ident(v.id) + "ScaleX" : num(scaleX)),
+                    "scaleY: " + (dynScaleY ? ident(v.id) + "ScaleY" : num(scaleY)),
+                    "child: " + w);
+        }
+        boolean dynTx = dyn(ctx, "translationX", v.id), dynTy = dyn(ctx, "translationY", v.id);
+        if (dynTx || dynTy || v.translationX != 0f || v.translationY != 0f) {
+            w = call("Transform.translate",
+                    "offset: Offset(" + (dynTx ? ident(v.id) + "TranslationX" : num(v.translationX)) + ", "
+                            + (dynTy ? ident(v.id) + "TranslationY" : num(v.translationY)) + ")",
+                    "child: " + w);
+        }
         /* layout_gravity */
         int lg = l.layoutGravity;
         if (lg != 0 && !expanded) {
@@ -1956,7 +2686,7 @@ public final class FlutterGenerator {
                     String itemValue = dyn(ctx, "progress", v.id) ? id + "Progress.clamp(0.0, " + itemMax + ")"
                             : num(Math.max(0, Math.min(v.progress, max)));
                     if (dyn(ctx, "max", v.id) && !dyn(ctx, "progress", v.id)) itemValue = itemValue + ".toDouble().clamp(0.0, " + itemMax + ")";
-                    return "Slider(value: " + itemValue + ", max: " + itemMax + ", onChanged: (value) {})";
+                    return "Slider(value: " + itemValue + ", max: " + itemMax + ", onChanged: " + enabledOr(v, ctx, "(value) {}") + ")";
                 }
                 field(id, "double " + id + " = " + num(Math.max(0, Math.min(v.progress, max))) + ";");
                 String onChanged = isWired(v.id, "onProgressChanged")

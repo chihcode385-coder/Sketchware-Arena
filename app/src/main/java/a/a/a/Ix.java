@@ -460,6 +460,9 @@ public class Ix {
             writePermission(a, "android.permission.RECEIVE_BOOT_COMPLETED");
             writePermission(a, "android.permission.FOREGROUND_SERVICE");
         }
+        if (c.isNotificationUsed) {
+            writePermission(a, "android.permission.POST_NOTIFICATIONS");
+        }
         if (c.x.isFCMUsed) {
             writePermission(a, Manifest.permission.WAKE_LOCK);
             writePermission(a, "com.google.android.c2dm.permission.RECEIVE");

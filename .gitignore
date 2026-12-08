@@ -70,3 +70,4 @@ release/
 # Agent & skill configs
 .agents/
 skills-lock.json
+__pycache__/

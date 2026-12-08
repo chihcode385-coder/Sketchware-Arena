@@ -29,12 +29,18 @@ API = float((os.environ.get("LIVE_API") or "30").split("-")[0] or 30)
 PORT = int(os.environ.get("SCREEN_PORT", "8000"))
 SERVER_JAR = os.environ.get("SCRCPY_SERVER", os.path.expanduser("~/scrcpy-server"))
 SERVER_VERSION = os.environ.get("SCRCPY_VERSION", "3.3.4")
-BIT_RATE = int(os.environ.get("LIVE_BITRATE", "8000000"))
-MAX_FPS = int(os.environ.get("LIVE_FPS", "30"))
+# The encoder runs inside the emulator (software H.264): a moderate bit rate / frame rate keeps the guest
+# responsive (8 Mbps / 30 fps starved the emulator's CPUs and froze it).
+BIT_RATE = int(os.environ.get("LIVE_BITRATE", "4000000"))
+MAX_FPS = int(os.environ.get("LIVE_FPS", "24"))
+MAX_SIZE = int(os.environ.get("LIVE_MAX_SIZE", "0"))
 DEVICE_JAR = "/data/local/tmp/scrcpy-server.jar"
 
 _push_lock = asyncio.Lock()
 _pushed = False
+# Only one viewer streams at a time: every viewer has its own encoder on the device, and a page reconnecting
+# (or the app + a browser tab) used to pile them up until the emulator hung.
+_sessions = set()
 
 
 def log(*args):
@@ -84,6 +90,7 @@ class Scrcpy:
         self.port = None
         self.video = None
         self.control = None
+        self.scid = None
 
     async def run(self):
         global _pushed
@@ -95,10 +102,11 @@ class Scrcpy:
                     raise RuntimeError("adb push failed: " + out.decode(errors="replace")[-300:])
                 _pushed = True
         scid = random.randint(1, 0x7FFFFFFF)
+        self.scid = scid
         self.port = free_port()
         await adb("forward", "tcp:%d" % self.port, "localabstract:scrcpy_%08x" % scid)
         args = ["scid=%08x" % scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
-                "video_codec=h264", "max_size=0", "video_bit_rate=%d" % BIT_RATE, "max_fps=%d" % MAX_FPS,
+                "video_codec=h264", "max_size=%d" % MAX_SIZE, "video_bit_rate=%d" % BIT_RATE, "max_fps=%d" % MAX_FPS,
                 "video_codec_options=i-frame-interval:int=3", "send_device_meta=false", "stay_awake=true",
                 "clipboard_autosync=false", "power_off_on_close=false"]
         cmd = "CLASSPATH=%s app_process / com.genymobile.scrcpy.Server %s %s" % (DEVICE_JAR, SERVER_VERSION, " ".join(args))
@@ -185,6 +193,16 @@ class Scrcpy:
                 pass
         if self.port:
             await adb("forward", "--remove", "tcp:%d" % self.port, timeout=10)
+        if self.scid is not None:
+            await kill_device_servers("scid=%08x" % self.scid)
+
+
+async def kill_device_servers(match="com.genymobile.scrcpy.Server"):
+    """Stops scrcpy-servers left on the device (killing `adb shell` doesn't always stop app_process)."""
+    script = ("pkill -f %s 2>/dev/null || for f in /proc/[0-9]*/cmdline; do "
+              "grep -q %s $f 2>/dev/null && kill -9 $(basename $(dirname $f)) 2>/dev/null; done; true") % (
+        shlex.quote(match), shlex.quote(match))
+    await adb("shell", script, timeout=15)
 
 
 class Screenshots:
@@ -194,6 +212,7 @@ class Screenshots:
         self.ws = ws
         self.down = None
         self.size = (0, 0)
+        self.last_input = 0.0
 
     async def capture(self):
         if API >= 21:
@@ -208,7 +227,9 @@ class Screenshots:
         await self.ws.send_str(json.dumps({"status": "Starting the screen (screenshots)"}))
         last = None
         while not self.ws.closed:
+            started = time.time()
             png = await self.capture()
+            took = time.time() - started
             if png is None:
                 await asyncio.sleep(1)
                 continue
@@ -219,7 +240,10 @@ class Screenshots:
                     self.size = size
                     await self.ws.send_bytes(b"\x01" + struct.pack(">II", *size))
                 await self.ws.send_bytes(payload)
-            await asyncio.sleep(0.05)
+            # screencap is expensive on the device: poll fast only right after an input, and never more than
+            # half of the time (polling every 50 ms kept old emulators at 100% CPU)
+            busy = time.time() - self.last_input < 3
+            await asyncio.sleep(max(took, 0.1 if busy else 0.6))
 
     @staticmethod
     def encode(png):
@@ -236,6 +260,7 @@ class Screenshots:
 
     async def on_control(self, data):
         kind = data[0]
+        self.last_input = time.time()
         if kind == 2 and len(data) >= 22:
             action = data[1]
             x, y = struct.unpack(">ii", data[10:18])
@@ -279,6 +304,13 @@ async def websocket(request):
     mode = request.query.get("mode", "h264")
     session = Scrcpy(ws) if API >= 21 and mode != "jpeg" and os.path.isfile(SERVER_JAR) else Screenshots(ws)
     log("viewer connected", request.remote, type(session).__name__)
+    for old in list(_sessions):  # a newer viewer replaces the older ones
+        try:
+            await old.ws.send_str(json.dumps({"status": "Opened in another window", "replaced": True}))
+            await old.ws.close()
+        except Exception:
+            pass
+    _sessions.add(session)
 
     async def stream():
         try:
@@ -313,6 +345,7 @@ async def websocket(request):
                     await session.keyframe()
     finally:
         task.cancel()
+        _sessions.discard(session)
         await session.close()
         log("viewer disconnected")
     return ws
@@ -371,9 +404,12 @@ function onFrame(b){var t=b[0],d=b.subarray(1);
 function connect(){
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?mode='+mode);
  ws.binaryType='arraybuffer';window.__arenaWs=ws;
- ws.onopen=function(){show('Starting the screen…');};
- ws.onmessage=function(e){if(typeof e.data==='string'){try{var m=JSON.parse(e.data);if(m.status!==undefined)show(m.status);}catch(x){}return;}onFrame(new Uint8Array(e.data));};
- ws.onclose=function(){closeDec();show('Disconnected, reconnecting…');setTimeout(connect,2000);};}
+ ws.onopen=function(){retry=0;show('Starting the screen…');};
+ ws.onmessage=function(e){if(typeof e.data==='string'){try{var m=JSON.parse(e.data);if(m.replaced)replaced=true;if(m.status!==undefined)show(m.status);}catch(x){}return;}onFrame(new Uint8Array(e.data));};
+ ws.onclose=function(){closeDec();if(replaced){show('Opened in another window - tap to show it here');return;}
+  show('Disconnected, reconnecting…');retry=Math.min(retry*2||2000,15000);setTimeout(connect,retry);};}
+var replaced=false,retry=0;
+document.addEventListener('click',function(){if(replaced){replaced=false;retry=0;connect();}},true);
 function send(buf){if(ws&&ws.readyState===1)ws.send(buf);}
 function pos(e){var r=cv.getBoundingClientRect();var x=Math.round((e.clientX-r.left)*W/r.width),y=Math.round((e.clientY-r.top)*H/r.height);
  return [Math.max(0,Math.min(W-1,x)),Math.max(0,Math.min(H-1,y))];}
@@ -400,8 +436,14 @@ connect();
 """
 
 
+async def on_startup(app):
+    if API >= 21:
+        await kill_device_servers()  # servers left by a previous streamer process
+
+
 def main():
     app = web.Application()
+    app.on_startup.append(on_startup)
     app.router.add_get("/", index)
     app.router.add_get("/index.html", index)
     app.router.add_get("/health", health)

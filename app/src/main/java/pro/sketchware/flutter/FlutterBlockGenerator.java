@@ -221,6 +221,14 @@ final class FlutterBlockGenerator {
         return "(" + e + ").toInt()";
     }
 
+    /** A number expression as a double. */
+    static String toDouble(String expr) {
+        String e = expr.trim();
+        if (INT_LITERAL.matcher(e).matches()) return e + ".0";
+        if (NUMBER_LITERAL.matcher(e).matches()) return e;
+        return recv(e) + ".toDouble()";
+    }
+
     /** {@code (a) + (b)} isn't one parenthesized expression, {@code (a + b)} is. */
     private static boolean balanced(String e) {
         int depth = 0;
@@ -639,7 +647,10 @@ final class FlutterBlockGenerator {
             }
             case "mediaplayerSetLooping": {
                 String mp = gen.mediaPlayerVar(p.get(0));
-                return mp == null ? null : mp + ".setReleaseMode(" + p.get(1) + " ? ReleaseMode.loop : ReleaseMode.stop);";
+                if (mp == null) return null;
+                String mode = p.get(1).equals("true") ? "ReleaseMode.loop" : p.get(1).equals("false") ? "ReleaseMode.stop"
+                        : p.get(1) + " ? ReleaseMode.loop : ReleaseMode.stop";
+                return mp + ".setReleaseMode(" + mode + ");";
             }
             case "mediaplayerIsLooping": {
                 String mp = gen.mediaPlayerVar(p.get(0));
@@ -688,6 +699,117 @@ final class FlutterBlockGenerator {
                 return gen.showDatePickerCode();
             case "timePickerDialogShow":
                 return gen.showTimePickerCode(p.isEmpty() ? null : p.get(0));
+
+            /* ---------------- SoundPool */
+            case "soundpoolCreate": {
+                String sp = gen.soundPoolVar(p.get(0));
+                return sp == null ? null : sp + "Create(" + p.get(1) + ");";
+            }
+            case "soundpoolLoad": {
+                String sp = gen.soundPoolVar(p.get(0));
+                if (sp == null) return null;
+                String asset = gen.soundAsset(p.get(1));
+                return asset == null ? "0" : sp + "Load(" + FlutterGenerator.str(asset) + ")";
+            }
+            case "soundpoolStreamPlay": {
+                String sp = gen.soundPoolVar(p.get(0));
+                return sp == null ? null : sp + "Play(" + p.get(1) + ", " + p.get(2) + ")";
+            }
+            case "soundpoolStreamStop": {
+                String sp = gen.soundPoolVar(p.get(0));
+                return sp == null ? null : sp + "Stop(" + p.get(1) + ");";
+            }
+
+            /* ---------------- ProgressDialog */
+            case "progressdialogCreate":
+                return gen.progressDialogVar(p.get(0)) == null ? null : "";
+            case "progressdialogSetTitle", "progressdialogSetMessage", "progressdialogSetMax", "progressdialogSetProgress",
+                 "progressdialogSetCancelable", "progressdialogSetCanceledOutside", "progressdialogSetCanceled": {
+                String pd = gen.progressDialogVar(p.get(0));
+                if (pd == null) return null;
+                return pd + switch (op) {
+                    case "progressdialogSetTitle" -> ".title = " + p.get(1);
+                    case "progressdialogSetMessage" -> ".message = " + p.get(1);
+                    case "progressdialogSetMax" -> ".max = " + toInt(p.get(1));
+                    case "progressdialogSetProgress" -> ".progress = " + toInt(p.get(1));
+                    case "progressdialogSetCancelable" -> ".cancelable = " + p.get(1);
+                    default -> ".canceledOnTouchOutside = " + p.get(1);
+                } + ";";
+            }
+            case "progressdialogSetStyle": {
+                String pd = gen.progressDialogVar(p.get(0));
+                return pd == null ? null : pd + ".horizontal = " + unquote(p.get(1)).trim().endsWith("HORIZONTAL") + ";";
+            }
+            case "progressdialogShow": {
+                String pd = gen.progressDialogVar(p.get(0));
+                return pd == null ? null : pd + ".show(context);";
+            }
+            case "progressdialogDismiss": {
+                String pd = gen.progressDialogVar(p.get(0));
+                return pd == null ? null : pd + ".dismiss();";
+            }
+
+            /* ---------------- ObjectAnimator */
+            case "objectanimatorSetTarget":
+                return gen.animatorTarget(p.get(0), p.get(1));
+            case "objectanimatorSetProperty":
+                return gen.animatorProperty(p.get(0), p.get(1));
+            case "objectanimatorSetValue", "objectanimatorSetFromTo", "objectanimatorSetDuration", "objectanimatorSetRepeatMode",
+                 "objectanimatorSetRepeatCount", "objectanimatorSetInterpolator", "objectanimatorStart", "objectanimatorCancel",
+                 "objectanimatorIsRunning": {
+                String oa = gen.animatorVar(p.get(0));
+                if (oa == null) return null;
+                return switch (op) {
+                    case "objectanimatorSetValue" -> oa + "Values = [" + toDouble(p.get(1)) + "];";
+                    case "objectanimatorSetFromTo" -> oa + "Values = [" + toDouble(p.get(1)) + ", " + toDouble(p.get(2)) + "];";
+                    case "objectanimatorSetDuration" -> oa + ".duration = Duration(milliseconds: " + toInt(p.get(1)) + ");";
+                    case "objectanimatorSetRepeatMode" -> oa + "Reverse = " + unquote(p.get(1)).trim().equals("REVERSE") + ";";
+                    case "objectanimatorSetRepeatCount" -> oa + "RepeatCount = " + toInt(p.get(1)) + ";";
+                    case "objectanimatorSetInterpolator" -> oa + "Curve = " + FlutterGenerator.animatorCurve(p.get(1)) + ";";
+                    case "objectanimatorStart" -> oa + "Start();";
+                    case "objectanimatorCancel" -> oa + "Cancel();";
+                    default -> oa + "Running";
+                };
+            }
+
+            /* ---------------- Gyroscope, Camera, FilePicker, SpeechToText, LocationManager, Notification */
+            case "gyroscopeStartListen", "gyroscopeStopListen": {
+                String g = gen.gyroscopeVar(p.get(0));
+                return g == null ? null : g + (op.equals("gyroscopeStartListen") ? "StartListen();" : "StopListen();");
+            }
+            case "camerastarttakepicture": {
+                String c = gen.cameraVar(p.get(0));
+                return c == null ? null : c + "TakePicture();";
+            }
+            case "filepickerstartpickfiles": {
+                String fp = gen.filePickerVar(p.get(0));
+                return fp == null ? null : fp + "PickFiles();";
+            }
+            case "speechToTextStartListening": {
+                String stt = gen.speechToTextVar(p.get(0));
+                return stt == null ? null : stt + "StartListening();";
+            }
+            case "speechToTextStopListening", "speechToTextShutdown": {
+                String stt = gen.speechToTextVar(p.get(0));
+                return stt == null ? null : stt + (op.equals("speechToTextStopListening") ? ".stop();" : ".cancel();");
+            }
+            case "locationManagerRequestLocationUpdates": {
+                String lm = gen.locationVar(p.get(0));
+                if (lm == null) return null;
+                boolean gps = !unquote(p.get(1)).trim().startsWith("NETWORK");
+                return lm + "RequestUpdates(" + gps + ", " + p.get(2) + ", " + p.get(3) + ");";
+            }
+            case "locationManagerRemoveUpdates": {
+                String lm = gen.locationVar(p.get(0));
+                return lm == null ? null : lm + "RemoveUpdates();";
+            }
+            case "notificationShow":
+                return gen.notificationVar(p.get(0))
+                        ? "showNotification(" + toInt(p.get(1)) + ", " + p.get(2) + ", " + p.get(3) + ");" : null;
+            case "notificationCancel":
+                return gen.notificationVar(p.get(0)) ? "cancelNotification(" + toInt(p.get(1)) + ");" : null;
+            case "notificationCancelAll":
+                return gen.notificationVar(p.get(0)) ? "cancelNotification(null);" : null;
 
             /* ---------------- widgets */
             case "setText", "getText", "setEnable", "getEnable", "setVisible", "setChecked", "getChecked",

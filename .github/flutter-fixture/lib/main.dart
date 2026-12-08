@@ -13,6 +13,11 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
+import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:geolocator/geolocator.dart';
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
@@ -40,6 +45,7 @@ class SketchwareApp extends StatelessWidget {
         '/': (context) => const MainScreen(),
         '/second': (context) => const SecondScreen(),
         '/media': (context) => const MediaScreen(),
+        '/device': (context) => const DeviceScreen(),
       },
     );
   }
@@ -740,7 +746,7 @@ class _MainScreenState extends State<MainScreen> {
               ),
               Container(
                 width: 80,
-                child: Slider(value: iseekProgress.clamp(0.0, iseekMax), max: iseekMax, onChanged: (value) {}),
+                child: Slider(value: iseekProgress.clamp(0.0, iseekMax), max: iseekMax, onChanged: iseekEnabled ? (value) {} : null),
               ),
               Container(
                 width: 80,
@@ -903,7 +909,7 @@ class _MediaScreenState extends State<MediaScreen> {
     setState(() {
       mpPosition = Duration.zero;
       mpReady = mp.setSource(AssetSource('sounds/beep.mp3'));
-      mp.setReleaseMode(false ? ReleaseMode.loop : ReleaseMode.stop);
+      mp.setReleaseMode(ReleaseMode.stop);
       mpReady.then((_) => mp.resume());
       statusText = mpDuration.inMilliseconds.toInt().toString();
       mp.seek(Duration(milliseconds: 0));
@@ -971,6 +977,409 @@ class _MediaScreenState extends State<MediaScreen> {
     setState(() {
       statusText = minute.toInt().toString();
     });
+  }
+}
+
+/// device.xml (DeviceActivity)
+class DeviceScreen extends StatefulWidget {
+  const DeviceScreen({super.key});
+
+  @override
+  State<DeviceScreen> createState() => _DeviceScreenState();
+}
+
+class _DeviceScreenState extends State<DeviceScreen> with TickerProviderStateMixin {
+  num sound = 0;
+  num stream = 0;
+  int spMaxStreams = 4;
+  final List<String> spSounds = [];
+  final Map<int, AudioPlayer> spStreams = {};
+  int spLastStream = 0;
+  late final AnimationController anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+  String animTarget = '';
+  String animProperty = 'alpha';
+  List<double> animValues = [];
+  List<double> animActive = [];
+  Curve animCurve = Curves.easeInOutSine;
+  bool animReverse = false;
+  int animRepeatCount = 0;
+  int animRepeated = 0;
+  bool animRunning = false;
+  StreamSubscription<AccelerometerEvent>? gyroAccelerometer;
+  StreamSubscription<MagnetometerEvent>? gyroMagnetometer;
+  List<double>? gyroGeomagnetic;
+  final SpeechToText stt = SpeechToText();
+  StreamSubscription<Position>? loc;
+  final SketchProgressDialog prog = SketchProgressDialog();
+  String infoText = '...';
+  double logo2Rotation = 0;
+  double logo2ScaleX = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    anim.addListener(() {
+      if (animActive.length < 2) return;
+      final t = animCurve.transform(anim.value);
+      setState(() => animApply(animActive.first + (animActive.last - animActive.first) * t));
+    });
+    anim.addStatusListener(animStatus);
+  }
+
+  @override
+  void dispose() {
+    spRelease();
+    anim.dispose();
+    gyroStopListen();
+    stt.cancel();
+    loc?.cancel();
+    prog.dismiss();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Device'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(infoText, style: TextStyle(fontSize: 12)),
+              ElevatedButton(
+                onPressed: onGoClick,
+                child: Text('Go', style: TextStyle(fontSize: 12)),
+              ),
+              Transform.scale(
+                scaleX: logo2ScaleX,
+                scaleY: 1,
+                child: Transform.rotate(
+                  angle: logo2Rotation * 3.141592653589793 / 180,
+                  child: Text('spin', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// SoundPool sp: create (max streams playing at the same time).
+  void spCreate(num maxStreams) {
+    spRelease();
+    spSounds.clear();
+    spMaxStreams = maxStreams < 1 ? 1 : maxStreams.toInt();
+  }
+
+  /// SoundPool sp: the sound id (1, 2, ...) of a sound.
+  int spLoad(String asset) {
+    final index = spSounds.indexOf(asset);
+    if (index >= 0) return index + 1;
+    spSounds.add(asset);
+    return spSounds.length;
+  }
+
+  /// SoundPool sp: plays a sound 1 + loop times (loop -1: forever); returns the stream id (0: the sound isn't loaded).
+  int spPlay(num soundId, num loop) {
+    final id = soundId.toInt();
+    if (id < 1 || id > spSounds.length) return 0;
+    while (spStreams.length >= spMaxStreams) {
+      spStop(spStreams.keys.first);
+    }
+    final streamId = ++spLastStream;
+    final player = AudioPlayer();
+    spStreams[streamId] = player;
+    var remaining = loop.toInt();
+    player.setReleaseMode(remaining < 0 ? ReleaseMode.loop : ReleaseMode.stop);
+    player.onPlayerComplete.listen((_) {
+      if (remaining > 0) {
+        remaining--;
+        player.resume();
+      } else if (remaining == 0) {
+        spStop(streamId);
+      }
+    });
+    player.play(AssetSource(spSounds[id - 1]));
+    return streamId;
+  }
+
+  void spStop(num streamId) {
+    final player = spStreams.remove(streamId.toInt());
+    if (player == null) return;
+    player.stop();
+    player.dispose();
+  }
+
+  void spRelease() {
+    for (final player in spStreams.values) {
+      player.dispose();
+    }
+    spStreams.clear();
+  }
+
+  /// ObjectAnimator anim: animates the property of the target view.
+  void animStart() {
+    if (animValues.isEmpty) return;
+    animActive = animValues.length == 1 ? [animCurrent(), animValues.first] : [animValues.first, animValues.last];
+    animRepeated = 0;
+    animRunning = false;
+    anim.value = 0;
+    animRunning = true;
+    anim.forward();
+  }
+
+  void animCancel() {
+    if (!animRunning) return;
+    animRunning = false;
+    anim.stop();
+    onAnimAnimationEnd();
+  }
+
+  void animStatus(AnimationStatus status) {
+    if (!animRunning || !(status == AnimationStatus.completed || status == AnimationStatus.dismissed)) return;
+    if (animRepeatCount < 0 || animRepeated < animRepeatCount) {
+      animRepeated++;
+      if (!animReverse) {
+        animRunning = false;
+        anim.value = 0;
+        animRunning = true;
+        anim.forward();
+      } else if (status == AnimationStatus.completed) {
+        anim.reverse();
+      } else {
+        anim.forward();
+      }
+    } else {
+      animRunning = false;
+      onAnimAnimationEnd();
+    }
+  }
+
+  /// Gyroscope gyro: the orientation of the device in degrees (x: azimuth, y: pitch, z: roll) goes to onSensorChanged.
+  void gyroStartListen() {
+    gyroStopListen();
+    gyroMagnetometer = magnetometerEventStream().listen(
+      (event) => gyroGeomagnetic = [event.x, event.y, event.z],
+      onError: (error) => debugPrint('gyro: $error'),
+    );
+    gyroAccelerometer = accelerometerEventStream().listen(
+      (event) {
+        final orientation = sensorOrientation([event.x, event.y, event.z], gyroGeomagnetic);
+        if (orientation == null || !mounted) return;
+        onGyroSensorChanged(orientation[0], orientation[1], orientation[2]);
+      },
+      onError: (error) => debugPrint('gyro: $error'),
+    );
+  }
+
+  void gyroStopListen() {
+    gyroAccelerometer?.cancel();
+    gyroMagnetometer?.cancel();
+    gyroAccelerometer = null;
+    gyroMagnetometer = null;
+  }
+
+  /// Camera cam: takes a picture with the camera app; its file goes to onPictureTaken.
+  Future<void> camTakePicture() async {
+    XFile? photo;
+    try {
+      photo = await ImagePicker().pickImage(source: ImageSource.camera);
+    } catch (error) {
+      debugPrint('cam: $error');
+    }
+    if (!mounted) return;
+    if (photo != null) {
+      onCamPictureTaken(photo.path);
+    } else {
+      debugPrint('cam: cancelled');
+    }
+  }
+
+  /// FilePicker fp (image/*): the paths of the picked files go to onFilesPicked.
+  Future<void> fpPickFiles() async {
+    var files = <String>[];
+    try {
+      final picked = await FilePicker.pickFiles(type: FileType.image);
+      files = picked.map((file) => file.path ?? file.uri.toString()).toList();
+    } catch (error) {
+      debugPrint('fp: $error');
+    }
+    if (!mounted) return;
+    if (files.isNotEmpty) {
+      onFpFilesPicked(files);
+    } else {
+      debugPrint('fp: cancelled');
+    }
+  }
+
+  /// SpeechToText stt: the recognized text goes to onSpeechResult.
+  Future<void> sttStartListening() async {
+    void failed(String message) {
+      if (!mounted) return;
+      onSttSpeechError(message);
+    }
+
+    try {
+      final available = await stt.initialize(onError: (error) => failed(error.errorMsg));
+      if (!available) {
+        failed('speech recognition is not available');
+        return;
+      }
+      if (!mounted) return;
+      await stt.listen(
+        onResult: (result) {
+          if (!result.finalResult || !mounted) return;
+          onSttSpeechResult(result.recognizedWords);
+        },
+        listenOptions: SpeechListenOptions(partialResults: false),
+      );
+    } catch (error) {
+      failed(error.toString());
+    }
+  }
+
+  /// LocationManager loc: the locations go to onLocationChanged (asks for the permission first).
+  Future<void> locRequestUpdates(bool gps, num minTime, num minDistance) async {
+    locRemoveUpdates();
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever || !mounted) return;
+      loc?.cancel();
+      loc = Geolocator.getPositionStream(
+        locationSettings: AndroidSettings(
+          accuracy: gps ? LocationAccuracy.high : LocationAccuracy.medium,
+          distanceFilter: minDistance.toInt(),
+          intervalDuration: Duration(milliseconds: minTime.toInt()),
+        ),
+      ).listen(
+        (position) {
+          if (!mounted) return;
+          onLocLocationChanged(position.latitude, position.longitude, position.accuracy);
+        },
+        onError: (error) => debugPrint('loc: $error'),
+      );
+    } catch (error) {
+      debugPrint('loc: $error');
+    }
+  }
+
+  void locRemoveUpdates() {
+    loc?.cancel();
+    loc = null;
+  }
+
+  /// go onClick
+  void onGoClick() {
+    setState(() {
+      spCreate(3);
+      sound = spLoad('sounds/beep.mp3');
+      stream = spPlay(sound, 1);
+      spStop(stream);
+      animTarget = 'logo2';
+      animProperty = 'rotation';
+      animValues = [0.0, 360.0];
+      anim.duration = Duration(milliseconds: 1000);
+      animReverse = true;
+      animRepeatCount = 2;
+      animCurve = Curves.bounceOut;
+      animStart();
+      animProperty = 'scaleX';
+      animValues = [2.0];
+      gyroStartListen();
+      camTakePicture();
+      fpPickFiles();
+      sttStartListening();
+      locRequestUpdates(true, 1000, 1);
+      prog.title = 'Wait';
+      prog.horizontal = true;
+      prog.progress = 40;
+      prog.canceledOnTouchOutside = false;
+      prog.show(context);
+      showNotification(1, 'Hi', 'Text');
+      if (animRunning) {
+        animCancel();
+      }
+    });
+  }
+
+  /// gyro onSensorChanged
+  void onGyroSensorChanged(double x, double y, double z) {
+    setState(() {
+      infoText = x.toInt().toString();
+    });
+  }
+
+  /// cam onPictureTaken
+  void onCamPictureTaken(String filePath) {
+    setState(() {
+      infoText = filePath;
+      gyroStopListen();
+    });
+  }
+
+  /// fp onFilesPicked
+  void onFpFilesPicked(List<String> filePath) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('picked')));
+    });
+  }
+
+  /// stt onSpeechResult
+  void onSttSpeechResult(String result) {
+    setState(() {
+      infoText = result;
+      stt.stop();
+    });
+  }
+
+  /// stt onSpeechError
+  void onSttSpeechError(String errorMessage) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMessage)));
+    });
+  }
+
+  /// loc onLocationChanged
+  void onLocLocationChanged(double lat, double lng, double acc) {
+    setState(() {
+      infoText = lat.toInt().toString();
+      locRemoveUpdates();
+      prog.dismiss();
+      cancelNotification(1);
+      cancelNotification(null);
+    });
+  }
+
+  /// anim onAnimationEnd
+  void onAnimAnimationEnd() {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('done')));
+    });
+  }
+
+  void animApply(double value) {
+    switch ('$animTarget.$animProperty') {
+      case 'logo2.rotation':
+        logo2Rotation = value;
+      case 'logo2.scaleX':
+        logo2ScaleX = value;
+    }
+  }
+
+  double animCurrent() {
+    return switch ('$animTarget.$animProperty') {
+      'logo2.rotation' => logo2Rotation,
+      'logo2.scaleX' => logo2ScaleX,
+      _ => 0.0,
+    };
   }
 }
 
@@ -1111,6 +1520,131 @@ String calendarFormat(DateTime d, String pattern) {
 /// Sketchware's "random" block: an int between min and max (both included).
 int sketchRandom(num min, num max) =>
     min.toInt() + math.Random().nextInt(max.toInt() - min.toInt() + 1);
+
+/// Sketchware's Gyroscope: the orientation in degrees (azimuth, pitch, roll) of a device held upright,
+/// like SensorManager.getRotationMatrix + remapCoordinateSystem(AXIS_X, AXIS_Z) + getOrientation.
+/// Without a magnetometer the azimuth stays 0.
+List<double>? sensorOrientation(List<double> gravity, List<double>? geomagnetic) {
+  final normA = math.sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2]);
+  if (normA < 0.1) return null;
+  final ax = gravity[0] / normA, ay = gravity[1] / normA, az = gravity[2] / normA;
+  const degrees = 180 / math.pi;
+  final pitch = math.asin(az.clamp(-1.0, 1.0)) * degrees;
+  final roll = math.atan2(-ax, ay) * degrees;
+  if (geomagnetic == null) return [0.0, pitch, roll];
+  final ex = geomagnetic[0], ey = geomagnetic[1], ez = geomagnetic[2];
+  var hx = ey * az - ez * ay, hy = ez * ax - ex * az, hz = ex * ay - ey * ax;
+  final normH = math.sqrt(hx * hx + hy * hy + hz * hz);
+  if (normH < 0.1) return [0.0, pitch, roll];
+  hx /= normH;
+  hy /= normH;
+  hz /= normH;
+  final mz = ax * hy - ay * hx;
+  return [math.atan2(-hz, -mz) * degrees, pitch, roll];
+}
+
+/// Sketchware's Notification blocks: the notifications are shown by the Android runner
+/// (MainActivity, written by sketchware/configure_android.sh).
+const notificationChannel = MethodChannel('sketchware/notification');
+
+Future<void> showNotification(int id, String title, String text) async {
+  try {
+    await notificationChannel.invokeMethod('show', {'id': id, 'title': title, 'text': text});
+  } catch (error) {
+    debugPrint('notification: $error');
+  }
+}
+
+Future<void> cancelNotification(int? id) async {
+  try {
+    await notificationChannel.invokeMethod(id == null ? 'cancelAll' : 'cancel', {'id': id ?? 0});
+  } catch (error) {
+    debugPrint('notification: $error');
+  }
+}
+
+/// Sketchware's ProgressDialog: a spinner or a horizontal progress bar with a title and a message.
+class SketchProgressDialog extends ChangeNotifier {
+  String _title = '';
+  String _message = '';
+  int _max = 100;
+  int _progress = 0;
+  bool _horizontal = false;
+  bool cancelable = true;
+  bool canceledOnTouchOutside = true;
+  NavigatorState? _navigator;
+  Route<void>? _route;
+
+  set title(String value) => _update(() => _title = value);
+
+  set message(String value) => _update(() => _message = value);
+
+  set max(int value) => _update(() => _max = value);
+
+  set progress(int value) => _update(() => _progress = value);
+
+  set horizontal(bool value) => _update(() => _horizontal = value);
+
+  bool get isShowing => _route != null;
+
+  void _update(VoidCallback change) {
+    change();
+    notifyListeners();
+  }
+
+  void show(BuildContext context) {
+    if (_route != null) return;
+    final navigator = Navigator.of(context);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: cancelable && canceledOnTouchOutside,
+      builder: (dialogContext) => PopScope(
+        canPop: cancelable,
+        child: ListenableBuilder(listenable: this, builder: (context, child) => _build()),
+      ),
+    );
+    _navigator = navigator;
+    _route = route;
+    navigator.push(route).whenComplete(() {
+      if (identical(_route, route)) _route = null;
+    });
+  }
+
+  void dismiss() {
+    final route = _route;
+    _route = null;
+    if (route != null && route.isActive) _navigator?.removeRoute(route);
+  }
+
+  Widget _build() {
+    final fraction = _max > 0 ? (_progress / _max).clamp(0.0, 1.0) : 0.0;
+    return AlertDialog(
+      title: _title.isEmpty ? null : Text(_title),
+      content: _horizontal
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_message.isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(bottom: 16), child: Text(_message)),
+                LinearProgressIndicator(value: fraction),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [Text('${(fraction * 100).round()}%'), Text('$_progress/$_max')],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(width: 24),
+                Expanded(child: Text(_message)),
+              ],
+            ),
+    );
+  }
+}
 
 /// Shown for Android widgets that have no Flutter equivalent yet (AdView, MapView, ...).
 class SketchPlaceholder extends StatelessWidget {

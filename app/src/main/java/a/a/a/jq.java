@@ -196,6 +196,12 @@ public class jq {
     public boolean isSpeechToTextUsed = false;
 
     /**
+     * If at least 1 Notification Component ({@link com.besome.sketch.beans.ComponentBean#COMPONENT_TYPE_NOTIFICATION})
+     * is used in the project (Android 13+ needs the POST_NOTIFICATIONS permission).
+     */
+    public boolean isNotificationUsed = false;
+
+    /**
      * Permissions of the whole project, stored as bitfield.
      */
     public int q = 0;

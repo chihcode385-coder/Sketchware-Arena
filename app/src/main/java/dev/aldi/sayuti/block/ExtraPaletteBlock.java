@@ -1168,6 +1168,12 @@ public class ExtraPaletteBlock {
                     logicEditor.a(" ", "locationManagerRequestLocationUpdates");
                     logicEditor.a(" ", "locationManagerRemoveUpdates");
                 }
+                if (extraBlocks.isComponentUsed(ComponentBean.COMPONENT_TYPE_NOTIFICATION)) {
+                    logicEditor.a("Notification", getTitleBgColor());
+                    logicEditor.a(" ", "notificationShow");
+                    logicEditor.a(" ", "notificationCancel");
+                    logicEditor.a(" ", "notificationCancelAll");
+                }
                 if (extraBlocks.isComponentUsed(ComponentBean.COMPONENT_TYPE_PROGRESS_DIALOG)
                         || extraBlocks.isCustomVarUsed("ProgressDialog")
                         || eventName.equals("onPreExecute") || eventName.equals("onProgressUpdate")

@@ -126,11 +126,14 @@ boot() {
   CFG="$ANDROID_AVD_HOME/live.avd/config.ini"
   sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.cpu\.ncore|hw\.ramSize|vm\.heapSize|hw\.keyboard|disk\.dataPartition\.size|hw\.gpu\.(enabled|mode)|hw\.audioInput|hw\.audioOutput|hw\.camera\.(back|front)|hw\.gps|showDeviceFrame|skin\.[a-z]+)\s*=/d' "$CFG"
   NCPU=$(nproc)
+  # Leave a CPU to the host side (GPU emulation, adb, the streamer, the tunnel): an emulator on every vCPU
+  # froze under load. 4 vCPUs (ubuntu-latest) -> 3 cores, 2 vCPUs -> 2 cores.
+  NCORE=$(( NCPU - 1 )); [ "$NCORE" -gt 4 ] && NCORE=4; [ "$NCORE" -lt 2 ] && NCORE=2
   {
     echo "hw.lcd.width=$LCD_W"
     echo "hw.lcd.height=$LCD_H"
     echo "hw.lcd.density=$LCD_DPI"
-    echo "hw.cpu.ncore=$(( NCPU > 4 ? 4 : NCPU ))"
+    echo "hw.cpu.ncore=$NCORE"
     echo "hw.ramSize=$RAM"
     echo "vm.heapSize=512"
     echo "hw.keyboard=yes"
@@ -144,15 +147,24 @@ boot() {
     echo "hw.gps=no"
     echo "showDeviceFrame=no"
   } >> "$CFG"
+  ACCEL=on
+  if [ ! -w /dev/kvm ]; then
+    sudo chmod 666 /dev/kvm 2>/dev/null || true
+    if [ ! -w /dev/kvm ]; then
+      echo "::warning::/dev/kvm isn't available: the emulator runs without hardware acceleration (very slow)"
+      ACCEL=off
+    fi
+  fi
+  echo "emulator: $NCORE cores, ${RAM} MB, accel $ACCEL"
   nohup emulator -avd live -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot \
-    -accel on -netfast -no-metrics > "$LOG/emulator.txt" 2>&1 &
+    -accel "$ACCEL" -netfast -no-metrics -camera-back none -camera-front none > "$LOG/emulator.txt" 2>&1 &
   echo $! > "$HOME/emulator.pid"
   sleep 8
   if ! kill -0 "$(cat "$HOME/emulator.pid")" 2>/dev/null; then
     RETRY_GPU=swiftshader_indirect
     [ "$API" -lt 21 ] && RETRY_GPU=guest
     nohup emulator -avd live -no-window -gpu "$RETRY_GPU" -noaudio -no-boot-anim -no-snapshot \
-      -accel on > "$LOG/emulator.txt" 2>&1 &
+      -accel "$ACCEL" > "$LOG/emulator.txt" 2>&1 &
     echo $! > "$HOME/emulator.pid"
   fi
 }
@@ -174,6 +186,9 @@ device_ready() {
     adb shell settings put global animator_duration_scale 0
   fi
   adb shell settings put system screen_off_timeout 2147483647 > /dev/null 2>&1 || true
+  # "System UI isn't responding" / ANR dialogs made the screen look frozen
+  adb shell settings put global hide_error_dialogs 1 > /dev/null 2>&1 || true
+  adb shell settings put global package_verifier_enable 0 > /dev/null 2>&1 || true
   adb shell svc power stayon true > /dev/null 2>&1 || true
   [ "$API" -lt 21 ] && adb shell input keyevent 82 > /dev/null 2>&1
   for p in com.google.android.apps.youtube.music com.google.android.youtube com.google.android.projection.gearhead \
@@ -295,9 +310,31 @@ keep() {
   END=$(( $(date +%s) + MIN * 60 ))
   URL=$(cat "$HOME/live-url.txt" 2>/dev/null)
   CRASHES=0
+  STUCK=0
   while [ "$(date +%s)" -lt "$END" ]; do
     sleep 20
+    # adb (or the device) stopped answering: reconnect instead of leaving a frozen screen
+    if ! timeout 15 adb shell echo ok > /dev/null 2>&1; then
+      STUCK=$(( STUCK + 1 ))
+      echo "::warning::The emulator isn't answering ($STUCK)"
+      timeout 15 adb reconnect > /dev/null 2>&1 || true
+      if [ "$STUCK" -ge 2 ]; then
+        adb kill-server > /dev/null 2>&1 || true
+        timeout 20 adb start-server > /dev/null 2>&1 || true
+        timeout 60 adb wait-for-device || true
+      fi
+      if [ "$STUCK" -ge 6 ]; then
+        kill -0 "$(cat "$HOME/emulator.pid" 2>/dev/null)" 2>/dev/null || { echo "::warning::Emulator went offline"; break; }
+      fi
+      continue
+    fi
+    STUCK=0
     adb get-state > /dev/null 2>&1 || { echo "::warning::Emulator went offline"; break; }
+    # dismiss an ANR dialog ("isn't responding") left on the screen: Wait
+    if timeout 10 adb shell dumpsys window 2>/dev/null | grep -q "mCurrentFocus=.*Application Not Responding"; then
+      echo "dismissing an ANR dialog"
+      adb shell input keyevent KEYCODE_BACK > /dev/null 2>&1 || true
+    fi
     pgrep -f "cloudflared tunnel|localhost.run|pinggy.io" > /dev/null || { echo "::warning::Tunnel stopped"; break; }
     if ! curl -fs -o /dev/null http://localhost:8000/health; then
       echo "the screen streamer stopped, restarting"
