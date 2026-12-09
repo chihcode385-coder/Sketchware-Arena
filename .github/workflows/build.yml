@@ -176,7 +176,14 @@ jobs:
 
       - name: Build APK (debug, arm64 - like the Terminal build)
         working-directory: .github/flutter-fixture
-        run: flutter build apk --debug --target-platform android-arm64
+        run: |
+          grep -n 'keep-debug-symbols' -A1 android/app/build.gradle*
+          # like an ARM host: the NDK's llvm-strip can't be started
+          for s in "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip; do
+            [ -e "$s" ] && mv "$s" "$s.off" && echo "disabled $s"
+          done
+          flutter build apk --debug --target-platform android-arm64
+          unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep '\.so$'
 
   # ---------------------------------------------------------------- emulator test
   # Installs the debug APK on an Android emulator, opens the main screen and the new

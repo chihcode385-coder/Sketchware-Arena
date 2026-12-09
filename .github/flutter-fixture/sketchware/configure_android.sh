@@ -17,6 +17,9 @@ sed -i -E "s#(applicationId[[:space:]]*=?[[:space:]]*)\"[^\"]*\"#\1\"$PKG\"#" "$
 if [ "$1" = "--no-ndk" ]; then
   # The NDK isn't available for ARM Linux hosts: debug builds don't need it
   sed -i -E '/ndkVersion/d' "$G"
+  # AGP still strips the native libraries with the NDK's llvm-strip, an x86_64 binary that can't run
+  # on ARM: package them as they are (debug build)
+  grep -q 'sketchware:keep-debug-symbols' "$G" || printf '\n// sketchware:keep-debug-symbols (the NDK strip tool does not run on ARM hosts)\nandroid { packaging { jniLibs { keepDebugSymbols.add("**/*.so") } } }\n' >> "$G"
 fi
 LABEL_SED=$(printf '%s' "$LABEL" | sed -e 's/[\\&#]/\\&/g')
 sed -i -E "s#android:label=\"[^\"]*\"#android:label=\"$LABEL_SED\"#" android/app/src/main/AndroidManifest.xml
