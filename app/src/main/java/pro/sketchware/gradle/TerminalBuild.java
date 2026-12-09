@@ -240,9 +240,9 @@ public final class TerminalBuild {
                 if [ -x "$SDK/sketchware/aapt2" ]; then echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$GP"; fi
                 echo "org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8" >> "$GP"
 
-                step "Building with Gradle (the first build downloads the dependencies and takes a while)"
+                step "Building with Gradle (verbose: --info --stacktrace; the first build downloads the dependencies and takes a while)"
                 cd "$WORK" || fail "cd failed"
-                "$GRADLE" assembleDebug --console=plain || fail "Gradle build failed (see the log above)"
+                "$GRADLE" assembleDebug --console=plain --info --stacktrace || fail "Gradle build failed (see the log above)"
 
                 APK=$(ls -t "$WORK"/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
                 [ -f "$APK" ] || fail "No APK was produced"

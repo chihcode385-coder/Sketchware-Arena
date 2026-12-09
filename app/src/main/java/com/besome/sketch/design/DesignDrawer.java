@@ -32,6 +32,8 @@ import pro.sketchware.utility.ThemeUtils;
 import pro.sketchware.utility.UI;
 
 public class DesignDrawer extends LinearLayout {
+    private final java.util.Map<Integer, DrawerItem> drawerItems = new java.util.HashMap<>();
+    private boolean flutterMode;
     @SuppressLint("NonConstantResourceId")
     private final View.OnClickListener drawerItemClickListener = v -> {
         Activity activity = (Activity) getContext();
@@ -197,6 +199,39 @@ public class DesignDrawer extends LinearLayout {
         drawerItem.setContent(iconResId, Helper.getResString(drawerItem, titleResId), Helper.getResString(drawerItem, descriptionResId));
         drawerItem.setOnClickListener(id, drawerItemClickListener);
         view.addView(drawerItem);
+        drawerItems.put(id, drawerItem);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        applyProjectLanguage();
+    }
+
+    /**
+     * Flutter projects: the pages work on the Flutter project (Library → pub.dev / Firebase / AdMob,
+     * Java manager → Dart files, ...); AppCompat injection and XML commands don't apply and are hidden.
+     */
+    public void applyProjectLanguage() {
+        boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(DesignActivity.sc_id);
+        if (flutter == flutterMode) return;
+        flutterMode = flutter;
+        for (int id : new int[]{R.id.item_appcompat_manager, R.id.item_xml_command_manager}) {
+            DrawerItem item = drawerItems.get(id);
+            if (item != null) item.setVisibility(flutter ? GONE : VISIBLE);
+        }
+        DrawerItem library = drawerItems.get(R.id.item_library_manager);
+        if (library != null) {
+            library.setContent(R.drawable.ic_mtrl_category,
+                    Helper.getResString(library, flutter ? R.string.flutter_library_title : R.string.design_actionbar_title_library),
+                    Helper.getResString(library, flutter ? R.string.flutter_drawer_library_desc : R.string.design_drawer_menu_description_library));
+        }
+        DrawerItem java = drawerItems.get(R.id.item_java_manager);
+        if (java != null) {
+            java.setContent(flutter ? R.drawable.ic_mtrl_code : R.drawable.ic_mtrl_java,
+                    Helper.getResString(java, flutter ? R.string.flutter_dart_manager_title : R.string.text_title_menu_java),
+                    Helper.getResString(java, flutter ? R.string.flutter_dart_manager_desc : R.string.text_subtitle_menu_java));
+        }
     }
 
     private void addDrawerSubheaderItem(@StringRes int subheaderResId, ViewGroup view) {

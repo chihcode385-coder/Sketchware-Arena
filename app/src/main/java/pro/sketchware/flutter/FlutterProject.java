@@ -133,6 +133,8 @@ public final class FlutterProject {
         } catch (Exception ignored) {
         }
         loadStrings(new File(wq.b(scId) + "/files/resource/values/strings.xml"), p.strings);
+        /* Library, Dart manager, Assets, Permissions, AndroidManifest, Strings Translate, Code shrinking, Resource */
+        FlutterExtras.load(scId, p);
         return p;
     }
 
@@ -285,6 +287,7 @@ public final class FlutterProject {
                 }
             }
         }
+        FlutterExtras.export(scId, project, generator, dir);
         return dir;
     }
 

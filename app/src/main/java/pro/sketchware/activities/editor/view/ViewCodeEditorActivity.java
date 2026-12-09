@@ -111,6 +111,7 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         content = getIntent().getStringExtra("content");
         editor = binding.editor;
         editor.setTypefaceText(EditorUtils.getTypeface(this));
+        EditorUtils.enableSoftKeyboard(editor);
         editor.setTextSize(14);
         editor.setText(content);
         EditorUtils.loadXmlConfig(editor, sc_id, null);

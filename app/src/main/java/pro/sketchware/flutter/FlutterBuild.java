@@ -187,6 +187,9 @@ public final class FlutterBuild {
             step "flutter pub get"
             flutter pub get || fail "flutter pub get failed (see the log above)"
 
+            if [ -s sketchware/build_flags ]; then
+              echo "Code shrinking: obfuscation ($(cat sketchware/build_flags)) applies to release builds (GitHub build)"
+            fi
             step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
             flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
 

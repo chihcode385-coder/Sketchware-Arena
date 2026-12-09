@@ -111,6 +111,38 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
     private FileResConfig frc;
     private String sc_id;
     private FilesAdapter filesAdapter;
+    /** Flutter project: this is the Dart manager (files/dart → lib/ of the Flutter project) */
+    private boolean flutter;
+
+    private String rootPath() {
+        return flutter ? pro.sketchware.flutter.FlutterExtras.dartDir(sc_id).getAbsolutePath() : fpu.getPathJava(sc_id);
+    }
+
+    /** Dart class name of a new file ("my_utils" → "MyUtils"). */
+    private static String dartClassName(String fileName) {
+        StringBuilder sb = new StringBuilder();
+        boolean upper = true;
+        for (char c : fileName.toCharArray()) {
+            if (c == '_' || c == '-' || c == ' ' || c == '.') {
+                upper = true;
+            } else if (Character.isLetterOrDigit(c) && c < 128) {
+                sb.append(upper ? Character.toUpperCase(c) : c);
+                upper = false;
+            }
+        }
+        if (sb.length() == 0 || Character.isDigit(sb.charAt(0))) sb.insert(0, "My");
+        return sb.toString();
+    }
+
+    private static final String DART_TEMPLATE = """
+            // %1$s.dart: copied to lib/ of the Flutter project and imported in main.dart,
+            // so its classes and functions can be used from the blocks (ASD / add source directly).
+            import 'package:flutter/material.dart';
+
+            class %2$s {
+              %2$s();
+            }
+            """;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -120,6 +152,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         setContentView(binding.getRoot());
 
         sc_id = getIntent().getStringExtra("sc_id");
+        flutter = pro.sketchware.project.ProjectLanguage.isFlutter(sc_id);
         Helper.fixFileprovider();
         phoneImporter = new pro.sketchware.utility.PhoneImporter(this, () -> this, () -> new File(current_path),
                 (target, content) -> {
@@ -139,12 +172,12 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         setupUI();
         frc = new FileResConfig(sc_id);
         fpu = new FilePathUtil();
-        current_path = Uri.parse(fpu.getPathJava(sc_id)).getPath();
+        current_path = Uri.parse(rootPath()).getPath();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (Objects.equals(Uri.parse(current_path).getPath(), Uri.parse(fpu.getPathJava(sc_id)).getPath())) {
+                if (Objects.equals(Uri.parse(current_path).getPath(), Uri.parse(rootPath()).getPath())) {
                     finish();
                 } else {
                     current_path = current_path.substring(0, current_path.lastIndexOf("/"));
@@ -158,7 +191,8 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
 
     private void setupUI() {
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
-        binding.topAppBar.setTitle(R.string.text_title_menu_java);
+        binding.topAppBar.setTitle(flutter ? R.string.flutter_dart_manager_title : R.string.text_title_menu_java);
+        if (flutter) binding.topAppBar.setSubtitle("lib/");
         binding.optionsLayout.setVisibility(View.GONE);
         binding.showOptionsButton.setOnClickListener(view -> showAddSheet());
         binding.closeButton.setOnClickListener(view -> hideShowOptionsButton(true));
@@ -212,7 +246,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         String pkgName = getIntent().getStringExtra("pkgName");
 
         try {
-            String trimmedPath = Helper.trimPath(fpu.getPathJava(sc_id));
+            String trimmedPath = Helper.trimPath(rootPath());
             String substring = directory.substring(directory.indexOf(trimmedPath) + trimmedPath.length());
 
             if (substring.endsWith("/")) {
@@ -260,7 +294,10 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
                 boolean isFolder = false;
 
                 int checkedChipId = dialogBinding.chipGroupTypes.getCheckedChipId();
-                if (checkedChipId == R.id.chip_java_class) {
+                if (flutter && checkedChipId == R.id.chip_file) {
+                    newFileContent = String.format(DART_TEMPLATE, name, dartClassName(name));
+                    extension = name.endsWith(".dart") ? "" : ".dart";
+                } else if (checkedChipId == R.id.chip_java_class) {
                     newFileContent = String.format(CLASS_TEMPLATE, packageName, name);
                     extension = ".java";
                 } else if (checkedChipId == R.id.chip_java_activity) {
@@ -307,10 +344,18 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             inputText.requestFocus();
 
             dialogBinding.chipFolder.setVisibility(View.VISIBLE);
-            dialogBinding.chipJavaClass.setVisibility(View.VISIBLE);
-            dialogBinding.chipJavaActivity.setVisibility(View.VISIBLE);
-            dialogBinding.chipKotlinClass.setVisibility(View.VISIBLE);
-            dialogBinding.chipKotlinActivity.setVisibility(View.VISIBLE);
+            if (flutter) {
+                /* Dart manager: Dart files and folders */
+                dialogBinding.chipFile.setText(R.string.flutter_dart_file);
+                dialogBinding.chipFile.setVisibility(View.VISIBLE);
+                dialogBinding.chipFile.setChecked(true);
+                dialog.setMessage(getString(R.string.flutter_dart_file_hint));
+            } else {
+                dialogBinding.chipJavaClass.setVisibility(View.VISIBLE);
+                dialogBinding.chipJavaActivity.setVisibility(View.VISIBLE);
+                dialogBinding.chipKotlinClass.setVisibility(View.VISIBLE);
+                dialogBinding.chipKotlinActivity.setVisibility(View.VISIBLE);
+            }
         });
 
         dialog.show();
@@ -404,11 +449,11 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
     }
 
     private void refresh() {
-        if (!FileUtil.isExistFile(fpu.getPathJava(sc_id))) {
-            FileUtil.makeDir(fpu.getPathJava(sc_id));
+        if (!FileUtil.isExistFile(rootPath())) {
+            FileUtil.makeDir(rootPath());
         }
 
-        if (!FileUtil.isExistFile(fpu.getManifestJava(sc_id))) {
+        if (!flutter && !FileUtil.isExistFile(fpu.getManifestJava(sc_id))) {
             FileUtil.writeFile(fpu.getManifestJava(sc_id), "");
         }
 
@@ -463,6 +508,8 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
                 holder.binding.icon.setImageResource(R.drawable.ic_mtrl_java);
             } else if (fileName.endsWith(".kt")) {
                 holder.binding.icon.setImageResource(R.drawable.ic_mtrl_kotlin);
+            } else {
+                holder.binding.icon.setImageResource(R.drawable.ic_mtrl_code);
             }
 
             Helper.applyRipple(ManageJavaActivity.this, holder.binding.more);
@@ -526,7 +573,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         public void goEditFile(int position) {
             Intent intent = new Intent();
             intent.setClass(getApplicationContext(), SrcCodeEditor.class);
-            intent.putExtra("java", "");
+            if (!flutter) intent.putExtra("java", "");
             intent.putExtra("title", getFileName(position));
             intent.putExtra("content", getItem(position));
             // project for CodeAssist completion (its sources, libraries, resources)
@@ -546,13 +593,17 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             boolean isServiceInManifest = frc.getServiceManifestList().contains(getFullName(position));
 
             if (!isFolder(position)) {
-                if (isActivityInManifest) {
+                if (flutter) {
+                    /* Dart files have no manifest entries */
+                } else if (isActivityInManifest) {
                     popupMenuMenu.add(Menu.NONE, 0, Menu.NONE, R.string.manage_java_remove_activity_from_manifest);
                 } else if (!isServiceInManifest) {
                     popupMenuMenu.add(Menu.NONE, 1, Menu.NONE, R.string.manage_java_add_as_activity_to_manifest);
                 }
 
-                if (isServiceInManifest) {
+                if (flutter) {
+                    /* no services either */
+                } else if (isServiceInManifest) {
                     popupMenuMenu.add(Menu.NONE, 2, Menu.NONE, R.string.manage_java_remove_service_from_manifest);
                 } else if (!isActivityInManifest) {
                     popupMenuMenu.add(Menu.NONE, 3, Menu.NONE, R.string.manage_java_add_as_service_to_manifest);

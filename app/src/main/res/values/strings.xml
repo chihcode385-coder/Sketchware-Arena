@@ -1995,4 +1995,23 @@ ACTION_VIEW
     <string name="ai_builder_close_question">Close the AI Builder of this project? Its chat is cleared, the app stays as it is.</string>
     <string name="ai_builder_changes_ready">The AI Builder applied a round: reload when the build finishes</string>
     <string name="ai_builder_reload">Reload</string>
+    <string name="flutter_library_title">Library (Flutter)</string>
+    <string name="flutter_library_firebase_admob">Firebase / AdMob</string>
+    <string name="flutter_library_firebase_admob_desc">Tap to set them up. Firebase adds firebase_core (initialized with your Firebase settings), AdMob adds google_mobile_ads and its application id to the manifest.</string>
+    <string name="flutter_library_packages">pub.dev packages</string>
+    <string name="flutter_library_packages_desc">Added to the dependencies of pubspec.yaml (and imported in main.dart) so you can use them in your Dart code / ASD blocks.</string>
+    <string name="flutter_library_add">Add package</string>
+    <string name="flutter_library_open_pubdev">Search pub.dev</string>
+    <string name="flutter_library_name">Package name (e.g. provider)</string>
+    <string name="flutter_library_version">Version (e.g. ^6.1.2, empty = latest)</string>
+    <string name="flutter_library_import">Import it in main.dart</string>
+    <string name="flutter_library_invalid">Invalid name: lowercase letters, digits and _ only</string>
+    <string name="flutter_library_exists">This package is already added</string>
+    <string name="flutter_library_empty">No packages yet</string>
+    <string name="flutter_library_remove">Remove %1$s?</string>
+    <string name="flutter_drawer_library_desc">pub.dev packages, Firebase and AdMob of the Flutter project</string>
+    <string name="flutter_dart_manager_title">Dart manager</string>
+    <string name="flutter_dart_manager_desc">Dart files: copied to lib/ and imported in main.dart</string>
+    <string name="flutter_dart_file">Dart file</string>
+    <string name="flutter_dart_file_hint">The Dart files are copied to lib/ of the Flutter project and imported in main.dart</string>
 </resources>

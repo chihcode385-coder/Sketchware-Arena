@@ -47,6 +47,20 @@ public class EditorUtils {
         return scheme;
     }
 
+    /**
+     * Makes the soft keyboard open when the editor is tapped. Sora disables it whenever the
+     * configuration reports a hardware keyboard (any {@code keyboard != KEYBOARD_NOKEYS}, which
+     * emulators and many phones / tablets / Chromebooks report even without a physical keyboard):
+     * the editor then got focus and a cursor but the IME never appeared and typing was impossible.
+     */
+    public static void enableSoftKeyboard(CodeEditor editor) {
+        if (editor == null) return;
+        editor.setDisableSoftKbdIfHardKbdAvailable(false);
+        editor.setSoftKeyboardEnabled(true);
+        editor.setFocusable(true);
+        editor.setFocusableInTouchMode(true);
+    }
+
     @NonNull
     public static Typeface getTypeface(Context context) {
         return Typeface.createFromAsset(context.getAssets(), "fonts/jetbrainsmono-regular.ttf");

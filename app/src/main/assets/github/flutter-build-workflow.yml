@@ -108,8 +108,9 @@ jobs:
         run: flutter pub get
 
       - name: Build APK
-        # without a keystore the release APK is signed with the debug key (installable)
-        run: flutter build apk -v --release
+        # without a keystore the release APK is signed with the debug key (installable);
+        # sketchware/build_flags: Design → Code shrinking (--obfuscate --split-debug-info)
+        run: flutter build apk -v --release $(cat sketchware/build_flags 2>/dev/null)
 
       - uses: actions/upload-artifact@v4
         with:

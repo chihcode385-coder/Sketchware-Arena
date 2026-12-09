@@ -149,6 +149,10 @@
             android:name="com.besome.sketch.editor.manage.library.ManageLibraryActivity"
             android:configChanges="orientation|screenSize" />
         <activity
+            android:name="pro.sketchware.flutter.FlutterLibraryActivity"
+            android:configChanges="orientation|screenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="com.besome.sketch.editor.manage.ManageCollectionActivity"
             android:configChanges="orientation|screenSize" />
         <activity

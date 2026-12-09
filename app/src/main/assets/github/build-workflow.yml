@@ -129,7 +129,7 @@ jobs:
           echo "Release signing configured (alias $IN_KEY_ALIAS)"
 
       - name: Build APK
-        run: gradle ${SW_TASK:-assembleDebug} --console=plain --stacktrace
+        run: gradle ${SW_TASK:-assembleDebug} --console=plain --info --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:

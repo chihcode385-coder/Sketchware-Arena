@@ -2050,6 +2050,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      * Opens {@link ManageLibraryActivity}.
      */
     void toLibraryManager() {
+        if (pro.sketchware.project.ProjectLanguage.isFlutter(sc_id)) {
+            /* pub.dev packages + Firebase / AdMob of the Flutter project */
+            launchActivity(pro.sketchware.flutter.FlutterLibraryActivity.class, null);
+            return;
+        }
         launchActivity(ManageLibraryActivity.class, openLibraryManager);
     }
 

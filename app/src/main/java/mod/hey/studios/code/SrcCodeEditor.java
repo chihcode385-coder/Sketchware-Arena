@@ -133,6 +133,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         ed.setWordwrap(word_wrap);
         ed.getProps().symbolPairAutoCompletion = auto_complete_symbol_pairs;
         ed.getComponent(EditorAutoCompletion.class).setEnabled(auto_c);
+        pro.sketchware.utility.EditorUtils.enableSoftKeyboard(ed);
     }
 
     public static void selectTheme(CodeEditor ed, int which) {
@@ -372,6 +373,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
         binding.editor.setTypefaceText(EditorUtils.getTypeface(this));
         binding.editor.setTextSize(16);
+        EditorUtils.enableSoftKeyboard(binding.editor);
 
         if (fromAndroidManifest) {
             String filePath = SketchwarePaths.getRootPath() + "/data/" + scId + "/Injection/androidmanifest/activities_components.json";
@@ -418,6 +420,14 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             binding.editor.setEditorLanguage(CodeAssistLanguages.xml(scId, completionFile));
             languageId = 2;
             textMateLanguage = true;
+        } else if (title.endsWith(".dart")) {
+            /* Dart manager of Flutter projects */
+            try {
+                binding.editor.setEditorLanguage(mod.jbk.code.CodeEditorLanguages.loadTextMateLanguage(
+                        mod.jbk.code.CodeEditorLanguages.SCOPE_NAME_DART));
+                textMateLanguage = true;
+            } catch (Exception ignored) {
+            }
         }
 
         // Apply the theme matching the active language: a saved TextMate theme

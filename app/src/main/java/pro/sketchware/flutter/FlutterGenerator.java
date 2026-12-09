@@ -162,6 +162,31 @@ public final class FlutterGenerator {
         public Map<String, String> sounds = new LinkedHashMap<>();
         /** string resource name → its value (res/values/strings.xml of the project) */
         public Map<String, String> strings = new LinkedHashMap<>();
+
+        /* ---- pages of the Design drawer (FlutterExtras) ---- */
+        /** pub.dev packages of the Library page: {name, version constraint ("" = any), import ("1"/"0")} */
+        public List<String[]> pubPackages = new ArrayList<>();
+        /** Dart files of the Dart manager (paths under lib/) imported by main.dart */
+        public List<String> dartImports = new ArrayList<>();
+        /** pubspec.yaml entries of the Assets page ("assets/", "assets/data/") */
+        public List<String> assetDirs = new ArrayList<>();
+        /** Strings Translate: language ("ar", "pt_BR") → string name → value */
+        public Map<String, Map<String, String>> translations = new LinkedHashMap<>();
+        /** FirebaseOptions of the library manager (null: Firebase off) */
+        public Map<String, String> firebase;
+        /** AdMob application id (null: AdMob off) */
+        public String admobAppId;
+        /** Permissions page + "_application_permissions" of the AndroidManifest page */
+        public List<String> extraPermissions = new ArrayList<>();
+        /** AndroidManifest page: {attribute, value} of the application / MainActivity */
+        public List<String[]> applicationAttrs = new ArrayList<>();
+        public List<String[]> activityAttrs = new ArrayList<>();
+        /** AndroidManifest page: app components (+ AdMob meta-data), inserted before </application> */
+        public String appComponentsXml;
+        /** Resource page: files copied to android/app/src/main/res */
+        public boolean androidResources;
+        /** Code shrinking page: --obfuscate --split-debug-info */
+        public boolean obfuscate;
     }
 
     /** key of the FloatingActionButton in the dynamic properties (fabIcon / fabSize / fabVisibility) */
@@ -254,19 +279,48 @@ public final class FlutterGenerator {
         if (helpers.contains("urlLauncher")) out.append("import 'package:url_launcher/url_launcher.dart';\n");
         if (helpers.contains("bitmap")) out.append("import 'package:image/image.dart' as img;\n");
         if (helpers.contains("video")) out.append("import 'package:video_player/video_player.dart';\n");
+        if (project.firebase != null) out.append("import 'package:firebase_core/firebase_core.dart';\n");
+        if (project.admobAppId != null) out.append("import 'package:google_mobile_ads/google_mobile_ads.dart';\n");
+        Set<String> imported = new HashSet<>();
+        /* packages the generated code already imports (http is imported "as http") */
+        Matcher importedPackage = Pattern.compile("import 'package:(\\w+)/").matcher(out);
+        while (importedPackage.find()) imported.add(importedPackage.group(1));
+        for (String[] pkg : project.pubPackages) {
+            if (!"1".equals(pkg[2]) || !imported.add(pkg[0])) continue;
+            out.append("import 'package:").append(pkg[0]).append('/').append(pkg[0]).append(".dart';\n");
+        }
+        for (String dart : project.dartImports) {
+            out.append("import ").append(str(dart)).append(";\n");
+        }
+        StringBuilder init = new StringBuilder();
+        if (project.firebase != null) {
+            init.append("  try {\n")
+                    .append("    await Firebase.initializeApp(\n")
+                    .append("      options: const FirebaseOptions(\n");
+            for (Map.Entry<String, String> e : project.firebase.entrySet()) {
+                init.append("        ").append(e.getKey()).append(": ").append(str(e.getValue())).append(",\n");
+            }
+            init.append("      ),\n")
+                    .append("    );\n")
+                    .append("  } catch (e) {\n")
+                    .append("    debugPrint('Firebase: $e');\n")
+                    .append("  }\n");
+        }
+        if (project.admobAppId != null) init.append("  MobileAds.instance.initialize();\n");
         if (helpers.contains("prefs")) {
             out.append("""
 
                     /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
                     late final SharedPreferences sketchPrefs;
-
-                    Future<void> main() async {
-                      WidgetsFlutterBinding.ensureInitialized();
-                      sketchPrefs = await SharedPreferences.getInstance();
-                      runApp(const SketchwareApp());
-                    }
-
                     """);
+            init.append("  sketchPrefs = await SharedPreferences.getInstance();\n");
+        }
+        if (init.length() > 0) {
+            out.append("\nFuture<void> main() async {\n")
+                    .append("  WidgetsFlutterBinding.ensureInitialized();\n")
+                    .append(init)
+                    .append("  runApp(const SketchwareApp());\n")
+                    .append("}\n\n");
         } else {
             out.append("\nvoid main() {\n  runApp(const SketchwareApp());\n}\n\n");
         }
@@ -297,6 +351,29 @@ public final class FlutterGenerator {
             out.append("\n// The project has no activities.\n");
         }
         out.append(screensCode);
+        if (helpers.contains("translations")) {
+            out.append("\n/// Translations of the string resources (Strings Translate: values-<language>/strings.xml).\n")
+                    .append("const Map<String, Map<String, String>> sketchTranslations = {\n");
+            for (Map.Entry<String, Map<String, String>> lang : project.translations.entrySet()) {
+                out.append("  ").append(str(lang.getKey())).append(": {\n");
+                for (Map.Entry<String, String> e : lang.getValue().entrySet()) {
+                    out.append("    ").append(str(e.getKey())).append(": ").append(str(e.getValue())).append(",\n");
+                }
+                out.append("  },\n");
+            }
+            out.append("""
+                    };
+
+                    /// A string resource in the language of the device (falls back to res/values/strings.xml).
+                    String sketchStr(String name, String fallback) {
+                      final locale = WidgetsBinding.instance.platformDispatcher.locale;
+                      final country = locale.countryCode;
+                      return (country == null ? null : sketchTranslations['${locale.languageCode}_$country']?[name]) ??
+                          sketchTranslations[locale.languageCode]?[name] ??
+                          fallback;
+                    }
+                    """);
+        }
         if (helpers.contains("prefs")) {
             out.append("""
 
@@ -955,6 +1032,8 @@ public final class FlutterGenerator {
                 .append("  flutter:\n")
                 .append("    sdk: flutter\n")
                 .append("  cupertino_icons: ^1.0.8\n");
+        Set<String> dependencies = new HashSet<>(Arrays.asList("flutter", "cupertino_icons"));
+        int depsStart = out.length();
         if (helpers.contains("prefs")) out.append("  shared_preferences: ^2.3.3\n");
         if (usesWebView) out.append("  webview_flutter: ^4.10.0\n");
         if (helpers.contains("audio")) out.append("  audioplayers: ^6.5.0\n");
@@ -968,16 +1047,32 @@ public final class FlutterGenerator {
         if (helpers.contains("urlLauncher")) out.append("  url_launcher: ^6.3.0\n");
         if (helpers.contains("bitmap")) out.append("  image: ^4.5.0\n");
         if (helpers.contains("video")) out.append("  video_player: ^2.10.0\n");
+        if (project.firebase != null) out.append("  firebase_core: '>=3.0.0 <6.0.0'\n");
+        if (project.admobAppId != null) out.append("  google_mobile_ads: '>=5.0.0 <10.0.0'\n");
+        for (String line : out.substring(depsStart).split("\n")) {
+            int colon = line.indexOf(':');
+            if (colon > 0) dependencies.add(line.substring(0, colon).trim());
+        }
+        /* Library page: pub.dev packages */
+        for (String[] pkg : project.pubPackages) {
+            if (!dependencies.add(pkg[0])) continue;
+            String version = pkg[1].isEmpty() ? "any" : pkg[1];
+            if (!version.matches("[\\^~]?[0-9][\\w.+-]*|any")) version = yaml(version);
+            out.append("  ").append(pkg[0]).append(": ").append(version).append('\n');
+        }
         out.append("\ndev_dependencies:\n")
                 .append("  flutter_test:\n")
                 .append("    sdk: flutter\n\n")
                 .append("flutter:\n")
                 .append("  uses-material-design: true\n");
         boolean sounds = !usedSounds().isEmpty();
-        if (!project.images.isEmpty() || sounds) {
+        Set<String> assetEntries = new LinkedHashSet<>();
+        if (!project.images.isEmpty()) assetEntries.add("assets/images/");
+        if (sounds) assetEntries.add("assets/sounds/");
+        assetEntries.addAll(project.assetDirs);
+        if (!assetEntries.isEmpty()) {
             out.append("  assets:\n");
-            if (!project.images.isEmpty()) out.append("    - assets/images/\n");
-            if (sounds) out.append("    - assets/sounds/\n");
+            for (String entry : assetEntries) out.append("    - ").append(yaml(entry)).append('\n');
         }
         List<String> fonts = new ArrayList<>();
         for (String font : usedFonts) {
@@ -1045,18 +1140,67 @@ public final class FlutterGenerator {
         return script + manifestScript();
     }
 
+    /**
+     * Part of configure_android.sh for the Design drawer pages: permissions of the Permissions page, the
+     * attributes / app components of the AndroidManifest page and the files of the Resource page.
+     */
+    private String drawerManifestScript(Set<String> needs) {
+        for (String permission : project.extraPermissions) {
+            needs.add(permission.contains(".") ? permission : "android.permission." + permission);
+        }
+        boolean attrs = !project.applicationAttrs.isEmpty() || !project.activityAttrs.isEmpty();
+        StringBuilder sb = new StringBuilder();
+        if (!attrs && project.appComponentsXml == null && !project.androidResources) {
+            /* components added by an earlier build are removed */
+            return "\nM=android/app/src/main/AndroidManifest.xml\n"
+                    + "sed -i '/<!-- sketchware:app-components -->/,/<!-- \\/sketchware:app-components -->/d' \"$M\"\n";
+        }
+        sb.append("""
+                # Design drawer of the Sketchware project: AndroidManifest page (attributes, app components) and Resource page
+                M=android/app/src/main/AndroidManifest.xml
+                set_attr() {
+                  v=$(printf '%s' "$3" | sed -e 's/[\\\\&#]/\\\\&/g')
+                  if sed -n "/<$1\\([[:space:]>]\\|$\\)/,/>/p" "$M" | grep -q "$2=\\""; then
+                    sed -i "/<$1\\([[:space:]>]\\|$\\)/,/>/s#$2=\\"[^\\"]*\\"#$2=\\"$v\\"#" "$M"
+                  else
+                    sed -i "0,/<$1\\([[:space:]>]\\|$\\)/s#<$1\\([[:space:]>]\\|$\\)#<$1 $2=\\"$v\\"\\1#" "$M"
+                  fi
+                }
+                """);
+        for (String[] a : project.applicationAttrs) {
+            sb.append("set_attr application ").append(a[0]).append(' ').append(shell(a[1])).append('\n');
+        }
+        for (String[] a : project.activityAttrs) {
+            sb.append("set_attr activity ").append(a[0]).append(' ').append(shell(a[1])).append('\n');
+        }
+        sb.append("""
+                sed -i '/<!-- sketchware:app-components -->/,/<!-- \\/sketchware:app-components -->/d' "$M"
+                if [ -f sketchware/app_components.xml ]; then
+                  awk 'FNR == NR { c = c $0 "\\n"; next } /<\\/application>/ && !d { printf "%s", c; d = 1 } { print }' \\
+                    sketchware/app_components.xml "$M" > "$M.tmp" && mv "$M.tmp" "$M"
+                fi
+                if [ -d sketchware/res ]; then
+                  cp -r sketchware/res/. android/app/src/main/res/
+                  echo "Copied the project's resources to android/app/src/main/res"
+                fi
+                """);
+        return sb.toString();
+    }
+
     /** Part of configure_android.sh: permissions / queries of the plugins and the notification runner. */
     private String manifestScript() {
         Set<String> needs = new LinkedHashSet<>(androidPermissions);
         if (usesWebView || helpers.contains("requestNetwork")) needs.add("android.permission.INTERNET");
-        if (needs.isEmpty()) return "";
+        if (project.firebase != null || project.admobAppId != null) needs.add("android.permission.INTERNET");
+        String extras = drawerManifestScript(needs);
+        if (needs.isEmpty()) return extras;
         StringBuilder sb = new StringBuilder("\n# Permissions and plugin settings of the components used by the app\n")
                 .append("M=android/app/src/main/AndroidManifest.xml\n")
                 .append("add_permission() {\n")
                 .append("  grep -q \"android:name=\\\"$1\\\"\" \"$M\" || sed -i \"0,/<application/s//<uses-permission android:name=\\\"$1\\\" \\/>\\n    &/\" \"$M\"\n")
                 .append("}\n");
         for (String need : needs) {
-            if (need.startsWith("android.permission.")) sb.append("add_permission ").append(need).append('\n');
+            if (need.matches("[A-Za-z_]\\w*(\\.\\w+)+")) sb.append("add_permission ").append(need).append('\n');
         }
         List<String[]> queries = new ArrayList<>();
         if (needs.contains("queries:android.speech.RecognitionService")) {
@@ -1154,7 +1298,7 @@ public final class FlutterGenerator {
                     fi
                     """);
         }
-        return sb.toString();
+        return sb.append(extras).toString();
     }
 
     // ------------------------------------------------------------------ screens
@@ -2747,7 +2891,14 @@ public final class FlutterGenerator {
         if (n.startsWith("R.string.")) n = n.substring("R.string.".length());
         String value = project.strings.get(n);
         if (value == null && n.equals("app_name")) value = project.appName;
-        return str(value != null ? value : n);
+        String fallback = str(value != null ? value : n);
+        for (Map<String, String> language : project.translations.values()) {
+            if (language.containsKey(n)) {
+                helpers.add("translations");
+                return "sketchStr(" + str(n) + ", " + fallback + ")";
+            }
+        }
+        return fallback;
     }
 
     /** Position (px) of a widget on the screen (getLocationX / getLocationY), or null. */

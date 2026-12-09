@@ -342,4 +342,23 @@
     <string name="project_upload_github_done">تم الرفع إلى %1$s</string>
     <string name="project_upload_github_open">فتح</string>
     <string name="project_upload_github_failed">فشل الرفع</string>
+    <string name="flutter_library_title">المكتبات (Flutter)</string>
+    <string name="flutter_library_firebase_admob">Firebase / AdMob</string>
+    <string name="flutter_library_firebase_admob_desc">اضغط لإعدادها. Firebase يضيف firebase_core (يتم تهيئته بإعدادات Firebase بتاعتك)، وAdMob يضيف google_mobile_ads ومعرّف التطبيق في الـ manifest.</string>
+    <string name="flutter_library_packages">حزم pub.dev</string>
+    <string name="flutter_library_packages_desc">بتتضاف لـ dependencies في pubspec.yaml (وبتتعمل import في main.dart) علشان تستخدمها في كود Dart أو بلوكات ASD.</string>
+    <string name="flutter_library_add">إضافة حزمة</string>
+    <string name="flutter_library_open_pubdev">بحث في pub.dev</string>
+    <string name="flutter_library_name">اسم الحزمة (مثلاً provider)</string>
+    <string name="flutter_library_version">الإصدار (مثلاً ^6.1.2، فاضي = الأحدث)</string>
+    <string name="flutter_library_import">اعمل import ليها في main.dart</string>
+    <string name="flutter_library_invalid">اسم غير صالح: حروف إنجليزي صغيرة وأرقام و _ بس</string>
+    <string name="flutter_library_exists">الحزمة دي متضافة بالفعل</string>
+    <string name="flutter_library_empty">مفيش حزم لسه</string>
+    <string name="flutter_library_remove">حذف %1$s؟</string>
+    <string name="flutter_drawer_library_desc">حزم pub.dev وFirebase وAdMob لمشروع Flutter</string>
+    <string name="flutter_dart_manager_title">مدير Dart</string>
+    <string name="flutter_dart_manager_desc">ملفات Dart: بتتنسخ لـ lib/ وبتتعمل import في main.dart</string>
+    <string name="flutter_dart_file">ملف Dart</string>
+    <string name="flutter_dart_file_hint">ملفات Dart بتتنسخ لـ lib/ في مشروع Flutter وبتتعمل import في main.dart</string>
 </resources>
