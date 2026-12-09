@@ -145,7 +145,7 @@ public class FlutterLibraryActivity extends BaseAppCompatActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         refreshLibraries();
     }

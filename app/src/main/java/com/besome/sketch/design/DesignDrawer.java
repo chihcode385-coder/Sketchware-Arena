@@ -169,6 +169,7 @@ public class DesignDrawer extends LinearLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         MaterialShapeUtils.setParentAbsoluteElevation(this);
+        applyProjectLanguage();
     }
 
     @Override
@@ -200,12 +201,6 @@ public class DesignDrawer extends LinearLayout {
         drawerItem.setOnClickListener(id, drawerItemClickListener);
         view.addView(drawerItem);
         drawerItems.put(id, drawerItem);
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        applyProjectLanguage();
     }
 
     /**
