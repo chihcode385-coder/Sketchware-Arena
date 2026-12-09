@@ -105,6 +105,9 @@ class MainActivity : AppCompatActivity() {
         tvError = findViewById(R.id.tvError)
         terminalPane = findViewById(R.id.terminalPane)
         terminalView = findViewById(R.id.terminalView)
+        // set the client right away: the view can receive window focus / IME calls before
+        // attachSessionView() runs (it waits for the rootfs pre-flight check)
+        terminalView.setTerminalViewClient(TermViewClient(this))
 
         sessionDim = findViewById(R.id.sessionDim)
         sessionsDrawer = findViewById(R.id.sessionsDrawer)

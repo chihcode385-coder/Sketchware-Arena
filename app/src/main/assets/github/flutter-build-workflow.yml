@@ -109,7 +109,7 @@ jobs:
 
       - name: Build APK
         # without a keystore the release APK is signed with the debug key (installable)
-        run: flutter build apk --release
+        run: flutter build apk -v --release
 
       - uses: actions/upload-artifact@v4
         with:

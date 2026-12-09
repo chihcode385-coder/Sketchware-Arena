@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: "How long to keep it online (minutes, max 330)"
+        description: "How long to keep it online (minutes, max 315)"
         required: true
         default: "60"
       api:
@@ -25,6 +25,10 @@ on:
         description: "Internal storage in GB"
         required: true
         default: "64"
+      fresh:
+        description: "Start with a clean device (ignore the saved one)"
+        type: boolean
+        default: false
       install:
         description: "Install the latest Sketchware Arena debug APK"
         type: boolean
@@ -36,7 +40,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write   # Actions cache: the device is saved between runs
   issues: write
 
 concurrency:
@@ -114,13 +118,23 @@ jobs:
           gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'SketchwareArena-debug-*' -D apk
           find apk -name '*.apk'
 
+      - name: Restore saved device
+        if: ${{ !inputs.fresh }}
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/avd-saved
+          key: live-avd-${{ inputs.api }}-${{ github.run_id }}
+          restore-keys: live-avd-${{ inputs.api }}-
+
       - name: Start emulator and publish link
+        id: start
         env:
           GH_TOKEN: ${{ github.token }}
           LIVE_API: ${{ inputs.api }}
           LIVE_MINUTES: ${{ inputs.minutes }}
           LIVE_RAM_GB: ${{ inputs.ram }}
           LIVE_STORAGE_GB: ${{ inputs.storage }}
+          LIVE_FRESH: ${{ inputs.fresh }}
         timeout-minutes: 30
         run: bash .github/emulator/live.sh start
 
@@ -131,8 +145,35 @@ jobs:
           LIVE_STORAGE_GB: ${{ inputs.storage }}
         run: |
           case "$M" in ''|*[!0-9]*) M=60 ;; esac
-          [ "$M" -gt 330 ] && M=330
+          [ "$M" -gt 315 ] && M=315
           bash .github/emulator/live.sh keep "$M"
+
+      # runs when the time is up AND when the run is cancelled, so nothing on the device is lost
+      - name: Save device (shut down + pack)
+        if: ${{ always() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash .github/emulator/live.sh save
+
+      - name: Upload saved device
+        if: ${{ always() && env.SAVE_OK == '1' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/avd-saved
+          key: live-avd-${{ inputs.api }}-${{ github.run_id }}
+
+      - name: Remove older saves
+        if: ${{ always() && env.SAVE_OK == '1' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: live-avd-${{ inputs.api }}-${{ github.run_id }}
+          PREFIX: live-avd-${{ inputs.api }}-
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key "$PREFIX" --limit 100 --json id,key -q '.[] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              [ "$key" = "$KEEP" ] || gh cache delete "$id" -R "$GITHUB_REPOSITORY"
+            done
+          gh cache list -R "$GITHUB_REPOSITORY" --key live-avd- --json key,sizeInBytes -q '.[] | "\(.key) \(.sizeInBytes / 1048576 | floor) MB"'
 
       - name: Logs
         if: always()

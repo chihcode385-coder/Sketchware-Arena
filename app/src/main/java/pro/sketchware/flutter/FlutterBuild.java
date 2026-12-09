@@ -187,8 +187,8 @@ public final class FlutterBuild {
             step "flutter pub get"
             flutter pub get || fail "flutter pub get failed (see the log above)"
 
-            step "Building the APK (debug, arm64; the first build downloads Gradle and takes a while)"
-            flutter build apk --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
+            step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
+            flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
 
             APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/*.apk 2>/dev/null | head -1)
             [ -f "$APK" ] || fail "No APK was produced"

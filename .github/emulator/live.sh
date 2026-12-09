@@ -9,6 +9,7 @@
 #
 # Usage: live.sh start            (boots everything, prints the link)
 #        live.sh keep <minutes>
+#        live.sh save             (shuts the emulator down and packs its data for the next run)
 set -uo pipefail
 
 API="${LIVE_API:-30}"
@@ -16,6 +17,11 @@ PW="${LIVE_PASSWORD:?LIVE_PASSWORD missing}"
 PKG="pro.sketchware"
 LOG="$HOME/live-logs"
 WS_DIST="${WS_SCRCPY_DIST:-$HOME/ws-scrcpy-dist}"
+# The device's data (apps, files, Ubuntu, settings) is kept between runs in the Actions cache
+SAVED_DIR="$HOME/avd-saved"
+SAVED="$SAVED_DIR/device.tar.zst"
+# files of the AVD that hold the user's data (userdata-qemu.img is a sparse file)
+SAVE_FILES="userdata-qemu.img userdata-qemu.img.qcow2 encryptionkey.img encryptionkey.img.qcow2 cache.img cache.img.qcow2 sdcard.img sdcard.img.qcow2"
 mkdir -p "$LOG"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
@@ -147,6 +153,18 @@ start() {
     echo "hw.gps=no"
     echo "showDeviceFrame=no"
   } >> "$CFG"
+  RESTORED=0
+  if [ -s "$SAVED" ] && [ "${LIVE_FRESH:-false}" != "true" ]; then
+    echo "Restoring the saved device ($(du -h "$SAVED" | cut -f1))"
+    if tar --sparse -I zstd -xf "$SAVED" -C "$ANDROID_AVD_HOME/live.avd"; then
+      RESTORED=1
+      ls -lsh "$ANDROID_AVD_HOME/live.avd" | grep -E 'img' || true
+    else
+      echo "::warning::The saved device could not be restored - starting a clean one"
+      ( cd "$ANDROID_AVD_HOME/live.avd" && rm -f $SAVE_FILES )
+    fi
+  fi
+  echo "RESTORED=$RESTORED" > "$LOG/restored.txt"
   echo "::endgroup::"
 
   echo "::group::Boot emulator"
@@ -270,11 +288,18 @@ EOF
     echo "LIVE_STREAM=$STREAM"
   } >> "${GITHUB_ENV:-/dev/null}"
 
+  # session log on the device itself: proves that the data survived the previous runs
+  adb shell "echo \"$(date -u '+%F %H:%M') run ${GITHUB_RUN_ID:-local}\" >> /sdcard/Download/live-sessions.txt" || true
+  SESSIONS=$(adb shell cat /sdcard/Download/live-sessions.txt 2>/dev/null | grep -c run)
+  echo "Sessions on this device: $SESSIONS"
+  if [ "$RESTORED" = 1 ]; then STATE="saved device restored, session #$SESSIONS (your files and apps are back)"; else STATE="new device"; fi
   SPEC="$(adb shell nproc 2>/dev/null | tr -d '\r') cores · RAM $DEV_RAM · storage $DEV_DATA · ${LCD_W}x${LCD_H} · stream 8 Mbit/s, 60 fps"
   echo "::notice title=Live emulator::$URL/$STREAM"
   summary "## 📱 Live emulator (ws-scrcpy)"
   summary ""
   summary "Device: $SPEC"
+  summary ""
+  summary "State: $STATE - it is saved again when the run ends or is cancelled."
   summary ""
   summary "| Player | Link |"
   summary "|---|---|"
@@ -300,6 +325,7 @@ EOF
 - Broadway (any browser): $URL/$STREAM_BW
 
 Device: $SPEC
+State: $STATE - saved again when the run ends or is cancelled.
 
 Run: ${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}" > /dev/null 2>&1 || true
   fi
@@ -333,8 +359,40 @@ keep() {
   done
 }
 
+# Shuts the emulator down cleanly and packs its data files (sparse-aware) for the Actions cache
+save() {
+  local avd
+  avd="$(cat "$LOG/avd-home.txt" 2>/dev/null || echo "$ANDROID_AVD_HOME")/live.avd"
+  [ -d "$avd" ] || { echo "No AVD at $avd - nothing to save"; return 1; }
+  if adb get-state > /dev/null 2>&1; then
+    echo "Flushing the device to disk"
+    adb shell sync || true
+    adb emu kill > /dev/null 2>&1 || true
+  fi
+  for i in $(seq 1 60); do
+    pgrep -f "qemu-system|emulator -avd live" > /dev/null || break
+    sleep 1
+  done
+  pkill -9 -f "qemu-system" 2>/dev/null || true
+  rm -f "$avd"/*.lock "$avd"/hardware-qemu.ini.lock 2>/dev/null
+  local files=""
+  for f in $SAVE_FILES; do [ -f "$avd/$f" ] && files="$files $f"; done
+  [ -n "$files" ] || { echo "No data files in $avd"; return 1; }
+  mkdir -p "$SAVED_DIR"
+  rm -f "$SAVED"
+  echo "Packing:$files"
+  ( cd "$avd" && ls -lsh $files )
+  # --sparse: the 64 GB data partition only stores what is really used
+  if ! ( cd "$avd" && tar --sparse -I 'zstd -T0 -3' -cf "$SAVED" $files ); then
+    echo "::warning::Could not pack the device"; rm -f "$SAVED"; return 1
+  fi
+  echo "Saved device: $(du -h "$SAVED" | cut -f1)"
+  echo "SAVE_OK=1" >> "${GITHUB_ENV:-/dev/null}"
+}
+
 case "${1:-}" in
   start) start ;;
+  save) save ;;
   keep) keep "${2:-60}" ;;
-  *) echo "usage: $0 start|keep <minutes>"; exit 2 ;;
+  *) echo "usage: $0 start|keep <minutes>|save"; exit 2 ;;
 esac
