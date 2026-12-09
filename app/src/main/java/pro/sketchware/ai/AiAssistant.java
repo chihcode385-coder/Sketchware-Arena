@@ -301,7 +301,9 @@ public final class AiAssistant {
                 status.setText(R.string.ai_settings_testing);
                 new Thread(() -> {
                     try {
-                        String answer = test.ask(null, "Reply with the single word: OK");
+                        // Manus: checks the key (user.me) instead of starting a paid agent task
+                        String answer = test.provider == AiClient.Provider.MANUS ? test.verifyKey()
+                                : test.ask(null, "Reply with the single word: OK");
                         MAIN.post(() -> status.setText(activity.getString(R.string.ai_settings_works, answer.trim())));
                     } catch (Exception e) {
                         MAIN.post(() -> status.setText("❌ " + e.getMessage()));

@@ -33,6 +33,8 @@ public final class AiClient {
         OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
         GROQ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
         DEEPSEEK("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        /** Manus agent (API v2, tasks): the "model" is the agent profile (standard, lite, max, ...). */
+        MANUS("Manus", "https://api.manus.ai", "standard"),
         CUSTOM("Custom (OpenAI-compatible)", "http://192.168.1.10:11434/v1", "llama3.1");
 
         public final String label;
@@ -46,7 +48,7 @@ public final class AiClient {
         }
 
         public boolean openAiCompatible() {
-            return this != GEMINI && this != ANTHROPIC;
+            return this != GEMINI && this != ANTHROPIC && this != MANUS;
         }
     }
 
@@ -115,6 +117,7 @@ public final class AiClient {
             return switch (provider) {
                 case GEMINI -> gemini(system, messages);
                 case ANTHROPIC -> anthropic(system, messages);
+                case MANUS -> manus(system, messages, null);
                 default -> openAi(system, messages);
             };
         } catch (JSONException e) {
@@ -277,6 +280,7 @@ public final class AiClient {
             return switch (provider) {
                 case GEMINI -> geminiStream(system, messages, listener);
                 case ANTHROPIC -> anthropicStream(system, messages, listener);
+                case MANUS -> manus(system, messages, listener);
                 default -> openAiStream(system, messages, listener);
             };
         } catch (AiException e) {
@@ -584,6 +588,7 @@ public final class AiClient {
     /** Model ids the key can use, for the settings picker. */
     public List<String> listModels() throws IOException {
         List<String> models = new ArrayList<>();
+        if (provider == Provider.MANUS) return new ArrayList<>(MANUS_PROFILES);
         try {
             if (provider == Provider.GEMINI) {
                 JSONObject response = new JSONObject(get(base() + "/models?pageSize=200&key=" + URLEncoder.encode(apiKey == null ? "" : apiKey, "UTF-8")));
@@ -610,6 +615,225 @@ public final class AiClient {
         models.removeIf(String::isEmpty);
         Collections.sort(models);
         return models;
+    }
+
+    // ------------------------------------------------------------------ Manus
+
+    /** Agent profiles of task.create (shown in the model picker). */
+    static final List<String> MANUS_PROFILES = List.of("standard", "lite", "max", "max-medium", "max-high", "max-extra",
+            "max-ultra", "flex");
+    /** Longer prompts are attached as a file (task text is limited to about 5,000 tokens). */
+    private static final int MANUS_INLINE_CHARS = 14000;
+    private static final long MANUS_POLL_MS = 3000;
+    private static final long MANUS_TIMEOUT_MS = 45 * 60 * 1000L;
+    private static final String MANUS_RULES = "You are called by the Sketchware Arena app through the API: nobody can"
+            + " answer questions or confirm actions while you work. Answer directly in your chat message (put code in"
+            + " fenced code blocks with the full code), don't put the answer only in files or attachments, and don't"
+            + " ask questions: make reasonable assumptions instead.\n\n";
+    private static final Pattern TEXT_FILE = Pattern.compile(
+            "(?i).*\\.(java|kt|kts|dart|xml|json|gradle|md|txt|yaml|yml|js|ts|html|css|py|sh|properties|pro)$");
+
+    private String[] manusAuth() {
+        return new String[]{"x-manus-api-key", apiKey == null ? "" : apiKey.trim()};
+    }
+
+    private static JSONObject manusJson(String text) throws IOException, JSONException {
+        JSONObject json = new JSONObject(text);
+        if (!json.optBoolean("ok", true)) {
+            JSONObject error = json.optJSONObject("error");
+            throw new IOException("Manus: " + (error != null ? error.optString("message", text) : text));
+        }
+        return json;
+    }
+
+    /** Checks the API key without starting a task (user.me), returns the account name. */
+    public String verifyKey() throws IOException {
+        try {
+            if (provider != Provider.MANUS) return ask(null, "Reply with the single word: OK");
+            JSONObject me = manusJson(get(base() + "/v2/user.me", manusAuth()));
+            String name = me.optString("name", me.optString("email", ""));
+            return name.isEmpty() ? "OK" : "OK · " + name;
+        } catch (JSONException e) {
+            throw new IOException("Unexpected answer from Manus: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Manus is an agent, not a chat completion API: every request creates a task (task.create) with the instructions
+     * and the conversation, then polls task.listMessages until the agent stops. Plan steps / tool activity are shown
+     * as "thinking", the last message of the agent is the answer (text files it attached are added as code blocks).
+     */
+    private String manus(String system, List<Message> messages, @androidx.annotation.Nullable StreamListener listener)
+            throws IOException, JSONException {
+        cancelled = false;
+        StringBuilder context = new StringBuilder();
+        if (system != null && !system.trim().isEmpty()) context.append("# Instructions\n\n").append(system.trim()).append("\n\n");
+        if (messages.size() > 1) {
+            context.append("# Conversation so far\n\n");
+            for (int i = 0; i < messages.size() - 1; i++) {
+                Message m = messages.get(i);
+                context.append(m.role.equals("assistant") ? "## Assistant\n" : "## User\n").append(m.content).append("\n\n");
+            }
+        }
+        String last = messages.isEmpty() ? "" : messages.get(messages.size() - 1).content;
+        JSONArray content = new JSONArray();
+        if (MANUS_RULES.length() + context.length() + last.length() <= MANUS_INLINE_CHARS) {
+            String text = MANUS_RULES + (context.length() > 0 ? context + "# Message\n\n" : "") + last;
+            content.put(new JSONObject().put("type", "text").put("text", text));
+        } else {
+            String file = context + "# Message (answer this)\n\n" + last + "\n";
+            content.put(new JSONObject().put("type", "text").put("text", MANUS_RULES
+                    + "The instructions and the conversation are in the attached file sketchware-context.md: follow its"
+                    + " instructions and answer its last message."));
+            content.put(new JSONObject().put("type", "file").put("filename", "sketchware-context.md")
+                    .put("mime_type", "text/markdown")
+                    .put("file_data", "data:text/markdown;base64," + java.util.Base64.getEncoder()
+                            .encodeToString(file.getBytes(StandardCharsets.UTF_8))));
+        }
+        JSONObject body = new JSONObject()
+                .put("message", new JSONObject().put("content", content))
+                .put("agent_profile", modelName())
+                .put("interactive_mode", false)
+                .put("title", "Sketchware Arena: " + firstLine(last));
+        if (listener != null) listener.onStatus("connecting");
+        JSONObject created = manusJson(post(base() + "/v2/task.create", body.toString(), manusAuth()));
+        String taskId = created.getString("task_id");
+        String taskUrl = created.optString("task_url", "https://manus.im/app/" + taskId);
+        if (listener != null) {
+            listener.onStatus("waiting");
+            listener.onThinking("Manus task: " + taskUrl + "\n");
+        }
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String status = null;
+        String waitingFor = "";
+        String error = null;
+        String answer = null;
+        JSONArray answerAttachments = null;
+        long deadline = System.currentTimeMillis() + MANUS_TIMEOUT_MS;
+        String verbose = listener != null ? "true" : "false";
+        while (true) {
+            for (long t = 0; t < MANUS_POLL_MS && !cancelled; t += 250) {
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException e) {
+                    cancelled = true;
+                }
+            }
+            if (cancelled) {
+                try {
+                    post(base() + "/v2/task.stop", new JSONObject().put("task_id", taskId).toString(), manusAuth());
+                } catch (Exception ignored) {
+                }
+                throw new IOException("Cancelled (the Manus task was stopped)");
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw new IOException("Manus didn't finish in " + (MANUS_TIMEOUT_MS / 60000) + " minutes, see " + taskUrl);
+            }
+            String cursor = null;
+            do {
+                String url = base() + "/v2/task.listMessages?task_id=" + URLEncoder.encode(taskId, "UTF-8")
+                        + "&order=asc&limit=200&verbose=" + verbose
+                        + (cursor != null ? "&cursor=" + URLEncoder.encode(cursor, "UTF-8") : "");
+                JSONObject page;
+                try {
+                    page = manusJson(get(url, manusAuth()));
+                } catch (AiException e) {
+                    if (e.code == 429 || e.code >= 500) break; // try again at the next poll
+                    throw e;
+                }
+                JSONArray events = page.optJSONArray("messages");
+                if (events != null) for (int i = 0; i < events.length(); i++) {
+                    JSONObject event = events.getJSONObject(i);
+                    String type = event.optString("type");
+                    if (type.equals("status_update")) {
+                        JSONObject update = event.optJSONObject("status_update");
+                        if (update != null) {
+                            status = update.optString("agent_status", status);
+                            JSONObject detail = update.optJSONObject("status_detail");
+                            waitingFor = detail != null ? detail.optString("waiting_description",
+                                    detail.optString("waiting_for_event_type", "")) : "";
+                        }
+                    }
+                    String id = event.optString("id", type + i);
+                    if (!seen.add(id)) continue;
+                    switch (type) {
+                        case "assistant_message" -> {
+                            JSONObject m = event.optJSONObject("assistant_message");
+                            if (m == null) break;
+                            if (answer != null && listener != null && !answer.isEmpty()) listener.onThinking(answer + "\n\n");
+                            answer = m.optString("content", "");
+                            answerAttachments = m.optJSONArray("attachments");
+                        }
+                        case "error_message" -> {
+                            JSONObject m = event.optJSONObject("error_message");
+                            if (m != null) error = m.optString("content", m.optString("error_type"));
+                        }
+                        case "new_plan_step" -> {
+                            JSONObject m = event.optJSONObject("new_plan_step");
+                            if (m != null && listener != null) listener.onThinking("▸ " + m.optString("title") + "\n");
+                        }
+                        case "tool_used" -> {
+                            JSONObject m = event.optJSONObject("tool_used");
+                            String brief = m == null ? "" : m.optString("brief", m.optString("description", ""));
+                            if (!brief.isEmpty() && listener != null) listener.onThinking("• " + brief + "\n");
+                        }
+                        case "explanation" -> {
+                            JSONObject m = event.optJSONObject("explanation");
+                            if (m != null && listener != null && !m.optString("content").isEmpty()) {
+                                listener.onThinking(m.optString("content") + "\n");
+                            }
+                        }
+                        default -> {
+                        }
+                    }
+                }
+                cursor = page.optBoolean("has_more") ? page.optString("next_cursor", null) : null;
+            } while (cursor != null && !cursor.isEmpty());
+
+            if ("error".equals(status)) {
+                throw new IOException("Manus: " + (error != null ? error : "the task failed") + " (" + taskUrl + ")");
+            }
+            if ("stopped".equals(status) || "waiting".equals(status)) break;
+        }
+
+        StringBuilder result = new StringBuilder(answer == null ? "" : answer);
+        if (answerAttachments != null) {
+            for (int i = 0; i < answerAttachments.length(); i++) {
+                JSONObject a = answerAttachments.optJSONObject(i);
+                if (a == null) continue;
+                String name = a.optString("filename");
+                String type = a.optString("content_type");
+                String url = a.optString("url");
+                if (url.isEmpty() || !(type.startsWith("text/") || type.contains("json") || type.contains("xml")
+                        || TEXT_FILE.matcher(name).matches())) continue;
+                try {
+                    String text = get(url);
+                    if (text.length() > 300_000) continue;
+                    int dot = name.lastIndexOf('.');
+                    result.append("\n\n**").append(name).append("**\n```").append(dot >= 0 ? name.substring(dot + 1) : "")
+                            .append('\n').append(text).append(text.endsWith("\n") ? "" : "\n").append("```");
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        if ("waiting".equals(status) && !waitingFor.isEmpty()) {
+            result.append("\n\n(Manus is waiting: ").append(waitingFor).append(" - open ").append(taskUrl).append(")");
+        }
+        if (result.length() == 0) result.append("(Manus finished without a message: ").append(taskUrl).append(")");
+        String text = result.toString();
+        if (listener != null) {
+            listener.onStatus("receiving");
+            listener.onDelta(text);
+        }
+        return text;
+    }
+
+    private static String firstLine(String text) {
+        String line = text == null ? "" : text.trim();
+        int nl = line.indexOf('\n');
+        if (nl >= 0) line = line.substring(0, nl);
+        return line.length() > 60 ? line.substring(0, 60) + "…" : line;
     }
 
     // ------------------------------------------------------------------ HTTP
