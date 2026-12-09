@@ -120,3 +120,21 @@ class MainActivity : FlutterActivity() {
 KOTLIN
   echo "MainActivity: notification blocks"
 fi
+
+M=android/app/src/main/AndroidManifest.xml
+sed -i '/<!-- sketchware:app-components -->/,/<!-- \/sketchware:app-components -->/d' "$M"
+
+# Firebase / AdMob plugins need Android 6.0 (API 23) or newer
+if grep -q 'flutter.minSdkVersion' "$G"; then
+  case "$G" in
+    *.kts) sed -i -E 's/^([[:space:]]*minSdk[[:space:]]*=[[:space:]]*)flutter\.minSdkVersion[[:space:]]*$/\1maxOf(flutter.minSdkVersion, 23)/' "$G" ;;
+    *) sed -i -E 's/^([[:space:]]*minSdk(Version)?[[:space:]]*=?[[:space:]]*)flutter\.minSdkVersion[[:space:]]*$/\1Math.max(flutter.minSdkVersion, 23)/' "$G" ;;
+  esac
+fi
+grep -n 'minSdk' "$G" || true
+
+# AdMob blocks without AdMob in Library (Design drawer): Google's test app id
+M=android/app/src/main/AndroidManifest.xml
+sed -i '/<!-- sketchware:admob-test-app -->/,/<!-- \/sketchware:admob-test-app -->/d' "$M"
+sed -i '0,/<\/application>/s#</application>#    <!-- sketchware:admob-test-app -->\n        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />\n        <!-- /sketchware:admob-test-app -->\n    </application>#' "$M"
+grep -n 'APPLICATION_ID' "$M"

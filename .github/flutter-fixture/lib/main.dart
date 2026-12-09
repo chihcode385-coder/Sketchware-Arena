@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -22,12 +23,35 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:image/image.dart' as img;
 import 'package:video_player/video_player.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp(
+      options: const FirebaseOptions(
+        apiKey: 'AIzaSyFakeKey000000000000000000000000',
+        appId: '1:123456789012:android:0123456789abcdef',
+        messagingSenderId: '123456789012',
+        projectId: 'sketch-demo',
+        databaseURL: 'https://sketch-demo-default-rtdb.firebaseio.com',
+        storageBucket: 'sketch-demo.appspot.com',
+      ),
+    );
+  } catch (e) {
+    debugPrint('Firebase: $e');
+  }
+  MobileAds.instance.initialize();
+  MobileAds.instance.updateRequestConfiguration(
+    RequestConfiguration(testDeviceIds: ['33BE2250B43518CCDA7DE426D04EE231']),
+  );
   sketchPrefs = await SharedPreferences.getInstance();
   runApp(const SketchwareApp());
 }
@@ -52,6 +76,7 @@ class SketchwareApp extends StatelessWidget {
         '/device': (context) => const DeviceScreen(),
         '/tools': (context) => const ToolsScreen(),
         '/extra': (context) => const ExtraScreen(),
+        '/cloud': (context) => const CloudScreen(),
       },
     );
   }
@@ -313,7 +338,7 @@ class _MainScreenState extends State<MainScreen> {
                               height: 250,
                               child: WebViewWidget(controller: webview1),
                             ),
-                            SketchPlaceholder('AdView'),
+                            const SizedBox.shrink(),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -2144,7 +2169,7 @@ class _ExtraScreenState extends State<ExtraScreen> {
       img6Image = 'assets/images/logo.png';
       boxBgImage = 'assets/images/logo.png';
       str6 = /* TODO: asdString */ '';
-      // TODO: block "fb push key k value map" (firebaseAdd) needs Firebase (firebase_core + google-services.json), which Flutter projects of Sketchware don't set up yet
+      // TODO: block "fb push key k value map" (firebaseAdd) needs a Firebase component of this screen
     });
   }
 
@@ -2194,6 +2219,532 @@ class _ExtraScreenState extends State<ExtraScreen> {
   void onFabClick() {
     // Called when _fab is clicked.
     // Open another screen: Navigator.pushNamed(context, '/');
+  }
+}
+
+/// cloud.xml (CloudActivity)
+class CloudScreen extends StatefulWidget {
+  const CloudScreen({super.key});
+
+  @override
+  State<CloudScreen> createState() => _CloudScreenState();
+}
+
+class _CloudScreenState extends State<CloudScreen> {
+  Map<String, dynamic> row = {};
+  String key7 = '';
+  List<Map<String, dynamic>> rows7 = [];
+  late final DatabaseReference db = FirebaseDatabase.instance.ref('users');
+  final List<StreamSubscription<DatabaseEvent>> dbListeners = [];
+  BannerAd? banner1Banner;
+  bool banner1BannerLoaded = false;
+  InterstitialAd? inter;
+  RewardedAd? reward;
+  String status7Text = '...';
+  late final DatabaseReference dbroot = FirebaseDatabase.instance.ref();
+  final List<StreamSubscription<DatabaseEvent>> dbrootListeners = [];
+  late final Reference store = FirebaseStorage.instance.ref('uploads');
+
+  @override
+  void initState() {
+    super.initState();
+    dbStartListen();
+    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)
+    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());
+  }
+
+  @override
+  void dispose() {
+    dbStopListen();
+    banner1Banner?.dispose();
+    inter?.dispose();
+    reward?.dispose();
+    dbrootStopListen();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Cloud'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(status7Text, style: TextStyle(fontSize: 12)),
+              ElevatedButton(
+                onPressed: onGo7Click,
+                child: Text('Go', style: TextStyle(fontSize: 12)),
+              ),
+              banner1Banner != null && banner1BannerLoaded
+                  ? SizedBox(
+                      width: banner1Banner!.size.width.toDouble(),
+                      height: banner1Banner!.size.height.toDouble(),
+                      child: AdWidget(ad: banner1Banner!),
+                    )
+                  : const SizedBox.shrink(),
+              ElevatedButton(
+                onPressed: onLogin7Click,
+                child: Text('Login', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      banner1LoadAd();
+      interLoad();
+      rewardLoad();
+      if ((sketchFirebaseUser() != null)) {
+        status7Text = (sketchFirebaseUser()?.email ?? '');
+      }
+    });
+  }
+
+  /// Firebase db (path "users"): the child events of its data.
+  void dbStartListen() {
+    dbStopListen();
+    try {
+      dbListeners.add(db.onChildAdded.listen(
+        (event) {
+          if (mounted) onDbChildAdded(event.snapshot.key ?? '', sketchFirebaseMap(event.snapshot.value));
+        },
+        onError: (Object error) {
+          if (mounted) onDbCancelled(sketchDatabaseErrorCode(error), sketchFirebaseError(error));
+        },
+      ));
+      dbListeners.add(db.onChildChanged.listen(
+        (event) {
+          if (mounted) onDbChildChanged(event.snapshot.key ?? '', sketchFirebaseMap(event.snapshot.value));
+        },
+        onError: (Object error) {
+          if (mounted) onDbCancelled(sketchDatabaseErrorCode(error), sketchFirebaseError(error));
+        },
+      ));
+    } catch (error) {
+      debugPrint('db: $error');
+    }
+  }
+
+  void dbStopListen() {
+    for (final listener in dbListeners) {
+      listener.cancel();
+    }
+    dbListeners.clear();
+  }
+
+  /// AdView banner1 (AdMob banner): loads an ad, shown once it's loaded.
+  void banner1LoadAd() {
+    banner1Banner?.dispose();
+    banner1BannerLoaded = false;
+    banner1Banner = BannerAd(
+      adUnitId: sketchBannerAdUnit,
+      size: AdSize.largeBanner,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (ad) {
+          if (!mounted || !identical(ad, banner1Banner)) return;
+          setState(() => banner1BannerLoaded = true);
+          onBanner1BannerAdLoaded();
+        },
+        onAdFailedToLoad: (ad, error) {
+          ad.dispose();
+          if (!identical(ad, banner1Banner)) return;
+          banner1Banner = null;
+          if (!mounted) return;
+          setState(() => banner1BannerLoaded = false);
+          onBanner1BannerAdFailedToLoad(error.code, error.message);
+        },
+      ),
+    )..load();
+  }
+
+  /// InterstitialAd inter (AdMob): loads an ad (show it after onInterstitialAdLoaded).
+  void interLoad() {
+    InterstitialAd.load(
+      adUnitId: sketchInterstitialAdUnit,
+      request: const AdRequest(),
+      adLoadCallback: InterstitialAdLoadCallback(
+        onAdLoaded: (ad) {
+          if (!mounted) {
+            ad.dispose();
+            return;
+          }
+          inter?.dispose();
+          inter = ad;
+          ad.fullScreenContentCallback = FullScreenContentCallback(
+            onAdShowedFullScreenContent: (shownAd) {
+            },
+            onAdDismissedFullScreenContent: (shownAd) {
+              shownAd.dispose();
+              inter = null;
+              if (mounted) onInterAdDismissedFullScreenContent();
+            },
+            onAdFailedToShowFullScreenContent: (shownAd, error) {
+              shownAd.dispose();
+              inter = null;
+            },
+          );
+          onInterInterstitialAdLoaded();
+        },
+        onAdFailedToLoad: (error) {
+          if (!mounted) return;
+          onInterInterstitialAdFailedToLoad(error.code, error.message);
+        },
+      ),
+    );
+  }
+
+  void interShow() {
+    final ad = inter;
+    if (ad == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: InterstitialAd inter hasn\'t been loaded yet!')),
+      );
+      return;
+    }
+    ad.show();
+  }
+
+  /// RewardedVideoAd reward (AdMob): loads an ad (show it after onRewardAdLoaded).
+  void rewardLoad() {
+    RewardedAd.load(
+      adUnitId: sketchRewardedAdUnit,
+      request: const AdRequest(),
+      rewardedAdLoadCallback: RewardedAdLoadCallback(
+        onAdLoaded: (ad) {
+          if (!mounted) {
+            ad.dispose();
+            return;
+          }
+          reward?.dispose();
+          reward = ad;
+          ad.fullScreenContentCallback = FullScreenContentCallback(
+            onAdShowedFullScreenContent: (shownAd) {
+            },
+            onAdDismissedFullScreenContent: (shownAd) {
+              shownAd.dispose();
+              reward = null;
+            },
+            onAdFailedToShowFullScreenContent: (shownAd, error) {
+              shownAd.dispose();
+              reward = null;
+              if (mounted) onRewardAdFailedToShowFullScreenContent(error.code, error.message);
+            },
+          );
+        },
+        onAdFailedToLoad: (error) {
+          if (!mounted) return;
+          debugPrint('reward: ${error.message}');
+        },
+      ),
+    );
+  }
+
+  void rewardShow() {
+    final ad = reward;
+    if (ad == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: RewardedVideoAd reward hasn\'t been loaded yet!')),
+      );
+      return;
+    }
+    ad.show(
+      onUserEarnedReward: (shownAd, earned) {
+        if (mounted) onRewardUserEarnedReward(earned.amount, earned.type);
+      },
+    );
+  }
+
+  /// Firebase dbroot (path ""): the child events of its data.
+  void dbrootStartListen() {
+    dbrootStopListen();
+    try {
+      dbrootListeners.add(dbroot.onChildRemoved.listen(
+        (event) {
+        },
+        onError: (Object error) {
+          if (mounted) debugPrint('dbroot: $error');
+        },
+      ));
+    } catch (error) {
+      debugPrint('dbroot: $error');
+    }
+  }
+
+  void dbrootStopListen() {
+    for (final listener in dbrootListeners) {
+      listener.cancel();
+    }
+    dbrootListeners.clear();
+  }
+
+  /// FirebaseStorage store: uploads a file; its download URL goes to onUploadSuccess.
+  Future<void> storeUpload(String filePath, String fileName) async {
+    try {
+      final ref = store.child(fileName);
+      final task = ref.putFile(File(filePath));
+      task.snapshotEvents.listen(
+        (snapshot) {
+          if (!mounted || snapshot.totalBytes <= 0) return;
+          final progress = 100.0 * snapshot.bytesTransferred / snapshot.totalBytes;
+          onStoreUploadProgress(progress);
+        },
+        onError: (Object error) {},
+      );
+      await task;
+      final url = await ref.getDownloadURL();
+      if (!mounted) return;
+      onStoreUploadSuccess(url);
+    } catch (error) {
+      if (!mounted) return;
+      onStoreFailure(sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseStorage store: downloads the file of a download URL to a local file.
+  Future<void> storeDownload(String url, String filePath) async {
+    try {
+      final file = File(filePath);
+      await file.parent.create(recursive: true);
+      final task = FirebaseStorage.instance.refFromURL(url).writeToFile(file);
+      final snapshot = await task;
+      if (!mounted) return;
+      onStoreDownloadSuccess(snapshot.totalBytes);
+    } catch (error) {
+      if (!mounted) return;
+      onStoreFailure(sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseStorage store: deletes the file of a download URL.
+  Future<void> storeDelete(String url) async {
+    try {
+      await FirebaseStorage.instance.refFromURL(url).delete();
+      if (!mounted) return;
+      debugPrint('store: deleted');
+    } catch (error) {
+      if (!mounted) return;
+      onStoreFailure(sketchFirebaseError(error));
+    }
+  }
+
+  /// go7 onClick
+  void onGo7Click() {
+    setState(() {
+      row['name'] = 'Ahmed';
+      key7 = (db.push().key ?? '');
+      sketchFirebaseWrite('db', () => db.child(key7).update(row));
+      sketchFirebaseWrite('dbroot', () => dbroot.push().update(row));
+      db.get().then((snapshot) {
+        if (!mounted) return;
+        setState(() {
+          rows7 = sketchFirebaseChildren(snapshot);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(rows7.length.toInt().toString())));
+        });
+      }).catchError((Object error) => debugPrint('db: $error'));
+      sketchFirebaseWrite('db', () => db.child('old').remove());
+      dbStopListen();
+      dbStartListen();
+      storeUpload('/sdcard/a.png', 'a.png');
+      storeDownload('https://firebasestorage.googleapis.com/v0/b/x/o/a.png', '/sdcard/Download/a.png');
+      storeDelete('gs://sketch-demo.appspot.com/uploads/old.png');
+      if ((inter != null)) {
+        interShow();
+      }
+      rewardShow();
+    });
+  }
+
+  /// FirebaseAuth auth: the result goes to onCreateUserComplete.
+  Future<void> authCreateUser(String email, String password) async {
+    try {
+      await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email, password: password);
+      if (!mounted) return;
+      onAuthCreateUserComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onAuthCreateUserComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth auth: the result goes to onSignInUserComplete.
+  Future<void> authSignInUser(String email, String password) async {
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password);
+      if (!mounted) return;
+      onAuthSignInUserComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onAuthSignInUserComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth auth: the result goes to onSignInUserComplete.
+  Future<void> authSignInAnonymously() async {
+    try {
+      await FirebaseAuth.instance.signInAnonymously();
+      if (!mounted) return;
+      onAuthSignInUserComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onAuthSignInUserComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth auth: the result goes to onResetPasswordEmailSent.
+  Future<void> authResetPassword(String email) async {
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (!mounted) return;
+      onAuthResetPasswordEmailSent(true);
+    } catch (error) {
+      if (!mounted) return;
+      onAuthResetPasswordEmailSent(false);
+    }
+  }
+
+  /// login7 onClick
+  void onLogin7Click() {
+    setState(() {
+      authCreateUser('a@b.com', '123456');
+      authSignInUser('a@b.com', '123456');
+      authSignInAnonymously();
+      authResetPassword('a@b.com');
+      key7 = (sketchFirebaseUser()?.uid ?? '');
+      sketchFirebaseSignOut();
+    });
+  }
+
+  /// db onChildAdded
+  void onDbChildAdded(String childKey, Map<String, dynamic> childValue) {
+    setState(() {
+      status7Text = childKey;
+    });
+  }
+
+  /// db onChildChanged
+  void onDbChildChanged(String childKey, Map<String, dynamic> childValue) {
+    setState(() {
+      status7Text = childValue['name'].toString();
+    });
+  }
+
+  /// db onCancelled
+  void onDbCancelled(int errorCode, String errorMessage) {
+    setState(() {
+      status7Text = errorMessage;
+    });
+  }
+
+  /// auth onCreateUserComplete
+  void onAuthCreateUserComplete(bool success, String errorMessage) {
+    setState(() {
+      status7Text = errorMessage;
+    });
+  }
+
+  /// auth onSignInUserComplete
+  void onAuthSignInUserComplete(bool success, String errorMessage) {
+    setState(() {
+      status7Text = errorMessage;
+    });
+  }
+
+  /// auth onResetPasswordEmailSent
+  void onAuthResetPasswordEmailSent(bool success) {
+    setState(() {
+      status7Text = 'onResetPasswordEmailSent';
+    });
+  }
+
+  /// store onUploadProgress
+  void onStoreUploadProgress(double progressValue) {
+    setState(() {
+      status7Text = progressValue.toInt().toString();
+    });
+  }
+
+  /// store onUploadSuccess
+  void onStoreUploadSuccess(String downloadUrl) {
+    setState(() {
+      status7Text = downloadUrl;
+    });
+  }
+
+  /// store onDownloadSuccess
+  void onStoreDownloadSuccess(num totalByteCount) {
+    setState(() {
+      status7Text = totalByteCount.toInt().toString();
+    });
+  }
+
+  /// store onFailure
+  void onStoreFailure(String message) {
+    setState(() {
+      status7Text = message;
+    });
+  }
+
+  /// inter onInterstitialAdLoaded
+  void onInterInterstitialAdLoaded() {
+    setState(() {
+      status7Text = 'onInterstitialAdLoaded';
+    });
+  }
+
+  /// inter onInterstitialAdFailedToLoad
+  void onInterInterstitialAdFailedToLoad(int errorCode, String errorMessage) {
+    setState(() {
+      status7Text = errorMessage;
+    });
+  }
+
+  /// inter onAdDismissedFullScreenContent
+  void onInterAdDismissedFullScreenContent() {
+    setState(() {
+      status7Text = 'onAdDismissedFullScreenContent';
+    });
+  }
+
+  /// reward onUserEarnedReward
+  void onRewardUserEarnedReward(num rewardAmount, String rewardType) {
+    setState(() {
+      status7Text = rewardType;
+    });
+  }
+
+  /// reward onAdFailedToShowFullScreenContent
+  void onRewardAdFailedToShowFullScreenContent(int errorCode, String errorMessage) {
+    setState(() {
+      status7Text = errorMessage;
+    });
+  }
+
+  /// banner1 onBannerAdLoaded
+  void onBanner1BannerAdLoaded() {
+    setState(() {
+      status7Text = 'banner';
+    });
+  }
+
+  /// banner1 onBannerAdFailedToLoad
+  void onBanner1BannerAdFailedToLoad(int errorCode, String errorMessage) {
+    setState(() {
+      status7Text = errorMessage;
+    });
   }
 }
 
@@ -2740,21 +3291,82 @@ class SketchProgressDialog extends ChangeNotifier {
   }
 }
 
-/// Shown for Android widgets that have no Flutter equivalent yet (AdView, MapView, ...).
-class SketchPlaceholder extends StatelessWidget {
-  const SketchPlaceholder(this.name, {super.key});
+/// The message of a Firebase error (FirebaseAuth / Database / Storage).
+String sketchFirebaseError(Object error) =>
+    error is FirebaseException ? (error.message ?? error.code) : error.toString();
 
-  final String name;
+/// A value of the Realtime Database as a Sketchware map (child maps / lists are converted too).
+Map<String, dynamic> sketchFirebaseMap(Object? value) {
+  final converted = sketchFirebaseValue(value);
+  return converted is Map<String, dynamic> ? converted : <String, dynamic>{};
+}
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(name, style: const TextStyle(color: Colors.grey)),
-    );
+Object? sketchFirebaseValue(Object? value) {
+  if (value is Map) {
+    return value.map<String, dynamic>((key, child) => MapEntry(key.toString(), sketchFirebaseValue(child)));
+  }
+  if (value is List) {
+    return <String, dynamic>{
+      for (var i = 0; i < value.length; i++)
+        if (value[i] != null) '$i': sketchFirebaseValue(value[i]),
+    };
+  }
+  return value;
+}
+
+/// The children of a Realtime Database snapshot as a list of maps (Firebase get children).
+List<Map<String, dynamic>> sketchFirebaseChildren(DataSnapshot snapshot) =>
+    [for (final child in snapshot.children) sketchFirebaseMap(child.value)];
+
+/// DatabaseError codes of Android (onCancelled).
+int sketchDatabaseErrorCode(Object error) {
+  final code = error is FirebaseException ? error.code : '';
+  return switch (code) {
+    'permission-denied' => -3,
+    'disconnected' => -4,
+    'network-error' => -24,
+    'expired-token' => -6,
+    'invalid-token' => -7,
+    'unavailable' => -10,
+    'max-retries' => -8,
+    'overridden-by-set' => -9,
+    'user-code-exception' => -11,
+    'write-canceled' => -25,
+    _ => -999,
+  };
+}
+
+/// Writes to the Realtime Database (errors are only logged, like Sketchware).
+void sketchFirebaseWrite(String name, Future<void> Function() write) {
+  try {
+    write().catchError((Object error) => debugPrint('$name: $error'));
+  } catch (error) {
+    debugPrint('$name: $error');
   }
 }
+
+/// The signed in user of FirebaseAuth (null: not signed in, or Firebase isn't set up).
+User? sketchFirebaseUser() {
+  try {
+    return FirebaseAuth.instance.currentUser;
+  } catch (error) {
+    return null;
+  }
+}
+
+void sketchFirebaseSignOut() {
+  try {
+    FirebaseAuth.instance.signOut();
+  } catch (error) {
+    debugPrint('FirebaseAuth: $error');
+  }
+}
+
+/// AdMob ad units of Library (Design drawer). Debug builds show Google's test ads, like
+/// Sketchware's debug builds; release builds show the ads of the project's ad units.
+const String sketchBannerAdUnit =
+    kReleaseMode ? 'ca-app-pub-1111111111111111/2222222222' : 'ca-app-pub-3940256099942544/6300978111';
+const String sketchInterstitialAdUnit =
+    kReleaseMode ? 'ca-app-pub-3940256099942544/1033173712' : 'ca-app-pub-3940256099942544/1033173712';
+const String sketchRewardedAdUnit =
+    kReleaseMode ? 'ca-app-pub-3940256099942544/5224354917' : 'ca-app-pub-3940256099942544/5224354917';

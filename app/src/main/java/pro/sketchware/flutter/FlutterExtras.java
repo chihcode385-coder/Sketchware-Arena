@@ -1,5 +1,6 @@
 package pro.sketchware.flutter;
 
+import com.besome.sketch.beans.AdTestDeviceBean;
 import com.besome.sketch.beans.ProjectLibraryBean;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -175,10 +176,29 @@ public final class FlutterExtras {
             ProjectLibraryBean admob = jC.c(scId).b();
             if (admob != null && ProjectLibraryBean.LIB_USE_Y.equals(admob.useYn)) {
                 p.admobAppId = admob.appId == null || admob.appId.trim().isEmpty() ? ADMOB_TEST_APP_ID : admob.appId.trim();
+                /* ad units: "name : ca-app-pub-..." (banner, interstitial, rewarded) */
+                p.admobBannerUnit = adUnit(admob.reserved1);
+                p.admobInterstitialUnit = adUnit(admob.reserved2);
+                p.admobRewardedUnit = adUnit(admob.reserved3);
+                if (admob.testDevices != null) {
+                    for (AdTestDeviceBean device : admob.testDevices) {
+                        if (device != null && device.deviceId != null && !device.deviceId.trim().isEmpty()) {
+                            p.admobTestDevices.add(device.deviceId.trim());
+                        }
+                    }
+                }
             }
         } catch (Exception ignored) {
             /* the library file of the project couldn't be read: no Firebase / AdMob */
         }
+    }
+
+    /** The ad unit id of an ad unit of the library manager ("name : id"), or null. */
+    static String adUnit(String reserved) {
+        if (reserved == null || reserved.trim().isEmpty()) return null;
+        int sep = reserved.lastIndexOf(" : ");
+        String id = (sep >= 0 ? reserved.substring(sep + 3) : reserved).trim();
+        return id.isEmpty() ? null : id;
     }
 
     /** Relative paths (under lib/) of the Dart files to import in main.dart. */

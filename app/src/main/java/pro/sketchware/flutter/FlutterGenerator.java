@@ -89,7 +89,8 @@ public final class FlutterGenerator {
         public static final int INTENT = 1, SHAREDPREF = 2, CALENDAR = 3, VIBRATOR = 4, TIMERTASK = 5, DIALOG = 7,
                 MEDIAPLAYER = 8, SOUNDPOOL = 9, OBJECTANIMATOR = 10, GYROSCOPE = 11, CAMERA = 15, FILE_PICKER = 16,
                 REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, SPEECH_TO_TEXT = 19, LOCATION_MANAGER = 21,
-                PROGRESS_DIALOG = 23, DATE_PICKER = 24, TIME_PICKER = 25, NOTIFICATION = 26;
+                PROGRESS_DIALOG = 23, DATE_PICKER = 24, TIME_PICKER = 25, NOTIFICATION = 26,
+                FIREBASE = 6, FIREBASE_AUTH = 12, INTERSTITIAL_AD = 13, FIREBASE_STORAGE = 14, REWARDED_AD = 22;
         public int type;
         public String name;
         /** SharedPreferences: the file name */
@@ -176,6 +177,10 @@ public final class FlutterGenerator {
         public Map<String, String> firebase;
         /** AdMob application id (null: AdMob off) */
         public String admobAppId;
+        /** AdMob ad units of the library manager (null: Google's test ad unit); release builds only */
+        public String admobBannerUnit, admobInterstitialUnit, admobRewardedUnit;
+        /** AdMob test devices of the library manager */
+        public List<String> admobTestDevices = new ArrayList<>();
         /** Permissions page + "_application_permissions" of the AndroidManifest page */
         public List<String> extraPermissions = new ArrayList<>();
         /** AndroidManifest page: {attribute, value} of the application / MainActivity */
@@ -265,6 +270,7 @@ public final class FlutterGenerator {
                 .append(imports.contains("async") || imports.contains("convert") || imports.contains("math")
                         || imports.contains("io") ? "\n" : "")
                 .append("import 'package:flutter/material.dart';\n");
+        if (helpers.contains("admobUnits")) out.append("import 'package:flutter/foundation.dart' show kReleaseMode;\n");
         if (imports.contains("services")) out.append("import 'package:flutter/services.dart';\n");
         if (helpers.contains("prefs")) out.append("import 'package:shared_preferences/shared_preferences.dart';\n");
         if (usesWebView) out.append("import 'package:webview_flutter/webview_flutter.dart';\n");
@@ -279,8 +285,13 @@ public final class FlutterGenerator {
         if (helpers.contains("urlLauncher")) out.append("import 'package:url_launcher/url_launcher.dart';\n");
         if (helpers.contains("bitmap")) out.append("import 'package:image/image.dart' as img;\n");
         if (helpers.contains("video")) out.append("import 'package:video_player/video_player.dart';\n");
-        if (project.firebase != null) out.append("import 'package:firebase_core/firebase_core.dart';\n");
-        if (project.admobAppId != null) out.append("import 'package:google_mobile_ads/google_mobile_ads.dart';\n");
+        boolean firebase = usesFirebase();
+        boolean admob = usesAdMob();
+        if (firebase) out.append("import 'package:firebase_core/firebase_core.dart';\n");
+        if (helpers.contains("firebaseDatabase")) out.append("import 'package:firebase_database/firebase_database.dart';\n");
+        if (helpers.contains("firebaseAuth")) out.append("import 'package:firebase_auth/firebase_auth.dart';\n");
+        if (helpers.contains("firebaseStorage")) out.append("import 'package:firebase_storage/firebase_storage.dart';\n");
+        if (admob) out.append("import 'package:google_mobile_ads/google_mobile_ads.dart';\n");
         Set<String> imported = new HashSet<>();
         /* packages the generated code already imports (http is imported "as http") */
         Matcher importedPackage = Pattern.compile("import 'package:(\\w+)/").matcher(out);
@@ -305,8 +316,25 @@ public final class FlutterGenerator {
                     .append("  } catch (e) {\n")
                     .append("    debugPrint('Firebase: $e');\n")
                     .append("  }\n");
+        } else if (firebase) {
+            /* Firebase components without the Firebase settings of the Library page */
+            init.append("  try {\n")
+                    .append("    // Firebase isn't set up in Library (Design drawer): this only works with a google-services.json\n")
+                    .append("    await Firebase.initializeApp();\n")
+                    .append("  } catch (e) {\n")
+                    .append("    debugPrint('Firebase: enable Firebase in Library (Design drawer) with the project id, app id and api key. $e');\n")
+                    .append("  }\n");
         }
-        if (project.admobAppId != null) init.append("  MobileAds.instance.initialize();\n");
+        if (admob) {
+            init.append("  MobileAds.instance.initialize();\n");
+            if (!project.admobTestDevices.isEmpty()) {
+                List<String> ids = new ArrayList<>();
+                for (String id : project.admobTestDevices) ids.add(str(id));
+                init.append("  MobileAds.instance.updateRequestConfiguration(\n")
+                        .append("    RequestConfiguration(testDeviceIds: [").append(String.join(", ", ids)).append("]),\n")
+                        .append("  );\n");
+            }
+        }
         if (helpers.contains("prefs")) {
             out.append("""
 
@@ -992,6 +1020,7 @@ public final class FlutterGenerator {
                     }
                     """);
         }
+        out.append(firebaseAdMobHelpers());
         if (usesPlaceholder) {
             out.append("""
 
@@ -1047,8 +1076,11 @@ public final class FlutterGenerator {
         if (helpers.contains("urlLauncher")) out.append("  url_launcher: ^6.3.0\n");
         if (helpers.contains("bitmap")) out.append("  image: ^4.5.0\n");
         if (helpers.contains("video")) out.append("  video_player: ^2.10.0\n");
-        if (project.firebase != null) out.append("  firebase_core: '>=3.0.0 <6.0.0'\n");
-        if (project.admobAppId != null) out.append("  google_mobile_ads: '>=5.0.0 <10.0.0'\n");
+        if (usesFirebase()) out.append("  firebase_core: '>=3.0.0 <7.0.0'\n");
+        if (helpers.contains("firebaseDatabase")) out.append("  firebase_database: '>=11.0.0 <15.0.0'\n");
+        if (helpers.contains("firebaseAuth")) out.append("  firebase_auth: '>=5.0.0 <9.0.0'\n");
+        if (helpers.contains("firebaseStorage")) out.append("  firebase_storage: '>=12.0.0 <16.0.0'\n");
+        if (usesAdMob()) out.append("  google_mobile_ads: '>=5.0.0 <11.0.0'\n");
         for (String line : out.substring(depsStart).split("\n")) {
             int colon = line.indexOf(':');
             if (colon > 0) dependencies.add(line.substring(0, colon).trim());
@@ -1191,8 +1223,8 @@ public final class FlutterGenerator {
     private String manifestScript() {
         Set<String> needs = new LinkedHashSet<>(androidPermissions);
         if (usesWebView || helpers.contains("requestNetwork")) needs.add("android.permission.INTERNET");
-        if (project.firebase != null || project.admobAppId != null) needs.add("android.permission.INTERNET");
-        String extras = drawerManifestScript(needs);
+        if (usesFirebase() || usesAdMob()) needs.add("android.permission.INTERNET");
+        String extras = drawerManifestScript(needs) + firebaseAdMobScript();
         if (needs.isEmpty()) return extras;
         StringBuilder sb = new StringBuilder("\n# Permissions and plugin settings of the components used by the app\n")
                 .append("M=android/app/src/main/AndroidManifest.xml\n")
@@ -1514,8 +1546,17 @@ public final class FlutterGenerator {
             if ((e.type == Event.VIEW || e.type == Event.DRAWER_VIEW) && eventSuffix(e.eventName) != null) {
                 wired.add(viewIdOf(e.targetId) + ":" + e.eventName);
             }
-            if (e.type == Event.COMPONENT && componentEventParams(e.targetId, e.eventName) != null) {
+            if ((e.type == Event.COMPONENT || e.type == Event.VIEW) && componentEventParams(e.targetId, e.eventName) != null) {
                 componentEvents.add(e.targetId + ":" + e.eventName);
+            }
+        }
+        /* Sketchware listens to the child events of a Firebase component from onCreate */
+        for (Component c : s.components) {
+            if (c.type != Component.FIREBASE || c.name == null) continue;
+            String n = c.name.trim();
+            if (componentEvents.contains(n + ":onChildAdded") || componentEvents.contains(n + ":onChildChanged")
+                    || componentEvents.contains(n + ":onChildRemoved") || componentEvents.contains(n + ":onCancelled")) {
+                inits.add(firebaseVar(n) + "StartListen();");
             }
         }
         for (Event e : events) {
@@ -1555,7 +1596,7 @@ public final class FlutterGenerator {
                     continue;
                 }
             }
-            if (e.type == Event.COMPONENT && componentEvents.contains(e.targetId + ":" + e.eventName)) {
+            if ((e.type == Event.COMPONENT || e.type == Event.VIEW) && componentEvents.contains(e.targetId + ":" + e.eventName)) {
                 componentEvent(e, code);
                 continue;
             }
@@ -1620,8 +1661,39 @@ public final class FlutterGenerator {
      */
     private String componentEventParams(String componentId, String eventName) {
         Component c = screen == null ? null : component(componentId);
+        if (c == null && eventName != null && screen != null) {
+            /* events of an AdView (banner) */
+            ViewBean v = screenScope.views.get(componentId);
+            if (v == null || v.type != ADVIEW) return null;
+            return switch (eventName) {
+                case "onBannerAdLoaded", "onBannerAdOpened", "onBannerAdClicked", "onBannerAdClosed" -> "";
+                case "onBannerAdFailedToLoad" -> "int errorCode, String errorMessage";
+                default -> null;
+            };
+        }
         if (c == null || eventName == null) return null;
+        boolean fullScreenAd = c.type == Component.INTERSTITIAL_AD || c.type == Component.REWARDED_AD;
         return switch (eventName) {
+            /* Firebase, FirebaseAuth, FirebaseStorage */
+            case "onChildAdded", "onChildChanged", "onChildRemoved" ->
+                    c.type == Component.FIREBASE ? "String childKey, Map<String, dynamic> childValue" : null;
+            case "onCancelled" -> c.type == Component.FIREBASE ? "int errorCode, String errorMessage" : null;
+            case "onCreateUserComplete", "onSignInUserComplete" ->
+                    c.type == Component.FIREBASE_AUTH ? "bool success, String errorMessage" : null;
+            case "onResetPasswordEmailSent" -> c.type == Component.FIREBASE_AUTH ? "bool success" : null;
+            case "onUploadProgress", "onDownloadProgress" -> c.type == Component.FIREBASE_STORAGE ? "double progressValue" : null;
+            case "onUploadSuccess" -> c.type == Component.FIREBASE_STORAGE ? "String downloadUrl" : null;
+            case "onDownloadSuccess" -> c.type == Component.FIREBASE_STORAGE ? "num totalByteCount" : null;
+            case "onDeleteSuccess" -> c.type == Component.FIREBASE_STORAGE ? "" : null;
+            case "onFailure" -> c.type == Component.FIREBASE_STORAGE ? "String message" : null;
+            /* AdMob InterstitialAd / RewardedVideoAd */
+            case "onInterstitialAdLoaded" -> c.type == Component.INTERSTITIAL_AD ? "" : null;
+            case "onInterstitialAdFailedToLoad" -> c.type == Component.INTERSTITIAL_AD ? "int errorCode, String errorMessage" : null;
+            case "onRewardAdLoaded" -> c.type == Component.REWARDED_AD ? "" : null;
+            case "onRewardAdFailedToLoad" -> c.type == Component.REWARDED_AD ? "int errorCode, String errorMessage" : null;
+            case "onUserEarnedReward" -> c.type == Component.REWARDED_AD ? "num rewardAmount, String rewardType" : null;
+            case "onAdShowedFullScreenContent", "onAdDismissedFullScreenContent" -> fullScreenAd ? "" : null;
+            case "onAdFailedToShowFullScreenContent" -> fullScreenAd ? "int errorCode, String errorMessage" : null;
             case "onResponse" -> c.type == Component.REQUEST_NETWORK ? "String tag, String response, Map<String, dynamic> responseHeaders" : null;
             case "onErrorResponse" -> c.type == Component.REQUEST_NETWORK ? "String tag, String message" : null;
             case "onCompletion" -> c.type == Component.MEDIAPLAYER ? "" : null;
@@ -2146,6 +2218,512 @@ public final class FlutterGenerator {
                     + "}");
         }
         return rn;
+    }
+
+    // ---- Firebase (firebase_core + firebase_database / firebase_auth / firebase_storage) and AdMob (google_mobile_ads)
+
+    /** Firebase is used: the Firebase settings of the Library page, or a Firebase component the blocks use. */
+    private boolean usesFirebase() {
+        return project.firebase != null || helpers.contains("firebase");
+    }
+
+    /** AdMob is used: enabled in the Library page, or an AdView / ad component the blocks use. */
+    private boolean usesAdMob() {
+        return project.admobAppId != null || helpers.contains("admob");
+    }
+
+    private void useFirebase(String plugin) {
+        helpers.add("firebase");
+        helpers.add(plugin);
+        androidPermissions.add("android.permission.INTERNET");
+        androidPermissions.add("minSdk:23");
+    }
+
+    private void useAdMob(String unit) {
+        helpers.add("admob");
+        helpers.add("admobUnits");
+        helpers.add(unit);
+        androidPermissions.add("android.permission.INTERNET");
+        androidPermissions.add("minSdk:23");
+    }
+
+    /** "if (!mounted) return;" + the call of an event, or a debugPrint when the logic has no such event. */
+    private static String orLog(String call, String name, String message) {
+        return call != null ? call : "debugPrint('" + name + ": " + message + "');";
+    }
+
+    /** Reference + child listeners of a Firebase (Realtime Database) component; null if it isn't one. */
+    String firebaseVar(String name) {
+        if (!isComponent(name, Component.FIREBASE)) return null;
+        useFirebase("firebaseDatabase");
+        imports.add("async");
+        String n = name.trim();
+        String fb = ident(n);
+        if (!fields.containsKey(fb)) {
+            Component c = component(n);
+            String path = c == null || c.param1 == null ? "" : c.param1.trim();
+            field(fb, "late final DatabaseReference " + fb + " = FirebaseDatabase.instance.ref(" + (path.isEmpty() ? "" : str(path)) + ");");
+            field(fb + "Listeners", "final List<StreamSubscription<DatabaseEvent>> " + fb + "Listeners = [];");
+            String cancelled = componentEventCall(n, "onCancelled", "sketchDatabaseErrorCode(error), sketchFirebaseError(error)");
+            StringBuilder m = new StringBuilder("/// Firebase " + n + " (path \"" + path.replace("\n", " ") + "\"): the child events of its data.\n")
+                    .append("void ").append(fb).append("StartListen() {\n")
+                    .append("  ").append(fb).append("StopListen();\n")
+                    .append("  try {\n");
+            boolean any = false;
+            for (String event : new String[]{"onChildAdded", "onChildChanged", "onChildRemoved"}) {
+                String call = componentEventCall(n, event, "event.snapshot.key ?? '', sketchFirebaseMap(event.snapshot.value)");
+                if (call == null && (any || !event.equals("onChildRemoved"))) continue;
+                any = true;
+                m.append("    ").append(fb).append("Listeners.add(").append(fb).append('.').append(event).append(".listen(\n")
+                        .append("      (event) {\n")
+                        .append(call != null ? "        if (mounted) " + call + "\n" : "")
+                        .append("      },\n")
+                        .append("      onError: (Object error) {\n")
+                        .append("        if (mounted) ").append(orLog(cancelled, fb, "$error")).append('\n')
+                        .append("      },\n")
+                        .append("    ));\n");
+            }
+            m.append("  } catch (error) {\n")
+                    .append("    debugPrint('").append(fb).append(": $error');\n")
+                    .append("  }\n")
+                    .append("}");
+            methods.put(fb + "StartListen", m.toString());
+            methods.put(fb + "StopListen", "void " + fb + "StopListen() {\n"
+                    + "  for (final listener in " + fb + "Listeners) {\n"
+                    + "    listener.cancel();\n"
+                    + "  }\n"
+                    + "  " + fb + "Listeners.clear();\n"
+                    + "}");
+            disposals.add(fb + "StopListen();");
+        }
+        return fb;
+    }
+
+    /** FirebaseAuth blocks that don't select a component (is logged in, get uid, sign out). */
+    void useFirebaseAuth() {
+        useFirebase("firebaseAuth");
+    }
+
+    /** Methods of a FirebaseAuth component (create user, sign in, reset password); null if it isn't one. */
+    String firebaseAuthVar(String name) {
+        if (!isComponent(name, Component.FIREBASE_AUTH)) return null;
+        useFirebaseAuth();
+        String n = name.trim();
+        String a = ident(n);
+        if (!methods.containsKey(a + "CreateUser")) {
+            String[][] ops = {
+                    {"CreateUser", "String email, String password",
+                            "FirebaseAuth.instance.createUserWithEmailAndPassword(email: email, password: password)", "onCreateUserComplete"},
+                    {"SignInUser", "String email, String password",
+                            "FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password)", "onSignInUserComplete"},
+                    {"SignInAnonymously", "", "FirebaseAuth.instance.signInAnonymously()", "onSignInUserComplete"},
+                    {"ResetPassword", "String email", "FirebaseAuth.instance.sendPasswordResetEmail(email: email)", "onResetPasswordEmailSent"}};
+            for (String[] op : ops) {
+                boolean onlySuccess = op[3].equals("onResetPasswordEmailSent");
+                String ok = componentEventCall(n, op[3], onlySuccess ? "true" : "true, ''");
+                String fail = componentEventCall(n, op[3], onlySuccess ? "false" : "false, sketchFirebaseError(error)");
+                methods.put(a + op[0], "/// FirebaseAuth " + n + ": the result goes to " + op[3] + ".\n"
+                        + "Future<void> " + a + op[0] + "(" + op[1] + ") async {\n"
+                        + "  try {\n"
+                        + "    await " + op[2] + ";\n"
+                        + "    if (!mounted) return;\n"
+                        + "    " + orLog(ok, a, op[0] + " done") + "\n"
+                        + "  } catch (error) {\n"
+                        + "    if (!mounted) return;\n"
+                        + "    " + orLog(fail, a, "$error") + "\n"
+                        + "  }\n"
+                        + "}");
+            }
+        }
+        return a;
+    }
+
+    /** Reference + upload / download / delete methods of a FirebaseStorage component; null if it isn't one. */
+    String firebaseStorageVar(String name) {
+        if (!isComponent(name, Component.FIREBASE_STORAGE)) return null;
+        useFirebase("firebaseStorage");
+        imports.add("io");
+        String n = name.trim();
+        String fs = ident(n);
+        if (!fields.containsKey(fs)) {
+            Component c = component(n);
+            String path = c == null || c.param1 == null ? "" : c.param1.trim();
+            field(fs, "late final Reference " + fs + " = FirebaseStorage.instance.ref(" + (path.isEmpty() ? "" : str(path)) + ");");
+            String upProgress = componentEventCall(n, "onUploadProgress", "progress");
+            String downProgress = componentEventCall(n, "onDownloadProgress", "progress");
+            String failure = componentEventCall(n, "onFailure", "sketchFirebaseError(error)");
+            String fail = "  } catch (error) {\n"
+                    + "    if (!mounted) return;\n"
+                    + "    " + orLog(failure, fs, "$error") + "\n"
+                    + "  }\n"
+                    + "}";
+            methods.put(fs + "Upload", "/// FirebaseStorage " + n + ": uploads a file; its download URL goes to onUploadSuccess.\n"
+                    + "Future<void> " + fs + "Upload(String filePath, String fileName) async {\n"
+                    + "  try {\n"
+                    + "    final ref = " + fs + ".child(fileName);\n"
+                    + "    final task = ref.putFile(File(filePath));\n"
+                    + progressListener(upProgress)
+                    + "    await task;\n"
+                    + "    final url = await ref.getDownloadURL();\n"
+                    + "    if (!mounted) return;\n"
+                    + "    " + orLog(componentEventCall(n, "onUploadSuccess", "url"), fs, "$url") + "\n"
+                    + fail);
+            methods.put(fs + "Download", "/// FirebaseStorage " + n + ": downloads the file of a download URL to a local file.\n"
+                    + "Future<void> " + fs + "Download(String url, String filePath) async {\n"
+                    + "  try {\n"
+                    + "    final file = File(filePath);\n"
+                    + "    await file.parent.create(recursive: true);\n"
+                    + "    final task = FirebaseStorage.instance.refFromURL(url).writeToFile(file);\n"
+                    + progressListener(downProgress)
+                    + "    final snapshot = await task;\n"
+                    + "    if (!mounted) return;\n"
+                    + "    " + orLog(componentEventCall(n, "onDownloadSuccess", "snapshot.totalBytes"), fs,
+                    "${snapshot.totalBytes} bytes") + "\n"
+                    + fail);
+            methods.put(fs + "Delete", "/// FirebaseStorage " + n + ": deletes the file of a download URL.\n"
+                    + "Future<void> " + fs + "Delete(String url) async {\n"
+                    + "  try {\n"
+                    + "    await FirebaseStorage.instance.refFromURL(url).delete();\n"
+                    + "    if (!mounted) return;\n"
+                    + "    " + orLog(componentEventCall(n, "onDeleteSuccess", ""), fs, "deleted") + "\n"
+                    + fail);
+        }
+        return fs;
+    }
+
+    private static String progressListener(String call) {
+        if (call == null) return "";
+        return "    task.snapshotEvents.listen(\n"
+                + "      (snapshot) {\n"
+                + "        if (!mounted || snapshot.totalBytes <= 0) return;\n"
+                + "        final progress = 100.0 * snapshot.bytesTransferred / snapshot.totalBytes;\n"
+                + "        " + call + "\n"
+                + "      },\n"
+                + "      onError: (Object error) {},\n"
+                + "    );\n";
+    }
+
+    /** FullScreenContentCallback of an interstitial / rewarded ad (the ad is disposed when it's closed). */
+    private String fullScreenCallback(String n, String field) {
+        String showed = componentEventCall(n, "onAdShowedFullScreenContent", "");
+        String dismissed = componentEventCall(n, "onAdDismissedFullScreenContent", "");
+        String failed = componentEventCall(n, "onAdFailedToShowFullScreenContent", "error.code, error.message");
+        return "FullScreenContentCallback(\n"
+                + "  onAdShowedFullScreenContent: (shownAd) {\n"
+                + (showed != null ? "    if (mounted) " + showed + "\n" : "")
+                + "  },\n"
+                + "  onAdDismissedFullScreenContent: (shownAd) {\n"
+                + "    shownAd.dispose();\n"
+                + "    " + field + " = null;\n"
+                + (dismissed != null ? "    if (mounted) " + dismissed + "\n" : "")
+                + "  },\n"
+                + "  onAdFailedToShowFullScreenContent: (shownAd, error) {\n"
+                + "    shownAd.dispose();\n"
+                + "    " + field + " = null;\n"
+                + (failed != null ? "    if (mounted) " + failed + "\n" : "")
+                + "  },\n"
+                + ")";
+    }
+
+    private String adNotLoaded(String kind, String n) {
+        return "  if (ad == null) {\n"
+                + "    ScaffoldMessenger.of(context).showSnackBar(\n"
+                + "      SnackBar(content: Text(" + str("Error: " + kind + " " + n + " hasn't been loaded yet!") + ")),\n"
+                + "    );\n"
+                + "    return;\n"
+                + "  }\n";
+    }
+
+    /** Field + load / show methods of an InterstitialAd component (AdMob); null if it isn't one. */
+    String interstitialVar(String name) {
+        if (!isComponent(name, Component.INTERSTITIAL_AD)) return null;
+        useAdMob("admobInterstitial");
+        String n = name.trim();
+        String ia = ident(n);
+        if (!fields.containsKey(ia)) {
+            field(ia, "InterstitialAd? " + ia + ";");
+            disposals.add(ia + "?.dispose();");
+            String loaded = componentEventCall(n, "onInterstitialAdLoaded", "");
+            String failed = componentEventCall(n, "onInterstitialAdFailedToLoad", "error.code, error.message");
+            methods.put(ia + "Load", "/// InterstitialAd " + n + " (AdMob): loads an ad (show it after onInterstitialAdLoaded).\n"
+                    + "void " + ia + "Load() {\n"
+                    + "  InterstitialAd.load(\n"
+                    + "    adUnitId: sketchInterstitialAdUnit,\n"
+                    + "    request: const AdRequest(),\n"
+                    + "    adLoadCallback: InterstitialAdLoadCallback(\n"
+                    + "      onAdLoaded: (ad) {\n"
+                    + "        if (!mounted) {\n"
+                    + "          ad.dispose();\n"
+                    + "          return;\n"
+                    + "        }\n"
+                    + "        " + ia + "?.dispose();\n"
+                    + "        " + ia + " = ad;\n"
+                    + "        ad.fullScreenContentCallback = " + indentRest(fullScreenCallback(n, ia), "        ") + ";\n"
+                    + (loaded != null ? "        " + loaded + "\n" : "")
+                    + "      },\n"
+                    + "      onAdFailedToLoad: (error) {\n"
+                    + "        if (!mounted) return;\n"
+                    + "        " + orLog(failed, ia, "${error.message}") + "\n"
+                    + "      },\n"
+                    + "    ),\n"
+                    + "  );\n"
+                    + "}");
+            methods.put(ia + "Show", "void " + ia + "Show() {\n"
+                    + "  final ad = " + ia + ";\n"
+                    + adNotLoaded("InterstitialAd", n)
+                    + "  ad.show();\n"
+                    + "}");
+        }
+        return ia;
+    }
+
+    /** Field + load / show methods of a RewardedVideoAd component (AdMob); null if it isn't one. */
+    String rewardedVar(String name) {
+        if (!isComponent(name, Component.REWARDED_AD)) return null;
+        useAdMob("admobRewarded");
+        String n = name.trim();
+        String ra = ident(n);
+        if (!fields.containsKey(ra)) {
+            field(ra, "RewardedAd? " + ra + ";");
+            disposals.add(ra + "?.dispose();");
+            String loaded = componentEventCall(n, "onRewardAdLoaded", "");
+            String failed = componentEventCall(n, "onRewardAdFailedToLoad", "error.code, error.message");
+            String reward = componentEventCall(n, "onUserEarnedReward", "earned.amount, earned.type");
+            methods.put(ra + "Load", "/// RewardedVideoAd " + n + " (AdMob): loads an ad (show it after onRewardAdLoaded).\n"
+                    + "void " + ra + "Load() {\n"
+                    + "  RewardedAd.load(\n"
+                    + "    adUnitId: sketchRewardedAdUnit,\n"
+                    + "    request: const AdRequest(),\n"
+                    + "    rewardedAdLoadCallback: RewardedAdLoadCallback(\n"
+                    + "      onAdLoaded: (ad) {\n"
+                    + "        if (!mounted) {\n"
+                    + "          ad.dispose();\n"
+                    + "          return;\n"
+                    + "        }\n"
+                    + "        " + ra + "?.dispose();\n"
+                    + "        " + ra + " = ad;\n"
+                    + "        ad.fullScreenContentCallback = " + indentRest(fullScreenCallback(n, ra), "        ") + ";\n"
+                    + (loaded != null ? "        " + loaded + "\n" : "")
+                    + "      },\n"
+                    + "      onAdFailedToLoad: (error) {\n"
+                    + "        if (!mounted) return;\n"
+                    + "        " + orLog(failed, ra, "${error.message}") + "\n"
+                    + "      },\n"
+                    + "    ),\n"
+                    + "  );\n"
+                    + "}");
+            methods.put(ra + "Show", "void " + ra + "Show() {\n"
+                    + "  final ad = " + ra + ";\n"
+                    + adNotLoaded("RewardedVideoAd", n)
+                    + "  ad.show(\n"
+                    + "    onUserEarnedReward: (shownAd, earned) {\n"
+                    + "      if (mounted) " + orLog(reward, ra, "${earned.amount} ${earned.type}") + "\n"
+                    + "    },\n"
+                    + "  );\n"
+                    + "}");
+        }
+        return ra;
+    }
+
+    /** BannerAd of an AdView (\"AdView load\" blocks); its id, or null if it isn't an AdView of the screen. */
+    String bannerField(ViewBean v) {
+        if (logicScope.item || v.type != ADVIEW) return null;
+        useAdMob("admobBanner");
+        String id = ident(v.id);
+        String b = id + "Banner";
+        if (!fields.containsKey(b)) {
+            field(b, "BannerAd? " + b + ";");
+            field(b + "Loaded", "bool " + b + "Loaded = false;");
+            disposals.add(b + "?.dispose();");
+            String loaded = componentEventCall(v.id, "onBannerAdLoaded", "");
+            String failed = componentEventCall(v.id, "onBannerAdFailedToLoad", "error.code, error.message");
+            StringBuilder m = new StringBuilder("/// AdView " + v.id + " (AdMob banner): loads an ad, shown once it's loaded.\n")
+                    .append("void ").append(id).append("LoadAd() {\n")
+                    .append("  ").append(b).append("?.dispose();\n")
+                    .append("  ").append(b).append("Loaded = false;\n")
+                    .append("  ").append(b).append(" = BannerAd(\n")
+                    .append("    adUnitId: sketchBannerAdUnit,\n")
+                    .append("    size: ").append(adSize(v.adSize)).append(",\n")
+                    .append("    request: const AdRequest(),\n")
+                    .append("    listener: BannerAdListener(\n")
+                    .append("      onAdLoaded: (ad) {\n")
+                    .append("        if (!mounted || !identical(ad, ").append(b).append(")) return;\n")
+                    .append("        setState(() => ").append(b).append("Loaded = true);\n")
+                    .append(loaded != null ? "        " + loaded + "\n" : "")
+                    .append("      },\n")
+                    .append("      onAdFailedToLoad: (ad, error) {\n")
+                    .append("        ad.dispose();\n")
+                    .append("        if (!identical(ad, ").append(b).append(")) return;\n")
+                    .append("        ").append(b).append(" = null;\n")
+                    .append("        if (!mounted) return;\n")
+                    .append("        setState(() => ").append(b).append("Loaded = false);\n")
+                    .append("        ").append(orLog(failed, id, "${error.message}")).append('\n')
+                    .append("      },\n");
+            String[][] others = {{"onAdOpened", "onBannerAdOpened"}, {"onAdClicked", "onBannerAdClicked"}, {"onAdClosed", "onBannerAdClosed"}};
+            for (String[] o : others) {
+                String call = componentEventCall(v.id, o[1], "");
+                if (call == null) continue;
+                m.append("      ").append(o[0]).append(": (ad) {\n")
+                        .append("        if (mounted) ").append(call).append('\n')
+                        .append("      },\n");
+            }
+            m.append("    ),\n")
+                    .append("  )..load();\n")
+                    .append("}");
+            methods.put(id + "LoadAd", m.toString());
+        }
+        logicScope.dynamic.computeIfAbsent("banner", k -> new HashSet<>()).add(v.id);
+        return id;
+    }
+
+    /** AdSize of the adSize property of an AdView. */
+    private static String adSize(String size) {
+        String s = size == null ? "" : size.trim().toUpperCase(Locale.ROOT);
+        return switch (s) {
+            case "LARGE_BANNER" -> "AdSize.largeBanner";
+            case "MEDIUM_RECTANGLE" -> "AdSize.mediumRectangle";
+            case "FULL_BANNER" -> "AdSize.fullBanner";
+            case "LEADERBOARD" -> "AdSize.leaderboard";
+            default -> "AdSize.banner";
+        };
+    }
+
+    /** Top-level helpers of the Firebase / AdMob blocks. */
+    private String firebaseAdMobHelpers() {
+        StringBuilder out = new StringBuilder();
+        if (helpers.contains("firebase")) {
+            out.append("""
+
+                    /// The message of a Firebase error (FirebaseAuth / Database / Storage).
+                    String sketchFirebaseError(Object error) =>
+                        error is FirebaseException ? (error.message ?? error.code) : error.toString();
+                    """);
+        }
+        if (helpers.contains("firebaseDatabase")) {
+            out.append("""
+
+                    /// A value of the Realtime Database as a Sketchware map (child maps / lists are converted too).
+                    Map<String, dynamic> sketchFirebaseMap(Object? value) {
+                      final converted = sketchFirebaseValue(value);
+                      return converted is Map<String, dynamic> ? converted : <String, dynamic>{};
+                    }
+
+                    Object? sketchFirebaseValue(Object? value) {
+                      if (value is Map) {
+                        return value.map<String, dynamic>((key, child) => MapEntry(key.toString(), sketchFirebaseValue(child)));
+                      }
+                      if (value is List) {
+                        return <String, dynamic>{
+                          for (var i = 0; i < value.length; i++)
+                            if (value[i] != null) '$i': sketchFirebaseValue(value[i]),
+                        };
+                      }
+                      return value;
+                    }
+
+                    /// The children of a Realtime Database snapshot as a list of maps (Firebase get children).
+                    List<Map<String, dynamic>> sketchFirebaseChildren(DataSnapshot snapshot) =>
+                        [for (final child in snapshot.children) sketchFirebaseMap(child.value)];
+
+                    /// DatabaseError codes of Android (onCancelled).
+                    int sketchDatabaseErrorCode(Object error) {
+                      final code = error is FirebaseException ? error.code : '';
+                      return switch (code) {
+                        'permission-denied' => -3,
+                        'disconnected' => -4,
+                        'network-error' => -24,
+                        'expired-token' => -6,
+                        'invalid-token' => -7,
+                        'unavailable' => -10,
+                        'max-retries' => -8,
+                        'overridden-by-set' => -9,
+                        'user-code-exception' => -11,
+                        'write-canceled' => -25,
+                        _ => -999,
+                      };
+                    }
+
+                    /// Writes to the Realtime Database (errors are only logged, like Sketchware).
+                    void sketchFirebaseWrite(String name, Future<void> Function() write) {
+                      try {
+                        write().catchError((Object error) => debugPrint('$name: $error'));
+                      } catch (error) {
+                        debugPrint('$name: $error');
+                      }
+                    }
+                    """);
+        }
+        if (helpers.contains("firebaseAuth")) {
+            out.append("""
+
+                    /// The signed in user of FirebaseAuth (null: not signed in, or Firebase isn't set up).
+                    User? sketchFirebaseUser() {
+                      try {
+                        return FirebaseAuth.instance.currentUser;
+                      } catch (error) {
+                        return null;
+                      }
+                    }
+
+                    void sketchFirebaseSignOut() {
+                      try {
+                        FirebaseAuth.instance.signOut();
+                      } catch (error) {
+                        debugPrint('FirebaseAuth: $error');
+                      }
+                    }
+                    """);
+        }
+        if (helpers.contains("admobUnits")) {
+            out.append("\n/// AdMob ad units of Library (Design drawer). Debug builds show Google's test ads, like\n")
+                    .append("/// Sketchware's debug builds; release builds show the ads of the project's ad units.\n");
+            String[][] units = {
+                    {"admobBanner", "sketchBannerAdUnit", project.admobBannerUnit, "ca-app-pub-3940256099942544/6300978111"},
+                    {"admobInterstitial", "sketchInterstitialAdUnit", project.admobInterstitialUnit, "ca-app-pub-3940256099942544/1033173712"},
+                    {"admobRewarded", "sketchRewardedAdUnit", project.admobRewardedUnit, "ca-app-pub-3940256099942544/5224354917"}};
+            for (String[] u : units) {
+                if (!helpers.contains(u[0])) continue;
+                String release = u[2] == null || u[2].trim().isEmpty() ? u[3] : u[2].trim();
+                out.append("const String ").append(u[1]).append(" =\n")
+                        .append("    kReleaseMode ? ").append(str(release)).append(" : ").append(str(u[3])).append(";\n");
+            }
+        }
+        return out.toString();
+    }
+
+    /** Part of configure_android.sh: minSdk 23 for the Firebase / AdMob plugins, AdMob app id without Library. */
+    private String firebaseAdMobScript() {
+        StringBuilder sb = new StringBuilder();
+        if (androidPermissions.contains("minSdk:23")) {
+            sb.append("""
+
+                    # Firebase / AdMob plugins need Android 6.0 (API 23) or newer
+                    if grep -q 'flutter.minSdkVersion' "$G"; then
+                      case "$G" in
+                        *.kts) sed -i -E 's/^([[:space:]]*minSdk[[:space:]]*=[[:space:]]*)flutter\\.minSdkVersion[[:space:]]*$/\\1maxOf(flutter.minSdkVersion, 23)/' "$G" ;;
+                        *) sed -i -E 's/^([[:space:]]*minSdk(Version)?[[:space:]]*=?[[:space:]]*)flutter\\.minSdkVersion[[:space:]]*$/\\1Math.max(flutter.minSdkVersion, 23)/' "$G" ;;
+                      esac
+                    fi
+                    grep -n 'minSdk' "$G" || true
+                    """);
+        }
+        boolean testAppId = helpers.contains("admob") && project.admobAppId == null;
+        if (testAppId || project.admobAppId != null) {
+            /* the test app id of an earlier build is removed (Library may have the app id now) */
+            sb.append("""
+
+                    # AdMob blocks without AdMob in Library (Design drawer): Google's test app id
+                    M=android/app/src/main/AndroidManifest.xml
+                    sed -i '/<!-- sketchware:admob-test-app -->/,/<!-- \\/sketchware:admob-test-app -->/d' "$M"
+                    """);
+        }
+        if (testAppId) {
+            sb.append("""
+                    sed -i '0,/<\\/application>/s#</application>#    <!-- sketchware:admob-test-app -->\\n        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />\\n        <!-- /sketchware:admob-test-app -->\\n    </application>#' "$M"
+                    grep -n 'APPLICATION_ID' "$M"
+                    """);
+        }
+        return sb.toString();
     }
 
     /** "DatePickerDialog show": a date picker; the date goes to onDateSet (month 0-11 like Android). */
@@ -3691,6 +4269,19 @@ public final class FlutterGenerator {
             }
             case BADGE -> {
                 return "Badge(label: Text(" + str(t.text == null || t.text.isEmpty() ? "1" : t.text) + "))";
+            }
+            case ADVIEW -> {
+                if (ctx.item) return placeholder(typeName(v));
+                /* an AdView shows nothing until an "AdView load" block loads an ad */
+                if (!dyn(ctx, "banner", v.id)) return "const SizedBox.shrink()";
+                String b = id + "Banner";
+                return b + " != null && " + b + "Loaded\n"
+                        + "    ? SizedBox(\n"
+                        + "        width: " + b + "!.size.width.toDouble(),\n"
+                        + "        height: " + b + "!.size.height.toDouble(),\n"
+                        + "        child: AdWidget(ad: " + b + "!),\n"
+                        + "      )\n"
+                        + "    : const SizedBox.shrink()";
             }
             case VIDEOVIEW -> {
                 if (ctx.item || !dyn(ctx, "video", v.id)) return placeholder(typeName(v));

@@ -84,8 +84,7 @@ final class FlutterBlockGenerator {
             unsupported++;
             String plugin = pluginOf(bean.opCode);
             if (plugin != null) {
-                return "// TODO: block \"" + describe(bean) + "\" (" + bean.opCode + ") needs " + plugin
-                        + ", which Flutter projects of Sketchware don't set up yet";
+                return "// TODO: block \"" + describe(bean) + "\" (" + bean.opCode + ") needs " + plugin;
             }
             return "// TODO: block \"" + describe(bean) + "\" (" + bean.opCode + ") isn't converted to Dart yet";
         }
@@ -99,8 +98,9 @@ final class FlutterBlockGenerator {
     /** The Flutter plugin (with its own setup) a block of Firebase / AdMob / Bluetooth / Maps needs, or null. */
     private static String pluginOf(String opCode) {
         String op = opCode == null ? "" : opCode.toLowerCase(Locale.ROOT);
-        if (op.startsWith("firebase")) return "Firebase (firebase_core + google-services.json)";
-        if (op.startsWith("adview") || op.startsWith("interstitialad") || op.startsWith("rewardedad")) return "AdMob (google_mobile_ads)";
+        if (op.startsWith("firebase")) return "a Firebase component of this screen";
+        if (op.startsWith("adview") || op.startsWith("banneradview")) return "an AdView of this screen";
+        if (op.startsWith("interstitialad") || op.startsWith("rewarded")) return "an AdMob component of this screen";
         if (op.startsWith("bluetooth")) return "Bluetooth (a Bluetooth plugin)";
         if (op.startsWith("mapview")) return "Google Maps (google_maps_flutter + an API key)";
         return null;
@@ -958,6 +958,102 @@ final class FlutterBlockGenerator {
                     case "objectanimatorCancel" -> oa + "Cancel();";
                     default -> oa + "Running";
                 };
+            }
+
+            /* ---------------- Firebase (Realtime Database) */
+            case "firebaseAdd": {
+                String fb = gen.firebaseVar(p.get(0));
+                return fb == null ? null : "sketchFirebaseWrite('" + fb + "', () => " + fb + ".child(" + p.get(1) + ").update(" + var(p.get(2)) + "));";
+            }
+            case "firebasePush": {
+                String fb = gen.firebaseVar(p.get(0));
+                return fb == null ? null : "sketchFirebaseWrite('" + fb + "', () => " + fb + ".push().update(" + var(p.get(1)) + "));";
+            }
+            case "firebaseGetPushKey": {
+                String fb = gen.firebaseVar(p.get(0));
+                return fb == null ? null : "(" + fb + ".push().key ?? '')";
+            }
+            case "firebaseDelete": {
+                String fb = gen.firebaseVar(p.get(0));
+                return fb == null ? null : "sketchFirebaseWrite('" + fb + "', () => " + fb + ".child(" + p.get(1) + ").remove());";
+            }
+            case "firebaseGetChildren": {
+                String fb = gen.firebaseVar(p.get(0));
+                if (fb == null) return null;
+                return fb + ".get().then((snapshot) {\n"
+                        + "  if (!mounted) return;\n"
+                        + stateCallback(var(p.get(1)) + " = sketchFirebaseChildren(snapshot);"
+                        + (bean.subStack1 >= 0 ? "\n" + subStack(bean.subStack1) : ""), "  ").replaceAll("\n$", "") + "\n"
+                        + "}).catchError((Object error) => debugPrint('" + fb + ": $error'));";
+            }
+            case "firebaseStartListen", "firebaseStopListen": {
+                String fb = gen.firebaseVar(p.get(0));
+                return fb == null ? null : fb + (op.equals("firebaseStartListen") ? "StartListen();" : "StopListen();");
+            }
+
+            /* ---------------- FirebaseAuth */
+            case "firebaseauthCreateUser", "firebaseauthSignInUser": {
+                String a = gen.firebaseAuthVar(p.get(0));
+                if (a == null) return null;
+                if (p.get(1).equals("''") || p.get(2).equals("''")) return "";
+                return a + (op.equals("firebaseauthCreateUser") ? "CreateUser(" : "SignInUser(") + p.get(1) + ", " + p.get(2) + ");";
+            }
+            case "firebaseauthSignInAnonymously": {
+                String a = gen.firebaseAuthVar(p.get(0));
+                return a == null ? null : a + "SignInAnonymously();";
+            }
+            case "firebaseauthResetPassword": {
+                String a = gen.firebaseAuthVar(p.get(0));
+                if (a == null) return null;
+                return p.get(1).equals("''") ? "" : a + "ResetPassword(" + p.get(1) + ");";
+            }
+            case "firebaseauthIsLoggedIn":
+                gen.useFirebaseAuth();
+                return "(sketchFirebaseUser() != null)";
+            case "firebaseauthGetCurrentUser":
+                gen.useFirebaseAuth();
+                return "(sketchFirebaseUser()?.email ?? '')";
+            case "firebaseauthGetUid":
+                gen.useFirebaseAuth();
+                return "(sketchFirebaseUser()?.uid ?? '')";
+            case "firebaseauthSignOutUser":
+                gen.useFirebaseAuth();
+                return "sketchFirebaseSignOut();";
+
+            /* ---------------- FirebaseStorage */
+            case "firebasestorageUploadFile", "firebasestorageDownloadFile": {
+                String fs = gen.firebaseStorageVar(p.get(0));
+                if (fs == null) return null;
+                if (p.get(1).equals("''") || p.get(2).equals("''")) return "";
+                return fs + (op.equals("firebasestorageUploadFile") ? "Upload(" : "Download(") + p.get(1) + ", " + p.get(2) + ");";
+            }
+            case "firebasestorageDelete": {
+                String fs = gen.firebaseStorageVar(p.get(0));
+                if (fs == null) return null;
+                return p.get(1).equals("''") ? "" : fs + "Delete(" + p.get(1) + ");";
+            }
+
+            /* ---------------- AdMob: AdView (banner), InterstitialAd, RewardedVideoAd */
+            case "adViewLoadAd", "bannerAdViewLoadAd": {
+                ViewBean v = gen.logicView(p.get(0));
+                String b = v == null ? null : gen.bannerField(v);
+                return b == null ? null : b + "LoadAd();";
+            }
+            case "interstitialAdLoad", "interstitialAdShow": {
+                String ia = gen.interstitialVar(p.get(0));
+                return ia == null ? null : ia + (op.equals("interstitialAdLoad") ? "Load();" : "Show();");
+            }
+            case "interstitialAdIsLoaded": {
+                String ia = gen.interstitialVar(p.get(0));
+                return ia == null ? null : "(" + ia + " != null)";
+            }
+            case "interstitialadCreate", "interstitialadLoadAd", "interstitialadShow",
+                 "interstitialAdRegisterFullScreenContentCallback", "rewardedAdRegisterFullScreenContentCallback":
+                /* old blocks that generate no code in Sketchware either */
+                return "";
+            case "rewardedVideoAdLoad", "rewardedVideoAdShow": {
+                String ra = gen.rewardedVar(p.get(0));
+                return ra == null ? null : ra + (op.equals("rewardedVideoAdLoad") ? "Load();" : "Show();");
             }
 
             /* ---------------- Gyroscope, Camera, FilePicker, SpeechToText, LocationManager, Notification */

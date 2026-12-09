@@ -1997,7 +1997,7 @@ ACTION_VIEW
     <string name="ai_builder_reload">Reload</string>
     <string name="flutter_library_title">Library (Flutter)</string>
     <string name="flutter_library_firebase_admob">Firebase / AdMob</string>
-    <string name="flutter_library_firebase_admob_desc">Tap to set them up. Firebase adds firebase_core (initialized with your Firebase settings), AdMob adds google_mobile_ads and its application id to the manifest.</string>
+    <string name="flutter_library_firebase_admob_desc">Tap to set them up. Firebase adds firebase_core (initialized with your Firebase settings) and firebase_database / firebase_auth / firebase_storage for the Firebase components; AdMob adds google_mobile_ads, its application id and your ad units (debug builds show test ads).</string>
     <string name="flutter_library_packages">pub.dev packages</string>
     <string name="flutter_library_packages_desc">Added to the dependencies of pubspec.yaml (and imported in main.dart) so you can use them in your Dart code / ASD blocks.</string>
     <string name="flutter_library_add">Add package</string>

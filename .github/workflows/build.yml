@@ -167,6 +167,9 @@ jobs:
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
           grep -n 'uses-permission\|RecognitionService\|android:scheme' android/app/src/main/AndroidManifest.xml
           grep -rl 'sketchware/notification' android/app/src/main
+          # Firebase / AdMob: minSdk 23 and the AdMob application id
+          grep -n 'maxOf(flutter.minSdkVersion, 23)' android/app/build.gradle*
+          grep -n 'com.google.android.gms.ads.APPLICATION_ID' android/app/src/main/AndroidManifest.xml
 
       - name: Analyze the generated Dart
         working-directory: .github/flutter-fixture
