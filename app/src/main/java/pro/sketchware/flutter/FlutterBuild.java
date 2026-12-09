@@ -190,8 +190,48 @@ public final class FlutterBuild {
             if [ -s sketchware/build_flags ]; then
               echo "Code shrinking: obfuscation ($(cat sketchware/build_flags)) applies to release builds (GitHub build)"
             fi
+            # The Android NDK only exists for x86_64 Linux: its llvm-strip (used by Gradle to strip the native
+            # libraries) can't run on this ARM host. It's replaced by a wrapper that uses the host's strip, or
+            # copies the library unchanged.
+            fix_ndk_strip() {
+              case "$(uname -m)" in aarch64|arm*) ;; *) return 1 ;; esac
+              local fixed=1 b s
+              for b in "$SDK"/ndk/*/toolchains/llvm/prebuilt/*/bin; do
+                [ -d "$b" ] || continue
+                s="$b/llvm-strip"
+                grep -qs 'Sketchware Arena' "$s" && continue
+                [ -e "$s" ] && "$s" --version >/dev/null 2>&1 && continue
+                command -v strip >/dev/null 2>&1 || apt-get install -y binutils >/dev/null 2>&1 || true
+                [ -e "$s" ] && mv -f "$s" "$s.x86_64"
+                cat > "$s" <<'STRIP'
+            #!/bin/bash
+            # Sketchware Arena: the NDK's llvm-strip is an x86_64 program that can't run on this ARM host.
+            # Strips with the host's strip (same options) or copies the library unchanged.
+            out=; prev=
+            for a in "$@"; do [ "$prev" = "-o" ] && out=$a; prev=$a; done
+            in=${!#}
+            if command -v strip >/dev/null 2>&1 && strip "$@" 2>/dev/null; then exit 0; fi
+            if [ -n "$out" ] && [ "$out" != "$in" ]; then cp -f "$in" "$out"; exit $?; fi
+            exit 0
+            STRIP
+                chmod +x "$s"
+                echo "NDK strip tool replaced for this ARM host: $s"
+                fixed=0
+              done
+              return $fixed
+            }
+            fix_ndk_strip
+
             step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
-            flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
+            if ! flutter build apk -v --debug --target-platform android-arm64; then
+              # the first build can download the NDK during the build: fix its strip tool and build again
+              if fix_ndk_strip; then
+                step "Building the APK again (the NDK's strip tool was replaced)"
+                flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
+              else
+                fail "Flutter build failed (see the log above)"
+              fi
+            fi
 
             APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/*.apk 2>/dev/null | head -1)
             [ -f "$APK" ] || fail "No APK was produced"

@@ -177,13 +177,20 @@ jobs:
       - name: Build APK (debug, arm64 - like the Terminal build)
         working-directory: .github/flutter-fixture
         run: |
-          grep -n 'keep-debug-symbols' -A1 android/app/build.gradle*
           # like an ARM host: the NDK's llvm-strip can't be started (the NDK of the Flutter template is installed
           # first, otherwise Gradle downloads a working one during the build)
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null || true
           for s in "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip; do
             [ -e "$s" ] && mv "$s" "$s.off" && echo "disabled $s"
           done
+          # fix_ndk_strip of the Terminal build script (FlutterBuild.java), run as on an ARM host
+          python3 - <<'PY'
+          s = open("${{ github.workspace }}/app/src/main/java/pro/sketchware/flutter/FlutterBuild.java").read()
+          s = s[s.index("fix_ndk_strip() {"):s.index("\n            fix_ndk_strip\n")]
+          lines = [l[12:] if l.startswith(" " * 12) else l.lstrip() for l in s.split("\n")]
+          open("/tmp/fix_ndk_strip.sh", "w").write("\n".join(lines).replace("\\\\", "\\") + "\n")
+          PY
+          SDK="$ANDROID_HOME" bash -c 'uname() { echo aarch64; }; source /tmp/fix_ndk_strip.sh; fix_ndk_strip'
           flutter build apk --debug --target-platform android-arm64
           unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep '\.so$'
 
