@@ -333,14 +333,14 @@ public class SourceActivityConverter {
     /** "private val btn by lazy { findViewById<Button>(R.id.x) }" → "btn x" */
     private String lazyViewField(String flat) {
         if (!kotlin) return null;
-        Matcher m = Pattern.compile("^(?:(?:private|internal|protected|public)\\s+)?val\\s+(\\w+)\\s*(?::\\s*[\\w.<>?]+\\s*)?by\\s+lazy\\s*(?:\\([^)]*\\)\\s*)?\\{\\s*(?:findViewById|requireViewById)\\s*(?:<[\\w.<>?]+>)?\\s*\\(\\s*R\\.id\\.(\\w+)\\s*\\)(?:\\s*as\\??\\s*[\\w.<>?]+)?\\s*}$")
+        Matcher m = Pattern.compile("^(?:(?:private|internal|protected|public)\\s+)?val\\s+(\\w+)\\s*(?::\\s*[\\w.<>?]+\\s*)?by\\s+lazy\\s*(?:\\([^)]*\\)\\s*)?\\{\\s*(?:findViewById|requireViewById)\\s*(?:<[\\w.<>?]+>)?\\s*\\(\\s*R\\.id\\.(\\w+)\\s*\\)(?:\\s*as\\??\\s*[\\w.<>?]+)?\\s*\\}$")
                 .matcher(flat);
         return m.find() ? m.group(1) + " " + m.group(2) : null;
     }
 
     private boolean isBindingField(String flat) {
         if (kotlin) {
-            return Pattern.compile("^(?:@\\w+\\s+)*(?:(?:private|internal|protected|public|lateinit)\\s+)*(?:val|var)\\s+\\w+\\s*(?::\\s*[\\w.]*Binding\\??\\s*(?:=\\s*null)?\\s*$|(?::\\s*[\\w.]*Binding\\s*)?by\\s+lazy\\s*\\{\\s*[\\w.]*Binding\\s*\\.\\s*inflate\\s*\\(.*\\)\\s*}$)",
+            return Pattern.compile("^(?:@\\w+\\s+)*(?:(?:private|internal|protected|public|lateinit)\\s+)*(?:val|var)\\s+\\w+\\s*(?::\\s*[\\w.]*Binding\\??\\s*(?:=\\s*null)?\\s*$|(?::\\s*[\\w.]*Binding\\s*)?by\\s+lazy\\s*\\{\\s*[\\w.]*Binding\\s*\\.\\s*inflate\\s*\\(.*\\)\\s*\\}$)",
                     Pattern.DOTALL).matcher(flat).find();
         }
         return Pattern.compile("^(?:(?:private|protected|public)\\s+)?[\\w.]*Binding\\s+\\w+\\s*;$").matcher(flat).find();

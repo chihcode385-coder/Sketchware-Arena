@@ -348,8 +348,7 @@ public final class CodeImportSheet {
             if (kotlinSource && kotlinExtras != null) {
                 String jn = projectFile.getJavaName();
                 String name = (jn.endsWith(".java") ? jn.substring(0, jn.length() - 5) : jn) + "Extras.kt";
-                String pkg = kotlinExtras.substring(8, kotlinExtras.indexOf('\n')).trim();
-                File out = new File(a.a.a.wq.b(scId), "files/java/" + pkg.replace('.', '/') + "/" + name);
+                File out = new File(a.a.a.wq.b(scId), "files/java/" + name);
                 //noinspection ResultOfMethodCallIgnored
                 out.getParentFile().mkdirs();
                 java.nio.file.Files.write(out.toPath(), kotlinExtras.getBytes(java.nio.charset.StandardCharsets.UTF_8));

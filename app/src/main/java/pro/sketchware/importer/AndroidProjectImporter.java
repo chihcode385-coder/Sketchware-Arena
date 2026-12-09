@@ -312,30 +312,62 @@ public class AndroidProjectImporter {
             ctx.screenNames = screenNames;
             ctx.packagesWithSources = packagesWithSources;
             ctx.convertBlocks = options.convertBlocks;
+            String source;
             try {
-                String source = AndroidProjectScanner.readText(plan.info.sourceFile);
-                JavaLogicConverter.Result result;
-                if (plan.info.isKotlin()) {
-                    SourceActivityConverter converter = new SourceActivityConverter(ctx, true);
-                    result = converter.convert(source, plan.info.simpleName());
-                    if (converter.topLevelCode != null) {
-                        StringBuilder extras = new StringBuilder("package ").append(packageName).append("\n\n");
-                        for (String imp : new LinkedHashSet<>(converter.topLevelImports)) {
-                            extras.append("import ").append(imp).append('\n');
-                        }
-                        extras.append('\n').append(converter.topLevelCode).append('\n');
-                        kotlinExtras.put(packageName.replace('.', '/') + "/" + plan.newClassName + "Extras.kt", extras.toString());
-                    }
+                source = AndroidProjectScanner.readText(plan.info.sourceFile);
+            } catch (IOException e) {
+                warn("Couldn't read " + plan.info.sourceFile + ": " + e.getMessage()
+                        + " - " + plan.newClassName + " was created without its code");
+                plan.converted = true;
+                continue;
+            }
+            boolean kotlin = plan.info.isKotlin();
+            JavaLogicConverter.Result result = null;
+            SourceActivityConverter sourceConverter = null;
+            try {
+                if (kotlin) {
+                    sourceConverter = new SourceActivityConverter(ctx, true);
+                    result = sourceConverter.convert(source, plan.info.simpleName());
                 } else {
                     try {
                         result = new JavaLogicConverter(ctx).convert(source, plan.info.simpleName());
                     } catch (Exception javaParserFailed) {
                         // Keep the screen: the code is kept as source blocks / custom members instead
-                        result = new SourceActivityConverter(ctx, false).convert(source, plan.info.simpleName());
+                        sourceConverter = new SourceActivityConverter(ctx, false);
+                        result = sourceConverter.convert(source, plan.info.simpleName());
                         result.warnings.add("Blocks couldn't be created (" + javaParserFailed.getMessage()
                                 + "), the code was kept as source blocks");
                     }
                 }
+            } catch (Exception first) {
+                // Every activity becomes a screen: retry with source blocks only
+                try {
+                    ctx.convertBlocks = false;
+                    sourceConverter = new SourceActivityConverter(ctx, kotlin);
+                    result = sourceConverter.convert(source, plan.info.simpleName());
+                    result.warnings.add("Converted with source blocks only (" + first.getMessage() + ")");
+                } catch (Exception second) {
+                    sourceConverter = null;
+                    result = new JavaLogicConverter.Result();
+                    String keep = plan.newClassName + "_original_" + (kotlin ? "kt" : "java") + ".txt";
+                    try {
+                        writeText(new File(new File(dataDir, "files/java"), keep), source);
+                    } catch (IOException ignored) {
+                    }
+                    result.warnings.add("The code couldn't be converted (" + second.getMessage()
+                            + "), the screen was created with its layout only - the original code is in the Java manager as "
+                            + keep);
+                }
+            }
+            if (sourceConverter != null && kotlin && sourceConverter.topLevelCode != null) {
+                StringBuilder extras = new StringBuilder("package ").append(packageName).append("\n\n");
+                for (String imp : new LinkedHashSet<>(sourceConverter.topLevelImports)) {
+                    extras.append("import ").append(imp).append('\n');
+                }
+                extras.append('\n').append(sourceConverter.topLevelCode).append('\n');
+                kotlinExtras.put(plan.newClassName + "Extras.kt", extras.toString());
+            }
+            try {
                 applyLogic(dataManager, plan, result);
                 plan.converted = true;
                 for (String w : result.warnings) warn(plan.newClassName + ": " + w);
@@ -373,6 +405,11 @@ public class AndroidProjectImporter {
         for (ScreenPlan plan : screens) {
             if (plan.info != null && plan.converted && plan.info.isKotlin()) convertedKotlinFiles.add(plan.info.sourceFile);
         }
+        // Source files go straight into the Java manager (no package folders); the package declarations stay as
+        // they are, the compiler doesn't need the folders to match. A simple name already taken by another file
+        // gets the last segment of its package as a folder so the public class still matches its file name.
+        Set<String> takenJavaFiles = new HashSet<>();
+        for (String extra : kotlinExtras.keySet()) takenJavaFiles.add(extra.toLowerCase(Locale.ROOT));
         for (Map.Entry<String, File> entry : info.sourceFiles.entrySet()) {
             String fqcn = entry.getKey();
             if (convertedFqcns.contains(fqcn)) continue;
@@ -383,8 +420,16 @@ public class AndroidProjectImporter {
             int dot = fqcn.lastIndexOf('.');
             String pkg = dot > 0 ? fqcn.substring(0, dot) : "";
             text = addMissingImports(text, pkg, packageName, oldPackage, simpleRenames.values());
-            String ext = src.getName().substring(src.getName().lastIndexOf('.'));
-            File out = new File(javaDir, fqcn.replace('.', '/') + ext);
+            String fileName = src.getName();
+            String relative = fileName;
+            if (!takenJavaFiles.add(relative.toLowerCase(Locale.ROOT))) {
+                String folder = pkg.isEmpty() ? "default" : pkg.substring(pkg.lastIndexOf('.') + 1);
+                relative = folder + "/" + fileName;
+                int n = 2;
+                while (!takenJavaFiles.add(relative.toLowerCase(Locale.ROOT))) relative = folder + n++ + "/" + fileName;
+                warn(fileName + " exists twice, " + fqcn + " was put in " + relative);
+            }
+            File out = new File(javaDir, relative);
             writeText(out, text);
             report.javaFiles++;
         }

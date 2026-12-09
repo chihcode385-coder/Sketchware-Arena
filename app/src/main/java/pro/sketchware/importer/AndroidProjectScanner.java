@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -467,6 +469,86 @@ public class AndroidProjectScanner {
                     activity.className = found;
                     activity.sourceFile = file;
                 }
+            }
+        }
+        addUndeclaredActivities(info);
+    }
+
+    /**
+     * Activities of the sources that the manifest doesn't declare (a class extending ...Activity): they are
+     * imported as screens too. Base classes extended by other activities and abstract classes are left as
+     * source files.
+     */
+    void addUndeclaredActivities(ProjectInfo info) {
+        Set<String> known = new HashSet<>();
+        for (ActivityInfo a : info.activities) known.add(a.className);
+        /* classes of the sources: file classes + other top level classes of Kotlin files */
+        Map<String, File> classes = new LinkedHashMap<>(info.sourceFiles);
+        for (Map.Entry<String, File> e : info.kotlinClasses.entrySet()) classes.putIfAbsent(e.getKey(), e.getValue());
+        Map<File, String> fileTexts = new HashMap<>();
+        Map<String, String> texts = new LinkedHashMap<>();
+        for (Map.Entry<String, File> e : classes.entrySet()) {
+            String text = fileTexts.get(e.getValue());
+            if (text == null) {
+                try {
+                    text = readText(e.getValue());
+                } catch (IOException ignored) {
+                    continue;
+                }
+                fileTexts.put(e.getValue(), text);
+            }
+            texts.put(e.getKey(), text);
+        }
+        for (Map.Entry<String, String> e : texts.entrySet()) {
+            String fqcn = e.getKey();
+            if (known.contains(fqcn)) continue;
+            int dot = fqcn.lastIndexOf('.');
+            String simple = dot >= 0 ? fqcn.substring(dot + 1) : fqcn;
+            String text = e.getValue();
+            String q = Pattern.quote(simple);
+            File file = classes.get(fqcn);
+            boolean kotlin = file.getName().endsWith(".kt");
+            Pattern declaration = kotlin
+                    ? Pattern.compile("(?m)^\\s*((?:\\w+\\s+)*)class\\s+" + q + "\\b[^{=]*?:\\s*([\\w.]*Activity)\\s*(?:<[^{(]*>)?\\s*\\(")
+                    : Pattern.compile("(?m)^\\s*((?:\\w+\\s+)*)class\\s+" + q + "\\b[^{]*?\\bextends\\s+([\\w.]*Activity)\\b");
+            Matcher m = declaration.matcher(text);
+            if (!m.find() || m.group(1).contains("abstract")) continue;
+            boolean isBase = false;
+            Pattern extendsIt = Pattern.compile("\\bextends\\s+(?:[\\w.]+\\.)?" + q + "\\b|[:,]\\s*(?:[\\w.]+\\.)?" + q + "\\s*(?:<[^{(]*>)?\\s*\\(");
+            for (Map.Entry<File, String> other : fileTexts.entrySet()) {
+                String otherText = other.getKey().equals(file) ? text.replace(m.group(), "") : other.getValue();
+                if (extendsIt.matcher(otherText).find()) {
+                    isBase = true;
+                    break;
+                }
+            }
+            if (isBase) {
+                logger.log("Activity " + fqcn + " is a base class of other activities, it stays a source file");
+                continue;
+            }
+            ActivityInfo activity = new ActivityInfo();
+            activity.className = fqcn;
+            activity.sourceFile = file;
+            activity.screenOrientation = "";
+            activity.windowSoftInputMode = "";
+            activity.theme = "";
+            info.activities.add(activity);
+            known.add(fqcn);
+            logger.log("Activity " + fqcn + " (not in the manifest) is imported as a screen");
+        }
+        if (!info.activities.isEmpty()) {
+            boolean hasLauncher = false;
+            for (ActivityInfo a : info.activities) hasLauncher |= a.launcher;
+            if (!hasLauncher) {
+                // No launcher in the manifest: prefer an activity called MainActivity
+                ActivityInfo launcher = info.activities.get(0);
+                for (ActivityInfo a : info.activities) {
+                    if (a.simpleName().equals("MainActivity")) {
+                        launcher = a;
+                        break;
+                    }
+                }
+                launcher.launcher = true;
             }
         }
     }
