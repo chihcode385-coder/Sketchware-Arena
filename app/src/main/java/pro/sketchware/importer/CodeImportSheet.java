@@ -62,6 +62,9 @@ public final class CodeImportSheet {
     /** Kotlin declarations outside the activity class, written to <Activity>Extras.kt on import */
     @Nullable
     private String kotlinExtras;
+    /** Other files pasted together with the Activity, written to the Java manager on import */
+    @Nullable
+    private java.util.List<PastedSourceSplitter.Unit> extraFiles;
 
     private CodeImportSheet(Fragment fragment, String scId, ProjectFileBean projectFile, Runnable onImported) {
         this.fragment = fragment;
@@ -143,12 +146,17 @@ public final class CodeImportSheet {
         JavaLogicConverter.Context ctx = buildContext(convertBlocks);
         kotlinSource = false;
         kotlinExtras = null;
+        extraFiles = null;
         new Thread(() -> {
             JavaLogicConverter.Result converted = null;
             String error = null;
             try {
-                String source = file != null ? AndroidProjectScanner.readText(file) : text;
-                boolean kotlin = file != null ? file.getName().endsWith(".kt") : looksLikeKotlin(source);
+                // several files pasted together / markdown around the code: keep the Activity, the other files go
+                // to the Java manager
+                PastedSourceSplitter.Split split = PastedSourceSplitter.split(
+                        file != null ? AndroidProjectScanner.readText(file) : text);
+                String source = split.main;
+                boolean kotlin = file != null && split.extras.isEmpty() ? file.getName().endsWith(".kt") : looksLikeKotlin(source);
                 String simpleName = classNameOf(source, file != null
                         ? file.getName().replaceFirst("\\.(java|kt)$", "") : ctx.activityName);
                 ctx.classRenames.put(simpleName, ctx.activityName);
@@ -181,9 +189,25 @@ public final class CodeImportSheet {
                         if (String.valueOf(e.getMessage()).contains("EOF") && !repaired.equals(source)) {
                             converted = new JavaLogicConverter(ctx).convert(repaired, simpleName);
                         } else {
-                            throw e;
+                            // the parser didn't accept it: keep the code as source blocks instead of failing
+                            try {
+                                converted = new SourceActivityConverter(ctx, false).convert(source, simpleName);
+                            } catch (Exception fallbackFailed) {
+                                throw e;
+                            }
+                            converted.warnings.add(0, "Blocks couldn't be created (" + e.getMessage()
+                                    + "), the code was kept as source blocks");
                         }
                     }
+                }
+                if (!split.extras.isEmpty()) {
+                    StringBuilder names = new StringBuilder();
+                    for (PastedSourceSplitter.Unit unit : split.extras) {
+                        if (names.length() > 0) names.append(", ");
+                        names.append(unit.fileName);
+                    }
+                    converted.warnings.add(0, split.extras.size() + " other file(s) found in the code, they will be added to the Java manager: " + names);
+                    extraFiles = split.extras;
                 }
             } catch (Throwable e) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -352,6 +376,14 @@ public final class CodeImportSheet {
                 //noinspection ResultOfMethodCallIgnored
                 out.getParentFile().mkdirs();
                 java.nio.file.Files.write(out.toPath(), kotlinExtras.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (extraFiles != null) {
+                for (PastedSourceSplitter.Unit unit : extraFiles) {
+                    File out = new File(a.a.a.wq.b(scId), "files/java/" + unit.fileName);
+                    //noinspection ResultOfMethodCallIgnored
+                    out.getParentFile().mkdirs();
+                    java.nio.file.Files.write(out.toPath(), unit.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
             }
         } catch (Exception e) {
             SketchwareUtil.toastError(activity.getString(R.string.code_import_failed, String.valueOf(e.getMessage())));
