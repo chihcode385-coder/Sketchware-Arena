@@ -1457,6 +1457,268 @@ final class FlutterBlockGenerator {
                  "setImageCustomRes", "setBgDrawable", "recyclerSetLayoutManager", "recyclerSetHasFixedSize":
                 return widget(op, p);
             default:
+                return extraBlock(op, p, bean);
+        }
+    }
+
+    /** Comment for a block that only changes something Flutter doesn't have (it is ignored). */
+    private static String ignored(String op, String why) {
+        return "// " + op + ": " + why;
+    }
+
+    /** Android constants of the scroll states (AbsListView / RecyclerView / ViewPager): 0 idle, 1 dragging, 2 settling. */
+    private static String scrollState(String constant) {
+        String c = unquote(constant).toUpperCase(Locale.ROOT);
+        if (c.contains("TOUCH") || c.contains("DRAG")) return "1";
+        if (c.contains("FLING") || c.contains("SETTL")) return "2";
+        return "0";
+    }
+
+    /**
+     * The blocks of the block manager extras (BlocksHandler, ExtraBlocks, ExtraPaletteBlock) that aren't in the main
+     * switch; null if not supported.
+     */
+    private String extraBlock(String op, List<String> p, BlockBean bean) {
+        switch (op) {
+            /* ---- command blocks / Java-only blocks */
+            case "CommandBlockJava", "CommandBlockXML", "setRecyclerViewLayoutParams", "menuAddMenuItem":
+                return "";
+            case "customImport", "customImport2":
+                return ignored(op, "Java imports aren't used in Dart (" + unquote(p.isEmpty() ? "" : p.get(0)).replace("\n", " ") + ")");
+            case "intentSetType":
+                return ignored(op, "the screens of Flutter have no MIME type");
+            case "returnTitle":
+                return "return " + p.get(0) + ";";
+
+            /* ---- scroll state constants (onScrollChanged / onRecyclerScrollChanged / onPageChanged) */
+            case "listscrollparam", "recyclerscrollparam", "pagerscrollparam":
+                return scrollState(p.isEmpty() ? "" : p.get(0));
+
+            /* ---- options menu (onCreateOptionsMenu): the items of the AppBar menu */
+            case "submenuAddItem":
+                return gen.optionsMenuField() + ".add((id: " + toInt(p.get(1)) + ", title: " + p.get(2) + "));";
+            case "menuAddSubmenu": {
+                /* the items of the submenu are added to the menu */
+                gen.optionsMenuField();
+                String items = subStack(bean.subStack1);
+                return "// submenu " + unquote(p.size() > 1 ? p.get(1) : "").replace("\n", " ") + (items.isEmpty() ? "" : "\n" + items);
+            }
+            case "menuFindItem":
+                gen.optionsMenuField();
+                return toInt(p.get(0));
+            case "menuItemSetEnabled", "menuItemSetVisible": {
+                String set = gen.optionsMenuStateField(op.equals("menuItemSetEnabled") ? "Disabled" : "Hidden");
+                String item = toInt(p.get(0));
+                return "if (" + p.get(1) + ") {\n  " + set + ".remove(" + item + ");\n} else {\n  " + set + ".add(" + item + ");\n}";
+            }
+
+            /* ---- File (custom variable of type File) */
+            case "fileCanExecute", "fileCanRead", "fileCanWrite", "fileGetName", "fileGetParent", "fileGetPath", "fileIsHidden": {
+                gen.useHelper("sketchFile");
+                String f = "sketchFile(" + p.get(0) + ")";
+                return switch (op) {
+                    case "fileCanExecute" -> "sketchFileMode(" + p.get(0) + ", 0x49)";
+                    case "fileCanRead" -> "sketchFileMode(" + p.get(0) + ", 0x124)";
+                    case "fileCanWrite" -> "sketchFileMode(" + p.get(0) + ", 0x92)";
+                    case "fileGetName" -> f + ".uri.pathSegments.lastWhere((segment) => segment.isNotEmpty, orElse: () => '')";
+                    case "fileGetParent" -> f + ".parent.path";
+                    case "fileGetPath" -> f + ".path";
+                    default -> f + ".uri.pathSegments.lastWhere((segment) => segment.isNotEmpty, orElse: () => '').startsWith('.')";
+                };
+            }
+            case "fileContainsData":
+                gen.useHelper("prefs");
+                return "sketchPrefs.containsKey(" + gen.prefsFile(p.get(0)) + " + '/' + " + p.get(1) + ")";
+            case "fileutilcopydir":
+                gen.useHelper("fileUtil");
+                return "FileUtil.copyDir(" + p.get(0) + ", " + p.get(1) + ");";
+
+            /* ---- Intent */
+            case "intentHasExtra":
+                return gen.hasExtraMethod() + "(" + p.get(0) + ")";
+            case "intentRemoveExtra":
+                return gen.intentField(p.get(0), "Extras") + ".remove(" + p.get(1) + ");";
+
+            /* ---- Dialog */
+            case "Dialog SetIcon": {
+                String path = gen.imageAsset(p.get(1));
+                if (path == null) return null;
+                return gen.dialogIconField(p.get(0)) + " = " + FlutterGenerator.str(path) + ";";
+            }
+
+            /* ---- AsyncTask: onPreExecute → doInBackground → onPostExecute */
+            case "AsyncTaskExecute":
+                return gen.asyncTaskExecute(p.get(0), p.get(1));
+            case "AsyncTaskPublishProgress":
+                return gen.asyncTaskProgress(toInt(p.get(0)));
+            default:
+                break;
+        }
+        /* blocks of a view */
+        ViewBean v = p.isEmpty() ? null : gen.logicView(p.get(0));
+        if (v == null) return null;
+        return extraViewBlock(op, p, v, bean);
+    }
+
+    private String extraViewBlock(String op, List<String> p, ViewBean v, BlockBean bean) {
+        String id = FlutterGenerator.ident(v.id);
+        switch (op) {
+            case "viewOnTouch": {
+                String f = gen.listenerField(v, "OnTouch");
+                if (f == null) return null;
+                return f + " = () {\n  if (!mounted) return;\n" + stateCallback(subStack(bean.subStack1), "  ") + "};";
+            }
+            case "checkViewVisibility": {
+                String value = unquote(p.get(1)).toUpperCase(Locale.ROOT).replace("VIEW.", "");
+                if (!(value.equals("VISIBLE") || value.equals("INVISIBLE") || value.equals("GONE"))) return null;
+                return "(" + gen.visibilityField(v) + " == " + FlutterGenerator.str(value) + ")";
+            }
+            case "webviewGetProgress": {
+                String f = gen.webProgressField(v);
+                return f;
+            }
+            case "EditTextdiableSuggestion": {
+                if (!FlutterGenerator.isTextInput(v) || gen.inItem()) return null;
+                return gen.suggestionsField(v) + " = false;";
+            }
+
+            /* ---- ListView / GridView / RecyclerView */
+            case "getLastVisiblePosition": {
+                String s = gen.scrollController(v);
+                String data = gen.listDataField(v);
+                if (s == null || data == null) return null;
+                gen.useHelper("visibleItems");
+                return "(" + s + ".hasClients ? sketchLastVisible(" + s + ".position, " + data + ".length) : -1)";
+            }
+            case "recyclerScrollToPositionWithOffset": {
+                String s = gen.scrollController(v);
+                if (s == null) return null;
+                return "if (" + s + ".hasClients) {\n  " + s + ".jumpTo((" + recv(p.get(1)) + " * 56.0 - " + recv(p.get(2))
+                        + " / MediaQuery.of(context).devicePixelRatio).clamp(0.0, " + s + ".position.maxScrollExtent));\n}";
+            }
+            case "recyclerSetLayoutManagerHorizontal": {
+                String f = gen.horizontalField(v);
+                return f == null ? null : f + " = true;";
+            }
+            case "gridSetVerticalSpacing", "gridSetHorizontalSpacing": {
+                String f = gen.gridSpacingField(v, op.equals("gridSetVerticalSpacing"));
+                return f == null ? null : f + " = " + toDouble(p.get(1)) + ";";
+            }
+            case "gridSetColumnWidth", "gridSetStretchMode", "listSetSelector", "listSetTranscriptMode", "listSetStackFromBottom":
+                return ignored(op, "the Flutter list keeps its default layout");
+            case "ListViewAddHeader", "ListViewAddFooter", "listViewRemoveHeader", "listViewRemoveFooter":
+                return null;
+
+            /* ---- TimePicker */
+            case "timepickerSetIs24Hour": {
+                String f = gen.time24Field(v);
+                return f == null ? null : f + " = " + p.get(1) + ";";
+            }
+            case "timepickerSetCurrentHour", "timepickerSetHour", "timepickerSetCurrentMinute", "timepickerSetMinute": {
+                String t = gen.timePickerField(v);
+                if (t == null) return null;
+                String part = op.endsWith("Hour") ? "hour" : "minute";
+                return t + " = " + t + ".replacing(" + part + ": " + toInt(p.get(1)) + ");";
+            }
+
+            /* ---- AutoCompleteTextView / MultiAutoCompleteTextView */
+            case "autoComSetData", "multiAutoComSetData": {
+                String f = gen.autoDataField(v);
+                return f == null ? null : f + " = List<String>.from(" + var(p.get(1)) + ");";
+            }
+            case "setThreshold": {
+                String f = gen.thresholdField(v);
+                return f == null ? null : f + " = " + toInt(p.get(1)) + ";";
+            }
+            case "setTokenizer":
+                /* the MultiAutoCompleteTextView of Flutter always separates the values with commas */
+                return v.type == FlutterGenerator.MULTIAUTOCOMPLETE ? "" : null;
+
+            /* ---- TabLayout */
+            case "addTab": {
+                String f = gen.tabsField(v);
+                return f == null ? null : f + ".add(" + p.get(1) + ");";
+            }
+            case "setupWithViewPager": {
+                ViewBean pager = gen.logicView(p.get(1));
+                String link = pager == null ? null : gen.linkTabs(v, pager);
+                return link == null ? null : "";
+            }
+            case "setTabTextColors": {
+                String normal = FlutterGenerator.colorExpr(p.get(1)), selected = FlutterGenerator.colorExpr(p.get(2));
+                String f = gen.tabStyleField(v, "TextColor", "Color?");
+                String g = gen.tabStyleField(v, "SelectedColor", "Color?");
+                if (normal == null || selected == null || f == null) return null;
+                return f + " = " + normal + ";\n" + g + " = " + selected + ";";
+            }
+            case "setSelectedTabIndicatorColor", "setTabRippleColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                String f = gen.tabStyleField(v, op.equals("setTabRippleColor") ? "Ripple" : "IndicatorColor", "Color?");
+                return color == null || f == null ? null : f + " = " + color + ";";
+            }
+            case "setSelectedTabIndicatorHeight": {
+                String f = gen.tabStyleField(v, "IndicatorHeight", "double?");
+                return f == null ? null : f + " = " + toDouble(p.get(1)) + ";";
+            }
+            case "setInlineLabel":
+                return v.type == FlutterGenerator.TABLAYOUT ? ignored(op, "the tabs of Flutter have their label under the icon") : null;
+
+            /* ---- BottomNavigationView */
+            case "bottomMenuAddItem": {
+                String f = gen.navItemsField(v);
+                if (f == null) return null;
+                String icon = gen.imageAsset(p.size() > 3 ? p.get(3) : "");
+                return f + ".add((id: " + toInt(p.get(1)) + ", title: " + p.get(2) + ", icon: "
+                        + FlutterGenerator.str(icon == null ? "" : icon) + "));";
+            }
+
+            /* ---- ViewPager */
+            case "pagerSetOffscreenPageLimit", "pagerGetOffscreenPageLimit": {
+                if (v.type != FlutterGenerator.VIEWPAGER) return null;
+                String f = gen.offscreenField(v);
+                if (f == null) return null;
+                /* PageView builds the pages next to the visible one itself */
+                return op.equals("pagerGetOffscreenPageLimit") ? f : f + " = " + toInt(p.get(1)) + ";";
+            }
+
+            /* ---- BubbleLayout */
+            case "setBubbleColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                return color == null ? null : gen.bgColorField(v) + " = " + color + ";";
+            }
+            case "setBubbleStrokeColor", "setBubbleStrokeWidth", "setBubbleCornerRadius", "setBubbleArrowHeight",
+                 "setBubbleArrowWidth", "setBubbleArrowPosition":
+                return ignored(op, "the bubble's shape isn't drawn in Flutter (its color is the background)");
+
+            /* ---- TextInputLayout box / counter */
+            case "tilSetBoxBgColor", "tilSetBoxStrokeColor": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                String f = gen.tilField(v, op.equals("tilSetBoxBgColor") ? "Fill" : "Stroke");
+                return color == null || f == null ? null : f + " = " + color + ";";
+            }
+            case "tilSetBoxBgMode": {
+                String f = gen.tilField(v, "Mode");
+                if (f == null) return null;
+                String mode = unquote(p.get(1)).toUpperCase(Locale.ROOT);
+                return f + " = " + (mode.contains("NONE") ? 0 : mode.contains("FILLED") ? 1 : 2) + ";";
+            }
+            case "tilSetBoxCornerRadii": {
+                String f = gen.tilField(v, "Radii");
+                if (f == null) return null;
+                return f + " = BorderRadius.only(topLeft: Radius.circular(" + toDouble(p.get(1)) + "), topRight: Radius.circular("
+                        + toDouble(p.get(2)) + "), bottomLeft: Radius.circular(" + toDouble(p.get(3))
+                        + "), bottomRight: Radius.circular(" + toDouble(p.get(4)) + "));";
+            }
+            case "tilSetCounterEnabled": {
+                String f = gen.tilField(v, "Counter");
+                return f == null ? null : f + " = " + p.get(1) + ";";
+            }
+            case "tilSetCounterMaxLength", "tilGetCounterMaxLength": {
+                String f = gen.tilField(v, "MaxLength");
+                if (f == null) return null;
+                return op.equals("tilGetCounterMaxLength") ? f : f + " = " + toInt(p.get(1)) + ";";
+            }
+            default:
                 return null;
         }
     }

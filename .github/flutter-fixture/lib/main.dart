@@ -95,6 +95,7 @@ class SketchwareApp extends StatelessWidget {
         '/extras': (context) => const ExtrasScreen(),
         '/custom': (context) => const CustomScreen(),
         '/events': (context) => const EventsScreen(),
+        '/moreblocks': (context) => const MoreblocksScreen(),
       },
     );
   }
@@ -137,6 +138,7 @@ class _MainScreenState extends State<MainScreen> {
   Color? linear1BgColor = Color(0xFFEEEEEE);
   String dialogTitle = '';
   String dialogMessage = '';
+  String dialogIcon = '';
   String? dialogOkText;
   VoidCallback? dialogOk;
   String? dialogCancelText;
@@ -632,6 +634,7 @@ class _MainScreenState extends State<MainScreen> {
       builder: (dialogBuildContext) {
         dialogContext = dialogBuildContext;
         return AlertDialog(
+          icon: dialogIcon.isEmpty ? null : Image.asset(dialogIcon, width: 48, height: 48),
           title: dialogTitle.isEmpty ? null : Text(dialogTitle),
           content: dialogMessage.isEmpty ? null : Text(dialogMessage),
           actions: [
@@ -3429,7 +3432,11 @@ class _EventsScreenState extends State<EventsScreen> with RouteAware {
               onSelected: (menuItemId) => onOptionsItemSelected(menuItemId,
                   optionsMenu.firstWhere((menuEntry) => menuEntry.id == menuItemId).title),
               itemBuilder: (menuContext) => [
-                for (final menuEntry in optionsMenu) PopupMenuItem(value: menuEntry.id, child: Text(menuEntry.title)),
+                for (final menuEntry in optionsMenu)
+                  PopupMenuItem(
+                    value: menuEntry.id,
+                    child: Text(menuEntry.title),
+                  ),
               ],
             ),
         ],
@@ -3990,6 +3997,552 @@ class _EventsScreenState extends State<EventsScreen> with RouteAware {
   }
 }
 
+/// moreblocks.xml (MoreblocksActivity)
+class MoreblocksScreen extends StatefulWidget {
+  const MoreblocksScreen({super.key});
+
+  @override
+  State<MoreblocksScreen> createState() => _MoreblocksScreenState();
+}
+
+class _MoreblocksScreenState extends State<MoreblocksScreen> {
+  String path11 = '';
+  List<String> words = [];
+  List<String> rows11 = [];
+  final List<({int id, String title})> optionsMenu = [];
+  bool xrecyclerHorizontal = false;
+  double xgridSpacingV = 0;
+  double xgridSpacingH = 0;
+  TimeOfDay xtimeTime = TimeOfDay.now();
+  bool xtimeTime24 = false;
+  List<String> xautoOptions = [];
+  int xautoThreshold = 2;
+  List<String> xmultiOptions = [];
+  List<String> xtabsTabs = [];
+  final PageController xpagerPager = PageController();
+  int xpagerPage = 0;
+  Color? xtabsTabTextColor;
+  Color? xtabsTabSelectedColor;
+  Color? xtabsTabIndicatorColor;
+  double? xtabsTabIndicatorHeight;
+  Color? xtabsTabRipple;
+  List<({int id, String title, String icon})> xnavItems = [];
+  int xtilBoxMode = 2;
+  Color? xtilBoxStroke;
+  Color? xtilBoxFill;
+  BorderRadius? xtilBoxRadii;
+  bool xtilCounter = false;
+  int xtilCounterMaxLength = 0;
+  bool xeditSuggestions = true;
+  int xpagerOffscreenPageLimit = 1;
+  String dlg11Title = '';
+  String dlg11Message = '';
+  String dlg11Icon = '';
+  String? dlg11OkText;
+  VoidCallback? dlg11Ok;
+  String? dlg11CancelText;
+  VoidCallback? dlg11Cancel;
+  String? dlg11NeutralText;
+  VoidCallback? dlg11Neutral;
+  BuildContext? dlg11Context;
+  VoidCallback? xtouchOnTouch;
+  String xlogText = 'log';
+  int xwebProgress = 0;
+  final ScrollController xlistScroll = ScrollController();
+  final ScrollController xrecyclerScroll = ScrollController();
+  String xeditVisibility = 'VISIBLE';
+  final Map<String, dynamic> it11Extras = {};
+  String sp11File = 'data';
+  final Set<int> optionsMenuDisabled = <int>{};
+  final Set<int> optionsMenuHidden = <int>{};
+  List<dynamic> xlistData = [];
+  List<dynamic> xgridData = [];
+  List<dynamic> xrecyclerData = [];
+  List<dynamic> xpagerData = [];
+  late final WebViewController xweb = WebViewController()
+    ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setNavigationDelegate(NavigationDelegate(onProgress: (loadProgress) => xwebProgress = loadProgress))
+    ..loadHtmlString('<html><body></body></html>');
+  final TextEditingController xauto = TextEditingController();
+  final FocusNode xautoAutoFocus = FocusNode();
+  final TextEditingController xmulti = TextEditingController();
+  final FocusNode xmultiAutoFocus = FocusNode();
+  int xnavIndex = 0;
+  final TextEditingController xtiledit = TextEditingController();
+  final TextEditingController xedit = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // after the first frame like onCreate → onStart → onResume: the blocks can use the context
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      initializeLogic();
+      onCreateOptionsMenu();
+    });
+  }
+
+  @override
+  void dispose() {
+    xpagerPager.dispose();
+    xlistScroll.dispose();
+    xrecyclerScroll.dispose();
+    xauto.dispose();
+    xautoAutoFocus.dispose();
+    xmulti.dispose();
+    xmultiAutoFocus.dispose();
+    xtiledit.dispose();
+    xedit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('More blocks'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+        actions: [
+          if (optionsMenu.isNotEmpty)
+            PopupMenuButton<int>(
+              onSelected: (menuItemId) {},
+              itemBuilder: (menuContext) => [
+                for (final menuEntry in optionsMenu)
+                  if (!optionsMenuHidden.contains(menuEntry.id))
+                  PopupMenuItem(
+                    value: menuEntry.id,
+                    enabled: !optionsMenuDisabled.contains(menuEntry.id),
+                    child: Text(menuEntry.title),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(xlogText, style: TextStyle(fontSize: 12)),
+                    Container(
+                      width: double.infinity,
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        controller: xlistScroll,
+                        itemCount: xlistData.length,
+                        itemBuilder: (context, index) => ListTile(title: Text('${xlistData[index]}')),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: GridView.builder(
+                        shrinkWrap: true,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: xgridSpacingV, crossAxisSpacing: xgridSpacingH),
+                        itemCount: xgridData.length,
+                        itemBuilder: (context, index) => ListTile(title: Text('${xgridData[index]}')),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: SizedBox(
+                        height: xrecyclerHorizontal ? 120 : null,
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          scrollDirection: xrecyclerHorizontal ? Axis.horizontal : Axis.vertical,
+                          controller: xrecyclerScroll,
+                          itemCount: xrecyclerData.length,
+                          itemBuilder: (context, index) => ListTile(title: Text('${xrecyclerData[index]}')),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 120,
+                      child: PageView.builder(
+                        controller: xpagerPager,
+                        onPageChanged: (page) => setState(() => xpagerPage = page),
+                        itemCount: xpagerData.length,
+                        itemBuilder: (context, index) => ListTile(title: Text('${xpagerData[index]}')),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: xtabsTabs.isEmpty ? const SizedBox.shrink() : DefaultTabController(
+                        key: ValueKey(Object.hash(xtabsTabs.length, xpagerPage)),
+                        length: xtabsTabs.length,
+                        initialIndex: xtabsTabs.length == 0 ? 0 : xpagerPage.clamp(0, xtabsTabs.length - 1),
+                        child: TabBar(
+                          tabs: [for (final tabTitle in xtabsTabs) Tab(text: tabTitle)],
+                          labelColor: xtabsTabSelectedColor,
+                          unselectedLabelColor: xtabsTabTextColor,
+                          indicatorColor: xtabsTabIndicatorColor,
+                          indicatorWeight: xtabsTabIndicatorHeight ?? 2.0,
+                          overlayColor: xtabsTabRipple == null ? null : WidgetStatePropertyAll(xtabsTabRipple),
+                          onTap: (index) {
+                            final previous = xpagerPage;
+                            if (index == previous) {
+                              return;
+                            }
+                            xpagerPager.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+                            onXtabsTabSelected(index);
+                          },
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 120,
+                      child: WebViewWidget(controller: xweb),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.access_time),
+                      label: Text(MaterialLocalizations.of(context).formatTimeOfDay(xtimeTime, alwaysUse24HourFormat: xtimeTime24)),
+                      onPressed: () async {
+                        final picked = await showTimePicker(context: context, initialTime: xtimeTime,
+                            builder: (timeContext, timeChild) => MediaQuery(
+                                data: MediaQuery.of(timeContext).copyWith(alwaysUse24HourFormat: xtimeTime24),
+                                child: timeChild!));
+                        if (picked == null || !mounted) return;
+                        setState(() => xtimeTime = picked);
+                      },
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: RawAutocomplete<String>(
+                        textEditingController: xauto,
+                        focusNode: xautoAutoFocus,
+                        optionsBuilder: (autoValue) {
+                          final query = autoValue.text.toLowerCase();
+                          if (query.length < xautoThreshold) return const Iterable<String>.empty();
+                          return xautoOptions.where((autoOption) => autoOption.toLowerCase().contains(query));
+                        },
+                        fieldViewBuilder: (autoContext, autoController, autoFocusNode, autoSubmitted) => TextField(
+                          controller: autoController,
+                          focusNode: autoFocusNode,
+                          style: TextStyle(fontSize: 12),
+                          maxLines: null,
+                        ),
+                        optionsViewBuilder: (autoContext, autoSelected, autoOptions) => Align(
+                          alignment: Alignment.topLeft,
+                          child: Material(
+                            elevation: 4,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 200, maxWidth: 320),
+                              child: ListView(
+                                padding: EdgeInsets.zero,
+                                shrinkWrap: true,
+                                children: [
+                                  for (final autoOption in autoOptions)
+                                    ListTile(title: Text(autoOption), onTap: () => autoSelected(autoOption)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: RawAutocomplete<String>(
+                        textEditingController: xmulti,
+                        focusNode: xmultiAutoFocus,
+                        displayStringForOption: (autoOption) => sketchTokenJoin(xmulti.text, autoOption),
+                        optionsBuilder: (autoValue) {
+                          final query = sketchLastToken(autoValue.text).toLowerCase();
+                          if (query.length < 2) return const Iterable<String>.empty();
+                          return xmultiOptions.where((autoOption) => autoOption.toLowerCase().contains(query));
+                        },
+                        fieldViewBuilder: (autoContext, autoController, autoFocusNode, autoSubmitted) => TextField(
+                          controller: autoController,
+                          focusNode: autoFocusNode,
+                          style: TextStyle(fontSize: 12),
+                          maxLines: null,
+                        ),
+                        optionsViewBuilder: (autoContext, autoSelected, autoOptions) => Align(
+                          alignment: Alignment.topLeft,
+                          child: Material(
+                            elevation: 4,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 200, maxWidth: 320),
+                              child: ListView(
+                                padding: EdgeInsets.zero,
+                                shrinkWrap: true,
+                                children: [
+                                  for (final autoOption in autoOptions)
+                                    ListTile(title: Text(autoOption), onTap: () => autoSelected(autoOption)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: xnavItems.length < 2
+                          ? const SizedBox.shrink()
+                          : NavigationBar(
+                              selectedIndex: xnavIndex.clamp(0, xnavItems.length - 1),
+                              onDestinationSelected: (index) {
+                                setState(() => xnavIndex = index);
+                                onXnavNavigationItemSelected(xnavItems[index].id);
+                              },
+                              destinations: [
+                                for (final navItem in xnavItems)
+                                  NavigationDestination(
+                                    icon: navItem.icon.isEmpty ? const Icon(Icons.circle_outlined) : Image.asset(navItem.icon, width: 24, height: 24),
+                                    label: navItem.title,
+                                  ),
+                              ],
+                            ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            child: TextField(
+                              controller: xtiledit,
+                              decoration: InputDecoration(
+                                labelText: 'Name',
+                                border: xtilBoxMode == 0 ? InputBorder.none : xtilBoxMode == 1 ? UnderlineInputBorder(borderSide: BorderSide(color: xtilBoxStroke ?? Colors.grey)) : OutlineInputBorder(borderRadius: xtilBoxRadii ?? const BorderRadius.all(Radius.circular(4)), borderSide: BorderSide(color: xtilBoxStroke ?? Colors.grey)),
+                                enabledBorder: xtilBoxMode == 0 ? InputBorder.none : xtilBoxMode == 1 ? UnderlineInputBorder(borderSide: BorderSide(color: xtilBoxStroke ?? Colors.grey)) : OutlineInputBorder(borderRadius: xtilBoxRadii ?? const BorderRadius.all(Radius.circular(4)), borderSide: BorderSide(color: xtilBoxStroke ?? Colors.grey)),
+                                filled: xtilBoxFill != null,
+                                fillColor: xtilBoxFill,
+                              ),
+                              style: TextStyle(fontSize: 12),
+                              maxLines: null,
+                              maxLength: xtilCounter ? (xtilCounterMaxLength > 0 ? xtilCounterMaxLength : TextField.noMaxLength) : null,
+                              maxLengthEnforcement: MaxLengthEnforcement.none,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Visibility(
+                      visible: xeditVisibility == 'VISIBLE',
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: xeditVisibility == 'INVISIBLE',
+                      child: Container(
+                        width: double.infinity,
+                        child: TextField(
+                          controller: xedit,
+                          style: TextStyle(fontSize: 12),
+                          maxLines: null,
+                          enableSuggestions: xeditSuggestions,
+                          autocorrect: xeditSuggestions,
+                        ),
+                      ),
+                    ),
+                    ElevatedButton(
+                      onPressed: onXbtnClick,
+                      child: Text('Run', style: TextStyle(fontSize: 12)),
+                    ),
+                    Listener(
+                      onPointerDown: (_) => xtouchOnTouch?.call(),
+                      child: Text('touch me', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      xlistData = rows11;
+      xrecyclerHorizontal = true;
+      xgridSpacingV = 8.0;
+      xgridSpacingH = 4.0;
+      xtimeTime24 = true;
+      xtimeTime = xtimeTime.replacing(hour: 13);
+      xautoOptions = List<String>.from(words);
+      xautoThreshold = 1;
+      xmultiOptions = List<String>.from(words);
+      xtabsTabs.add('One');
+      xtabsTabs.add('Two');
+      xtabsTabTextColor = const Color(0xFF888888);
+      xtabsTabSelectedColor = Colors.black;
+      xtabsTabIndicatorColor = const Color(0xFFFF0000);
+      xtabsTabIndicatorHeight = 4.0;
+      xtabsTabRipple = const Color(0xFFFFFF00);
+      xnavItems.add((id: 1, title: 'Home', icon: 'assets/images/logo.png'));
+      xnavItems.add((id: 2, title: 'Profile', icon: ''));
+      xtilBoxMode = 2;
+      xtilBoxStroke = const Color(0xFF0000FF);
+      xtilBoxFill = Colors.white;
+      xtilBoxRadii = BorderRadius.only(topLeft: Radius.circular(8.0), topRight: Radius.circular(8.0), bottomLeft: Radius.circular(0.0), bottomRight: Radius.circular(0.0));
+      xtilCounter = true;
+      xtilCounterMaxLength = 20;
+      xeditSuggestions = false;
+      xpagerOffscreenPageLimit = 2;
+      dlg11Icon = 'assets/images/logo.png';
+      xtouchOnTouch = () {
+        if (!mounted) return;
+        setState(() {
+          xlogText = 'touched';
+        });
+      };
+      // customImport: Java imports aren't used in Dart (java.util.Locale)
+      xweb.loadRequest(Uri.parse('https://flutter.dev'));
+    });
+  }
+
+  /// Shows the dialog dlg11 (Dialog component).
+  void displayDlg11() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogBuildContext) {
+        dlg11Context = dialogBuildContext;
+        return AlertDialog(
+          icon: dlg11Icon.isEmpty ? null : Image.asset(dlg11Icon, width: 48, height: 48),
+          title: dlg11Title.isEmpty ? null : Text(dlg11Title),
+          content: dlg11Message.isEmpty ? null : Text(dlg11Message),
+          actions: [
+            if (dlg11NeutralText != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogBuildContext);
+                  dlg11Neutral?.call();
+                },
+                child: Text(dlg11NeutralText!),
+              ),
+            if (dlg11CancelText != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogBuildContext);
+                  dlg11Cancel?.call();
+                },
+                child: Text(dlg11CancelText!),
+              ),
+            if (dlg11OkText != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogBuildContext);
+                  dlg11Ok?.call();
+                },
+                child: Text(dlg11OkText!),
+              ),
+          ],
+        );
+      },
+    ).then((_) => dlg11Context = null);
+  }
+
+  /// The screen that opened this one put this extra (Intent.putExtra).
+  bool intentHasExtra(String key) {
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    return arguments is Map && arguments.containsKey(key);
+  }
+
+  /// xbtn onClick
+  void onXbtnClick() {
+    setState(() {
+      /* AsyncTask task: the work runs after the current frame */
+      () async {
+        onTaskPreExecute();
+        final result = await Future(() => onTaskInBackground('go'.toString()));
+        if (mounted) onTaskPostExecute(result);
+      }();
+      xlogText = xwebProgress.toInt().toString();
+      xlogText = ((xlistScroll.hasClients ? sketchLastVisible(xlistScroll.position, xlistData.length) : -1).toInt()).toString();
+      if (xrecyclerScroll.hasClients) {
+        xrecyclerScroll.jumpTo(((3) * 56.0 - (10) / MediaQuery.of(context).devicePixelRatio).clamp(0.0, xrecyclerScroll.position.maxScrollExtent));
+      }
+      if ((xeditVisibility == 'VISIBLE')) {
+      }
+      if (intentHasExtra('key')) {
+      }
+      it11Extras.remove('key');
+      if (sketchPrefs.containsKey(sp11File + '/' + 'name')) {
+      }
+      xlogText = sketchFile('path11').uri.pathSegments.lastWhere((segment) => segment.isNotEmpty, orElse: () => '');
+      if (sketchFileMode('path11', 0x124)) {
+      }
+      FileUtil.copyDir('/sdcard/a', '/sdcard/b');
+    });
+  }
+
+  /// task onPreExecute
+  void onTaskPreExecute() {
+    setState(() {
+      xlogText = 'pre';
+    });
+  }
+
+  /// task doInBackground: its result goes to onPostExecute
+  String onTaskInBackground(String param) {
+    if (mounted) onTaskProgressUpdate(50);
+    return param;
+  }
+
+  /// task onProgressUpdate
+  void onTaskProgressUpdate(int value) {
+    setState(() {
+      xlogText = value.toInt().toString();
+    });
+  }
+
+  /// task onPostExecute
+  void onTaskPostExecute(String result) {
+    setState(() {
+      xlogText = result;
+    });
+  }
+
+  /// onCreateOptionsMenu: builds the menu of the AppBar (Menu add blocks)
+  void onCreateOptionsMenu() {
+    if (!mounted) return;
+    optionsMenu.clear();
+    setState(() {
+      optionsMenu.add((id: 1, title: 'Share'));
+      optionsMenu.add((id: 2, title: 'Help'));
+      if (false) {
+        optionsMenuDisabled.remove(1);
+      } else {
+        optionsMenuDisabled.add(1);
+      }
+      if (true) {
+        optionsMenuHidden.remove(2);
+      } else {
+        optionsMenuHidden.add(2);
+      }
+    });
+  }
+
+  /// xtabs onTabSelected
+  void onXtabsTabSelected(int position) {
+    setState(() {
+      xlogText = position.toInt().toString();
+    });
+  }
+
+  /// xnav onNavigationItemSelected
+  void onXnavNavigationItemSelected(int itemId) {
+    setState(() {
+      xlogText = itemId.toInt().toString();
+    });
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -4251,6 +4804,24 @@ class FileUtil {
     final segments = Uri.parse(path).pathSegments.where((segment) => segment.isNotEmpty);
     return segments.isEmpty ? '' : segments.last;
   }
+
+  static void copyDir(String from, String to) {
+    try {
+      final source = Directory(from);
+      Directory(to).createSync(recursive: true);
+      for (final entity in source.listSync(recursive: true)) {
+        final target = to + entity.path.substring(source.path.length);
+        if (entity is Directory) {
+          Directory(target).createSync(recursive: true);
+        } else if (entity is File) {
+          File(target).parent.createSync(recursive: true);
+          entity.copySync(target);
+        }
+      }
+    } catch (error) {
+      debugPrint('copyDir: $error');
+    }
+  }
 }
 
 /// An image of the project (assets/...), a file or a URL (setImage, setImageFilePath, setImageUrl blocks).
@@ -4280,6 +4851,35 @@ const Map<String, String> sketchImageAssets = {
   final first = (metrics.pixels / extent).floor().clamp(0, total - 1).toInt();
   final visible = (metrics.viewportDimension / extent).ceil().clamp(1, total - first).toInt();
   return (first, visible);
+}
+
+/// getLastVisiblePosition block.
+int sketchLastVisible(ScrollMetrics metrics, int total) {
+  if (total <= 0) return -1;
+  final (first, visible) = sketchVisibleItems(metrics, total);
+  return (first + visible - 1).clamp(0, total - 1).toInt();
+}
+
+/// A File variable (the path of the file).
+File sketchFile(Object path) => path is File ? path : File(path.toString());
+
+/// canRead / canWrite / canExecute: the permission bits of the file (owner, group or others).
+bool sketchFileMode(Object path, int mask) {
+  try {
+    final stat = sketchFile(path).statSync();
+    return stat.type != FileSystemEntityType.notFound && (stat.mode & mask) != 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// MultiAutoCompleteTextView (comma tokenizer): the text after the last comma.
+String sketchLastToken(String text) => text.substring(text.lastIndexOf(',') + 1).trimLeft();
+
+/// MultiAutoCompleteTextView: replaces the last token with the selected suggestion.
+String sketchTokenJoin(String text, String option) {
+  final comma = text.lastIndexOf(',');
+  return comma < 0 ? '$option, ' : '${text.substring(0, comma + 1)} $option, ';
 }
 
 /// VideoView: a controller for a URL, a file or an asset of the project.

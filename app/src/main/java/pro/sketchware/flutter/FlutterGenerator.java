@@ -91,7 +91,7 @@ public final class FlutterGenerator {
                 REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, SPEECH_TO_TEXT = 19, LOCATION_MANAGER = 21,
                 PROGRESS_DIALOG = 23, DATE_PICKER = 24, TIME_PICKER = 25, NOTIFICATION = 26,
                 FIREBASE = 6, FIREBASE_AUTH = 12, INTERSTITIAL_AD = 13, FIREBASE_STORAGE = 14, REWARDED_AD = 22,
-                BLUETOOTH = 20, GOOGLE_LOGIN = 31;
+                BLUETOOTH = 20, GOOGLE_LOGIN = 31, FIREBASE_AUTH_PHONE = 28, ASYNCTASK = 36;
         public int type;
         public String name;
         /** SharedPreferences: the file name */
@@ -737,6 +737,24 @@ public final class FlutterGenerator {
                         final segments = Uri.parse(path).pathSegments.where((segment) => segment.isNotEmpty);
                         return segments.isEmpty ? '' : segments.last;
                       }
+
+                      static void copyDir(String from, String to) {
+                        try {
+                          final source = Directory(from);
+                          Directory(to).createSync(recursive: true);
+                          for (final entity in source.listSync(recursive: true)) {
+                            final target = to + entity.path.substring(source.path.length);
+                            if (entity is Directory) {
+                              Directory(target).createSync(recursive: true);
+                            } else if (entity is File) {
+                              File(target).parent.createSync(recursive: true);
+                              entity.copySync(target);
+                            }
+                          }
+                        } catch (error) {
+                          debugPrint('copyDir: $error');
+                        }
+                      }
                     }
                     """);
         }
@@ -777,6 +795,43 @@ public final class FlutterGenerator {
                       final first = (metrics.pixels / extent).floor().clamp(0, total - 1).toInt();
                       final visible = (metrics.viewportDimension / extent).ceil().clamp(1, total - first).toInt();
                       return (first, visible);
+                    }
+
+                    /// getLastVisiblePosition block.
+                    int sketchLastVisible(ScrollMetrics metrics, int total) {
+                      if (total <= 0) return -1;
+                      final (first, visible) = sketchVisibleItems(metrics, total);
+                      return (first + visible - 1).clamp(0, total - 1).toInt();
+                    }
+                    """);
+        }
+        if (helpers.contains("sketchFile")) {
+            out.append("""
+
+                    /// A File variable (the path of the file).
+                    File sketchFile(Object path) => path is File ? path : File(path.toString());
+
+                    /// canRead / canWrite / canExecute: the permission bits of the file (owner, group or others).
+                    bool sketchFileMode(Object path, int mask) {
+                      try {
+                        final stat = sketchFile(path).statSync();
+                        return stat.type != FileSystemEntityType.notFound && (stat.mode & mask) != 0;
+                      } catch (_) {
+                        return false;
+                      }
+                    }
+                    """);
+        }
+        if (helpers.contains("tokens")) {
+            out.append("""
+
+                    /// MultiAutoCompleteTextView (comma tokenizer): the text after the last comma.
+                    String sketchLastToken(String text) => text.substring(text.lastIndexOf(',') + 1).trimLeft();
+
+                    /// MultiAutoCompleteTextView: replaces the last token with the selected suggestion.
+                    String sketchTokenJoin(String text, String option) {
+                      final comma = text.lastIndexOf(',');
+                      return comma < 0 ? '$option, ' : '${text.substring(0, comma + 1)} $option, ';
                     }
                     """);
         }
@@ -1370,7 +1425,13 @@ public final class FlutterGenerator {
                 actions = "actions: [\n  if (optionsMenu.isNotEmpty)\n    "
                         + indentRest(call("PopupMenuButton<int>", selected,
                         "itemBuilder: (menuContext) => [\n"
-                                + "  for (final menuEntry in optionsMenu) PopupMenuItem(value: menuEntry.id, child: Text(menuEntry.title)),\n"
+                                + "  for (final menuEntry in optionsMenu)\n"
+                                + (fields.containsKey("optionsMenuHidden") ? "    if (!optionsMenuHidden.contains(menuEntry.id))\n" : "")
+                                + "    PopupMenuItem(\n"
+                                + "      value: menuEntry.id,\n"
+                                + (fields.containsKey("optionsMenuDisabled") ? "      enabled: !optionsMenuDisabled.contains(menuEntry.id),\n" : "")
+                                + "      child: Text(menuEntry.title),\n"
+                                + "    ),\n"
                                 + "]"), "    ")
                         + ",\n]";
             }
@@ -1568,6 +1629,7 @@ public final class FlutterGenerator {
         hasBackPressed = false;
         activityEvents.clear();
         usesOptionsMenu = false;
+        linkedPagers.clear();
         usesTicker = false;
         animatorTargets.clear();
         animatorProperties.clear();
@@ -1638,7 +1700,9 @@ public final class FlutterGenerator {
                 blocks = s.blocks.get("_drawer_" + e.key());
             }
             boolean bind = "onBindCustomView".equals(e.eventName);
+            eventTarget = e.type == Event.COMPONENT ? e.targetId : null;
             String code = bind ? "" : blocks(blocks);
+            eventTarget = null;
             if (bind) {
                 ViewBean list = screenScope.views.get(viewIdOf(e.targetId));
                 if (!(list != null && list.customView != null && project.customViews.containsKey(list.customView))) {
@@ -1803,6 +1867,11 @@ public final class FlutterGenerator {
             case "onSpeechResult" -> c.type == Component.SPEECH_TO_TEXT ? "String result" : null;
             case "onSpeechError" -> c.type == Component.SPEECH_TO_TEXT ? "String errorMessage" : null;
             case "onLocationChanged" -> c.type == Component.LOCATION_MANAGER ? "double lat, double lng, double acc" : null;
+            /* AsyncTask */
+            case "onPreExecute" -> c.type == Component.ASYNCTASK ? "" : null;
+            case "doInBackground" -> c.type == Component.ASYNCTASK ? "String param" : null;
+            case "onProgressUpdate" -> c.type == Component.ASYNCTASK ? "int value" : null;
+            case "onPostExecute" -> c.type == Component.ASYNCTASK ? "String result" : null;
             default -> null;
         };
     }
@@ -1813,6 +1882,16 @@ public final class FlutterGenerator {
 
     private void componentEvent(Event e, String code) {
         String name = componentEventMethod(e.targetId, e.eventName);
+        if ("doInBackground".equals(e.eventName)) {
+            /* AsyncTask doInBackground returns the result of onPostExecute (its blocks don't change the widgets) */
+            String last = code.substring(code.lastIndexOf('\n') + 1);
+            methods.put(name, "/// " + e.targetId + " doInBackground: its result goes to onPostExecute\n"
+                    + "String " + name + "(String param) {\n"
+                    + (code.isEmpty() ? "" : indent(code, "  ") + "\n")
+                    + (last.startsWith("return ") ? "" : "  return '';\n")
+                    + "}");
+            return;
+        }
         methods.put(name, "/// " + e.targetId + " " + e.eventName + "\n"
                 + "void " + name + "(" + componentEventParams(e.targetId, e.eventName) + ") {\n"
                 + (code.isEmpty() ? "  // Called on " + e.eventName + " of " + e.targetId + ".\n" : stateBody(code))
@@ -2119,7 +2198,8 @@ public final class FlutterGenerator {
     void useHelper(String name) {
         helpers.add(name);
         if (name.equals("random") || name.equals("orientation")) imports.add("math");
-        if (name.equals("fileUtil") || name.equals("sketchImage") || name.equals("bitmap") || name.equals("video")) imports.add("io");
+        if (name.equals("fileUtil") || name.equals("sketchImage") || name.equals("bitmap") || name.equals("video")
+                || name.equals("sketchFile")) imports.add("io");
         if (name.equals("bitmap")) {
             androidPermissions.add("android.permission.READ_EXTERNAL_STORAGE");
             androidPermissions.add("android.permission.WRITE_EXTERNAL_STORAGE");
@@ -2313,6 +2393,7 @@ public final class FlutterGenerator {
         String d = ident(name);
         field(d + "Title", "String " + d + "Title = '';");
         field(d + "Message", "String " + d + "Message = '';");
+        field(d + "Icon", "String " + d + "Icon = '';");
         for (String b : new String[]{"Ok", "Cancel", "Neutral"}) {
             field(d + b + "Text", "String? " + d + b + "Text;");
             field(d + b, "VoidCallback? " + d + b + ";");
@@ -2338,6 +2419,7 @@ public final class FlutterGenerator {
                     + "    builder: (dialogBuildContext) {\n"
                     + "      " + d + "Context = dialogBuildContext;\n"
                     + "      return AlertDialog(\n"
+                    + "        icon: " + d + "Icon.isEmpty ? null : Image.asset(" + d + "Icon, width: 48, height: 48),\n"
                     + "        title: " + d + "Title.isEmpty ? null : Text(" + d + "Title),\n"
                     + "        content: " + d + "Message.isEmpty ? null : Text(" + d + "Message),\n"
                     + "        actions: [\n"
@@ -5223,6 +5305,153 @@ public final class FlutterGenerator {
         return name;
     }
 
+    // ---- extra blocks (BlocksHandler / ExtraBlocks / ExtraPaletteBlock)
+
+    /** Ids of the options menu items that are disabled / hidden (menuItemSetEnabled / menuItemSetVisible). */
+    String optionsMenuStateField(String kind) {
+        optionsMenuField();
+        String name = "optionsMenu" + kind;
+        field(name, "final Set<int> " + name + " = <int>{};");
+        return name;
+    }
+
+    /** Method: the screen was opened with an extra (Intent hasExtra). */
+    String hasExtraMethod() {
+        methods.putIfAbsent("intentHasExtra", """
+                /// The screen that opened this one put this extra (Intent.putExtra).
+                bool intentHasExtra(String key) {
+                  final arguments = ModalRoute.of(context)?.settings.arguments;
+                  return arguments is Map && arguments.containsKey(key);
+                }""");
+        return "intentHasExtra";
+    }
+
+    /** The icon (an image asset, '' = none) of a Dialog component (Dialog setIcon). */
+    String dialogIconField(String name) {
+        return dialogVar(name) + "Icon";
+    }
+
+    /** The component of the event whose blocks are being converted (AsyncTask publishProgress). */
+    private String eventTarget;
+
+    /** AsyncTask execute: onPreExecute, doInBackground (after the current frame), then onPostExecute. */
+    String asyncTaskExecute(String task, String param) {
+        Component c = component(task == null ? "" : task.trim());
+        if (c == null || c.type != Component.ASYNCTASK) return null;
+        String n = c.name.trim();
+        String pre = componentEventCall(n, "onPreExecute", "");
+        boolean background = componentEvents.contains(n + ":doInBackground");
+        String post = componentEventCall(n, "onPostExecute", background ? "result" : "''");
+        StringBuilder sb = new StringBuilder("/* AsyncTask ").append(n).append(": the work runs after the current frame */\n")
+                .append("() async {\n");
+        if (pre != null) sb.append("  ").append(pre).append('\n');
+        if (background) {
+            sb.append("  final result = await Future(() => ").append(componentEventMethod(n, "doInBackground")).append("(")
+                    .append(param).append(".toString()));\n");
+        }
+        if (post != null) sb.append("  if (mounted) ").append(post).append('\n');
+        return sb.append("}();").toString();
+    }
+
+    /** AsyncTask publishProgress in doInBackground: onProgressUpdate of that AsyncTask. */
+    String asyncTaskProgress(String value) {
+        if (eventTarget == null) return null;
+        Component c = component(eventTarget);
+        if (c == null || c.type != Component.ASYNCTASK) return null;
+        String call = componentEventCall(c.name.trim(), "onProgressUpdate", value);
+        return call == null ? "" : "if (mounted) " + call;
+    }
+
+    /** Loading progress (0-100) of a WebView (webviewGetProgress). */
+    String webProgressField(ViewBean v) {
+        if (logicScope.item || v.type != WEBVIEW) return null;
+        return dynamic(v, "webProgress", "Progress", "int", "0");
+    }
+
+    /** EditText disable suggestions: enableSuggestions / autocorrect of the TextField. */
+    String suggestionsField(ViewBean v) {
+        return dynamic(v, "suggestions", "Suggestions", "bool", "true");
+    }
+
+    /** RecyclerView with a horizontal LayoutManager. */
+    String horizontalField(ViewBean v) {
+        if (logicScope.item || listDataField(v) == null || v.type == VIEWPAGER) return null;
+        return dynamic(v, "horizontal", "Horizontal", "bool", "false");
+    }
+
+    /** GridView vertical / horizontal spacing. */
+    String gridSpacingField(ViewBean v, boolean vertical) {
+        if (logicScope.item || v.type != GRIDVIEW) return null;
+        return vertical ? dynamic(v, "gridSpacingV", "SpacingV", "double", "0")
+                : dynamic(v, "gridSpacingH", "SpacingH", "double", "0");
+    }
+
+    /** TimePicker setIs24HourView. */
+    String time24Field(ViewBean v) {
+        if (timePickerField(v) == null) return null;
+        return dynamic(v, "time24", "Time24", "bool", "false");
+    }
+
+    /** The suggestions of an AutoCompleteTextView / MultiAutoCompleteTextView (setListData). */
+    String autoDataField(ViewBean v) {
+        if (logicScope.item || !(v.type == AUTOCOMPLETE || v.type == MULTIAUTOCOMPLETE)) return null;
+        return dynamic(v, "autoData", "Options", "List<String>", "[]");
+    }
+
+    /** setThreshold: the number of characters typed before the suggestions show (2 like in Android). */
+    String thresholdField(ViewBean v) {
+        if (autoDataField(v) == null) return null;
+        return dynamic(v, "threshold", "Threshold", "int", "2");
+    }
+
+    /** Tabs added by "TabLayout addTab" blocks. */
+    String tabsField(ViewBean v) {
+        if (logicScope.item || v.type != TABLAYOUT) return null;
+        return dynamic(v, "tabs", "Tabs", "List<String>", "[]");
+    }
+
+    /** TabLayout setupWithViewPager: the ViewPager linked to the tabs (by TabLayout id). */
+    private final Map<String, String> linkedPagers = new HashMap<>();
+
+    String linkTabs(ViewBean tab, ViewBean pager) {
+        if (logicScope.item || tab.type != TABLAYOUT || pager.type != VIEWPAGER) return null;
+        String p = pagerField(pager);
+        if (p == null) return null;
+        linkedPagers.put(tab.id, p);
+        logicScope.dynamic.computeIfAbsent("tabPager", k -> new HashSet<>()).add(tab.id);
+        return p;
+    }
+
+    /** Colors / indicator of a TabLayout (setTabTextColors, setSelectedTabIndicatorColor, ...). */
+    String tabStyleField(ViewBean v, String suffix, String type) {
+        if (logicScope.item || v.type != TABLAYOUT) return null;
+        return dynamic(v, "tab" + suffix, "Tab" + suffix, type, "null");
+    }
+
+    /** Items added by "BottomNavigationView add item" blocks. */
+    String navItemsField(ViewBean v) {
+        if (logicScope.item || v.type != BOTTOMNAV) return null;
+        return dynamic(v, "navItems", "Items", "List<({int id, String title, String icon})>", "[]");
+    }
+
+    /** ViewPager setOffscreenPageLimit (kept for getOffscreenPageLimit). */
+    String offscreenField(ViewBean v) {
+        if (logicScope.item || v.type != VIEWPAGER) return null;
+        return dynamic(v, "offscreen", "OffscreenPageLimit", "int", "1");
+    }
+
+    /** Box / counter of a TextInputLayout: Fill, Stroke (Color?), Mode (0 none, 1 filled, 2 outline), Radii, Counter, MaxLength. */
+    String tilField(ViewBean v, String kind) {
+        if (logicScope.item || v.type != TEXTINPUTLAYOUT) return null;
+        return switch (kind) {
+            case "Fill", "Stroke" -> dynamic(v, "til" + kind, "Box" + kind, "Color?", "null");
+            case "Mode" -> dynamic(v, "tilMode", "BoxMode", "int", "2");
+            case "Radii" -> dynamic(v, "tilRadii", "BoxRadii", "BorderRadius?", "null");
+            case "Counter" -> dynamic(v, "tilCounter", "Counter", "bool", "false");
+            default -> dynamic(v, "tilMaxLength", "CounterMaxLength", "int", "0");
+        };
+    }
+
     /** PageController + current page of a ViewPager (pagerSetCurrentItem / pagerGetCurrentItem); its id or null. */
     String pagerField(ViewBean v) {
         if (logicScope.item || v.type != VIEWPAGER) return null;
@@ -6070,6 +6299,10 @@ public final class FlutterGenerator {
                     longPress != null ? "onLongPress: " + longPress : null,
                     "child: " + w);
         }
+        if (!ctx.item && screenScope != null && screenScope.has("OnTouch", v.id)) {
+            /* "When view touched" block */
+            w = call("Listener", "onPointerDown: (_) => " + ident(v.id) + "OnTouch?.call()", "child: " + w);
+        }
         if (dyn(ctx, "enabled", v.id) && !handlesEnabled(v)) {
             w = call("IgnorePointer", "ignoring: !" + ident(v.id) + "Enabled", "child: " + w);
         }
@@ -6377,6 +6610,7 @@ public final class FlutterGenerator {
                 String finished = viewEventCall(v, "onPageFinished", "pageUrl");
                 List<String> delegate = new ArrayList<>();
                 if (state) delegate.add("onUrlChange: (change) => " + id + "Changed(change.url)");
+                if (dyn(ctx, "webProgress", v.id)) delegate.add("onProgress: (loadProgress) => " + id + "Progress = loadProgress");
                 if (started != null) delegate.add("onPageStarted: (pageUrl) {\n  if (mounted) " + started + "\n}");
                 if (state && finished == null) delegate.add("onPageFinished: " + id + "Changed");
                 else if (finished != null) {
@@ -6511,11 +6745,16 @@ public final class FlutterGenerator {
                 /* the time is kept in the state; onTimeChanged when a time is picked */
                 String time = timePickerField(v);
                 String changed = viewEventCall(v, "onTimeChanged", "picked.hour, picked.minute");
+                boolean h24 = dyn(ctx, "time24", v.id);
                 return call("OutlinedButton.icon",
                         "icon: const Icon(Icons.access_time)",
-                        "label: Text(" + time + ".format(context))",
+                        h24 ? "label: Text(MaterialLocalizations.of(context).formatTimeOfDay(" + time + ", alwaysUse24HourFormat: " + id + "Time24))"
+                                : "label: Text(" + time + ".format(context))",
                         "onPressed: () async {\n"
-                                + "  final picked = await showTimePicker(context: context, initialTime: " + time + ");\n"
+                                + "  final picked = await showTimePicker(context: context, initialTime: " + time
+                                + (h24 ? ",\n      builder: (timeContext, timeChild) => MediaQuery(\n"
+                                + "          data: MediaQuery.of(timeContext).copyWith(alwaysUse24HourFormat: " + id + "Time24),\n"
+                                + "          child: timeChild!)" : "") + ");\n"
                                 + "  if (picked == null || !mounted) return;\n"
                                 + "  setState(() => " + time + " = picked);\n"
                                 + (changed == null ? "" : "  " + changed + "\n")
@@ -6550,22 +6789,46 @@ public final class FlutterGenerator {
                 String selected = ctx.item ? null : viewEventCall(v, "onTabSelected", "index");
                 String unselected = ctx.item ? null : viewEventCall(v, "onTabUnselected", "previous");
                 String reselected = ctx.item ? null : viewEventCall(v, "onTabReselected", "index");
+                String pagerLink = ctx.item || !dyn(ctx, "tabPager", v.id) ? null : linkedPagers.get(v.id);
                 String onTap = null;
-                if (selected != null || unselected != null || reselected != null) {
+                if (selected != null || unselected != null || reselected != null || pagerLink != null) {
                     /* onTabSelected / onTabUnselected / onTabReselected: the selected tab is kept in the state */
-                    field(id + "Tab", "int " + id + "Tab = 0;");
+                    /* with setupWithViewPager the selected tab is the page of the ViewPager */
+                    String current = pagerLink != null ? pagerLink + "Page" : id + "Tab";
+                    if (pagerLink == null) field(id + "Tab", "int " + id + "Tab = 0;");
                     onTap = "onTap: (index) {\n"
-                            + "  final previous = " + id + "Tab;\n"
+                            + "  final previous = " + current + ";\n"
                             + "  if (index == previous) {\n"
                             + (reselected == null ? "    return;\n" : "    " + reselected + "\n    return;\n")
                             + "  }\n"
-                            + "  " + id + "Tab = index;\n"
+                            + (pagerLink == null ? "  " + id + "Tab = index;\n" : "")
+                            + (pagerLink == null ? "" : "  " + pagerLink + "Pager.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);\n")
                             + (unselected == null ? "" : "  " + unselected + "\n")
                             + (selected == null ? "" : "  " + selected + "\n")
                             + "}";
                 }
-                return call("DefaultTabController", "length: 3",
-                        "child: " + call("TabBar", "tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')]", onTap));
+                boolean dynTabs = !ctx.item && dyn(ctx, "tabs", v.id);
+                List<String> bar = new ArrayList<>();
+                bar.add(dynTabs ? "tabs: [for (final tabTitle in " + id + "Tabs) Tab(text: tabTitle)]"
+                        : "tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')]");
+                if (!ctx.item) {
+                    /* setTabTextColors / setSelectedTabIndicatorColor / setSelectedTabIndicatorHeight / setTabRippleColor */
+                    if (dyn(ctx, "tabSelectedColor", v.id)) bar.add("labelColor: " + id + "TabSelectedColor");
+                    if (dyn(ctx, "tabTextColor", v.id)) bar.add("unselectedLabelColor: " + id + "TabTextColor");
+                    if (dyn(ctx, "tabIndicatorColor", v.id)) bar.add("indicatorColor: " + id + "TabIndicatorColor");
+                    if (dyn(ctx, "tabIndicatorHeight", v.id)) bar.add("indicatorWeight: " + id + "TabIndicatorHeight ?? 2.0");
+                    if (dyn(ctx, "tabRipple", v.id)) {
+                        bar.add("overlayColor: " + id + "TabRipple == null ? null : WidgetStatePropertyAll(" + id + "TabRipple)");
+                    }
+                }
+                bar.add(onTap);
+                String length = dynTabs ? id + "Tabs.length" : "3";
+                String key = dynTabs || pagerLink != null ? "key: ValueKey(Object.hash(" + (dynTabs ? id + "Tabs.length" : "3") + ", "
+                        + (pagerLink != null ? pagerLink + "Page" : "0") + "))" : null;
+                String initial = pagerLink != null ? "initialIndex: " + length + " == 0 ? 0 : " + pagerLink + "Page.clamp(0, " + length + " - 1)" : null;
+                String tabs = call("DefaultTabController", key, "length: " + length, initial,
+                        "child: " + call("TabBar", bar.toArray(new String[0])));
+                return dynTabs ? id + "Tabs.isEmpty ? const SizedBox.shrink() : " + tabs : tabs;
             }
             case VIEWPAGER -> {
                 boolean custom = v.customView != null && project.customViews.containsKey(v.customView);
@@ -6583,10 +6846,25 @@ public final class FlutterGenerator {
                     field(id + "Index", "int " + id + "Index = 0;");
                     selected = id + "Index";
                     onSelected = "(index) => setState(() => " + id + "Index = index)";
-                    String navSelected = viewEventCall(v, "onNavigationItemSelected", "index");
+                    String navSelected = viewEventCall(v, "onNavigationItemSelected",
+                            dyn(ctx, "navItems", v.id) ? id + "Items[index].id" : "index");
                     if (navSelected != null) {
                         onSelected = "(index) {\n  setState(() => " + id + "Index = index);\n  " + navSelected + "\n}";
                     }
+                }
+                if (!ctx.item && dyn(ctx, "navItems", v.id)) {
+                    /* the items added by blocks (a NavigationBar needs two of them) */
+                    String items = id + "Items";
+                    return items + ".length < 2\n    ? const SizedBox.shrink()\n    : " + indentRest(call("NavigationBar",
+                            "selectedIndex: " + selected + ".clamp(0, " + items + ".length - 1)",
+                            "onDestinationSelected: " + onSelected,
+                            "destinations: [\n"
+                                    + "  for (final navItem in " + items + ")\n"
+                                    + "    NavigationDestination(\n"
+                                    + "      icon: navItem.icon.isEmpty ? const Icon(Icons.circle_outlined) : Image.asset(navItem.icon, width: 24, height: 24),\n"
+                                    + "      label: navItem.title,\n"
+                                    + "    ),\n"
+                                    + "]"), "      ");
                 }
                 return call("NavigationBar",
                         "selectedIndex: " + selected,
@@ -6733,9 +7011,26 @@ public final class FlutterGenerator {
         boolean dynamicHint = dyn(ctx, "hint", v.id);
         String hintExpr = dynamicHint ? id + "Hint" : str(hint);
         if (dynamicHint) hint = hint.isEmpty() ? " " : hint;
+        String til = outlined ? ident(parent.id) : null;
         if (outlined) {
             if (!hint.isEmpty()) deco.add("labelText: " + hintExpr);
-            deco.add("border: const OutlineInputBorder()");
+            boolean mode = dyn(ctx, "tilMode", parent.id), stroke = dyn(ctx, "tilStroke", parent.id), radii = dyn(ctx, "tilRadii", parent.id);
+            if (mode || stroke || radii) {
+                /* setBoxBackgroundMode / setBoxStrokeColor / setBoxCornerRadii of the TextInputLayout */
+                String side = stroke ? "BorderSide(color: " + til + "BoxStroke ?? Colors.grey)" : "const BorderSide(color: Colors.grey)";
+                String outline = "OutlineInputBorder(borderRadius: " + (radii ? til + "BoxRadii ?? const BorderRadius.all(Radius.circular(4))"
+                        : "const BorderRadius.all(Radius.circular(4))") + ", borderSide: " + side + ")";
+                String border = mode ? til + "BoxMode == 0 ? InputBorder.none : " + til + "BoxMode == 1 ? UnderlineInputBorder(borderSide: "
+                        + side + ") : " + outline : outline;
+                deco.add("border: " + border);
+                deco.add("enabledBorder: " + border);
+            } else {
+                deco.add("border: const OutlineInputBorder()");
+            }
+            if (dyn(ctx, "tilFill", parent.id)) {
+                deco.add("filled: " + til + "BoxFill != null");
+                deco.add("fillColor: " + til + "BoxFill");
+            }
         } else if (!hint.isEmpty()) {
             deco.add("hintText: " + hintExpr);
             String hintStyle = textStyle(t, true, true);
@@ -6780,6 +7075,19 @@ public final class FlutterGenerator {
         }
         if (dyn(ctx, "enabled", v.id)) args.add("enabled: " + id + "Enabled");
         else if (v.enabled == 0) args.add("enabled: false");
+        if (dyn(ctx, "suggestions", v.id)) {
+            /* EditText disable suggestions */
+            args.add("enableSuggestions: " + id + "Suggestions");
+            args.add("autocorrect: " + id + "Suggestions");
+        }
+        if (til != null && dyn(ctx, "tilCounter", parent.id) && v.type != OTP) {
+            /* setCounterEnabled / setCounterMaxLength of the TextInputLayout: the counter only counts like in Android */
+            String max = dyn(ctx, "tilMaxLength", parent.id) ? til + "CounterMaxLength > 0 ? " + til + "CounterMaxLength : TextField.noMaxLength"
+                    : "TextField.noMaxLength";
+            args.add("maxLength: " + til + "Counter ? (" + max + ") : null");
+            imports.add("services");
+            args.add("maxLengthEnforcement: MaxLengthEnforcement.none");
+        }
         boolean otpListener = !ctx.item && v.type == OTP && dyn(ctx, "otpListener", v.id);
         List<String> changed = new ArrayList<>();
         if (!ctx.item) {
@@ -6811,7 +7119,67 @@ public final class FlutterGenerator {
                 return call("TextFormField", args.toArray(new String[0]));
             }
         }
+        if (!ctx.item && (v.type == AUTOCOMPLETE || v.type == MULTIAUTOCOMPLETE) && dyn(ctx, "autoData", v.id)) {
+            return autocomplete(v, args, ctx);
+        }
         return call("TextField", args.toArray(new String[0]));
+    }
+
+    /**
+     * AutoCompleteTextView / MultiAutoCompleteTextView with suggestions (setListData): a RawAutocomplete around the
+     * TextField. The multi one completes the value after the last comma.
+     */
+    private String autocomplete(ViewBean v, List<String> args, Ctx ctx) {
+        String id = ident(v.id);
+        boolean multi = v.type == MULTIAUTOCOMPLETE;
+        String focus;
+        if (dyn(ctx, "focus", v.id)) {
+            focus = id + "Focus";
+        } else {
+            focus = id + "AutoFocus";
+            if (!fields.containsKey(focus)) {
+                field(focus, "final FocusNode " + focus + " = FocusNode();");
+                disposals.add(focus + ".dispose();");
+            }
+        }
+        if (multi) helpers.add("tokens");
+        String threshold = dyn(ctx, "threshold", v.id) ? id + "Threshold" : "2";
+        List<String> fieldArgs = new ArrayList<>();
+        for (String a : args) {
+            if (a.startsWith("focusNode:") || a.startsWith("controller:")) continue;
+            fieldArgs.add(a);
+        }
+        fieldArgs.add(0, "focusNode: autoFocusNode");
+        fieldArgs.add(0, "controller: autoController");
+        String query = multi ? "sketchLastToken(autoValue.text)" : "autoValue.text";
+        return call("RawAutocomplete<String>",
+                "textEditingController: " + id,
+                "focusNode: " + focus,
+                multi ? "displayStringForOption: (autoOption) => sketchTokenJoin(" + id + ".text, autoOption)" : null,
+                "optionsBuilder: (autoValue) {\n"
+                        + "  final query = " + query + ".toLowerCase();\n"
+                        + "  if (query.length < " + threshold + ") return const Iterable<String>.empty();\n"
+                        + "  return " + id + "Options.where((autoOption) => autoOption.toLowerCase().contains(query));\n"
+                        + "}",
+                "fieldViewBuilder: (autoContext, autoController, autoFocusNode, autoSubmitted) => "
+                        + call("TextField", fieldArgs.toArray(new String[0])),
+                "optionsViewBuilder: (autoContext, autoSelected, autoOptions) => Align(\n"
+                        + "  alignment: Alignment.topLeft,\n"
+                        + "  child: Material(\n"
+                        + "    elevation: 4,\n"
+                        + "    child: ConstrainedBox(\n"
+                        + "      constraints: const BoxConstraints(maxHeight: 200, maxWidth: 320),\n"
+                        + "      child: ListView(\n"
+                        + "        padding: EdgeInsets.zero,\n"
+                        + "        shrinkWrap: true,\n"
+                        + "        children: [\n"
+                        + "          for (final autoOption in autoOptions)\n"
+                        + "            ListTile(title: Text(autoOption), onTap: () => autoSelected(autoOption)),\n"
+                        + "        ],\n"
+                        + "      ),\n"
+                        + "    ),\n"
+                        + "  ),\n"
+                        + ")");
     }
 
     private static String keyboardType(int inputType) {
@@ -6921,19 +7289,25 @@ public final class FlutterGenerator {
         }
         if (grid) {
             int columns = intAttr(v.inject, "numColumns", 2);
+            String spacing = (dyn(ctx, "gridSpacingV", v.id) ? ", mainAxisSpacing: " + id + "SpacingV" : "")
+                    + (dyn(ctx, "gridSpacingH", v.id) ? ", crossAxisSpacing: " + id + "SpacingH" : "");
             return listScrollListener(v, data, call("GridView.builder",
                     "shrinkWrap: true",
                     dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
                     "gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: "
-                            + (dyn(ctx, "columns", v.id) ? id + "Columns" : String.valueOf(Math.max(1, columns))) + ")",
+                            + (dyn(ctx, "columns", v.id) ? id + "Columns" : String.valueOf(Math.max(1, columns))) + spacing + ")",
                     "itemCount: " + data + ".length",
                     "itemBuilder: " + item));
         }
-        return listScrollListener(v, data, call("ListView.builder",
+        boolean horizontal = dyn(ctx, "horizontal", v.id);
+        String list = listScrollListener(v, data, call("ListView.builder",
                 "shrinkWrap: true",
+                horizontal ? "scrollDirection: " + id + "Horizontal ? Axis.horizontal : Axis.vertical" : null,
                 dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
                 "itemCount: " + data + ".length",
                 "itemBuilder: " + item));
+        /* a horizontal list needs a height (setLayoutManager horizontal) */
+        return horizontal ? call("SizedBox", "height: " + id + "Horizontal ? 120 : null", "child: " + list) : list;
     }
 
     /**
