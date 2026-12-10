@@ -704,6 +704,9 @@ final class FlutterBlockGenerator {
                 return "Clipboard.setData(ClipboardData(text: " + p.get(0) + "));";
             case "setTitle":
                 return gen.titleField() + " = " + p.get(0) + ";";
+            case "menuAddItem":
+                /* onCreateOptionsMenu: an item of the AppBar menu */
+                return gen.optionsMenuField() + ".add((id: " + toInt(p.get(0)) + ", title: " + p.get(1) + "));";
             case "finishActivity":
                 return gen.finishMethod() + "();";
             case "openDrawer":
@@ -1526,13 +1529,21 @@ final class FlutterBlockGenerator {
     /** startActivity: opens the URI of the intent (intentSetData) or pushes its screen */
     private String startActivity(String intent) {
         String push = "Navigator.pushNamed(context, " + gen.intentField(intent, "Route") + ", arguments: "
-                + gen.intentField(intent, "Extras") + ");";
+                + gen.intentField(intent, "Extras") + ")";
+        if (gen.hasActivityEvent("onActivityResult")) {
+            /* onActivityResult when the screen closes: RESULT_OK (-1) if it returned data, else RESULT_CANCELED (0) */
+            push += ".then((routeResult) {\n"
+                    + "  if (mounted) onActivityResult(0, routeResult == null ? 0 : -1,\n"
+                    + "      routeResult is Map ? Map<String, dynamic>.from(routeResult) : <String, dynamic>{});\n"
+                    + "})";
+        }
+        push += ";";
         if (!gen.launchesUri(intent)) return push;
         String data = gen.intentField(intent, "Data");
         return "if (" + data + ".isNotEmpty) {\n"
                 + "  launchUrl(Uri.parse(" + data + "), mode: LaunchMode.externalApplication);\n"
                 + "} else {\n"
-                + "  " + push + "\n"
+                + "  " + FlutterGenerator.indentRest(push, "  ") + "\n"
                 + "}";
     }
 
@@ -1817,11 +1828,32 @@ final class FlutterBlockGenerator {
             case "videoviewSetVideoUri": {
                 String c = gen.videoField(v);
                 if (c == null) return null;
-                return c + "?.dispose();\n"
-                        + c + " = sketchVideoController(" + p.get(1) + ");\n"
-                        + c + "!.initialize().then((_) {\n"
-                        + "  if (mounted) setState(() {});\n"
-                        + "});";
+                /* onPrepared / onError / onCompletion events of the VideoView */
+                String prepared = gen.viewEventCall(v, "onPrepared", "");
+                String error = gen.viewEventCall(v, "onError", "1, 0");
+                String completion = gen.viewEventCall(v, "onCompletion", "");
+                StringBuilder video = new StringBuilder(c + "?.dispose();\n")
+                        .append(c).append(" = sketchVideoController(").append(p.get(1)).append(");\n");
+                if (completion != null) {
+                    video.append("{\n")
+                            .append("  final videoController = ").append(c).append("!;\n")
+                            .append("  var videoCompleted = false;\n")
+                            .append("  videoController.addListener(() {\n")
+                            .append("    final done = videoController.value.isCompleted;\n")
+                            .append("    if (done && !videoCompleted && mounted) ").append(completion).append('\n')
+                            .append("    videoCompleted = done;\n")
+                            .append("  });\n")
+                            .append("}\n");
+                }
+                video.append(c).append("!.initialize().then((_) {\n");
+                if (prepared == null) {
+                    video.append("  if (mounted) setState(() {});\n");
+                } else {
+                    video.append("  if (!mounted) return;\n  setState(() {});\n  ").append(prepared).append('\n');
+                }
+                video.append("}");
+                if (error != null) video.append(", onError: (Object videoError) {\n  if (mounted) ").append(error).append("\n}");
+                return video.append(");").toString();
             }
             case "videoviewStart", "videoviewPause", "videoviewStop": {
                 String c = gen.videoField(v);

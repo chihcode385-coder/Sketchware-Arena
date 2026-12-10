@@ -82,6 +82,7 @@ class SketchwareApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Color(0xFF008DCD)),
         useMaterial3: true,
       ),
+      navigatorObservers: [sketchRouteObserver],
       initialRoute: '/',
       routes: {
         '/': (context) => const MainScreen(),
@@ -93,10 +94,14 @@ class SketchwareApp extends StatelessWidget {
         '/cloud': (context) => const CloudScreen(),
         '/extras': (context) => const ExtrasScreen(),
         '/custom': (context) => const CustomScreen(),
+        '/events': (context) => const EventsScreen(),
       },
     );
   }
 }
+
+/// The screens' onStart / onResume / onPause / onStop when another screen opens or closes.
+final RouteObserver<ModalRoute<void>> sketchRouteObserver = RouteObserver<ModalRoute<void>>();
 
 /// main.xml (MainActivity)
 class MainScreen extends StatefulWidget {
@@ -1478,7 +1483,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
   final TextEditingController input = TextEditingController();
   late final WebViewController web = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
-    ..setNavigationDelegate(NavigationDelegate(onUrlChange: (change) => webChanged(change.url), onPageFinished: webChanged))
+    ..setNavigationDelegate(NavigationDelegate(
+      onUrlChange: (change) => webChanged(change.url),
+      onPageFinished: webChanged,
+    ))
     ..loadHtmlString('<html><body></body></html>');
   List<dynamic> lstData = [];
 
@@ -3306,6 +3314,682 @@ class _CustomScreenState extends State<CustomScreen> {
   }
 }
 
+/// events.xml (EventsActivity)
+class EventsScreen extends StatefulWidget {
+  const EventsScreen({super.key});
+
+  @override
+  State<EventsScreen> createState() => _EventsScreenState();
+}
+
+class _EventsScreenState extends State<EventsScreen> with RouteAware {
+  final List<({int id, String title})> optionsMenu = [];
+  String evlogText = 'log';
+  String intent10Route = '/';
+  final Map<String, dynamic> intent10Extras = {};
+  VideoPlayerController? evvideoVideo;
+  List<dynamic> evlistData = [];
+  List<dynamic> evgridData = [];
+  List<dynamic> evrecyclerData = [];
+  int evtabsTab = 0;
+  late final WebViewController evweb = WebViewController()
+    ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setNavigationDelegate(NavigationDelegate(
+      onPageStarted: (pageUrl) {
+        if (mounted) onEvwebPageStarted(pageUrl);
+      },
+      onPageFinished: (pageUrl) {
+        if (mounted) onEvwebPageFinished(pageUrl);
+      },
+    ))
+    ..loadHtmlString('<html><body></body></html>');
+  List<String> evspinnerItems = [];
+  String? evspinnerValue;
+  double evrating = 0;
+  TimeOfDay evtimeTime = TimeOfDay.now();
+  final TextEditingController evsearch = TextEditingController();
+  final TextEditingController evedit = TextEditingController();
+  int evnavIndex = 0;
+  late final AppLifecycleListener lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    // the app goes to the background / comes back (like the activity's lifecycle)
+    lifecycleListener = AppLifecycleListener(
+      onShow: () {
+        if (isCurrentScreen) onStart();
+      },
+      onResume: () {
+        if (isCurrentScreen) onResume();
+      },
+      onInactive: () {
+        if (isCurrentScreen) onPause();
+      },
+      onHide: () {
+        if (!isCurrentScreen) return;
+        onStop();
+        onSaveInstanceState();
+      },
+    );
+    // after the first frame like onCreate → onStart → onResume: the blocks can use the context
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      onPostCreate();
+      onStart();
+      onResume();
+      onCreateOptionsMenu();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) sketchRouteObserver.subscribe(this, route);
+  }
+
+  /// This screen is the one in front.
+  bool get isCurrentScreen => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// Another screen was opened on top of this one.
+  @override
+  void didPushNext() {
+    onPause();
+    onStop();
+  }
+
+  /// The screen on top of this one was closed.
+  @override
+  void didPopNext() {
+    onStart();
+    onResume();
+  }
+
+  @override
+  void dispose() {
+    evvideoVideo?.dispose();
+    evsearch.dispose();
+    evedit.dispose();
+    sketchRouteObserver.unsubscribe(this);
+    lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Events'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+        actions: [
+          if (optionsMenu.isNotEmpty)
+            PopupMenuButton<int>(
+              onSelected: (menuItemId) => onOptionsItemSelected(menuItemId,
+                  optionsMenu.firstWhere((menuEntry) => menuEntry.id == menuItemId).title),
+              itemBuilder: (menuContext) => [
+                for (final menuEntry in optionsMenu) PopupMenuItem(value: menuEntry.id, child: Text(menuEntry.title)),
+              ],
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(evlogText, style: TextStyle(fontSize: 12)),
+                    Container(
+                      width: double.infinity,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (scrollNotification) {
+                          if (scrollNotification.depth != 0) return false;
+                          if (scrollNotification is ScrollStartNotification) {
+                            onEvlistScrollChanged(scrollNotification.dragDetails != null ? 1 : 2);
+                          } else if (scrollNotification is ScrollEndNotification) {
+                            onEvlistScrollChanged(0);
+                          } else if (scrollNotification is ScrollUpdateNotification) {
+                            final visibleItems = sketchVisibleItems(scrollNotification.metrics, evlistData.length);
+                            onEvlistScrolled(visibleItems.$1, visibleItems.$2, evlistData.length);
+                          }
+                          return false;
+                        },
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: evlistData.length,
+                          itemBuilder: (context, index) => ListTile(
+                            title: Text('${evlistData[index]}'),
+                            onLongPress: () => onEvlistItemLongClicked(index),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: GridView.builder(
+                        shrinkWrap: true,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+                        itemCount: evgridData.length,
+                        itemBuilder: (context, index) => ListTile(
+                          title: Text('${evgridData[index]}'),
+                          onTap: () => onEvgridItemClicked(index),
+                          onLongPress: () => onEvgridItemLongClicked(index),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (scrollNotification) {
+                          if (scrollNotification.depth != 0) return false;
+                          if (scrollNotification is ScrollStartNotification) {
+                            onEvrecyclerRecyclerScrollChanged(scrollNotification.dragDetails != null ? 1 : 2);
+                          } else if (scrollNotification is ScrollEndNotification) {
+                            onEvrecyclerRecyclerScrollChanged(0);
+                          } else if (scrollNotification is ScrollUpdateNotification) {
+                            onEvrecyclerRecyclerScrolled(0, (scrollNotification.scrollDelta ?? 0).round());
+                          }
+                          return false;
+                        },
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: evrecyclerData.length,
+                          itemBuilder: (context, index) => ListTile(title: Text('${evrecyclerData[index]}')),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 120,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (scrollNotification) {
+                          if (scrollNotification.depth != 0) return false;
+                          if (scrollNotification is ScrollStartNotification) {
+                            onEvpagerPageChanged(scrollNotification.dragDetails != null ? 1 : 2);
+                          } else if (scrollNotification is ScrollEndNotification) {
+                            onEvpagerPageChanged(0);
+                          } else if (scrollNotification is ScrollUpdateNotification) {
+                            if (scrollNotification.metrics.viewportDimension > 0) {
+                              final page = scrollNotification.metrics.pixels / scrollNotification.metrics.viewportDimension;
+                              final pagePosition = page.floor();
+                              final pageOffset = page - pagePosition;
+                              onEvpagerPageScrolled(pagePosition, pageOffset, (pageOffset * scrollNotification.metrics.viewportDimension).round());
+                            }
+                          }
+                          return false;
+                        },
+                        child: PageView(
+                          onPageChanged: (page) => onEvpagerPageSelected(const [], page),
+                          children: const [Center(child: Text('Page 1')), Center(child: Text('Page 2')), Center(child: Text('Page 3'))],
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: DefaultTabController(
+                        length: 3,
+                        child: TabBar(
+                          tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')],
+                          onTap: (index) {
+                            final previous = evtabsTab;
+                            if (index == previous) {
+                              onEvtabsTabReselected(index);
+                              return;
+                            }
+                            evtabsTab = index;
+                            onEvtabsTabUnselected(previous);
+                            onEvtabsTabSelected(index);
+                          },
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 120,
+                      child: WebViewWidget(controller: evweb),
+                    ),
+                    DropdownButton<String>(
+                      value: evspinnerValue,
+                      items: evspinnerItems.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                      onChanged: (value) {
+                        setState(() => evspinnerValue = value);
+                        if (value == null) {
+                          onEvspinnerNothingSelected();
+                          return;
+                        }
+                        onEvspinnerItemSelected(evspinnerItems.indexOf(value));
+                      },
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: List.generate(5, (i) => IconButton(
+                        icon: Icon(i < evrating ? Icons.star : Icons.star_border, color: Colors.amber),
+                        onPressed: () {
+                          setState(() => evrating = i + 1.0);
+                          onEvratingRatingChanged(evrating);
+                        },
+                      )),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.access_time),
+                      label: Text(evtimeTime.format(context)),
+                      onPressed: () async {
+                        final picked = await showTimePicker(context: context, initialTime: evtimeTime);
+                        if (picked == null || !mounted) return;
+                        setState(() => evtimeTime = picked);
+                        onEvtimeTimeChanged(picked.hour, picked.minute);
+                      },
+                    ),
+                    CalendarDatePicker(
+                      initialDate: DateTime.now(),
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2100),
+                      onDateChanged: (date) => onEvdateDateChanged(date.year, date.month - 1, date.day),
+                    ),
+                    CalendarDatePicker(
+                      initialDate: DateTime.now(),
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2100),
+                      onDateChanged: (date) => onEvcalendarDateChange(date.year, date.month - 1, date.day),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 120,
+                      child: evvideoVideo != null && evvideoVideo!.value.isInitialized
+                          ? Center(child: AspectRatio(aspectRatio: evvideoVideo!.value.aspectRatio, child: VideoPlayer(evvideoVideo!)))
+                          : const ColoredBox(color: Colors.black),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: TextField(
+                        controller: evsearch,
+                        decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search'),
+                        style: TextStyle(fontSize: 12),
+                        maxLines: 1,
+                        onChanged: (value) {
+                          onEvsearchQueryTextChanged(value);
+                        },
+                        onSubmitted: onEvsearchQueryTextSubmit,
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: TextField(
+                        controller: evedit,
+                        style: TextStyle(fontSize: 12),
+                        maxLines: null,
+                        onChanged: (value) {
+                          onEveditBeforeTextChanged();
+                          onEveditAfterTextChanged();
+                        },
+                      ),
+                    ),
+                    ElevatedButton(
+                      onPressed: onEvbtnClick,
+                      child: Text('Open', style: TextStyle(fontSize: 12)),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: NavigationBar(
+                        selectedIndex: evnavIndex,
+                        onDestinationSelected: (index) {
+                          setState(() => evnavIndex = index);
+                          onEvnavNavigationItemSelected(index);
+                        },
+                        destinations: const [
+                          NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+                          NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+                          NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 80,
+                      child: PageView(
+                        onPageChanged: (page) => onEvstaticPageSelected(const [], page),
+                        children: const [Center(child: Text('Page 1')), Center(child: Text('Page 2')), Center(child: Text('Page 3'))],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// evlist onItemLongClicked
+  void onEvlistItemLongClicked(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evlist onScrollChanged
+  void onEvlistScrollChanged(int scrollState) {
+    setState(() {
+      evlogText = scrollState.toInt().toString();
+    });
+  }
+
+  /// evlist onScrolled
+  void onEvlistScrolled(int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+    setState(() {
+      evlogText = firstVisibleItem.toInt().toString();
+    });
+  }
+
+  /// evgrid onItemLongClicked
+  void onEvgridItemLongClicked(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evgrid onItemClicked
+  void onEvgridItemClicked(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evrecycler onRecyclerScrollChanged
+  void onEvrecyclerRecyclerScrollChanged(int scrollState) {
+    setState(() {
+      evlogText = scrollState.toInt().toString();
+    });
+  }
+
+  /// evrecycler onRecyclerScrolled
+  void onEvrecyclerRecyclerScrolled(int offsetX, int offsetY) {
+    setState(() {
+      evlogText = offsetY.toInt().toString();
+    });
+  }
+
+  /// evpager onPageScrolled
+  void onEvpagerPageScrolled(int position, double positionOffset, int positionOffsetPixels) {
+    setState(() {
+      evlogText = positionOffsetPixels.toInt().toString();
+    });
+  }
+
+  /// evpager onPageSelected
+  void onEvpagerPageSelected(List<dynamic> data, int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evpager onPageChanged
+  void onEvpagerPageChanged(int scrollState) {
+    setState(() {
+      evlogText = scrollState.toInt().toString();
+    });
+  }
+
+  /// evtabs onTabSelected
+  void onEvtabsTabSelected(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evtabs onTabUnselected
+  void onEvtabsTabUnselected(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evtabs onTabReselected
+  void onEvtabsTabReselected(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evweb onPageStarted
+  void onEvwebPageStarted(String url) {
+    setState(() {
+      evlogText = url;
+    });
+  }
+
+  /// evweb onPageFinished
+  void onEvwebPageFinished(String url) {
+    setState(() {
+      evlogText = url;
+    });
+  }
+
+  /// evspinner onNothingSelected
+  void onEvspinnerNothingSelected() {
+    setState(() {
+      evlogText = 'evspinner onNothingSelected';
+    });
+  }
+
+  /// evspinner onItemSelected
+  void onEvspinnerItemSelected(int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evrating onRatingChanged
+  void onEvratingRatingChanged(double value) {
+    setState(() {
+      evlogText = value.toInt().toString();
+    });
+  }
+
+  /// evtime onTimeChanged
+  void onEvtimeTimeChanged(int hour, int minute) {
+    setState(() {
+      evlogText = minute.toInt().toString();
+    });
+  }
+
+  /// evdate onDateChanged
+  void onEvdateDateChanged(int year, int month, int day) {
+    setState(() {
+      evlogText = month.toInt().toString();
+    });
+  }
+
+  /// evcalendar onDateChange
+  void onEvcalendarDateChange(int year, int month, int day) {
+    setState(() {
+      evlogText = day.toInt().toString();
+    });
+  }
+
+  /// evvideo onPrepared
+  void onEvvideoPrepared() {
+    setState(() {
+      evlogText = 'evvideo onPrepared';
+    });
+  }
+
+  /// evvideo onError
+  void onEvvideoError(int what, int extra) {
+    setState(() {
+      evlogText = what.toInt().toString();
+    });
+  }
+
+  /// evvideo onCompletion
+  void onEvvideoCompletion() {
+    setState(() {
+      evlogText = 'evvideo onCompletion';
+    });
+  }
+
+  /// evsearch onQueryTextSubmit
+  void onEvsearchQueryTextSubmit(String charSeq) {
+    setState(() {
+      evlogText = charSeq;
+    });
+  }
+
+  /// evsearch onQueryTextChanged
+  void onEvsearchQueryTextChanged(String charSeq) {
+    setState(() {
+      evlogText = charSeq;
+    });
+  }
+
+  /// evedit beforeTextChanged
+  void onEveditBeforeTextChanged() {
+    setState(() {
+      evlogText = 'evedit beforeTextChanged';
+    });
+  }
+
+  /// evedit afterTextChanged
+  void onEveditAfterTextChanged() {
+    setState(() {
+      evlogText = 'evedit afterTextChanged';
+    });
+  }
+
+  /// evnav onNavigationItemSelected
+  void onEvnavNavigationItemSelected(int itemId) {
+    setState(() {
+      evlogText = itemId.toInt().toString();
+    });
+  }
+
+  /// evstatic onPageSelected
+  void onEvstaticPageSelected(List<dynamic> data, int position) {
+    setState(() {
+      evlogText = position.toInt().toString();
+    });
+  }
+
+  /// evbtn onClick
+  void onEvbtnClick() {
+    setState(() {
+      intent10Route = '/';
+      Navigator.pushNamed(context, intent10Route, arguments: intent10Extras).then((routeResult) {
+        if (mounted) onActivityResult(0, routeResult == null ? 0 : -1,
+            routeResult is Map ? Map<String, dynamic>.from(routeResult) : <String, dynamic>{});
+      });
+      evvideoVideo?.dispose();
+      evvideoVideo = sketchVideoController('https://example.com/v.mp4');
+      {
+        final videoController = evvideoVideo!;
+        var videoCompleted = false;
+        videoController.addListener(() {
+          final done = videoController.value.isCompleted;
+          if (done && !videoCompleted && mounted) onEvvideoCompletion();
+          videoCompleted = done;
+        });
+      }
+      evvideoVideo!.initialize().then((_) {
+        if (!mounted) return;
+        setState(() {});
+        onEvvideoPrepared();
+      }, onError: (Object videoError) {
+        if (mounted) onEvvideoError(1, 0);
+      });
+    });
+  }
+
+  /// onPostCreate: after initializeLogic (first frame)
+  void onPostCreate() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onPostCreate';
+    });
+  }
+
+  /// onStart: the screen becomes visible: first frame, another screen closed, the app shown
+  void onStart() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onStart';
+    });
+  }
+
+  /// onResume: the screen is in front: first frame, another screen closed, the app resumed
+  void onResume() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onResume';
+    });
+  }
+
+  /// onPause: another screen opens on top or the app becomes inactive
+  void onPause() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onPause';
+    });
+  }
+
+  /// onStop: another screen opens on top or the app is hidden
+  void onStop() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onStop';
+    });
+  }
+
+  /// onSaveInstanceState: the app is hidden (its state can be saved here)
+  void onSaveInstanceState() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onSaveInstanceState';
+    });
+  }
+
+  /// onRestoreInstanceState: Flutter restores no state after the process is killed: call it from your code
+  void onRestoreInstanceState() {
+    if (!mounted) return;
+    setState(() {
+      evlogText = 'onRestoreInstanceState';
+    });
+  }
+
+  /// onActivityResult: a screen opened by startActivity closed (resultCode -1 = RESULT_OK when it returned data)
+  void onActivityResult(int requestCode, int resultCode, Map<String, dynamic> data) {
+    if (!mounted) return;
+    setState(() {
+      evlogText = resultCode.toInt().toString();
+    });
+  }
+
+  /// onCreateOptionsMenu: builds the menu of the AppBar (Menu add blocks)
+  void onCreateOptionsMenu() {
+    if (!mounted) return;
+    optionsMenu.clear();
+    setState(() {
+      optionsMenu.add((id: 1, title: 'Settings'));
+      optionsMenu.add((id: 2, title: 'About'));
+    });
+  }
+
+  /// onOptionsItemSelected: an item of the AppBar menu is selected
+  void onOptionsItemSelected(int id, String title) {
+    setState(() {
+      evlogText = title;
+    });
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -3586,6 +4270,17 @@ Widget sketchImage(String source, {BoxFit? fit}) {
 const Map<String, String> sketchImageAssets = {
   'logo': 'assets/images/logo.png',
 };
+
+/// ListView onScrolled: the first visible item and the number of visible items (the items are taken
+/// as equally tall, Flutter builds only the visible ones).
+(int, int) sketchVisibleItems(ScrollMetrics metrics, int total) {
+  if (total <= 0) return (0, 0);
+  final extent = (metrics.maxScrollExtent + metrics.viewportDimension) / total;
+  if (extent <= 0) return (0, total);
+  final first = (metrics.pixels / extent).floor().clamp(0, total - 1).toInt();
+  final visible = (metrics.viewportDimension / extent).ceil().clamp(1, total - first).toInt();
+  return (first, visible);
+}
 
 /// VideoView: a controller for a URL, a file or an asset of the project.
 VideoPlayerController sketchVideoController(String uri) {

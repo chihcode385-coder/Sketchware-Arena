@@ -242,6 +242,10 @@ public final class FlutterGenerator {
     private String initializeLogic;
     private String onDestroy;
     private boolean hasBackPressed;
+    /** activity events of the screen (onStart, onResume, onCreateOptionsMenu, ...) → their method body */
+    private final Map<String, String> activityEvents = new LinkedHashMap<>();
+    /** the screen has an options menu (onCreateOptionsMenu / menu blocks): AppBar actions */
+    private boolean usesOptionsMenu;
     /** the State needs a TickerProvider (ObjectAnimator components) */
     private boolean usesTicker;
     /** ObjectAnimator → the views it animates / the properties it changes ("*": any) */
@@ -403,6 +407,7 @@ public final class FlutterGenerator {
                 .append("        colorScheme: ColorScheme.fromSeed(seedColor: ").append(color(project.colorPrimary)).append("),\n")
                 .append("        useMaterial3: true,\n")
                 .append("      ),\n")
+                .append(helpers.contains("routeObserver") ? "      navigatorObservers: [sketchRouteObserver],\n" : "")
                 .append("      initialRoute: ").append(str(first == null ? "/" : first.route)).append(",\n")
                 .append("      routes: {\n").append(routes)
                 .append("      },\n")
@@ -411,6 +416,10 @@ public final class FlutterGenerator {
                 .append("}\n");
         if (first == null) {
             out.append("\n// The project has no activities.\n");
+        }
+        if (helpers.contains("routeObserver")) {
+            out.append("\n/// The screens' onStart / onResume / onPause / onStop when another screen opens or closes.\n")
+                    .append("final RouteObserver<ModalRoute<void>> sketchRouteObserver = RouteObserver<ModalRoute<void>>();\n");
         }
         out.append(screensCode);
         if (helpers.contains("translations")) {
@@ -755,6 +764,21 @@ public final class FlutterGenerator {
                 map.append("  ").append(str(e.getKey())).append(": ").append(str("assets/images/" + e.getValue())).append(",\n");
             }
             out.append(map).append("};\n");
+        }
+        if (helpers.contains("visibleItems")) {
+            out.append("""
+
+                    /// ListView onScrolled: the first visible item and the number of visible items (the items are taken
+                    /// as equally tall, Flutter builds only the visible ones).
+                    (int, int) sketchVisibleItems(ScrollMetrics metrics, int total) {
+                      if (total <= 0) return (0, 0);
+                      final extent = (metrics.maxScrollExtent + metrics.viewportDimension) / total;
+                      if (extent <= 0) return (0, total);
+                      final first = (metrics.pixels / extent).floor().clamp(0, total - 1).toInt();
+                      final visible = (metrics.viewportDimension / extent).ceil().clamp(1, total - first).toInt();
+                      return (first, visible);
+                    }
+                    """);
         }
         if (helpers.contains("video")) {
             out.append("""
@@ -1336,10 +1360,25 @@ public final class FlutterGenerator {
         List<String> scaffold = new ArrayList<>();
         if (usesScaffoldKey) scaffold.add("key: scaffoldKey");
         if (s.toolbar && !s.fullscreen) {
+            String actions = null;
+            if (usesOptionsMenu) {
+                /* onCreateOptionsMenu / onOptionsItemSelected: the menu items are in the state */
+                String selected = hasActivityEvent("onOptionsItemSelected")
+                        ? "onSelected: (menuItemId) => onOptionsItemSelected(menuItemId,\n"
+                        + "    optionsMenu.firstWhere((menuEntry) => menuEntry.id == menuItemId).title)"
+                        : "onSelected: (menuItemId) {}";
+                actions = "actions: [\n  if (optionsMenu.isNotEmpty)\n    "
+                        + indentRest(call("PopupMenuButton<int>", selected,
+                        "itemBuilder: (menuContext) => [\n"
+                                + "  for (final menuEntry in optionsMenu) PopupMenuItem(value: menuEntry.id, child: Text(menuEntry.title)),\n"
+                                + "]"), "    ")
+                        + ",\n]";
+            }
             scaffold.add("appBar: " + call("AppBar",
                     "title: Text(" + (dynTitle ? "screenTitle" : str(s.title)) + ")",
                     "backgroundColor: " + color(project.colorPrimary),
-                    "foregroundColor: Colors.white"));
+                    "foregroundColor: Colors.white",
+                    actions));
         }
         if (drawer != null) scaffold.add("drawer: " + drawer);
         scaffold.add("body: " + call("SafeArea", "child: " + body));
@@ -1352,26 +1391,84 @@ public final class FlutterGenerator {
                 .append("  @override\n")
                 .append("  State<").append(s.className).append("> createState() => _").append(s.className).append("State();\n")
                 .append("}\n\n");
+        /* activity lifecycle: other screens (RouteAware) and the app (AppLifecycleListener) */
+        boolean onStart = hasActivityEvent("onStart"), onResume = hasActivityEvent("onResume");
+        boolean onPause = hasActivityEvent("onPause"), onStop = hasActivityEvent("onStop");
+        boolean onSave = hasActivityEvent("onSaveInstanceState");
+        boolean routeAware = onStart || onResume || onPause || onStop;
+        boolean appLifecycle = routeAware || onSave;
+        if (routeAware) helpers.add("routeObserver");
+        List<String> firstFrame = new ArrayList<>();
+        if (initializeLogic != null) firstFrame.add("initializeLogic();");
+        if (hasActivityEvent("onPostCreate")) firstFrame.add("onPostCreate();");
+        if (onStart) firstFrame.add("onStart();");
+        if (onResume) firstFrame.add("onResume();");
+        if (hasActivityEvent("onCreateOptionsMenu")) firstFrame.add("onCreateOptionsMenu();");
+        List<String> mixins = new ArrayList<>();
+        if (usesTicker) mixins.add("TickerProviderStateMixin");
+        if (routeAware) mixins.add("RouteAware");
         out.append("class _").append(s.className).append("State extends State<").append(s.className).append(">")
-                .append(usesTicker ? " with TickerProviderStateMixin" : "").append(" {\n");
+                .append(mixins.isEmpty() ? "" : " with " + String.join(", ", mixins)).append(" {\n");
         for (String field : fields.values()) {
             out.append("  ").append(field).append('\n');
         }
-        if (!fields.isEmpty()) out.append('\n');
-        if (initializeLogic != null || !inits.isEmpty()) {
+        if (appLifecycle) out.append("  late final AppLifecycleListener lifecycleListener;\n");
+        if (!fields.isEmpty() || appLifecycle) out.append('\n');
+        if (!firstFrame.isEmpty() || !inits.isEmpty() || appLifecycle) {
             out.append("  @override\n  void initState() {\n")
                     .append("    super.initState();\n");
             for (String init : inits) out.append(indent(init, "    ")).append('\n');
-            if (initializeLogic != null) {
+            if (appLifecycle) {
+                List<String> handlers = new ArrayList<>();
+                if (onStart) handlers.add("onShow: () {\n  if (isCurrentScreen) onStart();\n}");
+                if (onResume) handlers.add("onResume: () {\n  if (isCurrentScreen) onResume();\n}");
+                if (onPause) handlers.add("onInactive: () {\n  if (isCurrentScreen) onPause();\n}");
+                if (onStop || onSave) {
+                    handlers.add("onHide: () {\n  if (!isCurrentScreen) return;\n"
+                            + (onStop ? "  onStop();\n" : "") + (onSave ? "  onSaveInstanceState();\n" : "") + "}");
+                }
+                out.append("    // the app goes to the background / comes back (like the activity's lifecycle)\n")
+                        .append("    lifecycleListener = ").append(indentRest(call("AppLifecycleListener", handlers.toArray(new String[0])), "    "))
+                        .append(";\n");
+            }
+            if (firstFrame.size() == 1 && initializeLogic != null) {
                 out.append("    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)\n")
                         .append("    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());\n");
+            } else if (!firstFrame.isEmpty()) {
+                out.append("    // after the first frame like onCreate → onStart → onResume: the blocks can use the context\n")
+                        .append("    WidgetsBinding.instance.addPostFrameCallback((_) {\n")
+                        .append("      if (!mounted) return;\n");
+                for (String call : firstFrame) out.append("      ").append(call).append('\n');
+                out.append("    });\n");
             }
             out.append("  }\n\n");
         }
-        if (!disposals.isEmpty() || onDestroy != null) {
+        if (routeAware) {
+            out.append("  @override\n  void didChangeDependencies() {\n")
+                    .append("    super.didChangeDependencies();\n")
+                    .append("    final route = ModalRoute.of(context);\n")
+                    .append("    if (route != null) sketchRouteObserver.subscribe(this, route);\n")
+                    .append("  }\n\n")
+                    .append("  /// This screen is the one in front.\n")
+                    .append("  bool get isCurrentScreen => mounted && (ModalRoute.of(context)?.isCurrent ?? true);\n\n")
+                    .append("  /// Another screen was opened on top of this one.\n")
+                    .append("  @override\n  void didPushNext() {\n")
+                    .append(onPause ? "    onPause();\n" : "").append(onStop ? "    onStop();\n" : "")
+                    .append("  }\n\n")
+                    .append("  /// The screen on top of this one was closed.\n")
+                    .append("  @override\n  void didPopNext() {\n")
+                    .append(onStart ? "    onStart();\n" : "").append(onResume ? "    onResume();\n" : "")
+                    .append("  }\n\n");
+        } else if (appLifecycle) {
+            out.append("  /// This screen is the one in front.\n")
+                    .append("  bool get isCurrentScreen => mounted && (ModalRoute.of(context)?.isCurrent ?? true);\n\n");
+        }
+        if (!disposals.isEmpty() || onDestroy != null || appLifecycle) {
             out.append("  @override\n  void dispose() {\n");
             if (onDestroy != null) out.append(indent(onDestroy, "    ")).append('\n');
             for (String d : disposals) out.append("    ").append(d).append('\n');
+            if (routeAware) out.append("    sketchRouteObserver.unsubscribe(this);\n");
+            if (appLifecycle) out.append("    lifecycleListener.dispose();\n");
             out.append("    super.dispose();\n  }\n\n");
         }
         String root = call("Scaffold", scaffold.toArray(new String[0]));
@@ -1469,6 +1566,8 @@ public final class FlutterGenerator {
         initializeLogic = null;
         onDestroy = null;
         hasBackPressed = false;
+        activityEvents.clear();
+        usesOptionsMenu = false;
         usesTicker = false;
         animatorTargets.clear();
         animatorProperties.clear();
@@ -1512,6 +1611,11 @@ public final class FlutterGenerator {
             if ((e.type == Event.VIEW || e.type == Event.DRAWER_VIEW) && eventSuffix(e.eventName) != null) {
                 wired.add(viewIdOf(e.targetId) + ":" + e.eventName);
             }
+            /* known before the blocks are converted: startActivity → onActivityResult, menu blocks → the menu */
+            if (e.type == Event.ACTIVITY && ACTIVITY_EVENTS.contains(e.eventName)) activityEvents.put(e.eventName, "");
+            if (e.type == Event.ACTIVITY && ("onCreateOptionsMenu".equals(e.eventName) || "onOptionsItemSelected".equals(e.eventName))) {
+                optionsMenuField();
+            }
             if ((e.type == Event.COMPONENT || e.type == Event.VIEW) && componentEventParams(e.targetId, e.eventName) != null) {
                 componentEvents.add(e.targetId + ":" + e.eventName);
                 /* the account of onAccountPicker is a GoogleSignInAccount */
@@ -1552,7 +1656,10 @@ public final class FlutterGenerator {
                                 + "}");
                     }
                     case "onDestroy" -> onDestroy = code.isEmpty() ? null : code;
-                    default -> unsupportedEvent(e, code);
+                    default -> {
+                        if (ACTIVITY_EVENTS.contains(e.eventName)) activityEvent(e.eventName, code);
+                        else unsupportedEvent(e, code);
+                    }
                 }
                 continue;
             }
@@ -1576,13 +1683,7 @@ public final class FlutterGenerator {
             }
             String viewId = viewIdOf(e.targetId);
             String name = eventMethodName(viewId, suffix);
-            String params = switch (e.eventName) {
-                case "onCheckedChange" -> "bool isChecked";
-                case "onTextChanged" -> "String charSeq";
-                case "onProgressChanged" -> "double progressValue";
-                case "onItemSelected", "onItemClicked" -> "int position";
-                default -> "";
-            };
+            String params = viewEventParams(e.eventName);
             methods.put(name, "/// " + viewId + " " + e.eventName + "\n"
                     + "void " + name + "(" + params + ") {\n"
                     + (code.isEmpty() ? "  // Called on " + e.eventName + " of " + viewId + ".\n" : stateBody(code))
@@ -1798,13 +1899,114 @@ public final class FlutterGenerator {
             case "onLongClick" -> "LongClick";
             case "onCheckedChange" -> "CheckedChange";
             case "onTextChanged" -> "TextChanged";
+            case "beforeTextChanged" -> "BeforeTextChanged";
+            case "afterTextChanged" -> "AfterTextChanged";
             case "onProgressChanged" -> "ProgressChanged";
             case "onStartTrackingTouch" -> "StartTrackingTouch";
             case "onStopTrackingTouch" -> "StopTrackingTouch";
             case "onItemSelected" -> "ItemSelected";
+            case "onNothingSelected" -> "NothingSelected";
             case "onItemClicked" -> "ItemClicked";
+            case "onItemLongClicked" -> "ItemLongClicked";
+            case "onRatingChanged" -> "RatingChanged";
+            case "onTimeChanged" -> "TimeChanged";
+            case "onDateChanged" -> "DateChanged";
+            case "onDateChange" -> "DateChange";
+            case "onPrepared" -> "Prepared";
+            case "onError" -> "Error";
+            case "onCompletion" -> "Completion";
+            case "onQueryTextSubmit" -> "QueryTextSubmit";
+            case "onQueryTextChanged" -> "QueryTextChanged";
+            case "onScrollChanged" -> "ScrollChanged";
+            case "onScrolled" -> "Scrolled";
+            case "onRecyclerScrollChanged" -> "RecyclerScrollChanged";
+            case "onRecyclerScrolled" -> "RecyclerScrolled";
+            case "onPageScrolled" -> "PageScrolled";
+            case "onPageSelected" -> "PageSelected";
+            case "onPageChanged" -> "PageChanged";
+            case "onTabSelected" -> "TabSelected";
+            case "onTabUnselected" -> "TabUnselected";
+            case "onTabReselected" -> "TabReselected";
+            case "onNavigationItemSelected" -> "NavigationItemSelected";
+            case "onPageStarted" -> "PageStarted";
+            case "onPageFinished" -> "PageFinished";
             default -> null;
         };
+    }
+
+    /** Dart parameters of a widget event: the names of the event's parameter blocks (_charSeq → charSeq). */
+    private static String viewEventParams(String eventName) {
+        return switch (eventName) {
+            case "onCheckedChange" -> "bool isChecked";
+            case "onTextChanged", "onQueryTextSubmit", "onQueryTextChanged" -> "String charSeq";
+            case "onProgressChanged" -> "double progressValue";
+            case "onItemSelected", "onItemClicked", "onItemLongClicked", "onTabSelected", "onTabUnselected",
+                 "onTabReselected" -> "int position";
+            case "onRatingChanged" -> "double value";
+            case "onTimeChanged" -> "int hour, int minute";
+            /* the month starts at 0 like in Android */
+            case "onDateChanged", "onDateChange" -> "int year, int month, int day";
+            case "onError" -> "int what, int extra";
+            case "onScrollChanged", "onRecyclerScrollChanged", "onPageChanged" -> "int scrollState";
+            case "onScrolled" -> "int firstVisibleItem, int visibleItemCount, int totalItemCount";
+            case "onRecyclerScrolled" -> "int offsetX, int offsetY";
+            case "onPageScrolled" -> "int position, double positionOffset, int positionOffsetPixels";
+            case "onPageSelected" -> "List<dynamic> data, int position";
+            case "onNavigationItemSelected" -> "int itemId";
+            case "onPageStarted", "onPageFinished" -> "String url";
+            default -> "";
+        };
+    }
+
+    /** Call of the method of a widget event if it is wired for the view, else null. */
+    String viewEventCall(ViewBean v, String eventName, String args) {
+        if (v == null || logicScope.item || !isWired(v.id, eventName)) return null;
+        return eventMethodName(v.id, eventSuffix(eventName)) + "(" + args + ");";
+    }
+
+    /** Activity events that are converted to methods of the State (besides initializeLogic / onBackPressed / onDestroy). */
+    private static final Set<String> ACTIVITY_EVENTS = new HashSet<>(Arrays.asList("onPostCreate", "onStart", "onResume",
+            "onPause", "onStop", "onSaveInstanceState", "onRestoreInstanceState", "onActivityResult",
+            "onCreateOptionsMenu", "onOptionsItemSelected"));
+
+    private void activityEvent(String eventName, String code) {
+        activityEvents.put(eventName, code);
+        String params = switch (eventName) {
+            case "onActivityResult" -> "int requestCode, int resultCode, Map<String, dynamic> data";
+            case "onOptionsItemSelected" -> "int id, String title";
+            default -> "";
+        };
+        String doc = switch (eventName) {
+            case "onPostCreate" -> "after initializeLogic (first frame)";
+            case "onStart" -> "the screen becomes visible: first frame, another screen closed, the app shown";
+            case "onResume" -> "the screen is in front: first frame, another screen closed, the app resumed";
+            case "onPause" -> "another screen opens on top or the app becomes inactive";
+            case "onStop" -> "another screen opens on top or the app is hidden";
+            case "onSaveInstanceState" -> "the app is hidden (its state can be saved here)";
+            case "onRestoreInstanceState" -> "Flutter restores no state after the process is killed: call it from your code";
+            case "onActivityResult" -> "a screen opened by startActivity closed (resultCode -1 = RESULT_OK when it returned data)";
+            case "onCreateOptionsMenu" -> "builds the menu of the AppBar (Menu add blocks)";
+            case "onOptionsItemSelected" -> "an item of the AppBar menu is selected";
+            default -> "";
+        };
+        StringBuilder body = new StringBuilder();
+        if (eventName.equals("onCreateOptionsMenu")) body.append("  if (!mounted) return;\n  optionsMenu.clear();\n");
+        else if (!eventName.equals("onOptionsItemSelected")) body.append("  if (!mounted) return;\n");
+        body.append(code.isEmpty() ? "  // Called on " + eventName + ".\n" : stateBody(code));
+        methods.put(eventName, "/// " + eventName + ": " + doc + "\n"
+                + "void " + eventName + "(" + params + ") {\n" + body + "}");
+    }
+
+    /** The screen has this activity event (onActivityResult, onStart, ...). */
+    boolean hasActivityEvent(String eventName) {
+        return activityEvents.containsKey(eventName);
+    }
+
+    /** Items of the options menu (the AppBar's PopupMenuButton): the name of the field. */
+    String optionsMenuField() {
+        usesOptionsMenu = true;
+        field("optionsMenu", "final List<({int id, String title})> optionsMenu = [];");
+        return "optionsMenu";
     }
 
     private static String viewIdOf(String targetId) {
@@ -1825,8 +2027,20 @@ public final class FlutterGenerator {
             case "onCheckedChange" -> isCheckable(v);
             case "onTextChanged" -> isTextInput(v);
             case "onProgressChanged", "onStartTrackingTouch", "onStopTrackingTouch" -> isSeekBar(v);
-            case "onItemSelected" -> v.type == SPINNER;
-            case "onItemClicked" -> v.type == LISTVIEW || v.type == GRIDVIEW || v.type == RECYCLERVIEW;
+            case "onItemSelected", "onNothingSelected" -> v.type == SPINNER;
+            case "onItemClicked", "onItemLongClicked" -> v.type == LISTVIEW || v.type == GRIDVIEW || v.type == RECYCLERVIEW;
+            case "beforeTextChanged", "afterTextChanged" -> isTextInput(v);
+            case "onRatingChanged" -> v.type == RATINGBAR;
+            case "onTimeChanged" -> v.type == TIMEPICKER;
+            case "onDateChanged", "onDateChange" -> v.type == DATEPICKER || v.type == CALENDAR;
+            case "onPrepared", "onError", "onCompletion" -> v.type == VIDEOVIEW;
+            case "onQueryTextSubmit", "onQueryTextChanged" -> v.type == SEARCHVIEW;
+            case "onScrollChanged", "onScrolled" -> v.type == LISTVIEW || v.type == GRIDVIEW;
+            case "onRecyclerScrollChanged", "onRecyclerScrolled" -> v.type == RECYCLERVIEW;
+            case "onPageScrolled", "onPageSelected", "onPageChanged" -> v.type == VIEWPAGER;
+            case "onTabSelected", "onTabUnselected", "onTabReselected" -> v.type == TABLAYOUT;
+            case "onNavigationItemSelected" -> v.type == BOTTOMNAV;
+            case "onPageStarted", "onPageFinished" -> v.type == WEBVIEW;
             default -> true;
         };
     }
@@ -6158,10 +6372,21 @@ public final class FlutterGenerator {
                 }
                 usesWebView = true;
                 boolean state = dyn(ctx, "webState", v.id);
+                /* onPageStarted / onPageFinished events, the URL and history of the blocks */
+                String started = viewEventCall(v, "onPageStarted", "pageUrl");
+                String finished = viewEventCall(v, "onPageFinished", "pageUrl");
+                List<String> delegate = new ArrayList<>();
+                if (state) delegate.add("onUrlChange: (change) => " + id + "Changed(change.url)");
+                if (started != null) delegate.add("onPageStarted: (pageUrl) {\n  if (mounted) " + started + "\n}");
+                if (state && finished == null) delegate.add("onPageFinished: " + id + "Changed");
+                else if (finished != null) {
+                    delegate.add("onPageFinished: (pageUrl) {\n" + (state ? "  " + id + "Changed(pageUrl);\n" : "")
+                            + "  if (mounted) " + finished + "\n}");
+                }
                 field(id, "late final WebViewController " + id + " = WebViewController()\n"
                         + "    ..setJavaScriptMode(JavaScriptMode.unrestricted)\n"
-                        + (state ? "    ..setNavigationDelegate(NavigationDelegate(onUrlChange: (change) => " + id
-                        + "Changed(change.url), onPageFinished: " + id + "Changed))\n" : "")
+                        + (delegate.isEmpty() ? "" : "    ..setNavigationDelegate(" + indentRest(call("NavigationDelegate",
+                        delegate.toArray(new String[0])), "    ") + ")\n")
                         + "    ..loadHtmlString('<html><body></body></html>');");
                 if (state) {
                     methods.put(id + "Changed", "/// " + v.id + ": the URL and the history (getUrl, canGoBack, canGoForward blocks).\n"
@@ -6194,10 +6419,7 @@ public final class FlutterGenerator {
                 return call("DropdownButton<String>",
                         "value: " + id + "Value",
                         "items: " + id + "Items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList()",
-                        "onChanged: " + enabledOr(v, ctx, isWired(v.id, "onItemSelected")
-                                ? "(value) {\n  setState(() => " + id + "Value = value);\n  "
-                                + eventMethodName(v.id, "ItemSelected") + "(" + id + "Items.indexOf(value ?? ''));\n}"
-                                : "(value) => setState(() => " + id + "Value = value)"));
+                        "onChanged: " + enabledOr(v, ctx, spinnerChanged(v, id)));
             }
             case CHECKBOX, SWITCH -> {
                 String value;
@@ -6255,6 +6477,12 @@ public final class FlutterGenerator {
                         isWired(v.id, "onStopTrackingTouch") ? "onChangeEnd: (value) => " + eventMethodName(v.id, "StopTrackingTouch") + "()" : null);
             }
             case CALENDAR, DATEPICKER -> {
+                /* onDateChange (CalendarView) / onDateChanged (DatePicker): the month starts at 0 like in Android */
+                String dateChanged = ctx.item ? null : viewEventCall(v, v.type == CALENDAR ? "onDateChange" : "onDateChanged",
+                        "date.year, date.month - 1, date.day");
+                if (dateChanged == null && !ctx.item) {
+                    dateChanged = viewEventCall(v, v.type == CALENDAR ? "onDateChanged" : "onDateChange", "date.year, date.month - 1, date.day");
+                }
                 if (!ctx.item && dyn(ctx, "calendar", v.id)) {
                     /* calendarViewSetDate / SetMinDate / SetMaxDate blocks */
                     calendarFields(v);
@@ -6264,19 +6492,34 @@ public final class FlutterGenerator {
                             "initialDate: " + d + ".isBefore(" + min + ") ? " + min + " : " + d + ".isAfter(" + max + ") ? " + max + " : " + d,
                             "firstDate: " + min,
                             "lastDate: " + max,
-                            "onDateChanged: (date) => setState(() => " + d + " = date)");
+                            dateChanged == null ? "onDateChanged: (date) => setState(() => " + d + " = date)"
+                                    : "onDateChanged: (date) {\n  setState(() => " + d + " = date);\n  " + dateChanged + "\n}");
                 }
                 return call("CalendarDatePicker",
                         "initialDate: DateTime.now()",
                         "firstDate: DateTime(1900)",
                         "lastDate: DateTime(2100)",
-                        "onDateChanged: (date) {}");
+                        dateChanged == null ? "onDateChanged: (date) {}" : "onDateChanged: (date) => " + dateChanged.substring(0, dateChanged.length() - 1));
             }
             case TIMEPICKER -> {
+                if (ctx.item) {
+                    return call("OutlinedButton.icon",
+                            "icon: const Icon(Icons.access_time)",
+                            "label: const Text('Pick a time')",
+                            "onPressed: () => showTimePicker(context: context, initialTime: TimeOfDay.now())");
+                }
+                /* the time is kept in the state; onTimeChanged when a time is picked */
+                String time = timePickerField(v);
+                String changed = viewEventCall(v, "onTimeChanged", "picked.hour, picked.minute");
                 return call("OutlinedButton.icon",
                         "icon: const Icon(Icons.access_time)",
-                        "label: const Text('Pick a time')",
-                        "onPressed: () => showTimePicker(context: context, initialTime: TimeOfDay.now())");
+                        "label: Text(" + time + ".format(context))",
+                        "onPressed: () async {\n"
+                                + "  final picked = await showTimePicker(context: context, initialTime: " + time + ");\n"
+                                + "  if (picked == null || !mounted) return;\n"
+                                + "  setState(() => " + time + " = picked);\n"
+                                + (changed == null ? "" : "  " + changed + "\n")
+                                + "}");
             }
             case DIGITALCLOCK -> {
                 return call("StreamBuilder<DateTime>",
@@ -6298,16 +6541,40 @@ public final class FlutterGenerator {
                         "children: List.generate(" + (dyn(ctx, "numStars", v.id) ? id + "NumStars" : String.valueOf(stars))
                                 + ", (i) => " + call("IconButton",
                                 "icon: Icon(i < " + id + " ? Icons.star : Icons.star_border, color: Colors.amber)",
-                                "onPressed: () => setState(() => " + id + " = i + 1.0)") + ")");
+                                isWired(v.id, "onRatingChanged")
+                                        ? "onPressed: () {\n  setState(() => " + id + " = i + 1.0);\n  "
+                                        + eventMethodName(v.id, "RatingChanged") + "(" + id + ");\n}"
+                                        : "onPressed: () => setState(() => " + id + " = i + 1.0)") + ")");
             }
             case TABLAYOUT -> {
+                String selected = ctx.item ? null : viewEventCall(v, "onTabSelected", "index");
+                String unselected = ctx.item ? null : viewEventCall(v, "onTabUnselected", "previous");
+                String reselected = ctx.item ? null : viewEventCall(v, "onTabReselected", "index");
+                String onTap = null;
+                if (selected != null || unselected != null || reselected != null) {
+                    /* onTabSelected / onTabUnselected / onTabReselected: the selected tab is kept in the state */
+                    field(id + "Tab", "int " + id + "Tab = 0;");
+                    onTap = "onTap: (index) {\n"
+                            + "  final previous = " + id + "Tab;\n"
+                            + "  if (index == previous) {\n"
+                            + (reselected == null ? "    return;\n" : "    " + reselected + "\n    return;\n")
+                            + "  }\n"
+                            + "  " + id + "Tab = index;\n"
+                            + (unselected == null ? "" : "  " + unselected + "\n")
+                            + (selected == null ? "" : "  " + selected + "\n")
+                            + "}";
+                }
                 return call("DefaultTabController", "length: 3",
-                        "child: TabBar(tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')])");
+                        "child: " + call("TabBar", "tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')]", onTap));
             }
             case VIEWPAGER -> {
                 boolean custom = v.customView != null && project.customViews.containsKey(v.customView);
                 if (custom || dyn(ctx, "pager", v.id) || dyn(ctx, "data", v.id)) return listView(v, ctx);
-                return "PageView(children: const [Center(child: Text('Page 1')), Center(child: Text('Page 2')), Center(child: Text('Page 3'))])";
+                String pageSelected = ctx.item ? null : viewEventCall(v, "onPageSelected", "const [], page");
+                String pages = call("PageView",
+                        pageSelected == null ? null : "onPageChanged: (page) => " + pageSelected.substring(0, pageSelected.length() - 1),
+                        "children: const [Center(child: Text('Page 1')), Center(child: Text('Page 2')), Center(child: Text('Page 3'))]");
+                return ctx.item ? pages : pageScrollListener(v, pages);
             }
             case BOTTOMNAV -> {
                 String selected = "0";
@@ -6316,6 +6583,10 @@ public final class FlutterGenerator {
                     field(id + "Index", "int " + id + "Index = 0;");
                     selected = id + "Index";
                     onSelected = "(index) => setState(() => " + id + "Index = index)";
+                    String navSelected = viewEventCall(v, "onNavigationItemSelected", "index");
+                    if (navSelected != null) {
+                        onSelected = "(index) {\n  setState(() => " + id + "Index = index);\n  " + navSelected + "\n}";
+                    }
                 }
                 return call("NavigationBar",
                         "selectedIndex: " + selected,
@@ -6425,6 +6696,26 @@ public final class FlutterGenerator {
         return call("TextStyle", args.toArray(new String[0]));
     }
 
+    /** onChanged of a Spinner: onItemSelected with the position, onNothingSelected without a value. */
+    private String spinnerChanged(ViewBean v, String id) {
+        String nothing = isWired(v.id, "onNothingSelected") ? eventMethodName(v.id, "NothingSelected") + "();" : null;
+        String selected = isWired(v.id, "onItemSelected") ? eventMethodName(v.id, "ItemSelected") + "(" + id
+                + (nothing == null ? "Items.indexOf(value ?? ''));" : "Items.indexOf(value));") : null;
+        if (selected == null && nothing == null) return "(value) => setState(() => " + id + "Value = value)";
+        return "(value) {\n  setState(() => " + id + "Value = value);\n"
+                + (nothing == null ? "" : "  if (value == null) {\n    " + nothing + "\n    return;\n  }\n")
+                + (selected == null ? "" : "  " + selected + "\n")
+                + "}";
+    }
+
+    /** TimeOfDay of a TimePicker of the screen (the time picked, timepicker blocks), or null. */
+    String timePickerField(ViewBean v) {
+        if (logicScope.item || v.type != TIMEPICKER) return null;
+        String name = ident(v.id) + "Time";
+        field(name, "TimeOfDay " + name + " = TimeOfDay.now();");
+        return name;
+    }
+
     private String textField(ViewBean v, TextBean t, Ctx ctx) {
         String id = ident(v.id);
         List<String> args = new ArrayList<>();
@@ -6490,14 +6781,25 @@ public final class FlutterGenerator {
         if (dyn(ctx, "enabled", v.id)) args.add("enabled: " + id + "Enabled");
         else if (v.enabled == 0) args.add("enabled: false");
         boolean otpListener = !ctx.item && v.type == OTP && dyn(ctx, "otpListener", v.id);
+        List<String> changed = new ArrayList<>();
+        if (!ctx.item) {
+            for (String[] event : new String[][]{{"beforeTextChanged", ""}, {"onTextChanged", "value"},
+                    {"onQueryTextChanged", "value"}, {"afterTextChanged", ""}}) {
+                if (isWired(v.id, event[0])) changed.add(eventMethodName(v.id, eventSuffix(event[0])) + "(" + event[1] + ");");
+            }
+        }
         if (otpListener) {
             /* setOTPListener: called when all the fields are filled */
             String count = dyn(ctx, "otpCount", v.id) ? id + "OtpCount" : "6";
-            args.add("onChanged: (value) {\n"
-                    + (isWired(v.id, "onTextChanged") ? "  " + eventMethodName(v.id, "TextChanged") + "(value);\n" : "")
-                    + "  if (value.length == " + count + ") " + id + "OnOtp?.call(value);\n}");
-        } else if (!ctx.item && isWired(v.id, "onTextChanged")) {
+            changed.add("if (value.length == " + count + ") " + id + "OnOtp?.call(value);");
+        }
+        if (changed.size() == 1 && changed.get(0).equals(eventMethodName(v.id, "TextChanged") + "(value);")) {
             args.add("onChanged: " + eventMethodName(v.id, "TextChanged"));
+        } else if (!changed.isEmpty()) {
+            args.add("onChanged: (value) {\n  " + String.join("\n  ", changed) + "\n}");
+        }
+        if (!ctx.item && isWired(v.id, "onQueryTextSubmit")) {
+            args.add("onSubmitted: " + eventMethodName(v.id, "QueryTextSubmit"));
         }
         if (ctx.item) {
             /* ListView item: no controller; the text set by onBindCustomView (or of the designer) is the initial value */
@@ -6579,16 +6881,22 @@ public final class FlutterGenerator {
                         + "}");
             }
             item = "(context, index) => " + method + "(context, index)";
-            if (!ctx.item && isWired(v.id, "onItemClicked")) {
-                item = "(context, index) => InkWell(\n  onTap: () => " + eventMethodName(v.id, "ItemClicked")
-                        + "(index),\n  child: " + method + "(context, index),\n)";
+            if (!ctx.item && (isWired(v.id, "onItemClicked") || isWired(v.id, "onItemLongClicked"))) {
+                item = "(context, index) => InkWell(\n"
+                        + (isWired(v.id, "onItemClicked") ? "  onTap: () => " + eventMethodName(v.id, "ItemClicked") + "(index),\n" : "")
+                        + (isWired(v.id, "onItemLongClicked") ? "  onLongPress: () => " + eventMethodName(v.id, "ItemLongClicked") + "(index),\n" : "")
+                        + "  child: " + method + "(context, index),\n)";
             }
         } else {
             boolean checked = !ctx.item && dyn(ctx, "checkedItems", v.id);
             String selected = checked ? "  selected: " + id + "CheckedItems.contains(index),\n" : "";
-            if (!ctx.item && isWired(v.id, "onItemClicked")) {
-                item = "(context, index) => ListTile(\n  title: Text('${" + data + "[index]}'),\n" + selected + "  onTap: () => "
-                        + eventMethodName(v.id, "ItemClicked") + "(index),\n)";
+            boolean tap = !ctx.item && isWired(v.id, "onItemClicked");
+            boolean longTap = !ctx.item && isWired(v.id, "onItemLongClicked");
+            if (tap || longTap) {
+                item = "(context, index) => ListTile(\n  title: Text('${" + data + "[index]}'),\n" + selected
+                        + (tap ? "  onTap: () => " + eventMethodName(v.id, "ItemClicked") + "(index),\n" : "")
+                        + (longTap ? "  onLongPress: () => " + eventMethodName(v.id, "ItemLongClicked") + "(index),\n" : "")
+                        + ")";
             } else if (checked) {
                 item = "(context, index) => ListTile(\n  title: Text('${" + data + "[index]}'),\n" + selected + ")";
             } else {
@@ -6601,27 +6909,91 @@ public final class FlutterGenerator {
         field(data, "List<dynamic> " + data + " = [];");
         if (v.type == VIEWPAGER) {
             boolean pager = dyn(ctx, "pager", v.id);
-            return call("PageView.builder",
+            String pageSelected = viewEventCall(v, "onPageSelected", data + ", page");
+            String onPage = pager ? (pageSelected == null ? "onPageChanged: (page) => setState(() => " + id + "Page = page)"
+                    : "onPageChanged: (page) {\n  setState(() => " + id + "Page = page);\n  " + pageSelected + "\n}")
+                    : pageSelected == null ? null : "onPageChanged: (page) => " + pageSelected.substring(0, pageSelected.length() - 1);
+            return pageScrollListener(v, call("PageView.builder",
                     pager ? "controller: " + id + "Pager" : null,
-                    pager ? "onPageChanged: (page) => setState(() => " + id + "Page = page)" : null,
+                    onPage,
                     "itemCount: " + data + ".length",
-                    "itemBuilder: " + item);
+                    "itemBuilder: " + item));
         }
         if (grid) {
             int columns = intAttr(v.inject, "numColumns", 2);
-            return call("GridView.builder",
+            return listScrollListener(v, data, call("GridView.builder",
                     "shrinkWrap: true",
                     dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
                     "gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: "
                             + (dyn(ctx, "columns", v.id) ? id + "Columns" : String.valueOf(Math.max(1, columns))) + ")",
                     "itemCount: " + data + ".length",
-                    "itemBuilder: " + item);
+                    "itemBuilder: " + item));
         }
-        return call("ListView.builder",
+        return listScrollListener(v, data, call("ListView.builder",
                 "shrinkWrap: true",
                 dyn(ctx, "scroll", v.id) ? "controller: " + ident(v.id) + "Scroll" : null,
                 "itemCount: " + data + ".length",
-                "itemBuilder: " + item);
+                "itemBuilder: " + item));
+    }
+
+    /**
+     * Scroll events of a ListView / GridView (onScrollChanged, onScrolled) or a RecyclerView (onRecyclerScrollChanged,
+     * onRecyclerScrolled): a NotificationListener around the list. The scroll states are those of Android
+     * (0 idle, 1 touch scroll / dragging, 2 fling / settling).
+     */
+    private String listScrollListener(ViewBean v, String data, String list) {
+        boolean recycler = v.type == RECYCLERVIEW;
+        String state = viewEventCall(v, recycler ? "onRecyclerScrollChanged" : "onScrollChanged", "%s");
+        String scrolled;
+        if (recycler) {
+            scrolled = viewEventCall(v, "onRecyclerScrolled", "0, (scrollNotification.scrollDelta ?? 0).round()");
+        } else {
+            scrolled = viewEventCall(v, "onScrolled", "visibleItems.$1, visibleItems.$2, " + data + ".length");
+            if (scrolled != null) {
+                helpers.add("visibleItems");
+                scrolled = "final visibleItems = sketchVisibleItems(scrollNotification.metrics, " + data + ".length);\n" + scrolled;
+            }
+        }
+        return scrollListener(list, state, scrolled);
+    }
+
+    /** onPageScrolled / onPageChanged (scroll state) of a ViewPager: a NotificationListener around the PageView. */
+    private String pageScrollListener(ViewBean v, String pages) {
+        String state = viewEventCall(v, "onPageChanged", "%s");
+        String scrolled = viewEventCall(v, "onPageScrolled",
+                "pagePosition, pageOffset, (pageOffset * scrollNotification.metrics.viewportDimension).round()");
+        if (scrolled != null) {
+            scrolled = "if (scrollNotification.metrics.viewportDimension > 0) {\n"
+                    + "  final page = scrollNotification.metrics.pixels / scrollNotification.metrics.viewportDimension;\n"
+                    + "  final pagePosition = page.floor();\n"
+                    + "  final pageOffset = page - pagePosition;\n"
+                    + "  " + scrolled + "\n"
+                    + "}";
+        }
+        return scrollListener(pages, state, scrolled);
+    }
+
+    /** NotificationListener: {@code state} (with %s = the Android scroll state) and the code run while it scrolls. */
+    private static String scrollListener(String child, String state, String scrolled) {
+        if (state == null && scrolled == null) return child;
+        StringBuilder sb = new StringBuilder("(scrollNotification) {\n")
+                .append("  if (scrollNotification.depth != 0) return false;\n");
+        String sep = "  ";
+        if (state != null) {
+            sb.append("  if (scrollNotification is ScrollStartNotification) {\n")
+                    .append("    ").append(state.replace("%s", "scrollNotification.dragDetails != null ? 1 : 2")).append('\n')
+                    .append("  } else if (scrollNotification is ScrollEndNotification) {\n")
+                    .append("    ").append(state.replace("%s", "0")).append('\n')
+                    .append("  }");
+            sep = " else ";
+        }
+        if (scrolled != null) {
+            sb.append(sep).append("if (scrollNotification is ScrollUpdateNotification) {\n")
+                    .append(indent(scrolled, "    ")).append('\n')
+                    .append("  }");
+        }
+        sb.append("\n  return false;\n}");
+        return call("NotificationListener<ScrollNotification>", "onNotification: " + sb, "child: " + child);
     }
 
     /** groupValue + onChanged of a RadioGroup (the selected RadioButton id is kept in the state). */
