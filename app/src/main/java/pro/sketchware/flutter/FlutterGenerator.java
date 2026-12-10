@@ -91,7 +91,7 @@ public final class FlutterGenerator {
                 REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, SPEECH_TO_TEXT = 19, LOCATION_MANAGER = 21,
                 PROGRESS_DIALOG = 23, DATE_PICKER = 24, TIME_PICKER = 25, NOTIFICATION = 26,
                 FIREBASE = 6, FIREBASE_AUTH = 12, INTERSTITIAL_AD = 13, FIREBASE_STORAGE = 14, REWARDED_AD = 22,
-                BLUETOOTH = 20, GOOGLE_LOGIN = 31, FIREBASE_AUTH_PHONE = 28, ASYNCTASK = 36;
+                BLUETOOTH = 20, GOOGLE_LOGIN = 31, FIREBASE_AUTH_PHONE = 28, CLOUD_MESSAGE = 30, ASYNCTASK = 36;
         public int type;
         public String name;
         /** SharedPreferences: the file name */
@@ -304,6 +304,7 @@ public final class FlutterGenerator {
         if (helpers.contains("firebaseDatabase")) out.append("import 'package:firebase_database/firebase_database.dart';\n");
         if (helpers.contains("firebaseAuth")) out.append("import 'package:firebase_auth/firebase_auth.dart';\n");
         if (helpers.contains("firebaseStorage")) out.append("import 'package:firebase_storage/firebase_storage.dart';\n");
+        if (helpers.contains("firebaseMessaging")) out.append("import 'package:firebase_messaging/firebase_messaging.dart';\n");
         if (admob) out.append("import 'package:google_mobile_ads/google_mobile_ads.dart';\n");
         /* "show": these packages export names that other packages export too (Marker, PlayerState, ...) */
         if (helpers.contains("maps")) {
@@ -362,6 +363,13 @@ public final class FlutterGenerator {
                     .append("  } catch (e) {\n")
                     .append("    debugPrint('Firebase: enable Firebase in Library (Design drawer) with the project id, app id and api key. $e');\n")
                     .append("  }\n");
+        }
+        if (helpers.contains("firebaseMessaging")) {
+            /* Cloud Message: background messages with a notification are shown by the system; the ones that come
+               while the app is open are shown by the Android runner (like the Notification component) */
+            init.append("  FirebaseMessaging.onBackgroundMessage(sketchFcmBackground);\n")
+                    .append("  FirebaseMessaging.onMessage.listen(sketchFcmForeground);\n")
+                    .append("  FirebaseMessaging.instance.onTokenRefresh.listen((token) => sketchFcmToken = token);\n");
         }
         if (admob) {
             init.append("  MobileAds.instance.initialize();\n");
@@ -1046,6 +1054,62 @@ public final class FlutterGenerator {
                     }
                     """);
         }
+        if (helpers.contains("firebaseMessaging")) {
+            out.append("""
+
+                    /// Sketchware's Cloud Message component (Firebase Cloud Messaging).
+                    String sketchFcmToken = '';
+
+                    /// Asks for the notification permission (Android 13+) and gets the token of this device.
+                    Future<String> fcmGetToken() async {
+                      try {
+                        await FirebaseMessaging.instance.requestPermission();
+                        sketchFcmToken = await FirebaseMessaging.instance.getToken() ?? '';
+                      } catch (error) {
+                        debugPrint('Cloud Message: $error');
+                      }
+                      return sketchFcmToken;
+                    }
+
+                    Future<void> fcmSubscribe(String topic) async {
+                      try {
+                        await FirebaseMessaging.instance.subscribeToTopic(topic);
+                      } catch (error) {
+                        debugPrint('Cloud Message: $error');
+                      }
+                    }
+
+                    Future<void> fcmUnsubscribe(String topic) async {
+                      try {
+                        await FirebaseMessaging.instance.unsubscribeFromTopic(topic);
+                      } catch (error) {
+                        debugPrint('Cloud Message: $error');
+                      }
+                    }
+
+                    Future<void> fcmDeleteToken() async {
+                      try {
+                        await FirebaseMessaging.instance.deleteToken();
+                        sketchFcmToken = '';
+                      } catch (error) {
+                        debugPrint('Cloud Message: $error');
+                      }
+                    }
+
+                    /// A message while the app is open: Android doesn't show it, so it's shown here.
+                    void sketchFcmForeground(RemoteMessage message) {
+                      final notification = message.notification;
+                      if (notification == null) return;
+                      showNotification(message.hashCode & 0x7fffffff, notification.title ?? '', notification.body ?? '');
+                    }
+
+                    /// A message while the app is in the background: the system shows its notification.
+                    @pragma('vm:entry-point')
+                    Future<void> sketchFcmBackground(RemoteMessage message) async {
+                      debugPrint('Cloud Message: ${message.messageId}');
+                    }
+                    """);
+        }
         if (helpers.contains("progressDialog")) {
             out.append("""
 
@@ -1194,6 +1258,7 @@ public final class FlutterGenerator {
         if (helpers.contains("firebaseDatabase")) out.append("  firebase_database: '>=11.0.0 <15.0.0'\n");
         if (helpers.contains("firebaseAuth")) out.append("  firebase_auth: '>=5.0.0 <9.0.0'\n");
         if (helpers.contains("firebaseStorage")) out.append("  firebase_storage: '>=12.0.0 <16.0.0'\n");
+        if (helpers.contains("firebaseMessaging")) out.append("  firebase_messaging: '>=15.0.0 <19.0.0'\n");
         if (usesAdMob()) out.append("  google_mobile_ads: '>=5.0.0 <11.0.0'\n");
         if (helpers.contains("maps")) out.append("  google_maps_flutter: ^2.10.0\n");
         if (helpers.contains("googleSignIn")) out.append("  google_sign_in: ^7.0.0\n");
@@ -5100,6 +5165,18 @@ public final class FlutterGenerator {
     /** Notification component: the helpers (MethodChannel to the Android runner); false if it isn't one. */
     boolean notificationVar(String name) {
         if (!isComponent(name, Component.NOTIFICATION)) return false;
+        helpers.add("notification");
+        imports.add("services");
+        androidPermissions.add("android.permission.POST_NOTIFICATIONS");
+        androidPermissions.add("notification-runner");
+        return true;
+    }
+
+    /** Cloud Message component (firebase_messaging); false if it isn't one. */
+    boolean cloudMessageVar(String name) {
+        if (!isComponent(name, Component.CLOUD_MESSAGE)) return false;
+        useFirebase("firebaseMessaging");
+        /* the messages that come while the app is open are shown like the Notification component's */
         helpers.add("notification");
         imports.add("services");
         androidPermissions.add("android.permission.POST_NOTIFICATIONS");

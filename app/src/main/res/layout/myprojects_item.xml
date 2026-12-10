@@ -10,6 +10,14 @@
     android:gravity="center_vertical"
     android:paddingVertical="12dp">
 
+    <!-- shown in multi-select mode (long-press sheet > Multi-select) -->
+    <com.google.android.material.checkbox.MaterialCheckBox
+        android:id="@+id/select_check"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:visibility="gone" />
+
 <androidx.constraintlayout.widget.ConstraintLayout
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"

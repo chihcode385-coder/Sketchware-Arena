@@ -28,6 +28,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart'
     show AssetMapBitmap, BitmapDescriptor, CameraPosition, CameraUpdate, GoogleMap, GoogleMapController, InfoWindow,
@@ -62,6 +63,9 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Firebase: $e');
   }
+  FirebaseMessaging.onBackgroundMessage(sketchFcmBackground);
+  FirebaseMessaging.onMessage.listen(sketchFcmForeground);
+  FirebaseMessaging.instance.onTokenRefresh.listen((token) => sketchFcmToken = token);
   MobileAds.instance.initialize();
   MobileAds.instance.updateRequestConfiguration(
     RequestConfiguration(testDeviceIds: ['33BE2250B43518CCDA7DE426D04EE231']),
@@ -97,6 +101,7 @@ class SketchwareApp extends StatelessWidget {
         '/events': (context) => const EventsScreen(),
         '/moreblocks': (context) => const MoreblocksScreen(),
         '/phoneauth': (context) => const PhoneauthScreen(),
+        '/fcm': (context) => const FcmScreen(),
       },
     );
   }
@@ -4822,6 +4827,61 @@ class _PhoneauthScreenState extends State<PhoneauthScreen> {
   }
 }
 
+/// fcm.xml (FcmActivity)
+class FcmScreen extends StatefulWidget {
+  const FcmScreen({super.key});
+
+  @override
+  State<FcmScreen> createState() => _FcmScreenState();
+}
+
+class _FcmScreenState extends State<FcmScreen> {
+  String ftokText = 'token';
+
+  @override
+  void initState() {
+    super.initState();
+    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)
+    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('FCM'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text(ftokText, style: TextStyle(fontSize: 12))],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      fcmGetToken().then((_) {
+        if (!mounted) return;
+        setState(() {
+          ftokText = sketchFcmToken;
+        });
+      });
+      fcmSubscribe('news');
+      fcmUnsubscribe('old');
+      fcmDeleteToken();
+    });
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -5338,6 +5398,58 @@ Future<void> cancelNotification(int? id) async {
   } catch (error) {
     debugPrint('notification: $error');
   }
+}
+
+/// Sketchware's Cloud Message component (Firebase Cloud Messaging).
+String sketchFcmToken = '';
+
+/// Asks for the notification permission (Android 13+) and gets the token of this device.
+Future<String> fcmGetToken() async {
+  try {
+    await FirebaseMessaging.instance.requestPermission();
+    sketchFcmToken = await FirebaseMessaging.instance.getToken() ?? '';
+  } catch (error) {
+    debugPrint('Cloud Message: $error');
+  }
+  return sketchFcmToken;
+}
+
+Future<void> fcmSubscribe(String topic) async {
+  try {
+    await FirebaseMessaging.instance.subscribeToTopic(topic);
+  } catch (error) {
+    debugPrint('Cloud Message: $error');
+  }
+}
+
+Future<void> fcmUnsubscribe(String topic) async {
+  try {
+    await FirebaseMessaging.instance.unsubscribeFromTopic(topic);
+  } catch (error) {
+    debugPrint('Cloud Message: $error');
+  }
+}
+
+Future<void> fcmDeleteToken() async {
+  try {
+    await FirebaseMessaging.instance.deleteToken();
+    sketchFcmToken = '';
+  } catch (error) {
+    debugPrint('Cloud Message: $error');
+  }
+}
+
+/// A message while the app is open: Android doesn't show it, so it's shown here.
+void sketchFcmForeground(RemoteMessage message) {
+  final notification = message.notification;
+  if (notification == null) return;
+  showNotification(message.hashCode & 0x7fffffff, notification.title ?? '', notification.body ?? '');
+}
+
+/// A message while the app is in the background: the system shows its notification.
+@pragma('vm:entry-point')
+Future<void> sketchFcmBackground(RemoteMessage message) async {
+  debugPrint('Cloud Message: ${message.messageId}');
 }
 
 /// Sketchware's ProgressDialog: a spinner or a horizontal progress bar with a title and a message.

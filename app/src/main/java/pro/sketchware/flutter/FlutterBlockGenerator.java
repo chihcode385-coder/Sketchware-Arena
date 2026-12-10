@@ -1104,6 +1104,19 @@ final class FlutterBlockGenerator {
                 return gen.notificationVar(p.get(0)) ? "cancelNotification(" + toInt(p.get(1)) + ");" : null;
             case "notificationCancelAll":
                 return gen.notificationVar(p.get(0)) ? "cancelNotification(null);" : null;
+            case "fcmGetToken":
+                return gen.cloudMessageVar(p.get(0)) ? "fcmGetToken().then((_) {\n"
+                        + "  if (!mounted) return;\n"
+                        + stateCallback(subStack(bean.subStack1), "  ")
+                        + "});" : null;
+            case "fcmToken":
+                return gen.cloudMessageVar(p.get(0)) ? "sketchFcmToken" : null;
+            case "fcmSubscribeTopic":
+                return gen.cloudMessageVar(p.get(0)) ? "fcmSubscribe(" + p.get(1) + ");" : null;
+            case "fcmUnsubscribeTopic":
+                return gen.cloudMessageVar(p.get(0)) ? "fcmUnsubscribe(" + p.get(1) + ");" : null;
+            case "fcmDeleteToken":
+                return gen.cloudMessageVar(p.get(0)) ? "fcmDeleteToken();" : null;
 
             /* ---------------- the rest of the basic palette */
             case "Accelerate", "Decelerate", "AccelerateDeccelerate", "Bounce":

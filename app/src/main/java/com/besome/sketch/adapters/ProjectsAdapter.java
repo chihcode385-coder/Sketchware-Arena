@@ -45,6 +45,16 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
     private final DB preference;
     private List<HashMap<String, Object>> shownProjects = new ArrayList<>();
     private List<HashMap<String, Object>> allProjects;
+    /* multi-select mode (long-press sheet > Multi-select): a CheckBox beside every project card */
+    private boolean selectionMode;
+    private final java.util.LinkedHashSet<String> selectedIds = new java.util.LinkedHashSet<>();
+    private final androidx.activity.OnBackPressedCallback exitSelectionCallback = new androidx.activity.OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            exitSelectionMode();
+        }
+    };
+    private boolean backCallbackAdded;
 
     public ProjectsAdapter(ProjectsFragment projectsFragment, List<HashMap<String, Object>> allProjects) {
         this.projectsFragment = projectsFragment;
@@ -195,7 +205,17 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         bindLanguage(holder.binding.projectLanguage, scId);
         holder.itemView.setTag("custom");
 
+        holder.binding.selectCheck.setOnCheckedChangeListener(null);
+        holder.binding.selectCheck.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+        holder.binding.selectCheck.setChecked(selectionMode && selectedIds.contains(scId));
+        holder.binding.selectCheck.setOnCheckedChangeListener((button, checked) -> setSelected(scId, checked));
+        holder.binding.expand.setVisibility(selectionMode ? View.INVISIBLE : View.VISIBLE);
+
         holder.binding.getRoot().setOnClickListener(v -> {
+            if (selectionMode) {
+                holder.binding.selectCheck.toggle();
+                return;
+            }
             if (!UiUtils.a()) {
                 projectsFragment.toDesignActivity(scId);
             }
@@ -210,9 +230,21 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         };
 
         holder.binding.expand.setOnClickListener(showProjectSettingsDialog);
-        holder.binding.imgIcon.setOnClickListener(v -> toProjectSettingOrRequestPermission(projectMap, position));
+        holder.binding.imgIcon.setOnClickListener(v -> {
+            if (selectionMode) {
+                holder.binding.selectCheck.toggle();
+            } else {
+                toProjectSettingOrRequestPermission(projectMap, position);
+            }
+        });
         holder.binding.getRoot().setOnLongClickListener(v -> {
-            showProjectOptionsBottomSheet(projectMap, holder.getAbsoluteAdapterPosition());
+            if (selectionMode) {
+                // the long-pressed project is part of the selection too
+                if (!selectedIds.contains(scId)) holder.binding.selectCheck.setChecked(true);
+                showSelectionActionsSheet();
+            } else {
+                showProjectOptionsBottomSheet(projectMap, holder.getAbsoluteAdapterPosition());
+            }
             return true;
         });
     }
@@ -308,6 +340,11 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             projectsFragment.showMoveProjectDialog(projectMap);
         });
 
+        binding.multiSelect.setOnClickListener(v -> {
+            projectOptionsBSD.dismiss();
+            enterSelectionMode(MapUtils.c(projectMap, "sc_id"));
+        });
+
         binding.uploadToGithub.setOnClickListener(v -> {
             projectOptionsBSD.dismiss();
             pro.sketchware.activities.github.GitHubProjectUploader.show(activity, MapUtils.c(projectMap, "sc_id"),
@@ -353,6 +390,101 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         }
 
         projectOptionsBSD.show();
+    }
+
+    // ---- multi-select
+
+    public boolean isSelectionMode() {
+        return selectionMode;
+    }
+
+    /** Shows a CheckBox beside every project card; the project the sheet was opened for starts selected. */
+    private void enterSelectionMode(String firstScId) {
+        selectionMode = true;
+        selectedIds.clear();
+        if (firstScId != null && !firstScId.isEmpty()) selectedIds.add(firstScId);
+        if (!backCallbackAdded) {
+            projectsFragment.requireActivity().getOnBackPressedDispatcher().addCallback(projectsFragment, exitSelectionCallback);
+            backCallbackAdded = true;
+        }
+        exitSelectionCallback.setEnabled(true);
+        notifyDataSetChanged();
+        android.widget.Toast.makeText(activity, R.string.project_multi_select_hint, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    public void exitSelectionMode() {
+        selectionMode = false;
+        selectedIds.clear();
+        exitSelectionCallback.setEnabled(false);
+        notifyDataSetChanged();
+    }
+
+    private void setSelected(String scId, boolean selected) {
+        if (!selectionMode) return;
+        if (selected) {
+            selectedIds.add(scId);
+        } else {
+            selectedIds.remove(scId);
+        }
+    }
+
+    /** The selected projects that still exist (in the list order). */
+    private List<HashMap<String, Object>> selectedProjects() {
+        List<HashMap<String, Object>> result = new ArrayList<>();
+        for (HashMap<String, Object> project : allProjects) {
+            if (selectedIds.contains(MapUtils.c(project, "sc_id"))) result.add(project);
+        }
+        return result;
+    }
+
+    /** Long-press while selecting: "Move to folder" or "Delete items" for all the selected projects. */
+    private void showSelectionActionsSheet() {
+        List<HashMap<String, Object>> projects = selectedProjects();
+        if (projects.isEmpty()) {
+            android.widget.Toast.makeText(activity, R.string.project_multi_select_none, android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BottomSheetDialog sheet = new BottomSheetDialog(activity);
+        pro.sketchware.databinding.BottomSheetProjectsSelectionBinding binding =
+                pro.sketchware.databinding.BottomSheetProjectsSelectionBinding.inflate(LayoutInflater.from(activity));
+        sheet.setContentView(binding.getRoot());
+        binding.title.setText(activity.getString(R.string.project_multi_select_count, projects.size()));
+        binding.moveToFolder.setOnClickListener(v -> {
+            sheet.dismiss();
+            projectsFragment.showMoveProjectsDialog(projects, this::exitSelectionMode);
+        });
+        binding.deleteItems.setOnClickListener(v -> {
+            sheet.dismiss();
+            new MaterialAlertDialogBuilder(activity)
+                    .setIcon(R.drawable.icon_delete)
+                    .setTitle(R.string.project_delete_items)
+                    .setMessage(activity.getString(R.string.project_delete_items_message, projects.size()))
+                    .setPositiveButton(R.string.common_word_delete, (d, which) -> deleteProjects(projects))
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .show();
+        });
+        sheet.show();
+    }
+
+    private void deleteProjects(List<HashMap<String, Object>> projects) {
+        LoadingDialog progressDialog = new LoadingDialog(activity);
+        progressDialog.show();
+        new Thread(() -> {
+            for (HashMap<String, Object> project : projects) {
+                lC.a(activity, MapUtils.c(project, "sc_id"));
+            }
+            activity.runOnUiThread(() -> {
+                progressDialog.dismiss();
+                for (HashMap<String, Object> project : projects) {
+                    shownProjects.remove(project);
+                    allProjects.remove(project);
+                    projectsFragment.onProjectDeleted(MapUtils.c(project, "sc_id"));
+                }
+                exitSelectionMode();
+                android.widget.Toast.makeText(activity, activity.getString(R.string.project_delete_items_done, projects.size()),
+                        android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }).start();
     }
 
     /** The project's language (Java / Kotlin / Flutter) as a small colored badge with its icon. */

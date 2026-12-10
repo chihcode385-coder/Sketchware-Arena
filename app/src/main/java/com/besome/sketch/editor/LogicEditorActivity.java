@@ -1169,6 +1169,10 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                                             eC.d(xmlName, ComponentBean.COMPONENT_TYPE_NOTIFICATION, parameter);
                                             break;
 
+                                        case "cloudmessage":
+                                            eC.d(xmlName, ComponentBean.COMPONENT_TYPE_FIREBASE_CLOUD_MESSAGE, parameter);
+                                            break;
+
                                         case "radiobutton":
                                             eC.g(xmlName, 19, parameter);
                                             break;

@@ -562,18 +562,27 @@ public class IconCreatorActivity extends BaseAppCompatActivity {
         builder.setTitle(R.string.common_word_choose);
         builder.setItems(new String[]{
                 Helper.getResString(R.string.myprojects_settings_context_menu_title_choose_gallery),
+                Helper.getResString(R.string.ai_icon_create),
                 Helper.getResString(R.string.myprojects_settings_context_menu_title_choose_gallery_with_crop),
                 Helper.getResString(R.string.myprojects_settings_context_menu_title_choose_gallery_default)
         }, (dialog, which) -> {
             switch (which) {
                 case 0 -> pickCustomIcon(pickIconLauncher);
-                case 1 -> pickAndCropCustomIcon();
-                case 2 -> binding.appIcoImg.setBackgroundResource(R.drawable.default_image);
+                case 1 -> pro.sketchware.ai.AiImageGenerator.showCreateSheet(this, this::setAiIcon);
+                case 2 -> pickAndCropCustomIcon();
+                case 3 -> binding.appIcoImg.setBackgroundResource(R.drawable.default_image);
             }
         });
         AlertDialog create = builder.create();
         create.setCanceledOnTouchOutside(true);
         create.show();
+    }
+
+    /** "AI Create": the generated image becomes the icon image, like a picked + cropped one. */
+    private void setAiIcon(Bitmap bitmap) {
+        appIconBitmap = bitmap;
+        iconFilePath = null;
+        binding.appIcoImg.setBackground(new BitmapDrawable(getResources(), bitmap));
     }
 
     private void saveIconToRes(Bitmap icon) {

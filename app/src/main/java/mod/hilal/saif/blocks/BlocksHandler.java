@@ -193,6 +193,57 @@ public class BlocksHandler {
         hashMap.put("spec", "%m.notification cancel all");
         arrayList.add(hashMap);
 
+        /* Firebase Cloud Messaging (the "Cloud Message" component) */
+        hashMap = new HashMap<>();
+        hashMap.put("name", "fcmGetToken");
+        hashMap.put("type", "c");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnCompleteListener(new com.google.android.gms.tasks.OnCompleteListener<String>() {\n@Override\npublic void onComplete(com.google.android.gms.tasks.Task<String> _fcmTask) {\nif (_fcmTask.isSuccessful() && _fcmTask.getResult() != null) {\ngetApplicationContext().getSharedPreferences(\"sketchware_fcm\", android.content.Context.MODE_PRIVATE).edit().putString(\"token\", _fcmTask.getResult()).apply();\n}\n%2$s\n}\n});");
+        hashMap.put("color", "#F5A623");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.cloudmessage get token then");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
+        hashMap.put("name", "fcmToken");
+        hashMap.put("type", "s");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "getApplicationContext().getSharedPreferences(\"sketchware_fcm\", android.content.Context.MODE_PRIVATE).getString(\"token\", \"\")");
+        hashMap.put("color", "#F5A623");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.cloudmessage token");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
+        hashMap.put("name", "fcmSubscribeTopic");
+        hashMap.put("type", " ");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic(%2$s);");
+        hashMap.put("color", "#F5A623");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.cloudmessage subscribe to topic %s");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
+        hashMap.put("name", "fcmUnsubscribeTopic");
+        hashMap.put("type", " ");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "com.google.firebase.messaging.FirebaseMessaging.getInstance().unsubscribeFromTopic(%2$s);");
+        hashMap.put("color", "#F5A623");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.cloudmessage unsubscribe from topic %s");
+        arrayList.add(hashMap);
+
+        hashMap = new HashMap<>();
+        hashMap.put("name", "fcmDeleteToken");
+        hashMap.put("type", " ");
+        hashMap.put("typeName", "");
+        hashMap.put("code", "com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();\ngetApplicationContext().getSharedPreferences(\"sketchware_fcm\", android.content.Context.MODE_PRIVATE).edit().remove(\"token\").apply();");
+        hashMap.put("color", "#F5A623");
+        hashMap.put("palette", "7");
+        hashMap.put("spec", "%m.cloudmessage delete token");
+        arrayList.add(hashMap);
+
         hashMap = new HashMap<>();
         hashMap.put("name", "progressdialogCreate");
         hashMap.put("type", " ");

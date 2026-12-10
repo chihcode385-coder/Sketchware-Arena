@@ -719,6 +719,39 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
     }
 
     /**
+     * Moves the projects picked in multi-select mode to one folder.
+     */
+    public void showMoveProjectsDialog(@NonNull java.util.List<HashMap<String, Object>> projects, @Nullable Runnable onMoved) {
+        // all in the same folder: that's the current location ("Move here" is disabled there), else none
+        String common = null;
+        for (HashMap<String, Object> project : projects) {
+            String folder = foldersManager.getProjectFolder(MapUtils.c(project, "sc_id"));
+            if (common == null) {
+                common = folder;
+            } else if (!common.equals(folder)) {
+                common = "*mixed*";
+                break;
+            }
+        }
+        if (common == null) common = "*mixed*";
+
+        new MoveToFolderSheet(requireActivity(),
+                getString(R.string.project_move_to_folder),
+                getString(R.string.project_multi_select_count, projects.size()),
+                common,
+                null,
+                (parentId, onCreated) -> showFolderNameDialog(null, parentId, onCreated),
+                target -> {
+                    for (HashMap<String, Object> project : projects) {
+                        foldersManager.setProjectFolder(MapUtils.c(project, "sc_id"), target);
+                    }
+                    SketchwareUtil.toast(getString(R.string.project_folders_moved, folderDisplayName(target)));
+                    if (onMoved != null) onMoved.run();
+                    refreshProjectsList();
+                }).show();
+    }
+
+    /**
      * Same as {@link #showMoveProjectDialog(HashMap)}, but for moving a whole folder (with its content).
      */
     private void showMoveFolderSheet(@NonNull ProjectFoldersManager.Folder folder) {

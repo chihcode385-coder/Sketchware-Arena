@@ -1168,6 +1168,14 @@ public class ExtraPaletteBlock {
                     logicEditor.a(" ", "locationManagerRequestLocationUpdates");
                     logicEditor.a(" ", "locationManagerRemoveUpdates");
                 }
+                if (extraBlocks.isComponentUsed(ComponentBean.COMPONENT_TYPE_FIREBASE_CLOUD_MESSAGE)) {
+                    logicEditor.a("Cloud Message", getTitleBgColor());
+                    logicEditor.a("c", "fcmGetToken");
+                    logicEditor.a("s", "fcmToken");
+                    logicEditor.a(" ", "fcmSubscribeTopic");
+                    logicEditor.a(" ", "fcmUnsubscribeTopic");
+                    logicEditor.a(" ", "fcmDeleteToken");
+                }
                 if (extraBlocks.isComponentUsed(ComponentBean.COMPONENT_TYPE_NOTIFICATION)) {
                     logicEditor.a("Notification", getTitleBgColor());
                     logicEditor.a(" ", "notificationShow");
