@@ -287,8 +287,8 @@ public class ViewEditorFragment extends qA {
     }
 
     public void e() {
-        /* Flutter projects: every built-in widget has a Flutter equivalent; the custom widgets (Widgets creator) don't */
-        boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(sc_id);
+        /* Flutter projects: every built-in widget has a Flutter equivalent; the custom widgets (Widgets creator) are
+         * converted too: their class / XML attributes are applied, or a Widget class of the Dart files is used */
         viewEditor.removeWidgetsAndLayouts();
         viewEditor.setPaletteLayoutVisible(View.VISIBLE);
         viewEditor.addWidgetLayout(PaletteWidget.a.a, "");
@@ -298,7 +298,7 @@ public class ViewEditorFragment extends qA {
         viewEditor.addWidgetLayout(PaletteWidget.a.d, "");
         viewEditor.extraWidgetLayout("", "RadioGroup");
         viewEditor.extraWidgetLayout("", "RelativeLayout");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Layouts");
+        widgetsCreatorManager.addWidgetsByTitle("Layouts");
 
         viewEditor.paletteWidget.extraTitle("AndroidX", 0);
         viewEditor.extraWidgetLayout("", "TabLayout");
@@ -307,7 +307,7 @@ public class ViewEditorFragment extends qA {
         viewEditor.extraWidgetLayout("", "CardView");
         viewEditor.extraWidgetLayout("", "TextInputLayout");
         viewEditor.extraWidgetLayout("", "SwipeRefreshLayout");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("AndroidX");
+        widgetsCreatorManager.addWidgetsByTitle("AndroidX");
 
         viewEditor.addWidget(PaletteWidget.b.c, "", "EditText", "Edit Text");
         viewEditor.extraWidget("", "AutoCompleteTextView", "AutoCompleteTextView");
@@ -325,7 +325,7 @@ public class ViewEditorFragment extends qA {
         viewEditor.extraWidget("", "SearchView", "SearchView");
         viewEditor.extraWidget("", "VideoView", "VideoView");
         viewEditor.addWidget(PaletteWidget.b.h, "", "WebView", "WebView");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Widgets");
+        widgetsCreatorManager.addWidgetsByTitle("Widgets");
 
         viewEditor.paletteWidget.extraTitle("List", 1);
         viewEditor.addWidget(PaletteWidget.b.e, "", "ListView", "ListView");
@@ -333,7 +333,7 @@ public class ViewEditorFragment extends qA {
         viewEditor.extraWidget("", "RecyclerView", "RecyclerView");
         viewEditor.addWidget(PaletteWidget.b.f, "", "Spinner", "Spinner");
         viewEditor.extraWidget("", "ViewPager", "ViewPager");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("List");
+        widgetsCreatorManager.addWidgetsByTitle("List");
 
         viewEditor.paletteWidget.extraTitle("Library", 1);
         viewEditor.extraWidget("", "WaveSideBar", "WaveSideBar");
@@ -341,14 +341,14 @@ public class ViewEditorFragment extends qA {
         viewEditor.extraWidget("", "CodeView", "CodeView");
         viewEditor.extraWidget("", "LottieAnimation", "LottieAnimation");
         viewEditor.extraWidget("", "OTPView", "OTPView");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Library");
+        widgetsCreatorManager.addWidgetsByTitle("Library");
 
         viewEditor.paletteWidget.extraTitle("Google", 1);
         viewEditor.addWidget(PaletteWidget.b.l, "", "AdView", "AdView");
         viewEditor.addWidget(PaletteWidget.b.n, "", "MapView", "MapView");
         viewEditor.extraWidget("", "SignInButton", "SignInButton");
         viewEditor.extraWidget("", "YoutubePlayer", "YoutubePlayer");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Google");
+        widgetsCreatorManager.addWidgetsByTitle("Google");
 
         viewEditor.paletteWidget.extraTitle("Date & Time", 1);
         viewEditor.extraWidget("", "AnalogClock", "AnalogClock");
@@ -356,8 +356,8 @@ public class ViewEditorFragment extends qA {
         viewEditor.extraWidget("", "TimePicker", "TimePicker");
         viewEditor.extraWidget("", "DatePicker", "DatePicker");
         viewEditor.addWidget(PaletteWidget.b.k, "", "CalendarView", "CalendarView");
-        if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Date & Time");
-        if (!flutter) widgetsCreatorManager.addExtraClasses();
+        widgetsCreatorManager.addWidgetsByTitle("Date & Time");
+        widgetsCreatorManager.addExtraClasses();
     }
 
     private void startAnimation() {

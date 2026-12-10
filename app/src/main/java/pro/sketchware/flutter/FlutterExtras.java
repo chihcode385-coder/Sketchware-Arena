@@ -127,6 +127,12 @@ public final class FlutterExtras {
         }
         loadLibraries(scId, p);
         p.dartImports.addAll(dartImports(dartDir(scId)));
+        for (String rel : p.dartImports) {
+            try {
+                p.dartSources.put(rel, new String(Files.readAllBytes(new File(dartDir(scId), rel).toPath()), StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+            }
+        }
         p.assetDirs.addAll(assetDirs(new File(dataDir(scId), "files/assets")));
         loadTranslations(new File(wq.b(scId) + "/files/resource"), p.translations);
         loadPermissions(scId, p.extraPermissions);

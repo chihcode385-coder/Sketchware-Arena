@@ -170,6 +170,8 @@ public final class FlutterGenerator {
         public List<String[]> pubPackages = new ArrayList<>();
         /** Dart files of the Dart manager (paths under lib/) imported by main.dart */
         public List<String> dartImports = new ArrayList<>();
+        /** contents of the Dart files of the Dart manager (path under lib/ → code): Widget classes for custom widgets */
+        public Map<String, String> dartSources = new LinkedHashMap<>();
         /** pubspec.yaml entries of the Assets page ("assets/", "assets/data/") */
         public List<String> assetDirs = new ArrayList<>();
         /** Strings Translate: language ("ar", "pt_BR") → string name → value */
@@ -260,6 +262,7 @@ public final class FlutterGenerator {
 
     /** @return {@code lib/main.dart} */
     public String mainDart() {
+        prepareCustomWidgets();
         StringBuilder screensCode = new StringBuilder();
         for (Screen s : project.screens) {
             screensCode.append('\n').append(screenClass(s));
@@ -329,6 +332,10 @@ public final class FlutterGenerator {
         }
         for (String dart : project.dartImports) {
             out.append("import ").append(str(dart)).append(";\n");
+        }
+        for (String lib : customImports) {
+            String uri = lib.startsWith("package:") || lib.startsWith("dart:") ? lib : "package:" + lib;
+            if (out.indexOf("import '" + uri + "'") < 0) out.append("import ").append(str(uri)).append(";\n");
         }
         StringBuilder init = new StringBuilder();
         if (project.firebase != null) {
@@ -5094,6 +5101,556 @@ public final class FlutterGenerator {
         return null;
     }
 
+    // ------------------------------------------------------------------ custom widgets (Widgets creator / "convert")
+    //
+    // A custom widget is a view of a base type (Button, LinearLayout, ...) whose class is "convert" (a library class
+    // in Java) with "inject" XML attributes. In Flutter:
+    //  - the XML attributes that the designer has properties for (text, textSize, background, padding, ...) are applied;
+    //  - a known Android class (FrameLayout, MaterialCardView, NestedScrollView, ToggleButton, Space, ...) becomes the
+    //    equivalent widget;
+    //  - a Widget class of the Dart files (Dart manager) with the same name is used directly: its constructor gets the
+    //    children / text / click handler of the view; "flutter:<parameter>" attributes are passed to it as Dart code,
+    //    "flutter:widget" picks a class (also of a pub.dev package, "flutter:import" imports its library).
+
+    /** Internal view type: android.widget.Space */
+    static final int SPACE = 1000;
+
+    private final Set<ViewBean> normalized = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final Set<ViewBean> dartClicks = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final Set<String> customImports = new LinkedHashSet<>();
+    private Map<String, DartWidget> dartWidgets;
+
+    /** A Widget class of the project's Dart files and the named parameters of its constructor. */
+    static final class DartWidget {
+        final String name;
+        /** parameter name → declared type ("" if unknown) */
+        final Map<String, String> params = new LinkedHashMap<>();
+        final Set<String> required = new HashSet<>();
+        /** the constructor has required positional parameters: it can't be created from the designer */
+        boolean positional;
+
+        DartWidget(String name) {
+            this.name = name;
+        }
+    }
+
+    /** XML attributes of an "inject" text: {@code android:text="Hi" app:x="1"} → {android:text=Hi, app:x=1}. */
+    static Map<String, String> parseInject(String inject) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (inject == null || inject.isEmpty()) return out;
+        Matcher m = Pattern.compile("([\\w.]+:)?([\\w.]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)')").matcher(inject);
+        while (m.find()) {
+            String prefix = m.group(1) == null ? "" : m.group(1);
+            String value = m.group(4) != null ? m.group(4) : m.group(5);
+            out.put(prefix + m.group(2), xmlUnescape(value));
+        }
+        return out;
+    }
+
+    private static String xmlUnescape(String s) {
+        return s.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    }
+
+    /** "16dp", "12sp", "4px", "8" → 16 / 12 / 4 / 8; null if it isn't a size */
+    static Integer dimension(String value) {
+        if (value == null) return null;
+        Matcher m = Pattern.compile("\\s*(-?\\d+(?:\\.\\d+)?)\\s*(dp|dip|sp|px|pt)?\\s*").matcher(value);
+        if (!m.matches()) return null;
+        return (int) Math.round(Double.parseDouble(m.group(1)));
+    }
+
+    /** "#RGB", "#ARGB", "#RRGGBB", "#AARRGGBB", "@android:color/white", "white" → ARGB; null if unknown */
+    static Integer xmlColor(String value) {
+        if (value == null) return null;
+        String v = value.trim();
+        if (v.startsWith("#")) {
+            String hex = v.substring(1);
+            if (!hex.matches("[0-9a-fA-F]+")) return null;
+            if (hex.length() == 3 || hex.length() == 4) {
+                StringBuilder sb = new StringBuilder();
+                for (char c : hex.toCharArray()) sb.append(c).append(c);
+                hex = sb.toString();
+            }
+            if (hex.length() == 6) hex = "FF" + hex;
+            if (hex.length() != 8) return null;
+            return (int) Long.parseLong(hex, 16);
+        }
+        String name = v.replaceFirst("^@(android:)?color/", "").toLowerCase(Locale.ROOT);
+        return switch (name) {
+            case "white" -> 0xFFFFFFFF;
+            case "black" -> 0xFF000000;
+            case "transparent" -> 0x00000000;
+            case "red", "holo_red_dark" -> 0xFFF44336;
+            case "green", "holo_green_dark" -> 0xFF4CAF50;
+            case "blue", "holo_blue_dark" -> 0xFF2196F3;
+            case "darker_gray", "gray", "grey" -> 0xFFAAAAAA;
+            default -> null;
+        };
+    }
+
+    /** "center_horizontal|bottom" → Gravity bits */
+    static int xmlGravity(String value) {
+        int g = 0;
+        for (String part : value.toLowerCase(Locale.ROOT).split("\\|")) {
+            switch (part.trim()) {
+                case "left", "start" -> g |= 0x03;
+                case "right", "end" -> g |= 0x05;
+                case "center_horizontal" -> g |= 0x01;
+                case "top" -> g |= 0x30;
+                case "bottom" -> g |= 0x50;
+                case "center_vertical" -> g |= 0x10;
+                case "center" -> g |= 0x11;
+                default -> {
+                }
+            }
+        }
+        return g;
+    }
+
+    /** View type of a known Android class (simple name), or -1 */
+    static int convertType(String className) {
+        if (className == null) return -1;
+        String c = className.trim();
+        c = c.substring(c.lastIndexOf('.') + 1);
+        return switch (c) {
+            case "LinearLayout", "TableLayout", "TableRow", "GridLayout", "LinearLayoutCompat" -> LINEAR;
+            case "RelativeLayout", "FrameLayout", "CoordinatorLayout", "ConstraintLayout", "MotionLayout" -> RELATIVE;
+            case "HorizontalScrollView" -> HSCROLL;
+            case "ScrollView", "NestedScrollView" -> VSCROLL;
+            case "Space" -> SPACE;
+            case "Button", "AppCompatButton" -> BUTTON;
+            case "MaterialButton" -> MATERIALBUTTON;
+            case "ImageButton", "AppCompatImageButton", "ImageView", "AppCompatImageView", "ShapeableImageView" -> IMAGEVIEW;
+            case "CircleImageView" -> CIRCLEIMAGE;
+            case "ToggleButton", "CompoundButton", "Switch", "SwitchCompat", "SwitchMaterial", "MaterialSwitch" -> SWITCH;
+            case "TextView", "AppCompatTextView", "MaterialTextView" -> TEXTVIEW;
+            case "EditText", "TextInputEditText", "AppCompatEditText" -> EDITTEXT;
+            case "AutoCompleteTextView", "MaterialAutoCompleteTextView", "AppCompatAutoCompleteTextView" -> AUTOCOMPLETE;
+            case "MultiAutoCompleteTextView" -> MULTIAUTOCOMPLETE;
+            case "TextInputLayout" -> TEXTINPUTLAYOUT;
+            case "VideoView" -> VIDEOVIEW;
+            case "WebView" -> WEBVIEW;
+            case "ProgressBar", "IndeterminateProgressBar", "CircularProgressIndicator", "LinearProgressIndicator" -> PROGRESSBAR;
+            case "SeekBar", "AppCompatSeekBar", "Slider", "VerticalSeekBar" -> SEEKBAR;
+            case "RatingBar", "AppCompatRatingBar" -> RATINGBAR;
+            case "CheckBox", "AppCompatCheckBox", "MaterialCheckBox" -> CHECKBOX;
+            case "RadioButton", "AppCompatRadioButton", "MaterialRadioButton" -> RADIOBUTTON;
+            case "RadioGroup" -> RADIOGROUP;
+            case "Spinner", "AppCompatSpinner" -> SPINNER;
+            case "ListView", "ExpandableListView" -> LISTVIEW;
+            case "GridView" -> GRIDVIEW;
+            case "RecyclerView" -> RECYCLERVIEW;
+            case "ViewPager", "ViewPager2" -> VIEWPAGER;
+            case "TabLayout" -> TABLAYOUT;
+            case "BottomNavigationView" -> BOTTOMNAV;
+            case "CardView", "MaterialCardView" -> CARDVIEW;
+            case "SwipeRefreshLayout" -> SWIPEREFRESH;
+            case "FloatingActionButton", "ExtendedFloatingActionButton" -> FAB;
+            case "CalendarView" -> CALENDAR;
+            case "SearchView" -> SEARCHVIEW;
+            default -> -1;
+        };
+    }
+
+    private static boolean isContainer(int type) {
+        return switch (type) {
+            case LINEAR, RELATIVE, HSCROLL, VSCROLL, CARDVIEW, SWIPEREFRESH, TEXTINPUTLAYOUT, RADIOGROUP, COLLAPSINGTOOLBAR -> true;
+            default -> false;
+        };
+    }
+
+    /** Applies the class ("convert") and the XML attributes ("inject") of a view once (custom widgets). */
+    private void normalize(ViewBean v) {
+        if (v == null || !normalized.add(v)) return;
+        String cls = v.convert == null ? "" : v.convert.trim();
+        Map<String, String> attrs = parseInject(v.inject);
+        if (cls.isEmpty() && attrs.isEmpty()) return;
+        if (v.layout == null) v.layout = new LayoutBean();
+        if (v.text == null) v.text = new TextBean();
+        LayoutBean l = v.layout;
+        TextBean t = v.text;
+
+        String simple = cls.substring(cls.lastIndexOf('.') + 1);
+        int target = attrs.containsKey("flutter:widget") || dartWidget(simple) != null ? -1 : convertType(cls);
+        if (target != -1 && target != v.type && isContainer(target) == isContainer(v.type)) v.type = target;
+        if (v.type == PROGRESSBAR) {
+            if (simple.equals("LinearProgressIndicator")) v.progressStyle = "?android:progressBarStyleHorizontal";
+            if (simple.equals("CircularProgressIndicator") || simple.equals("IndeterminateProgressBar")) {
+                v.progressStyle = "?android:progressBarStyle";
+            }
+        }
+
+        for (Map.Entry<String, String> e : attrs.entrySet()) {
+            String key = e.getKey();
+            String value = e.getValue().trim();
+            String name = key.substring(key.indexOf(':') + 1);
+            if (key.startsWith("tools:") || key.startsWith("flutter:") || key.startsWith("xmlns")) continue;
+            Integer dim = dimension(value);
+            switch (name) {
+                case "text" -> {
+                    if (!value.startsWith("@")) t.text = e.getValue();
+                }
+                case "hint" -> {
+                    if (!value.startsWith("@")) t.hint = e.getValue();
+                }
+                case "textSize" -> {
+                    if (dim != null) t.textSize = dim;
+                }
+                case "textColor" -> {
+                    Integer c = xmlColor(value);
+                    if (c != null) t.textColor = c;
+                }
+                case "textColorHint" -> {
+                    Integer c = xmlColor(value);
+                    if (c != null) t.hintColor = c;
+                }
+                case "textStyle" -> {
+                    String s = value.toLowerCase(Locale.ROOT);
+                    t.textType = (s.contains("bold") ? 1 : 0) | (s.contains("italic") ? 2 : 0);
+                }
+                case "textAllCaps" -> {
+                    if ("true".equals(value) && t.text != null) t.text = t.text.toUpperCase(Locale.ROOT);
+                }
+                case "maxLines", "lines" -> {
+                    if (dim != null) t.line = dim;
+                }
+                case "singleLine" -> t.singleLine = "true".equals(value) ? 1 : 0;
+                case "background", "backgroundTint", "cardBackgroundColor" -> {
+                    Integer c = xmlColor(value);
+                    if (c != null) l.backgroundColor = c;
+                    else if (value.startsWith("@drawable/") || value.startsWith("@mipmap/")) {
+                        l.backgroundResource = value.substring(value.indexOf('/') + 1);
+                    }
+                }
+                case "src", "srcCompat" -> {
+                    if ((value.startsWith("@drawable/") || value.startsWith("@mipmap/")) && v.image != null) {
+                        v.image.resName = value.substring(value.indexOf('/') + 1);
+                    }
+                }
+                case "scaleType" -> {
+                    if (v.image != null) v.image.scaleType = value.replaceAll("([a-z])([A-Z])", "$1_$2").toUpperCase(Locale.ROOT);
+                }
+                case "alpha" -> {
+                    try {
+                        v.alpha = Float.parseFloat(value);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                case "scaleX", "scaleY", "translationX", "translationY" -> {
+                    try {
+                        float f = Float.parseFloat(value.replaceAll("[a-z]+$", ""));
+                        switch (name) {
+                            case "scaleX" -> v.scaleX = f;
+                            case "scaleY" -> v.scaleY = f;
+                            case "translationX" -> v.translationX = f;
+                            default -> v.translationY = f;
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                case "enabled" -> v.enabled = "false".equals(value) ? 0 : 1;
+                case "checked" -> v.checked = "true".equals(value) ? 1 : 0;
+                case "max", "valueTo" -> {
+                    if (dim != null) v.max = dim;
+                }
+                case "progress", "value" -> {
+                    if (dim != null) v.progress = dim;
+                }
+                case "orientation" -> l.orientation = "horizontal".equals(value)
+                        ? LayoutBean.ORIENTATION_HORIZONTAL : LayoutBean.ORIENTATION_VERTICAL;
+                case "gravity" -> l.gravity = xmlGravity(value);
+                case "layout_gravity" -> l.layoutGravity = xmlGravity(value);
+                case "layout_weight" -> {
+                    if (dim != null) l.weight = dim;
+                }
+                case "layout_width", "layout_height" -> {
+                    Integer size = "match_parent".equals(value) || "fill_parent".equals(value) ? Integer.valueOf(MATCH)
+                            : "wrap_content".equals(value) ? Integer.valueOf(WRAP) : dim;
+                    if (size != null) {
+                        if (name.equals("layout_width")) l.width = size;
+                        else l.height = size;
+                    }
+                }
+                case "padding" -> {
+                    if (dim != null) l.paddingLeft = l.paddingTop = l.paddingRight = l.paddingBottom = dim;
+                }
+                case "paddingHorizontal" -> {
+                    if (dim != null) l.paddingLeft = l.paddingRight = dim;
+                }
+                case "paddingVertical" -> {
+                    if (dim != null) l.paddingTop = l.paddingBottom = dim;
+                }
+                case "paddingLeft", "paddingStart" -> {
+                    if (dim != null) l.paddingLeft = dim;
+                }
+                case "paddingRight", "paddingEnd" -> {
+                    if (dim != null) l.paddingRight = dim;
+                }
+                case "paddingTop" -> {
+                    if (dim != null) l.paddingTop = dim;
+                }
+                case "paddingBottom" -> {
+                    if (dim != null) l.paddingBottom = dim;
+                }
+                case "layout_margin" -> {
+                    if (dim != null) l.marginLeft = l.marginTop = l.marginRight = l.marginBottom = dim;
+                }
+                case "layout_marginHorizontal" -> {
+                    if (dim != null) l.marginLeft = l.marginRight = dim;
+                }
+                case "layout_marginVertical" -> {
+                    if (dim != null) l.marginTop = l.marginBottom = dim;
+                }
+                case "layout_marginLeft", "layout_marginStart" -> {
+                    if (dim != null) l.marginLeft = dim;
+                }
+                case "layout_marginRight", "layout_marginEnd" -> {
+                    if (dim != null) l.marginRight = dim;
+                }
+                case "layout_marginTop" -> {
+                    if (dim != null) l.marginTop = dim;
+                }
+                case "layout_marginBottom" -> {
+                    if (dim != null) l.marginBottom = dim;
+                }
+                default -> {
+                    /* RelativeLayout rules of the child (layout_centerInParent, ...) */
+                    if (name.startsWith("layout_") && ("true".equals(value) || "false".equals(value))) {
+                        if (v.parentAttributes == null) v.parentAttributes = new HashMap<>();
+                        v.parentAttributes.put("android:" + name, value);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Widget classes of the Dart files of the project (Dart manager), parsed once. */
+    private DartWidget dartWidget(String name) {
+        if (dartWidgets == null) {
+            dartWidgets = new HashMap<>();
+            for (String code : project.dartSources.values()) parseDartWidgets(code, dartWidgets);
+        }
+        return name == null || name.isEmpty() ? null : dartWidgets.get(name);
+    }
+
+    /** Finds {@code class X extends ...Widget} and the named parameters of its unnamed constructor. */
+    static void parseDartWidgets(String code, Map<String, DartWidget> out) {
+        String src = code.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)//.*$", "");
+        Matcher m = Pattern.compile("\\bclass\\s+([A-Z]\\w*)\\s*(?:<[^>\\{]*>)?\\s+extends\\s+(\\w+)").matcher(src);
+        while (m.find()) {
+            String name = m.group(1);
+            String parent = m.group(2);
+            if (!parent.endsWith("Widget") && !parent.equals("StatelessWidget") && !parent.equals("StatefulWidget")) continue;
+            int open = src.indexOf('{', m.end());
+            if (open < 0) continue;
+            int close = matching(src, open, '{', '}');
+            if (close < 0) continue;
+            String body = src.substring(open + 1, close);
+            DartWidget w = new DartWidget(name);
+            Matcher ctor = Pattern.compile("(?:^|[\\s;\\}])(?:const\\s+)?" + name + "\\s*\\(").matcher(body);
+            if (ctor.find()) {
+                int po = body.indexOf('(', ctor.start() + (ctor.group().startsWith(name) ? 0 : 1));
+                int pc = matching(body, po, '(', ')');
+                if (pc < 0) continue;
+                String params = body.substring(po + 1, pc);
+                int brace = params.indexOf('{');
+                String positional = brace >= 0 ? params.substring(0, brace) : params;
+                String named = brace >= 0 ? params.substring(brace + 1, Math.max(brace + 1, params.lastIndexOf('}'))) : "";
+                if (brace < 0 && positional.contains("[")) {
+                    /* optional positional parameters: nothing is required */
+                    positional = positional.substring(0, positional.indexOf('['));
+                }
+                if (!positional.trim().isEmpty() && !positional.trim().equals(",")) w.positional = true;
+                for (String item : splitTopLevel(named)) {
+                    String p = item.trim();
+                    if (p.isEmpty()) continue;
+                    boolean required = p.startsWith("required ");
+                    if (required) p = p.substring(9).trim();
+                    int eq = p.indexOf('=');
+                    if (eq >= 0) p = p.substring(0, eq).trim();
+                    Matcher id = Pattern.compile("(\\w+)\\s*$").matcher(p);
+                    if (!id.find()) continue;
+                    String pName = id.group(1);
+                    String before = p.substring(0, id.start()).trim();
+                    String type;
+                    if (before.endsWith("this.") || before.endsWith("super.")) {
+                        if (before.endsWith("super.")) {
+                            if (pName.equals("key")) continue;
+                            type = "";
+                        } else {
+                            Matcher field = Pattern.compile("(?:final|late|var)?\\s*([\\w<>?,. ()]+?)\\s+" + pName + "\\s*[;=]")
+                                    .matcher(body);
+                            type = field.find() ? field.group(1).replaceFirst("^(final|late)\\s+", "").trim() : "";
+                        }
+                    } else {
+                        type = before;
+                    }
+                    if (pName.equals("key")) continue;
+                    w.params.put(pName, type);
+                    if (required) w.required.add(pName);
+                }
+            }
+            out.put(name, w);
+        }
+    }
+
+    private static int matching(String s, int open, char o, char c) {
+        if (open < 0) return -1;
+        int depth = 0;
+        for (int i = open; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == o) depth++;
+            else if (ch == c && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    /** "a, b<c, d>, e(f, g)" → [a, b<c, d>, e(f, g)] */
+    private static List<String> splitTopLevel(String s) {
+        List<String> out = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '(' || ch == '<' || ch == '[' || ch == '{') depth++;
+            else if (ch == ')' || ch == '>' || ch == ']' || ch == '}') depth--;
+            else if (ch == ',' && depth == 0) {
+                out.add(s.substring(start, i));
+                start = i + 1;
+            }
+        }
+        out.add(s.substring(start));
+        return out;
+    }
+
+    /**
+     * A view whose class is a Widget of the Dart files ("convert" / "flutter:widget"): the Dart widget with the
+     * children, text and click handler of the view; null if the view isn't one (or a required parameter can't be filled).
+     */
+    private String dartCustomWidget(ViewBean v, Ctx ctx, boolean wB, boolean hB, boolean wFill, boolean hFill) {
+        Map<String, String> attrs = parseInject(v.inject);
+        String cls = v.convert == null ? "" : v.convert.trim();
+        String explicit = attrs.get("flutter:widget");
+        String name = explicit != null && !explicit.trim().isEmpty() ? explicit.trim() : cls.substring(cls.lastIndexOf('.') + 1);
+        if (name.isEmpty() || !name.matches("[A-Za-z_]\\w*(\\.\\w+)?")) return null;
+        DartWidget w = dartWidget(name);
+        if (w == null && explicit == null) return null;
+        if (w != null && w.positional) return null;
+
+        Map<String, String> args = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : attrs.entrySet()) {
+            String key = e.getKey();
+            if (!key.startsWith("flutter:")) continue;
+            String param = key.substring(8);
+            if (param.equals("widget") || param.equals("import")) continue;
+            if (param.matches("[A-Za-z_]\\w*")) args.put(param, e.getValue());
+        }
+        String importLib = attrs.get("flutter:import");
+        if (importLib != null && importLib.trim().matches("(package:|dart:)?[\\w./-]+\\.dart|dart:\\w+")) {
+            customImports.add(importLib.trim());
+        }
+
+        if (w != null) {
+            List<ViewBean> kids = children.getOrDefault(v.id, Collections.emptyList());
+            TextBean t = v.text == null ? new TextBean() : v.text;
+            LayoutBean l = v.layout == null ? new LayoutBean() : v.layout;
+            boolean vertical = l.orientation != LayoutBean.ORIENTATION_HORIZONTAL;
+            String text = t.text != null && !t.text.isEmpty() ? t.text : t.hint;
+            for (Map.Entry<String, String> p : w.params.entrySet()) {
+                String param = p.getKey();
+                String type = p.getValue();
+                boolean required = w.required.contains(param);
+                if (args.containsKey(param)) continue;
+                String value = null;
+                switch (param) {
+                    case "children" -> {
+                        if (!kids.isEmpty() || required) {
+                            List<String> items = new ArrayList<>();
+                            Ctx c = ctx.child(vertical ? 1 : 2, wB, hB);
+                            for (ViewBean kid : kids) items.add(view(kid, c));
+                            value = list(items);
+                        }
+                    }
+                    case "child", "body", "content" -> {
+                        if (!kids.isEmpty()) {
+                            Ctx c = ctx.child(vertical ? 1 : 2, wB, hB);
+                            value = kids.size() == 1 ? view(kids.get(0), c) : flex(vertical, kids, l.gravity, c, vertical ? hFill : wFill);
+                        } else if (required) {
+                            value = "const SizedBox.shrink()";
+                        }
+                    }
+                    case "text", "label", "title", "data", "caption", "message", "name", "hint" -> {
+                        if ((text != null && !text.isEmpty()) || required) {
+                            String s = str(text == null ? "" : text);
+                            value = type.contains("Widget") ? "Text(" + s + ")" : s;
+                        }
+                    }
+                    case "onPressed", "onTap", "onClick", "onPress" -> {
+                        boolean click = !ctx.item && screen != null && hasClick(v.id);
+                        if (click) {
+                            value = clickHandler(v.id, true);
+                            dartClicks.add(v);
+                        } else if (required) {
+                            value = "() {}";
+                        }
+                    }
+                    case "color", "backgroundColor" -> {
+                        if (type.contains("Color") && l.backgroundColor != 0 && isSet(l.backgroundColor)) value = color(l.backgroundColor);
+                    }
+                    case "textColor", "foregroundColor" -> {
+                        if (type.contains("Color") && t.textColor != 0) value = color(t.textColor);
+                    }
+                    case "enabled" -> {
+                        if (type.contains("bool") && v.enabled == 0) value = "false";
+                    }
+                    case "value", "checked", "selected" -> {
+                        if (type.contains("bool") && (v.checked != 0 || required)) value = v.checked != 0 ? "true" : "false";
+                    }
+                    default -> {
+                    }
+                }
+                if (value == null && required) return null;
+                if (value != null) args.put(param, value);
+            }
+        }
+        List<String> list = new ArrayList<>();
+        for (Map.Entry<String, String> e : args.entrySet()) list.add(e.getKey() + ": " + e.getValue());
+        return call(name, list.toArray(new String[0]));
+    }
+
+    /** Custom widgets: every view with a class / XML attributes is replaced by a normalized copy (the project isn't changed). */
+    private void prepareCustomWidgets() {
+        for (Screen s : project.screens) {
+            s.views = normalizedCopy(s.views);
+            if (s.drawerViews != null) s.drawerViews = normalizedCopy(s.drawerViews);
+        }
+        for (Map.Entry<String, List<ViewBean>> e : project.customViews.entrySet()) e.setValue(normalizedCopy(e.getValue()));
+    }
+
+    private List<ViewBean> normalizedCopy(List<ViewBean> views) {
+        if (views == null) return null;
+        boolean any = false;
+        for (ViewBean v : views) {
+            if (v != null && !normalized.contains(v) && (notEmpty(v.convert) || notEmpty(v.inject))) any = true;
+        }
+        if (!any) return views;
+        List<ViewBean> out = new ArrayList<>(views.size());
+        for (ViewBean v : views) {
+            if (v != null && !normalized.contains(v) && (notEmpty(v.convert) || notEmpty(v.inject))) {
+                ViewBean copy = v.clone();
+                normalize(copy);
+                out.add(copy);
+            } else {
+                out.add(v);
+            }
+        }
+        return out;
+    }
+
+    private static boolean notEmpty(String s) {
+        return s != null && !s.trim().isEmpty();
+    }
+
     private void index(List<ViewBean> views) {
         children = new LinkedHashMap<>();
         byId = new HashMap<>();
@@ -5291,7 +5848,7 @@ public final class FlutterGenerator {
         }
 
         String w = content;
-        boolean tap = screen != null && !ctx.item && hasClick(v.id) && !isClickable(v);
+        boolean tap = screen != null && !ctx.item && hasClick(v.id) && !isClickable(v) && !dartClicks.contains(v);
         String longPress = isButton(v) ? null : longPressHandler(v, ctx);
         if (tap || longPress != null) {
             w = call("InkWell",
@@ -5458,7 +6015,14 @@ public final class FlutterGenerator {
         List<ViewBean> kids = children.getOrDefault(v.id, Collections.emptyList());
         boolean enabled = v.enabled != 0;
 
+        if (notEmpty(v.convert) || notEmpty(v.inject)) {
+            String dart = dartCustomWidget(v, ctx, wB, hB, wFill, hFill);
+            if (dart != null) return dart;
+        }
         switch (v.type) {
+            case SPACE -> {
+                return "const SizedBox.shrink()";
+            }
             case LINEAR, COLLAPSINGTOOLBAR, TEXTINPUTLAYOUT, RADIOGROUP -> {
                 boolean vertical = l.orientation == LayoutBean.ORIENTATION_VERTICAL
                         || v.type == COLLAPSINGTOOLBAR || v.type == TEXTINPUTLAYOUT

@@ -41,6 +41,7 @@ import 'package:crypto/crypto.dart' show md5, sha1;
 import 'package:re_highlight/languages/all.dart' show builtinAllLanguages;
 import 'package:re_highlight/re_highlight.dart' show Highlight, TextSpanRenderer;
 import 'package:re_highlight/styles/all.dart' show builtinAllThemes;
+import 'custom_widgets.dart';
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
@@ -91,6 +92,7 @@ class SketchwareApp extends StatelessWidget {
         '/extra': (context) => const ExtraScreen(),
         '/cloud': (context) => const CloudScreen(),
         '/extras': (context) => const ExtrasScreen(),
+        '/custom': (context) => const CustomScreen(),
       },
     );
   }
@@ -3205,6 +3207,102 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
         ),
       ],
     );
+  }
+}
+
+/// custom.xml (CustomActivity)
+class CustomScreen extends StatefulWidget {
+  const CustomScreen({super.key});
+
+  @override
+  State<CustomScreen> createState() => _CustomScreenState();
+}
+
+class _CustomScreenState extends State<CustomScreen> {
+  String status9Text = '...';
+  bool toggle = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Custom widgets'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                margin: EdgeInsets.fromLTRB(0, 12, 0, 0),
+                child: FilledButton(
+                  onPressed: onMbtnClick,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Color(0xFF3F51B5),
+                    foregroundColor: Color(0xFFFFFFFF),
+                  ),
+                  child: Text('Material & co', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                height: 120,
+                padding: EdgeInsets.all(12),
+                color: Color(0xFFEEEEEE),
+                child: Stack(
+                  children: [
+                    Align(
+                      alignment: Alignment(0, 0),
+                      child: Text('center', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              ),
+              Container(width: double.infinity, child: LinearProgressIndicator(value: 0)),
+              GradientButton(
+                label: 'Gradient',
+                onPressed: onGradClick,
+                color: Color(0xFF009688),
+              ),
+              RoundedBox(
+                radius: 20,
+                children: [
+                  Text('inside box', style: TextStyle(fontSize: 12)),
+                  Text('second', style: TextStyle(fontSize: 12)),
+                ],
+              ),
+              Container(height: 16, child: const SizedBox.shrink()),
+              Chip(label: const Text('Flutter chip'), avatar: const Icon(Icons.star)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Toggle', style: TextStyle(fontSize: 12)),
+                  Switch(value: toggle, onChanged: (value) => setState(() => toggle = value)),
+                ],
+              ),
+              Text(status9Text, style: TextStyle(fontSize: 12, color: Color(0xFFF44336))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// grad onClick
+  void onGradClick() {
+    setState(() {
+      status9Text = 'gradient clicked';
+    });
+  }
+
+  /// mbtn onClick
+  void onMbtnClick() {
+    setState(() {
+      status9Text = 'material clicked';
+    });
   }
 }
 
