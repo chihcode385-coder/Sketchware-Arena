@@ -50,6 +50,7 @@
     <string name="backup_include_used_custom_blocks">Include used Custom Blocks</string>
     <string name="backup_include_used_local_libraries">Include used Local libraries</string>
     <string name="backup_restore_failed">Couldn\'t restore: %1$s</string>
+    <string name="backup_restore_libraries_downloaded">Downloaded %1$d libraries of the project (Local libraries)</string>
     <string name="backup_restore_local_libs_message">Looks like the backup file you selected contains some Local libraries. Do you want to copy them to your local_libs directory (if they do not already exist)?</string>
     <string name="backup_restore_local_libs_message_multiple">Looks like backup file %1$s (%2$d out of %3$d) contains some Local libraries. Do you want to copy them to your local_libs directory (if they do not already exist)?</string>
     <string name="backup_restored_successfully_refresh">Restored successfully. Refresh to see the project</string>

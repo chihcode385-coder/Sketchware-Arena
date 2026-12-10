@@ -91,7 +91,8 @@ public final class FlutterGenerator {
                 REQUEST_NETWORK = 17, TEXT_TO_SPEECH = 18, SPEECH_TO_TEXT = 19, LOCATION_MANAGER = 21,
                 PROGRESS_DIALOG = 23, DATE_PICKER = 24, TIME_PICKER = 25, NOTIFICATION = 26,
                 FIREBASE = 6, FIREBASE_AUTH = 12, INTERSTITIAL_AD = 13, FIREBASE_STORAGE = 14, REWARDED_AD = 22,
-                BLUETOOTH = 20, GOOGLE_LOGIN = 31, FIREBASE_AUTH_PHONE = 28, CLOUD_MESSAGE = 30, ASYNCTASK = 36;
+                BLUETOOTH = 20, GOOGLE_LOGIN = 31, FIREBASE_AUTH_PHONE = 28, CLOUD_MESSAGE = 30, ASYNCTASK = 36,
+                FRAGMENT_ADAPTER = 27;
         public int type;
         public String name;
         /** SharedPreferences: the file name */
@@ -164,6 +165,8 @@ public final class FlutterGenerator {
         public Map<String, String> sounds = new LinkedHashMap<>();
         /** string resource name → its value (res/values/strings.xml of the project) */
         public Map<String, String> strings = new LinkedHashMap<>();
+        /** menu resource name (res/menu of the Resource page) → its items {id name, title} ("Menu get menu from file") */
+        public Map<String, List<String[]>> menus = new LinkedHashMap<>();
 
         /* ---- pages of the Design drawer (FlutterExtras) ---- */
         /** pub.dev packages of the Library page: {name, version constraint ("" = any), import ("1"/"0")} */
@@ -215,6 +218,14 @@ public final class FlutterGenerator {
     private String textSizeOverride, typefaceOverride, fontOverride, alignOverride;
     /** intents of the screen that open a URI (intentSetData / intentSetAction blocks) */
     private final Set<String> launchIntents = new HashSet<>();
+    /** Intents of the screen that open another app ("set app package" block) */
+    private final Set<String> appIntents = new HashSet<>();
+    /** ViewPagers with a FragmentAdapter (setFragmentAdapter block): pager id (ident) → adapter component */
+    private final Map<String, String> pagerAdapters = new HashMap<>();
+    /** Permissions removed by "Permission Command Block: remove" (they aren't requested / declared) */
+    private final Set<String> removedPermissions = new LinkedHashSet<>();
+    /** Permissions requested when the app starts ("Permission Command Block: add") */
+    private final Set<String> requestedPermissions = new LinkedHashSet<>();
 
     /* per screen */
     private Screen screen;
@@ -380,6 +391,15 @@ public final class FlutterGenerator {
                         .append("    RequestConfiguration(testDeviceIds: [").append(String.join(", ", ids)).append("]),\n")
                         .append("  );\n");
             }
+        }
+        if (helpers.contains("assetTexts")) init.append("  await sketchLoadAssets();\n");
+        if (helpers.contains("connectivity")) init.append("  sketchWatchConnection();\n");
+        if (!requestedPermissions.isEmpty()) {
+            List<String> perms = new ArrayList<>();
+            for (String p : requestedPermissions) perms.add(str(p));
+            /* Permission Command Block: requested when the app starts (like Sketchware's onCreate) */
+            init.append("  sketchAppChannel.invokeMethod('requestPermissions', {'permissions': [")
+                    .append(String.join(", ", perms)).append("]}).catchError((_) => null);\n");
         }
         if (helpers.contains("prefs")) {
             out.append("""
@@ -790,6 +810,102 @@ public final class FlutterGenerator {
                 map.append("  ").append(str(e.getKey())).append(": ").append(str("assets/images/" + e.getValue())).append(",\n");
             }
             out.append(map).append("};\n");
+        }
+        if (helpers.contains("appChannel")) {
+            out.append("""
+
+                    /// Native code of the blocks that use Android (MainActivity, MethodChannel "sketchware/app"):
+                    /// launchApp (set app package), the permissions of the Permission Command Blocks.
+                    const MethodChannel sketchAppChannel = MethodChannel('sketchware/app');
+                    """);
+        }
+        if (helpers.contains("connectivity")) {
+            out.append("""
+
+                    /// isConnected block: the app checks the connection every few seconds (a DNS lookup), the block reads
+                    /// the last result.
+                    bool sketchOnline = true;
+                    Timer? _sketchConnectionTimer;
+
+                    void sketchWatchConnection() {
+                      if (_sketchConnectionTimer != null) return;
+                      Future<void> check() async {
+                        try {
+                          final result = await InternetAddress.lookup('google.com').timeout(const Duration(seconds: 5));
+                          sketchOnline = result.isNotEmpty && result.first.rawAddress.isNotEmpty;
+                        } catch (_) {
+                          sketchOnline = false;
+                        }
+                      }
+                      check();
+                      _sketchConnectionTimer = Timer.periodic(const Duration(seconds: 5), (_) => check());
+                    }
+
+                    bool sketchIsConnected() {
+                      sketchWatchConnection();
+                      return sketchOnline;
+                    }
+                    """);
+        }
+        if (helpers.contains("assetTexts")) {
+            out.append("""
+
+                    /// getFileFromAsset / InputStream to String blocks: the text files of assets/ (Assets page), read when
+                    /// the app starts.
+                    final Map<String, String> sketchAssetTexts = {};
+
+                    Future<void> sketchLoadAssets() async {
+                      try {
+                        final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+                        for (final key in manifest.listAssets()) {
+                          if (!key.startsWith('assets/') || key.startsWith('assets/images/') || key.startsWith('assets/sounds/')
+                              || key.startsWith('assets/fonts/')) {
+                            continue;
+                          }
+                          try {
+                            sketchAssetTexts[key.substring('assets/'.length)] = await rootBundle.loadString(key);
+                          } catch (_) {
+                            // not a text file
+                          }
+                        }
+                      } catch (_) {
+                        // no asset manifest
+                      }
+                    }
+
+                    /// The text of a file of assets/ ('' if there is none).
+                    String sketchAssetText(String path) {
+                      var name = path.trim();
+                      while (name.startsWith('/')) {
+                        name = name.substring(1);
+                      }
+                      if (name.startsWith('assets/')) name = name.substring('assets/'.length);
+                      return sketchAssetTexts[name] ?? '';
+                    }
+                    """);
+        }
+        if (helpers.contains("imageCrop")) {
+            out.append("""
+
+                    /// CropImageView block (Android's crop action: aspect 1:1, 280x280): the cropped image is saved next to the
+                    /// original as <name>_crop.png. Returns its path ('' if the image can't be read).
+                    Future<String> sketchCropImage(String path) async {
+                      try {
+                        final source = img.decodeImage(await File(path).readAsBytes());
+                        if (source == null) return '';
+                        final side = math.min(source.width, source.height);
+                        final square = img.copyCrop(source,
+                            x: (source.width - side) ~/ 2, y: (source.height - side) ~/ 2, width: side, height: side);
+                        final cropped = img.copyResize(square, width: 280, height: 280);
+                        final dot = path.lastIndexOf('.');
+                        final target = '${dot > path.lastIndexOf('/') ? path.substring(0, dot) : path}_crop.png';
+                        await File(target).writeAsBytes(img.encodePng(cropped));
+                        return target;
+                      } catch (_) {
+                        return '';
+                      }
+                    }
+                    """);
         }
         if (helpers.contains("visibleItems")) {
             out.append("""
@@ -1409,6 +1525,8 @@ public final class FlutterGenerator {
         Set<String> needs = new LinkedHashSet<>(androidPermissions);
         if (usesWebView || helpers.contains("requestNetwork")) needs.add("android.permission.INTERNET");
         if (usesFirebase() || usesAdMob()) needs.add("android.permission.INTERNET");
+        /* Permission Command Block: remove */
+        needs.removeAll(removedPermissions);
         String extras = drawerManifestScript(needs) + firebaseAdMobScript() + mapsKeyScript();
         if (needs.isEmpty()) return extras;
         StringBuilder sb = new StringBuilder("\n# Permissions and plugin settings of the components used by the app\n")
@@ -1423,6 +1541,11 @@ public final class FlutterGenerator {
         if (needs.contains("queries:android.speech.RecognitionService")) {
             queries.add(new String[]{"android.speech.RecognitionService",
                     "<intent>\\n            <action android:name=\"android.speech.RecognitionService\" \\/>\\n        <\\/intent>"});
+        }
+        if (needs.contains("app-runner")) {
+            /* launchApp: the launcher activities of the other apps are visible (Android 11+ package visibility) */
+            queries.add(new String[]{"sketchware-launch-query",
+                    "<intent>\\n            <!-- sketchware-launch-query -->\\n            <action android:name=\"android.intent.action.MAIN\" \\/>\\n            <category android:name=\"android.intent.category.LAUNCHER\" \\/>\\n        <\\/intent>"});
         }
         if (needs.contains("queries:url")) {
             queries.add(new String[]{"android:scheme=\"https\"",
@@ -1439,7 +1562,8 @@ public final class FlutterGenerator {
                     .append("  fi\n")
                     .append("fi\n");
         }
-        sb.append(mainActivityScript(needs.contains("notification-runner"), needs.contains("bluetooth-runner")));
+        sb.append(mainActivityScript(needs.contains("notification-runner"), needs.contains("bluetooth-runner"),
+                needs.contains("app-runner")));
         return sb.append(extras).toString();
     }
 
@@ -1674,9 +1798,16 @@ public final class FlutterGenerator {
         screenScope = new Scope(false, logicViews, fields);
         logicScope = screenScope;
         launchIntents.clear();
+        appIntents.clear();
+        pagerAdapters.clear();
         for (List<BlockBean> list : s.blocks.values()) {
             if (list == null) continue;
             for (BlockBean b : list) {
+                if (b != null && "launchApp".equals(b.opCode) && b.parameters != null && !b.parameters.isEmpty()
+                        && b.parameters.get(0) != null) {
+                    appIntents.add(ident(b.parameters.get(0).trim().isEmpty() ? "intent" : b.parameters.get(0).trim()));
+                    useHelper("appChannel");
+                }
                 if (b != null && ("intentSetData".equals(b.opCode) || "intentSetAction".equals(b.opCode))
                         && b.parameters != null && !b.parameters.isEmpty() && b.parameters.get(0) != null) {
                     launchIntents.add(ident(b.parameters.get(0).trim().isEmpty() ? "intent" : b.parameters.get(0).trim()));
@@ -1939,6 +2070,8 @@ public final class FlutterGenerator {
             case "onSpeechResult" -> c.type == Component.SPEECH_TO_TEXT ? "String result" : null;
             case "onSpeechError" -> c.type == Component.SPEECH_TO_TEXT ? "String errorMessage" : null;
             case "onLocationChanged" -> c.type == Component.LOCATION_MANAGER ? "double lat, double lng, double acc" : null;
+            /* FragmentAdapter of a ViewPager: the page (screen) and the tab title of each position */
+            case "onFragmentAdded", "onTabAdded" -> c.type == Component.FRAGMENT_ADAPTER ? "int position" : null;
             /* AsyncTask */
             case "onPreExecute" -> c.type == Component.ASYNCTASK ? "" : null;
             case "doInBackground" -> c.type == Component.ASYNCTASK ? "String param" : null;
@@ -1957,6 +2090,18 @@ public final class FlutterGenerator {
 
     private void componentEvent(Event e, String code) {
         String name = componentEventMethod(e.targetId, e.eventName);
+        if ("onFragmentAdded".equals(e.eventName) || "onTabAdded".equals(e.eventName)) {
+            /* FragmentAdapter getItem / getPageTitle: they return the page widget / the tab title of a position */
+            boolean page = "onFragmentAdded".equals(e.eventName);
+            String last = code.substring(code.lastIndexOf('\n') + 1);
+            methods.put(name, "/// " + e.targetId + " " + e.eventName + ": the " + (page ? "page (screen)" : "tab title")
+                    + " of a position of the ViewPager\n"
+                    + (page ? "Widget " : "String ") + name + "(int position) {\n"
+                    + (code.isEmpty() ? "" : indent(code, "  ") + "\n")
+                    + (last.startsWith("return ") ? "" : page ? "  return const SizedBox.shrink();\n" : "  return '';\n")
+                    + "}");
+            return;
+        }
         if ("doInBackground".equals(e.eventName)) {
             /* AsyncTask doInBackground returns the result of onPostExecute (its blocks don't change the widgets) */
             String last = code.substring(code.lastIndexOf('\n') + 1);
@@ -2272,6 +2417,18 @@ public final class FlutterGenerator {
 
     void useHelper(String name) {
         helpers.add(name);
+        if (name.equals("appChannel") || name.equals("assetTexts")) imports.add("services");
+        if (name.equals("connectivity")) {
+            imports.add("io");
+            imports.add("async");
+            androidPermissions.add("android.permission.INTERNET");
+        }
+        if (name.equals("imageCrop")) {
+            useHelper("bitmap");
+            imports.add("io");
+            imports.add("math");
+        }
+        if (name.equals("appChannel")) androidPermissions.add("app-runner");
         if (name.equals("random") || name.equals("orientation")) imports.add("math");
         if (name.equals("fileUtil") || name.equals("sketchImage") || name.equals("bitmap") || name.equals("video")
                 || name.equals("sketchFile")) imports.add("io");
@@ -2421,7 +2578,7 @@ public final class FlutterGenerator {
     String intentField(String intent, String part) {
         String name = ident(intent == null || intent.isEmpty() ? "intent" : intent.trim()) + part;
         field(name, part.equals("Route") ? "String " + name + " = '/';"
-                : part.equals("Data") || part.equals("Action") ? "String " + name + " = '';"
+                : part.equals("Data") || part.equals("Action") || part.equals("Package") ? "String " + name + " = '';"
                 : "final Map<String, dynamic> " + name + " = {};");
         return name;
     }
@@ -3606,8 +3763,8 @@ public final class FlutterGenerator {
     }
 
     /** Native code of MainActivity (configure_android.sh): notifications and / or classic Bluetooth. */
-    private String mainActivityScript(boolean notification, boolean bluetooth) {
-        if (!notification && !bluetooth) return "";
+    private String mainActivityScript(boolean notification, boolean bluetooth, boolean app) {
+        if (!notification && !bluetooth && !app) return "";
         StringBuilder check = new StringBuilder();
         List<String> parts = new ArrayList<>();
         if (notification) {
@@ -3617,6 +3774,10 @@ public final class FlutterGenerator {
         if (bluetooth) {
             check.append(" || ! grep -q 'sketchware/bluetooth' \"$MAIN\"");
             parts.add("Bluetooth");
+        }
+        if (app) {
+            check.append(" || ! grep -q 'sketchware/app' \"$MAIN\"");
+            parts.add("app blocks");
         }
         StringBuilder sb = new StringBuilder("# MainActivity: native code of the blocks (MethodChannels \"sketchware/...\")\n")
                 .append("MAIN=$(find android/app/src/main -name MainActivity.kt | head -1)\n")
@@ -3630,6 +3791,7 @@ public final class FlutterGenerator {
                 .append("        super.configureFlutterEngine(flutterEngine)\n");
         if (notification) sb.append(NOTIFICATION_CHANNEL);
         if (bluetooth) sb.append("        btSetup(flutterEngine)\n");
+        if (app) sb.append(APP_CHANNEL);
         sb.append("    }\n");
         if (bluetooth) sb.append(BLUETOOTH_KOTLIN);
         sb.append("}\n")
@@ -3664,6 +3826,32 @@ public final class FlutterGenerator {
             import java.util.UUID
             import java.util.concurrent.Executors
             import kotlin.concurrent.thread
+            """;
+
+    /** "sketchware/app": launchApp (set app package) and the runtime permissions of the Permission Command Blocks. */
+    private static final String APP_CHANNEL = """
+                    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sketchware/app").setMethodCallHandler { call, result ->
+                        when (call.method) {
+                            "launchApp" -> {
+                                val launch = packageManager.getLaunchIntentForPackage(call.argument<String>("package") ?: "")
+                                if (launch == null) {
+                                    result.success(false)
+                                } else {
+                                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    startActivity(launch)
+                                    result.success(true)
+                                }
+                            }
+                            "requestPermissions" -> {
+                                val wanted = (call.argument<List<String>>("permissions") ?: emptyList()).filter {
+                                    Build.VERSION.SDK_INT >= 23 && checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+                                }
+                                if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1003)
+                                result.success(wanted.isEmpty())
+                            }
+                            else -> result.notImplemented()
+                        }
+                    }
             """;
 
     private static final String NOTIFICATION_CHANNEL = """
@@ -5439,6 +5627,94 @@ public final class FlutterGenerator {
         return launchIntents.contains(ident(intent == null || intent.isEmpty() ? "intent" : intent.trim()));
     }
 
+    /** The Intent opens another app (its "set app package" block). */
+    boolean launchesApp(String intent) {
+        return appIntents.contains(ident(intent == null || intent.isEmpty() ? "intent" : intent.trim()));
+    }
+
+    /**
+     * ViewPager setFragmentAdapter: the pages of the PageView come from the adapter's onFragmentAdded event (a screen
+     * per position), the number of pages is in the state. Returns the field of the page count, or null.
+     */
+    String fragmentAdapter(ViewBean pager, String adapter) {
+        if (logicScope.item || pager.type != VIEWPAGER || adapter == null || adapter.trim().isEmpty()) return null;
+        if (pagerField(pager) == null) return null;
+        pagerAdapters.put(ident(pager.id), adapter.trim());
+        return dynamic(pager, "fragments", "Fragments", "int", "0");
+    }
+
+    /** The page widget of a position of a ViewPager with a FragmentAdapter. */
+    private String fragmentPage(String pagerIdent, String index) {
+        String adapter = pagerAdapters.get(pagerIdent);
+        if (adapter == null || !componentEvents.contains(adapter + ":onFragmentAdded")) return "const SizedBox.shrink()";
+        return componentEventMethod(adapter, "onFragmentAdded") + "(" + index + ")";
+    }
+
+    /** The tab title of a position of a ViewPager with a FragmentAdapter (its onTabAdded event). */
+    private String fragmentTitle(String pagerIdent, String index) {
+        String adapter = pagerAdapters.get(pagerIdent);
+        if (adapter == null || !componentEvents.contains(adapter + ":onTabAdded")) return "''";
+        return componentEventMethod(adapter, "onTabAdded") + "(" + index + ")";
+    }
+
+    /** Screen selected in a block ("Fragment1FragmentActivity", "second"), or null. */
+    Screen screenOf(String activity) {
+        String a = activity == null ? "" : activity.trim();
+        if (a.endsWith(".class")) a = a.substring(0, a.length() - 6);
+        for (Screen s : project.screens) {
+            if (activityName(s.fileName).equals(a) || s.fileName.equals(a) || screenClassName(s.fileName).equals(a)) return s;
+        }
+        return null;
+    }
+
+    /** "Menu get menu from file": the items of the menu resource go to the AppBar menu; null if there is no such menu. */
+    String inflateMenu(String menu) {
+        String name = menu == null ? "" : menu.trim();
+        if (name.startsWith("R.menu.")) name = name.substring(7);
+        List<String[]> items = project.menus.get(name);
+        if (items == null) return null;
+        String field = optionsMenuField();
+        List<String> lines = new ArrayList<>();
+        lines.add("// menu " + name + ".xml");
+        int id = 1;
+        for (String[] item : items) {
+            String title = item[1] == null ? "" : item[1];
+            if (title.startsWith("@string/")) title = project.strings.getOrDefault(title.substring(8), title.substring(8));
+            lines.add(field + ".add((id: " + id++ + ", title: " + str(title) + ")); // " + item[0]);
+        }
+        return String.join("\n", lines);
+    }
+
+    /** "Custom Variable Block: add variable": a Java declaration becomes a dynamic field; null if it has no name. */
+    String customVariable(String declaration) {
+        String raw = declaration == null ? "" : declaration.trim();
+        if (raw.isEmpty()) return "";
+        String head = raw.contains("=") ? raw.substring(0, raw.indexOf('=')) : raw;
+        Matcher m = Pattern.compile("([A-Za-z_$][\\w$]*)\\s*;?\\s*$").matcher(head.trim());
+        if (!m.find()) return null;
+        String name = ident(m.group(1));
+        field(name, "dynamic " + name + "; // " + raw.replace("\n", " "));
+        return "";
+    }
+
+    /** "Permission Command Block": add (declared and requested at start) / remove (not requested, not declared). */
+    void permission(String permission, boolean add) {
+        String p = permission == null ? "" : permission.trim();
+        if (p.startsWith("'") && p.endsWith("'") && p.length() > 1) p = p.substring(1, p.length() - 1);
+        if (p.startsWith("Manifest.permission.")) p = p.substring("Manifest.permission.".length());
+        if (p.isEmpty()) return;
+        if (!p.contains(".")) p = "android.permission." + p;
+        if (add) {
+            removedPermissions.remove(p);
+            requestedPermissions.add(p);
+            androidPermissions.add(p);
+            useHelper("appChannel");
+        } else {
+            requestedPermissions.remove(p);
+            removedPermissions.add(p);
+        }
+    }
+
     String rotationField(ViewBean v) {
         int r = v.image != null && (v.type == IMAGEVIEW || v.type == CIRCLEIMAGE) ? v.image.rotate : 0;
         return dynamic(v, "rotation", "Rotation", "double", String.valueOf(r));
@@ -7031,8 +7307,12 @@ public final class FlutterGenerator {
                             + "}";
                 }
                 boolean dynTabs = !ctx.item && dyn(ctx, "tabs", v.id);
+                /* setupWithViewPager with a FragmentAdapter: a tab per page, its title from onTabAdded */
+                boolean adapterTabs = !dynTabs && pagerLink != null && pagerAdapters.containsKey(pagerLink);
                 List<String> bar = new ArrayList<>();
                 bar.add(dynTabs ? "tabs: [for (final tabTitle in " + id + "Tabs) Tab(text: tabTitle)]"
+                        : adapterTabs ? "tabs: [for (var tabPosition = 0; tabPosition < " + pagerLink + "Fragments; tabPosition++) Tab(text: "
+                        + fragmentTitle(pagerLink, "tabPosition") + ")]"
                         : "tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')]");
                 if (!ctx.item) {
                     /* setTabTextColors / setSelectedTabIndicatorColor / setSelectedTabIndicatorHeight / setTabRippleColor */
@@ -7045,17 +7325,19 @@ public final class FlutterGenerator {
                     }
                 }
                 bar.add(onTap);
-                String length = dynTabs ? id + "Tabs.length" : "3";
-                String key = dynTabs || pagerLink != null ? "key: ValueKey(Object.hash(" + (dynTabs ? id + "Tabs.length" : "3") + ", "
+                String length = dynTabs ? id + "Tabs.length" : adapterTabs ? pagerLink + "Fragments" : "3";
+                String key = dynTabs || pagerLink != null ? "key: ValueKey(Object.hash(" + length + ", "
                         + (pagerLink != null ? pagerLink + "Page" : "0") + "))" : null;
                 String initial = pagerLink != null ? "initialIndex: " + length + " == 0 ? 0 : " + pagerLink + "Page.clamp(0, " + length + " - 1)" : null;
                 String tabs = call("DefaultTabController", key, "length: " + length, initial,
                         "child: " + call("TabBar", bar.toArray(new String[0])));
+                if (adapterTabs) return pagerLink + "Fragments == 0 ? const SizedBox.shrink() : " + tabs;
                 return dynTabs ? id + "Tabs.isEmpty ? const SizedBox.shrink() : " + tabs : tabs;
             }
             case VIEWPAGER -> {
                 boolean custom = v.customView != null && project.customViews.containsKey(v.customView);
-                if (custom || dyn(ctx, "pager", v.id) || dyn(ctx, "data", v.id)) return listView(v, ctx);
+                if (custom || dyn(ctx, "pager", v.id) || dyn(ctx, "data", v.id)
+                        || (!ctx.item && pagerAdapters.containsKey(ident(v.id)))) return listView(v, ctx);
                 String pageSelected = ctx.item ? null : viewEventCall(v, "onPageSelected", "const [], page");
                 String pages = call("PageView",
                         pageSelected == null ? null : "onPageChanged: (page) => " + pageSelected.substring(0, pageSelected.length() - 1),
@@ -7426,6 +7708,17 @@ public final class FlutterGenerator {
         String id = ident(v.id);
         String data = id + "Data";
         boolean grid = v.type == GRIDVIEW;
+        if (v.type == VIEWPAGER && !ctx.item && pagerAdapters.containsKey(id)) {
+            /* setFragmentAdapter: a page (screen of onFragmentAdded) for each position of the adapter */
+            String pageSelected = viewEventCall(v, "onPageSelected", "const [], page");
+            String onPage = pageSelected == null ? "onPageChanged: (page) => setState(() => " + id + "Page = page)"
+                    : "onPageChanged: (page) {\n  setState(() => " + id + "Page = page);\n  " + pageSelected + "\n}";
+            return pageScrollListener(v, call("PageView.builder",
+                    "controller: " + id + "Pager",
+                    onPage,
+                    "itemCount: " + id + "Fragments",
+                    "itemBuilder: (context, index) => " + fragmentPage(id, "index")));
+        }
         String item;
         List<ViewBean> custom = v.customView == null || v.customView.isEmpty() || "none".equalsIgnoreCase(v.customView)
                 ? null : project.customViews.get(v.customView);

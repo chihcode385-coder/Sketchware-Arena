@@ -107,6 +107,8 @@ final class FlutterBlockGenerator {
     }
 
     private static boolean isExpression(BlockBean bean) {
+        /* isConnected is a command block that is used as a boolean value */
+        if ("isConnected".equals(bean.opCode)) return true;
         String type = bean.type == null ? " " : bean.type;
         return !(type.equals(" ") || type.equals("c") || type.equals("e") || type.equals("f"));
     }
@@ -1510,6 +1512,78 @@ final class FlutterBlockGenerator {
             case "returnTitle":
                 return "return " + p.get(0) + ";";
 
+            /* ---- FragmentAdapter (onFragmentAdded): the page of the position is a screen of the project */
+            case "returnFragment": {
+                FlutterGenerator.Screen screen = gen.screenOf(p.get(0));
+                return screen == null ? "return const SizedBox.shrink(); // " + unquote(p.get(0))
+                        : "return const " + screen.className + "();";
+            }
+            case "returnView":
+                return "return null; // the view " + unquote(p.get(0)) + " is a widget of the designer";
+
+            /* ---- Permission / custom variable / initializer command blocks */
+            case "addPermission", "removePermission":
+                gen.permission(p.isEmpty() ? "" : p.get(0), op.equals("addPermission"));
+                return "";
+            case "addCustomVariable": {
+                String declaration = bean.parameters == null || bean.parameters.isEmpty() || bean.parameters.get(0) == null
+                        ? "" : bean.parameters.get(0);
+                return gen.customVariable(declaration);
+            }
+            case "addInitializer": {
+                String source = bean.parameters == null || bean.parameters.isEmpty() || bean.parameters.get(0) == null
+                        ? "" : bean.parameters.get(0);
+                if (source.trim().isEmpty()) return "";
+                JavaSnippetConverter java = new JavaSnippetConverter(gen);
+                String dart = java.convert(source);
+                if (dart != null) {
+                    unsupported += java.unconverted;
+                    return dart;
+                }
+                unsupported++;
+                return "// TODO: Java code (add initializer), write it in Dart:\n"
+                        + FlutterGenerator.indent(source.replace("\r", ""), "// ");
+            }
+
+            /* ---- network / apps / services */
+            case "isConnected":
+                gen.useHelper("connectivity");
+                return "sketchIsConnected()";
+            case "launchApp":
+                gen.useHelper("appChannel");
+                return gen.intentField(p.get(0), "Package") + " = " + p.get(1) + ";";
+            case "startService", "stopService":
+                return ignored(op, "the Android service " + unquote(p.get(0)) + " is Java code (a Flutter app has no services)");
+            case "sendBroadcast":
+                return ignored(op, "Android broadcasts aren't used in Flutter");
+
+            /* ---- Menu get menu from file (onCreateOptionsMenu) */
+            case "menuInflater":
+                return gen.inflateMenu(unquote(p.get(0)));
+
+            /* ---- assets: InputStream getFileFromAsset / InputStream to String */
+            case "getAssetFile": {
+                gen.useHelper("assetTexts");
+                String name = var(p.get(0));
+                String value = "sketchAssetText(" + p.get(1) + ")";
+                return gen.isDeclared(name) ? name + " = " + value + ";" : "var " + name + " = " + value + ";";
+            }
+            case "copyAssetFile": {
+                gen.useHelper("assetTexts");
+                String name = var(p.get(0));
+                return gen.isDeclared(name) ? "(" + name + " ?? '').toString()" : name;
+            }
+
+            /* ---- CropImageView (the result goes to onActivityResult like Android's crop action) */
+            case "imageCrop": {
+                gen.useHelper("imageCrop");
+                String crop = "sketchCropImage(" + p.get(0) + ")";
+                if (!gen.hasActivityEvent("onActivityResult")) return crop + ";";
+                return crop + ".then((croppedPath) {\n"
+                        + "  if (mounted) onActivityResult(" + toInt(p.get(1)) + ", croppedPath.isEmpty ? 0 : -1, {'path': croppedPath});\n"
+                        + "});";
+            }
+
             /* ---- scroll state constants (onScrollChanged / onRecyclerScrollChanged / onPageChanged) */
             case "listscrollparam", "recyclerscrollparam", "pagerscrollparam":
                 return scrollState(p.isEmpty() ? "" : p.get(0));
@@ -1583,6 +1657,30 @@ final class FlutterBlockGenerator {
     private String extraViewBlock(String op, List<String> p, ViewBean v, BlockBean bean) {
         String id = FlutterGenerator.ident(v.id);
         switch (op) {
+            /* ---- addView: the view (removed by removeView) is shown again; the designer places it */
+            case "addView", "addViews": {
+                ViewBean child = gen.logicView(p.get(1));
+                return child == null ? null : gen.visibilityField(child) + " = 'VISIBLE';";
+            }
+            /* ---- ListView header / footer: the view of the designer is shown / hidden with the list */
+            case "ListViewAddHeader", "ListViewAddFooter", "listViewRemoveHeader", "listViewRemoveFooter": {
+                ViewBean child = gen.logicView(p.get(1));
+                if (child == null) return null;
+                return gen.visibilityField(child) + " = " + (op.startsWith("ListViewAdd") ? "'VISIBLE'" : "'GONE'") + ";";
+            }
+            /* ---- background setColorFilter: the background gets the color */
+            case "setColorFilterView": {
+                String color = FlutterGenerator.colorExpr(p.get(1));
+                if (color == null) return null;
+                String mode = unquote(p.size() > 2 ? p.get(2) : "").toUpperCase(Locale.ROOT).replace("PORTERDUFF.MODE.", "");
+                if (mode.equals("DST")) return ignored(op, "PorterDuff.Mode.DST keeps the background");
+                return gen.bgColorField(v) + " = " + (mode.equals("CLEAR") ? "Colors.transparent" : color) + ";";
+            }
+            /* ---- ViewPager setFragmentAdapter: the pages are the screens of the adapter's onFragmentAdded */
+            case "pagerSetFragmentAdapter": {
+                String count = gen.fragmentAdapter(v, unquote(p.get(1)));
+                return count == null ? null : count + " = " + toInt(p.get(2)) + ";";
+            }
             case "viewOnTouch": {
                 String f = gen.listenerField(v, "OnTouch");
                 if (f == null) return null;
@@ -1626,8 +1724,6 @@ final class FlutterBlockGenerator {
             }
             case "gridSetColumnWidth", "gridSetStretchMode", "listSetSelector", "listSetTranscriptMode", "listSetStackFromBottom":
                 return ignored(op, "the Flutter list keeps its default layout");
-            case "ListViewAddHeader", "ListViewAddFooter", "listViewRemoveHeader", "listViewRemoveFooter":
-                return null;
 
             /* ---- TimePicker */
             case "timepickerSetIs24Hour": {
@@ -1820,10 +1916,19 @@ final class FlutterBlockGenerator {
                     + "})";
         }
         push += ";";
-        if (!gen.launchesUri(intent)) return push;
-        String data = gen.intentField(intent, "Data");
-        return "if (" + data + ".isNotEmpty) {\n"
-                + "  launchUrl(Uri.parse(" + data + "), mode: LaunchMode.externalApplication);\n"
+        if (gen.launchesUri(intent)) {
+            String data = gen.intentField(intent, "Data");
+            push = "if (" + data + ".isNotEmpty) {\n"
+                    + "  launchUrl(Uri.parse(" + data + "), mode: LaunchMode.externalApplication);\n"
+                    + "} else {\n"
+                    + "  " + FlutterGenerator.indentRest(push, "  ") + "\n"
+                    + "}";
+        }
+        if (!gen.launchesApp(intent)) return push;
+        /* "set app package": the Intent opens the launcher activity of that app */
+        String app = gen.intentField(intent, "Package");
+        return "if (" + app + ".isNotEmpty) {\n"
+                + "  sketchAppChannel.invokeMethod('launchApp', {'package': " + app + "});\n"
                 + "} else {\n"
                 + "  " + FlutterGenerator.indentRest(push, "  ") + "\n"
                 + "}";

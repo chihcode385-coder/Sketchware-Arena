@@ -70,6 +70,9 @@ Future<void> main() async {
   MobileAds.instance.updateRequestConfiguration(
     RequestConfiguration(testDeviceIds: ['33BE2250B43518CCDA7DE426D04EE231']),
   );
+  await sketchLoadAssets();
+  sketchWatchConnection();
+  sketchAppChannel.invokeMethod('requestPermissions', {'permissions': ['android.permission.CAMERA']}).catchError((_) => null);
   sketchPrefs = await SharedPreferences.getInstance();
   runApp(const SketchwareApp());
 }
@@ -102,6 +105,8 @@ class SketchwareApp extends StatelessWidget {
         '/moreblocks': (context) => const MoreblocksScreen(),
         '/phoneauth': (context) => const PhoneauthScreen(),
         '/fcm': (context) => const FcmScreen(),
+        '/pages': (context) => const PagesScreen(),
+        '/home_fragment': (context) => const HomeFragmentScreen(),
       },
     );
   }
@@ -4882,6 +4887,272 @@ class _FcmScreenState extends State<FcmScreen> {
   }
 }
 
+/// pages.xml (PagesActivity)
+class PagesScreen extends StatefulWidget {
+  const PagesScreen({super.key});
+
+  @override
+  State<PagesScreen> createState() => _PagesScreenState();
+}
+
+class _PagesScreenState extends State<PagesScreen> {
+  dynamic input; // InputStream input
+  final List<({int id, String title})> optionsMenu = [];
+  final PageController ppagerPager = PageController();
+  int ppagerPage = 0;
+  int ppagerFragments = 0;
+  dynamic customName; // private String customName = "x";
+  String plogText = 'log';
+  Color? pboxBgColor;
+  String pheadVisibility = 'VISIBLE';
+  String pimageVisibility = 'VISIBLE';
+  String plogVisibility = 'VISIBLE';
+  String appIntentPackage = '';
+  String appIntentRoute = '/';
+  final Map<String, dynamic> appIntentExtras = {};
+  List<dynamic> plistData = [];
+
+  @override
+  void initState() {
+    super.initState();
+    // after the first frame like onCreate → onStart → onResume: the blocks can use the context
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      initializeLogic();
+      onCreateOptionsMenu();
+    });
+  }
+
+  @override
+  void dispose() {
+    ppagerPager.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Pages'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+        actions: [
+          if (optionsMenu.isNotEmpty)
+            PopupMenuButton<int>(
+              onSelected: (menuItemId) {},
+              itemBuilder: (menuContext) => [
+                for (final menuEntry in optionsMenu)
+                  PopupMenuItem(
+                    value: menuEntry.id,
+                    child: Text(menuEntry.title),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      child: ppagerFragments == 0 ? const SizedBox.shrink() : DefaultTabController(
+                        key: ValueKey(Object.hash(ppagerFragments, ppagerPage)),
+                        length: ppagerFragments,
+                        initialIndex: ppagerFragments == 0 ? 0 : ppagerPage.clamp(0, ppagerFragments - 1),
+                        child: TabBar(
+                          tabs: [for (var tabPosition = 0; tabPosition < ppagerFragments; tabPosition++) Tab(text: onFaTabAdded(tabPosition))],
+                          onTap: (index) {
+                            final previous = ppagerPage;
+                            if (index == previous) {
+                              return;
+                            }
+                            ppagerPager.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+                          },
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      height: 300,
+                      child: PageView.builder(
+                        controller: ppagerPager,
+                        onPageChanged: (page) => setState(() => ppagerPage = page),
+                        itemCount: ppagerFragments,
+                        itemBuilder: (context, index) => onFaFragmentAdded(index),
+                      ),
+                    ),
+                    Visibility(
+                      visible: pimageVisibility == 'VISIBLE',
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: pimageVisibility == 'INVISIBLE',
+                      child: Image.asset('assets/images/logo.png', fit: BoxFit.none),
+                    ),
+                    Visibility(
+                      visible: plogVisibility == 'VISIBLE',
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: plogVisibility == 'INVISIBLE',
+                      child: Text(plogText, style: TextStyle(fontSize: 12)),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: plistData.length,
+                        itemBuilder: (context, index) => ListTile(title: Text('${plistData[index]}')),
+                      ),
+                    ),
+                    Visibility(
+                      visible: pheadVisibility == 'VISIBLE',
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: pheadVisibility == 'INVISIBLE',
+                      child: Text('header', style: TextStyle(fontSize: 12)),
+                    ),
+                    Container(
+                      color: pboxBgColor,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [],
+                      ),
+                    ),
+                    ElevatedButton(
+                      onPressed: onPbtnClick,
+                      child: Text('open app', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      ppagerFragments = 3;
+      // TODO: Java code (add initializer), write it in Dart:
+      // customName = "y";
+      input = sketchAssetText('data/info.txt');
+      plogText = (input ?? '').toString();
+      var stream2 = sketchAssetText('readme.txt');
+      plogText = stream2;
+      pboxBgColor = const Color(0xFFFF0000);
+      pheadVisibility = 'VISIBLE';
+      pheadVisibility = 'GONE';
+      pimageVisibility = 'VISIBLE';
+      plogVisibility = 'VISIBLE';
+      sketchCropImage('/sdcard/a.jpg').then((croppedPath) {
+        if (mounted) onActivityResult(7, croppedPath.isEmpty ? 0 : -1, {'path': croppedPath});
+      });
+      // startService: the Android service MyService is Java code (a Flutter app has no services)
+      // stopService: the Android service MyService is Java code (a Flutter app has no services)
+      // sendBroadcast: Android broadcasts aren't used in Flutter
+      sketchIsConnected();
+      if (sketchIsConnected()) {
+        plogText = 'online';
+      }
+    });
+  }
+
+  /// fa onFragmentAdded: the page (screen) of a position of the ViewPager
+  Widget onFaFragmentAdded(int position) {
+    if (position == 0) {
+      return const HomeFragmentScreen();
+    }
+    return const MainScreen();
+  }
+
+  /// fa onTabAdded: the tab title of a position of the ViewPager
+  String onFaTabAdded(int position) {
+    return position.toInt().toString();
+  }
+
+  /// pbtn onClick
+  void onPbtnClick() {
+    setState(() {
+      appIntentPackage = 'com.whatsapp';
+      if (appIntentPackage.isNotEmpty) {
+        sketchAppChannel.invokeMethod('launchApp', {'package': appIntentPackage});
+      } else {
+        Navigator.pushNamed(context, appIntentRoute, arguments: appIntentExtras).then((routeResult) {
+          if (mounted) onActivityResult(0, routeResult == null ? 0 : -1,
+              routeResult is Map ? Map<String, dynamic>.from(routeResult) : <String, dynamic>{});
+        });
+      }
+    });
+  }
+
+  /// onActivityResult: a screen opened by startActivity closed (resultCode -1 = RESULT_OK when it returned data)
+  void onActivityResult(int requestCode, int resultCode, Map<String, dynamic> data) {
+    if (!mounted) return;
+    setState(() {
+      plogText = 'result';
+    });
+  }
+
+  /// onCreateOptionsMenu: builds the menu of the AppBar (Menu add blocks)
+  void onCreateOptionsMenu() {
+    if (!mounted) return;
+    optionsMenu.clear();
+    setState(() {
+      // menu main_menu.xml
+      optionsMenu.add((id: 1, title: 'Settings')); // action_settings
+      optionsMenu.add((id: 2, title: 'About')); // action_about
+    });
+  }
+
+  /// More Block: viewOf
+  dynamic _viewOf() {
+    return null; // the view pimage is a widget of the designer
+  }
+}
+
+/// home_fragment.xml (HomeFragmentActivity)
+class HomeFragmentScreen extends StatefulWidget {
+  const HomeFragmentScreen({super.key});
+
+  @override
+  State<HomeFragmentScreen> createState() => _HomeFragmentScreenState();
+}
+
+class _HomeFragmentScreenState extends State<HomeFragmentScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Home'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text('home page', style: TextStyle(fontSize: 12))],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -5180,6 +5451,86 @@ Widget sketchImage(String source, {BoxFit? fit}) {
 const Map<String, String> sketchImageAssets = {
   'logo': 'assets/images/logo.png',
 };
+
+/// Native code of the blocks that use Android (MainActivity, MethodChannel "sketchware/app"):
+/// launchApp (set app package), the permissions of the Permission Command Blocks.
+const MethodChannel sketchAppChannel = MethodChannel('sketchware/app');
+
+/// isConnected block: the app checks the connection every few seconds (a DNS lookup), the block reads
+/// the last result.
+bool sketchOnline = true;
+Timer? _sketchConnectionTimer;
+
+void sketchWatchConnection() {
+  if (_sketchConnectionTimer != null) return;
+  Future<void> check() async {
+    try {
+      final result = await InternetAddress.lookup('google.com').timeout(const Duration(seconds: 5));
+      sketchOnline = result.isNotEmpty && result.first.rawAddress.isNotEmpty;
+    } catch (_) {
+      sketchOnline = false;
+    }
+  }
+  check();
+  _sketchConnectionTimer = Timer.periodic(const Duration(seconds: 5), (_) => check());
+}
+
+bool sketchIsConnected() {
+  sketchWatchConnection();
+  return sketchOnline;
+}
+
+/// getFileFromAsset / InputStream to String blocks: the text files of assets/ (Assets page), read when
+/// the app starts.
+final Map<String, String> sketchAssetTexts = {};
+
+Future<void> sketchLoadAssets() async {
+  try {
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    for (final key in manifest.listAssets()) {
+      if (!key.startsWith('assets/') || key.startsWith('assets/images/') || key.startsWith('assets/sounds/')
+          || key.startsWith('assets/fonts/')) {
+        continue;
+      }
+      try {
+        sketchAssetTexts[key.substring('assets/'.length)] = await rootBundle.loadString(key);
+      } catch (_) {
+        // not a text file
+      }
+    }
+  } catch (_) {
+    // no asset manifest
+  }
+}
+
+/// The text of a file of assets/ ('' if there is none).
+String sketchAssetText(String path) {
+  var name = path.trim();
+  while (name.startsWith('/')) {
+    name = name.substring(1);
+  }
+  if (name.startsWith('assets/')) name = name.substring('assets/'.length);
+  return sketchAssetTexts[name] ?? '';
+}
+
+/// CropImageView block (Android's crop action: aspect 1:1, 280x280): the cropped image is saved next to the
+/// original as <name>_crop.png. Returns its path ('' if the image can't be read).
+Future<String> sketchCropImage(String path) async {
+  try {
+    final source = img.decodeImage(await File(path).readAsBytes());
+    if (source == null) return '';
+    final side = math.min(source.width, source.height);
+    final square = img.copyCrop(source,
+        x: (source.width - side) ~/ 2, y: (source.height - side) ~/ 2, width: side, height: side);
+    final cropped = img.copyResize(square, width: 280, height: 280);
+    final dot = path.lastIndexOf('.');
+    final target = '${dot > path.lastIndexOf('/') ? path.substring(0, dot) : path}_crop.png';
+    await File(target).writeAsBytes(img.encodePng(cropped));
+    return target;
+  } catch (_) {
+    return '';
+  }
+}
 
 /// ListView onScrolled: the first visible item and the number of visible items (the items are taken
 /// as equally tall, Flutter builds only the visible ones).

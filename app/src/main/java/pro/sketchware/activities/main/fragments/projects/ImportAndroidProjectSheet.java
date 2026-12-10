@@ -351,6 +351,7 @@ public class ImportAndroidProjectSheet {
                 + report.sourceStatements + " as source-code blocks");
         appendLog("Java files copied: " + report.javaFiles);
         appendLog("Resource files:    " + report.resourceFiles);
+        appendLog("Local libraries:   " + report.libraries + " (downloaded like the Library Manager)");
         appendLog("Warnings:          " + report.warnings.size());
         appendLog(String.format(Locale.US, "Finished in %.1fs", tookMs / 1000f));
         appendLog("=======================================================");

@@ -1,0 +1,548 @@
+package dev.aldi.sayuti.editor.manage;
+
+import static dev.aldi.sayuti.editor.manage.LocalLibrariesUtil.createLibraryMap;
+
+import androidx.annotation.NonNull;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import org.cosmic.ide.dependency.resolver.api.Artifact;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import mod.hey.studios.build.BuildSettings;
+import mod.hey.studios.project.ProjectSettings;
+import mod.hey.studios.util.Helper;
+import mod.jbk.build.BuiltInLibraries;
+import mod.pranav.dependency.resolver.DependencyResolver;
+import pro.sketchware.utility.FileUtil;
+import pro.sketchware.utility.SketchwarePaths;
+
+/**
+ * Downloads the libraries of an imported / restored project the way the Library Manager does
+ * ({@link LibraryDownloaderDialogFragment}): {@link DependencyResolver} downloads the artifact and its dependencies from
+ * the Maven repositories into {@code libs/local_libs}, dexes them for the project's minSdk, and they are enabled in the
+ * project's {@code local_library} list (Local libraries page).
+ * <ul>
+ *     <li>Android project import: the {@code implementation} / {@code api} dependencies of build.gradle(.kts),
+ *     including version catalogs ({@code libs.versions.toml}) and version variables;</li>
+ *     <li>backup restore: the local libraries of the project that aren't on this device (a backup without its local
+ *     libraries), downloaded again by their Maven coordinate.</li>
+ * </ul>
+ * Runs on the calling (background) thread.
+ */
+public final class ProjectLibraryDownloader {
+
+    public interface Logger {
+        void log(String message);
+    }
+
+    /** A Maven artifact: group:artifact:version. */
+    public static final class Coordinate {
+        public final String group, artifact, version;
+
+        public Coordinate(String group, String artifact, String version) {
+            this.group = group;
+            this.artifact = artifact;
+            this.version = version;
+        }
+
+        @NonNull
+        @Override
+        public String toString() {
+            return group + ":" + artifact + ":" + version;
+        }
+    }
+
+    /** Built into Sketchware with AppCompat / Material (the project already has them): not downloaded. */
+    private static final Set<String> BUILT_IN_GROUPS = Set.of(
+            "androidx.appcompat", "com.google.android.material", "androidx.coordinatorlayout", "androidx.core",
+            "androidx.activity", "androidx.fragment", "androidx.lifecycle", "androidx.annotation", "androidx.collection",
+            "androidx.savedstate", "androidx.vectordrawable", "androidx.customview", "androidx.drawerlayout",
+            "androidx.recyclerview", "androidx.viewpager", "androidx.viewpager2", "androidx.cardview", "androidx.transition",
+            "androidx.constraintlayout", "androidx.dynamicanimation", "androidx.interpolator", "androidx.emoji2",
+            "androidx.cursoradapter", "androidx.loader", "androidx.versionedparcelable", "androidx.arch.core",
+            "androidx.tracing", "androidx.startup", "androidx.multidex", "androidx.legacy", "androidx.profileinstaller",
+            "androidx.concurrent", "androidx.documentfile", "androidx.localbroadcastmanager", "androidx.swiperefreshlayout",
+            "androidx.slidingpanelayout", "androidx.asynclayoutinflater", "androidx.exifinterface", "androidx.print",
+            "androidx.resourceinspection", "org.jetbrains.kotlin", "org.jetbrains.kotlinx", "org.jetbrains", "org.jspecify",
+            "junit", "androidx.test", "androidx.test.ext", "androidx.test.espresso", "org.robolectric", "org.mockito");
+
+    private static final Pattern COORDINATE = Pattern.compile("([\\w.\\-]+):([\\w.\\-]+):([\\w.\\-+\\[\\](),$\\{\\}]+)");
+    private static final Pattern MAP_NOTATION = Pattern.compile(
+            "group\\s*[:=]\\s*([\\w.\\-]+)\\s*,\\s*name\\s*[:=]\\s*([\\w.\\-]+)\\s*,\\s*version\\s*[:=]\\s*([\\w.\\-+$\\{\\}]+)");
+
+    private ProjectLibraryDownloader() {
+    }
+
+    // ------------------------------------------------------------------ Gradle (Android project import)
+
+    /**
+     * Maven coordinates of the dependencies the project scanner found ("implementation com.x:y:1.0",
+     * "api libs.some.alias", "implementation group: x, name: y, version: z"). Built-in libraries, test libraries and
+     * dependencies without a version (BOM) are left out with a log line.
+     */
+    public static List<Coordinate> fromGradle(List<String> dependencies, File projectRoot, File moduleDir, Logger logger) {
+        Map<String, String> variables = gradleVariables(projectRoot, moduleDir);
+        Catalog catalog = Catalog.read(new File(projectRoot, "gradle/libs.versions.toml"));
+        Map<String, Coordinate> out = new LinkedHashMap<>();
+        for (String dependency : dependencies) {
+            String d = dependency.trim();
+            int space = d.indexOf(' ');
+            if (space < 0) continue;
+            String configuration = d.substring(0, space);
+            String value = d.substring(space + 1).trim();
+            if (!configuration.equals("implementation") && !configuration.equals("api")) {
+                logger.log("Library skipped (" + configuration + "): " + value);
+                continue;
+            }
+            List<String> raw = new ArrayList<>();
+            if (value.startsWith("libs.")) {
+                List<String> fromCatalog = catalog.resolve(value.replaceAll("[)\\s{].*$", ""));
+                if (fromCatalog.isEmpty()) {
+                    logger.log("Library not found in gradle/libs.versions.toml: " + value);
+                    continue;
+                }
+                raw.addAll(fromCatalog);
+            } else {
+                Matcher map = MAP_NOTATION.matcher(value);
+                if (map.find()) {
+                    raw.add(map.group(1) + ":" + map.group(2) + ":" + map.group(3));
+                } else {
+                    raw.add(value);
+                }
+            }
+            for (String r : raw) {
+                Coordinate c = parse(r, variables);
+                if (c == null) {
+                    logger.log("Library without a version (BOM / dynamic), add it from Local libraries: " + r);
+                    continue;
+                }
+                if (isBuiltIn(c.group)) {
+                    logger.log("Library built into Sketchware: " + c);
+                    continue;
+                }
+                out.putIfAbsent(c.group + ":" + c.artifact, c);
+            }
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    /** group:artifact:version (with $variables resolved, "@aar" removed), or null if it has no fixed version. */
+    static Coordinate parse(String raw, Map<String, String> variables) {
+        String value = raw.replace("\"", "").replace("'", "").trim();
+        int at = value.indexOf('@');
+        if (at > 0) value = value.substring(0, at);
+        Matcher m = COORDINATE.matcher(value);
+        if (!m.find()) return null;
+        String version = m.group(3);
+        Matcher variable = Pattern.compile("\\$\\{?([\\w.]+)\\}?").matcher(version);
+        StringBuffer resolved = new StringBuffer();
+        while (variable.find()) {
+            String name = variable.group(1);
+            if (name.startsWith("rootProject.ext.")) name = name.substring("rootProject.ext.".length());
+            if (name.startsWith("ext.")) name = name.substring(4);
+            String v = variables.get(name);
+            if (v == null) return null;
+            variable.appendReplacement(resolved, Matcher.quoteReplacement(v));
+        }
+        variable.appendTail(resolved);
+        version = resolved.toString().replaceAll("[)\\s].*$", "");
+        if (version.isEmpty() || version.contains("+") || version.contains("[") || version.contains("(")
+                || version.contains("$") || version.equalsIgnoreCase("latest.release")) {
+            return null;
+        }
+        return new Coordinate(m.group(1), m.group(2), version);
+    }
+
+    static boolean isBuiltIn(String group) {
+        if (BUILT_IN_GROUPS.contains(group)) return true;
+        for (String g : BUILT_IN_GROUPS) {
+            if (group.startsWith(g + ".") && g.startsWith("androidx.")) return true;
+        }
+        return false;
+    }
+
+    /** ext / def / val version variables of the build scripts and gradle.properties. */
+    private static Map<String, String> gradleVariables(File projectRoot, File moduleDir) {
+        Map<String, String> vars = new HashMap<>();
+        Pattern assignment = Pattern.compile("(?m)(?:^|[\\s,{(])(?:ext\\.|def\\s+|val\\s+|var\\s+|set\\(\\s*[\"'])?([A-Za-z_][\\w.]*)[\"']?\\s*[=,]\\s*[\"']([\\w.\\-]+)[\"']");
+        for (File dir : new File[]{projectRoot, moduleDir}) {
+            if (dir == null) continue;
+            for (String name : new String[]{"build.gradle", "build.gradle.kts"}) {
+                String text = readText(new File(dir, name));
+                if (text.isEmpty()) continue;
+                Matcher m = assignment.matcher(text);
+                while (m.find()) vars.putIfAbsent(m.group(1), m.group(2));
+            }
+            File properties = new File(dir, "gradle.properties");
+            if (properties.isFile()) {
+                Properties p = new Properties();
+                try (InputStream in = Files.newInputStream(properties.toPath())) {
+                    p.load(in);
+                    for (String key : p.stringPropertyNames()) vars.putIfAbsent(key, p.getProperty(key).trim());
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        return vars;
+    }
+
+    /** gradle/libs.versions.toml: [versions], [libraries], [bundles]. */
+    private static final class Catalog {
+        final Map<String, String> versions = new HashMap<>();
+        final Map<String, String> libraries = new HashMap<>();
+        final Map<String, List<String>> bundles = new HashMap<>();
+
+        static Catalog read(File toml) {
+            Catalog c = new Catalog();
+            String text = readText(toml);
+            if (text.isEmpty()) return c;
+            String section = "";
+            /* bundles may span lines: join the lines of a [ ... ] value */
+            StringBuilder pending = null;
+            String pendingKey = null;
+            for (String line : text.split("\n")) {
+                String l = line.replaceAll("#.*$", "").trim();
+                if (pending != null) {
+                    pending.append(' ').append(l);
+                    if (l.contains("]")) {
+                        c.bundles.put(normalize(pendingKey), names(pending.toString()));
+                        pending = null;
+                    }
+                    continue;
+                }
+                if (l.isEmpty()) continue;
+                if (l.startsWith("[") && l.endsWith("]")) {
+                    section = l.substring(1, l.length() - 1).trim();
+                    continue;
+                }
+                int eq = l.indexOf('=');
+                if (eq < 0) continue;
+                String key = l.substring(0, eq).trim().replace("\"", "");
+                String value = l.substring(eq + 1).trim();
+                switch (section) {
+                    case "versions" -> {
+                        Matcher m = Pattern.compile("^[\"']([^\"']+)[\"']").matcher(value);
+                        Matcher strict = Pattern.compile("(?:strictly|require|prefer)\\s*=\\s*[\"']([^\"']+)[\"']").matcher(value);
+                        if (m.find()) c.versions.put(key, m.group(1));
+                        else if (strict.find()) c.versions.put(key, strict.group(1));
+                    }
+                    case "libraries" -> c.libraries.put(normalize(key), value);
+                    case "bundles" -> {
+                        if (value.contains("]")) {
+                            c.bundles.put(normalize(key), names(value));
+                        } else {
+                            pending = new StringBuilder(value);
+                            pendingKey = key;
+                        }
+                    }
+                    default -> {
+                    }
+                }
+            }
+            return c;
+        }
+
+        private static List<String> names(String array) {
+            List<String> out = new ArrayList<>();
+            Matcher m = Pattern.compile("[\"']([^\"']+)[\"']").matcher(array);
+            while (m.find()) out.add(normalize(m.group(1)));
+            return out;
+        }
+
+        private static String normalize(String alias) {
+            return alias.trim().toLowerCase(Locale.ROOT).replace('-', '.').replace('_', '.');
+        }
+
+        /** "libs.androidx.core.ktx" / "libs.bundles.ui" → "group:artifact:version" entries. */
+        List<String> resolve(String reference) {
+            String alias = normalize(reference.substring("libs.".length()));
+            List<String> out = new ArrayList<>();
+            if (alias.startsWith("bundles.")) {
+                for (String name : bundles.getOrDefault(alias.substring("bundles.".length()), List.of())) {
+                    String lib = library(name);
+                    if (lib != null) out.add(lib);
+                }
+                return out;
+            }
+            String lib = library(alias);
+            if (lib != null) out.add(lib);
+            return out;
+        }
+
+        private String library(String alias) {
+            String value = libraries.get(alias);
+            if (value == null) return null;
+            if (value.startsWith("\"") || value.startsWith("'")) return value.replace("\"", "").replace("'", "").trim();
+            String module = field(value, "module");
+            String group = field(value, "group");
+            String name = field(value, "name");
+            if (module != null && module.contains(":")) {
+                group = module.substring(0, module.indexOf(':'));
+                name = module.substring(module.indexOf(':') + 1);
+            }
+            if (group == null || name == null) return null;
+            String version = field(value, "version");
+            String ref = field(value, "version.ref");
+            if (ref == null) {
+                Matcher m = Pattern.compile("version\\s*=\\s*\\{\\s*ref\\s*=\\s*[\"']([^\"']+)[\"']").matcher(value);
+                if (m.find()) ref = m.group(1);
+            }
+            if (ref != null) version = versions.get(ref);
+            if (version == null) return group + ":" + name;
+            return group + ":" + name + ":" + version;
+        }
+
+        private static String field(String table, String name) {
+            Matcher m = Pattern.compile("(?:^|[{,\\s])" + Pattern.quote(name) + "\\s*=\\s*[\"']([^\"']+)[\"']").matcher(table);
+            return m.find() ? m.group(1) : null;
+        }
+    }
+
+    // ------------------------------------------------------------------ download (like the Library Manager)
+
+    /**
+     * Downloads the libraries with their dependencies and enables them in the project's local library list.
+     * Returns how many libraries were added to the project.
+     */
+    public static int downloadAndEnable(String scId, List<Coordinate> coordinates, Logger logger) {
+        if (coordinates.isEmpty()) return 0;
+        BuildSettings buildSettings = new BuildSettings(scId);
+        int minSdk = 21;
+        try {
+            minSdk = new ProjectSettings(scId).getMinSdkVersion();
+        } catch (Throwable ignored) {
+        }
+        try {
+            BuiltInLibraries.maybeExtractAndroidJar();
+            BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
+        } catch (Throwable t) {
+            logger.log("! Couldn't extract android.jar: " + t.getMessage());
+        }
+        int added = 0;
+        for (Coordinate c : coordinates) {
+            List<String> names = download(c, buildSettings, minSdk, logger);
+            if (names.isEmpty()) continue;
+            added += enable(scId, names, c.toString());
+        }
+        return added;
+    }
+
+    /** One library with its dependencies: the names of the downloaded local libraries (empty on failure). */
+    private static List<String> download(Coordinate c, BuildSettings buildSettings, int minSdk, Logger logger) {
+        logger.log("Downloading library " + c + " ...");
+        List<String> result = new ArrayList<>();
+        try {
+            new DependencyResolver(c.group, c.artifact, c.version, false, buildSettings, minSdk)
+                    .resolveDependency(new DependencyResolver.DependencyResolverCallback() {
+                        @Override
+                        public void onArtifactNotFound(@NonNull Artifact artifact) {
+                            logger.log("! Library not found in the Maven repositories: " + artifact);
+                        }
+
+                        @Override
+                        public void onVersionNotFound(@NonNull Artifact artifact) {
+                            logger.log("! Version not available: " + artifact);
+                        }
+
+                        @Override
+                        public void onDownloadEnd(@NonNull Artifact artifact) {
+                            logger.log("  downloaded " + artifact);
+                        }
+
+                        @Override
+                        public void onDownloadError(@NonNull Artifact artifact, @NonNull Throwable error) {
+                            logger.log("! Download failed: " + artifact + ": " + error.getMessage());
+                        }
+
+                        @Override
+                        public void invalidPackaging(@NonNull Artifact artifact) {
+                            logger.log("! Not a jar/aar library: " + artifact);
+                        }
+
+                        @Override
+                        public void dexingFailed(@NonNull Artifact artifact, @NonNull Exception e) {
+                            logger.log("! Dexing failed: " + artifact + ": " + e.getMessage());
+                        }
+
+                        @Override
+                        public void onResolutionError(@NonNull Exception error) {
+                            logger.log("! Couldn't resolve " + c + ": " + error.getMessage());
+                        }
+
+                        @Override
+                        public void onTaskCompleted(@NonNull List<String> dependencies) {
+                            result.addAll(dependencies);
+                        }
+                    });
+        } catch (Throwable t) {
+            logger.log("! Downloading " + c + " failed: " + t.getMessage());
+        }
+        if (!result.isEmpty()) logger.log("Library " + c + ": " + result.size() + " local libraries");
+        return result;
+    }
+
+    /** Adds the local libraries to the project's list (without duplicates); returns how many were added. */
+    private static synchronized int enable(String scId, List<String> names, String dependency) {
+        File file = LocalLibrariesUtil.getLocalLibFile(scId);
+        ArrayList<HashMap<String, Object>> enabled = new ArrayList<>();
+        if (file.exists()) {
+            try {
+                ArrayList<HashMap<String, Object>> read = new Gson().fromJson(FileUtil.readFile(file.getAbsolutePath()), Helper.TYPE_MAP_LIST);
+                if (read != null) enabled = read;
+            } catch (Exception ignored) {
+            }
+        }
+        Set<String> present = new LinkedHashSet<>();
+        for (HashMap<String, Object> lib : enabled) {
+            Object name = lib.get("name");
+            if (name != null) present.add(name.toString());
+        }
+        int added = 0;
+        for (String name : names) {
+            if (present.add(name)) {
+                enabled.add(createLibraryMap(name, dependency));
+                added++;
+            }
+        }
+        FileUtil.writeFile(file.getAbsolutePath(), new Gson().toJson(enabled));
+        return added;
+    }
+
+    // ------------------------------------------------------------------ restore (missing local libraries)
+
+    /**
+     * The local libraries of a (restored) project that aren't in {@code libs/local_libs} of this device are downloaded
+     * again: by the Maven coordinate the Library Manager saved ("dependency"), else by the name of the library
+     * (artifact-vVersion) looked up on Maven Central. Returns how many libraries were downloaded.
+     */
+    public static int downloadMissing(String scId, Logger logger) {
+        File file = LocalLibrariesUtil.getLocalLibFile(scId);
+        if (!file.exists()) return 0;
+        ArrayList<HashMap<String, Object>> enabled;
+        try {
+            enabled = new Gson().fromJson(FileUtil.readFile(file.getAbsolutePath()), Helper.TYPE_MAP_LIST);
+        } catch (Exception e) {
+            return 0;
+        }
+        if (enabled == null || enabled.isEmpty()) return 0;
+        File localLibs = new File(SketchwarePaths.getRootPath(), "libs/local_libs");
+        /* missing libraries grouped by the library they were downloaded with */
+        Map<String, List<String>> missing = new LinkedHashMap<>();
+        for (HashMap<String, Object> lib : enabled) {
+            Object nameValue = lib.get("name");
+            if (nameValue == null) continue;
+            String name = nameValue.toString();
+            if (new File(localLibs, name).isDirectory()) continue;
+            Object dependency = lib.get("dependency");
+            String coordinate = dependency == null ? null : dependency.toString().trim();
+            if (coordinate == null || coordinate.split(":").length != 3) coordinate = coordinateOfName(name, logger);
+            if (coordinate == null) {
+                logger.log("! Local library " + name + " isn't on this device and its Maven coordinate is unknown");
+                continue;
+            }
+            missing.computeIfAbsent(coordinate, k -> new ArrayList<>()).add(name);
+        }
+        if (missing.isEmpty()) return 0;
+        logger.log(missing.size() + " libraries of the project aren't on this device, downloading them");
+        BuildSettings buildSettings = new BuildSettings(scId);
+        int minSdk = 21;
+        try {
+            minSdk = new ProjectSettings(scId).getMinSdkVersion();
+        } catch (Throwable ignored) {
+        }
+        try {
+            BuiltInLibraries.maybeExtractAndroidJar();
+            BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
+        } catch (Throwable t) {
+            logger.log("! Couldn't extract android.jar: " + t.getMessage());
+        }
+        int downloaded = 0;
+        for (Map.Entry<String, List<String>> e : missing.entrySet()) {
+            String[] parts = e.getKey().split(":");
+            Coordinate c = new Coordinate(parts[0], parts[1], parts[2]);
+            List<String> names = download(c, buildSettings, minSdk, logger);
+            if (names.isEmpty()) continue;
+            downloaded++;
+            /* the old entries (another minSdk / version naming) are replaced by the downloaded libraries */
+            removeEntries(scId, e.getValue());
+            enable(scId, names, c.toString());
+        }
+        return downloaded;
+    }
+
+    private static synchronized void removeEntries(String scId, List<String> names) {
+        File file = LocalLibrariesUtil.getLocalLibFile(scId);
+        try {
+            ArrayList<HashMap<String, Object>> enabled = new Gson().fromJson(FileUtil.readFile(file.getAbsolutePath()), Helper.TYPE_MAP_LIST);
+            if (enabled == null) return;
+            enabled.removeIf(lib -> lib.get("name") != null && names.contains(lib.get("name").toString()));
+            FileUtil.writeFile(file.getAbsolutePath(), new Gson().toJson(enabled));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** "okhttp-v4.12.0-api21" / "okhttp-v4.12.0" → its Maven coordinate from Maven Central search, or null. */
+    static String coordinateOfName(String name, Logger logger) {
+        Matcher m = Pattern.compile("^(.+?)-v(\\d[\\w.\\-]*?)(?:-api\\d+)?$").matcher(name);
+        if (!m.find()) return null;
+        String artifact = m.group(1), version = m.group(2);
+        try {
+            String query = "a:\"" + artifact + "\" AND v:\"" + version + "\"";
+            URL url = new URL("https://search.maven.org/solrsearch/select?rows=5&wt=json&q="
+                    + URLEncoder.encode(query, "UTF-8"));
+            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(15000);
+            try (InputStream in = connection.getInputStream()) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                for (int n; (n = in.read(buffer)) > 0; ) bytes.write(buffer, 0, n);
+                String body = bytes.toString("UTF-8");
+                JsonObject response = JsonParser.parseString(body).getAsJsonObject().getAsJsonObject("response");
+                JsonArray docs = response == null ? null : response.getAsJsonArray("docs");
+                if (docs == null || docs.isEmpty()) return null;
+                for (JsonElement doc : docs) {
+                    JsonObject o = doc.getAsJsonObject();
+                    if (o.has("g")) return o.get("g").getAsString() + ":" + artifact + ":" + version;
+                }
+            } finally {
+                connection.disconnect();
+            }
+        } catch (Exception e) {
+            logger.log("! Maven Central search for " + name + " failed: " + e.getMessage());
+        }
+        return null;
+    }
+
+    private static String readText(File f) {
+        try {
+            return f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : "";
+        } catch (IOException e) {
+            return "";
+        }
+    }
+}

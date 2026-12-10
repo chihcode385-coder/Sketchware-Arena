@@ -37,11 +37,19 @@ add_permission android.permission.INTERNET
 add_permission android.permission.BLUETOOTH
 add_permission android.permission.BLUETOOTH_ADMIN
 add_permission android.permission.BLUETOOTH_CONNECT
+add_permission android.permission.CAMERA
 if ! grep -q 'android.speech.RecognitionService' "$M"; then
   if grep -q '<queries>' "$M"; then
     sed -i '0,/<queries>/s//<queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>/' "$M"
   else
     sed -i 's/<\/manifest>/    <queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>\n    <\/queries>\n<\/manifest>/' "$M"
+  fi
+fi
+if ! grep -q 'sketchware-launch-query' "$M"; then
+  if grep -q '<queries>' "$M"; then
+    sed -i '0,/<queries>/s//<queries>\n        <intent>\n            <!-- sketchware-launch-query -->\n            <action android:name="android.intent.action.MAIN" \/>\n            <category android:name="android.intent.category.LAUNCHER" \/>\n        <\/intent>/' "$M"
+  else
+    sed -i 's/<\/manifest>/    <queries>\n        <intent>\n            <!-- sketchware-launch-query -->\n            <action android:name="android.intent.action.MAIN" \/>\n            <category android:name="android.intent.category.LAUNCHER" \/>\n        <\/intent>\n    <\/queries>\n<\/manifest>/' "$M"
   fi
 fi
 if ! grep -q 'android:scheme="https"' "$M"; then
@@ -53,7 +61,7 @@ if ! grep -q 'android:scheme="https"' "$M"; then
 fi
 # MainActivity: native code of the blocks (MethodChannels "sketchware/...")
 MAIN=$(find android/app/src/main -name MainActivity.kt | head -1)
-if [ -n "$MAIN" ] && { false || ! grep -q 'sketchware/notification' "$MAIN" || ! grep -q 'sketchware/bluetooth' "$MAIN"; }; then
+if [ -n "$MAIN" ] && { false || ! grep -q 'sketchware/notification' "$MAIN" || ! grep -q 'sketchware/bluetooth' "$MAIN" || ! grep -q 'sketchware/app' "$MAIN"; }; then
   MAIN_PKG=$(sed -n 's/^package //p' "$MAIN" | head -1)
   echo "package $MAIN_PKG" > "$MAIN"
   cat >> "$MAIN" <<'KOTLIN'
@@ -130,6 +138,28 @@ class MainActivity : FlutterActivity() {
             }
         }
         btSetup(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sketchware/app").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "launchApp" -> {
+                    val launch = packageManager.getLaunchIntentForPackage(call.argument<String>("package") ?: "")
+                    if (launch == null) {
+                        result.success(false)
+                    } else {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        result.success(true)
+                    }
+                }
+                "requestPermissions" -> {
+                    val wanted = (call.argument<List<String>>("permissions") ?: emptyList()).filter {
+                        Build.VERSION.SDK_INT >= 23 && checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1003)
+                    result.success(wanted.isEmpty())
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     // ---- BluetoothConnect component (MethodChannel "sketchware/bluetooth"): one RFCOMM connection like Sketchware
@@ -393,7 +423,7 @@ class MainActivity : FlutterActivity() {
     }
 }
 KOTLIN
-  echo "MainActivity: notification blocks, Bluetooth"
+  echo "MainActivity: notification blocks, Bluetooth, app blocks"
 fi
 
 M=android/app/src/main/AndroidManifest.xml

@@ -11,6 +11,8 @@ import com.besome.sketch.beans.ProjectResourceBean;
 import com.besome.sketch.beans.ViewBean;
 import com.google.gson.Gson;
 
+import dev.aldi.sayuti.editor.manage.ProjectLibraryDownloader;
+
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
@@ -84,6 +86,8 @@ public class AndroidProjectImporter {
         public String packageName;
         public boolean convertBlocks = true;
         public boolean copyResources = true;
+        /** Download the Gradle dependencies like the Library Manager and enable them as local libraries */
+        public boolean downloadLibraries = true;
         public String folderId;
     }
 
@@ -98,6 +102,8 @@ public class AndroidProjectImporter {
         public int events;
         public int javaFiles;
         public int resourceFiles;
+        /** local libraries downloaded and enabled for the project */
+        public int libraries;
         public final List<String> warnings = new ArrayList<>();
     }
 
@@ -457,9 +463,24 @@ public class AndroidProjectImporter {
             copyFile(proguard, new File(dataDir, "proguard-rules.pro"));
         }
 
-        for (String dependency : info.dependencies) {
-            warn("Dependency not imported automatically: " + dependency
-                    + " (add it from Library Manager → Local libraries)");
+        if (options.downloadLibraries && !info.dependencies.isEmpty()) {
+            /* 8. libraries: downloaded with their dependencies like the Library Manager (Local libraries) */
+            listener.onProgress(94, "libraries");
+            List<ProjectLibraryDownloader.Coordinate> libraries = ProjectLibraryDownloader.fromGradle(
+                    info.dependencies, info.projectRoot, info.moduleDir, this::log);
+            if (!libraries.isEmpty()) {
+                log("Downloading " + libraries.size() + " libraries of build.gradle (Library Manager → Local libraries)");
+                report.libraries = ProjectLibraryDownloader.downloadAndEnable(sc, libraries, message -> {
+                    if (message.startsWith("! ")) warn(message.substring(2));
+                    else log(message);
+                });
+                log("Local libraries enabled for the project: " + report.libraries);
+            }
+        } else {
+            for (String dependency : info.dependencies) {
+                warn("Dependency not imported automatically: " + dependency
+                        + " (add it from Library Manager → Local libraries)");
+            }
         }
         for (File jar : info.jarLibs) {
             warn("Library " + jar.getName() + " not imported automatically (add it from Local libraries)");

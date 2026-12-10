@@ -424,4 +424,5 @@
     <string name="ai_image_base_url">Base URL (متوافق مع OpenAI)</string>
     <string name="ai_image_key_helper">لو فاضي: بيستخدم مفتاح المزوّد ده من إعدادات AI Assistant</string>
     <string name="ai_image_not_configured">حط مفتاح الـ API والموديل من إعدادات AI Image</string>
+    <string name="backup_restore_libraries_downloaded">تم تحميل %1$d مكتبة للمشروع (Local libraries)</string>
 </resources>

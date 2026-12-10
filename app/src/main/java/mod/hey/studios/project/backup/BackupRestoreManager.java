@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import a.a.a.lC;
+import dev.aldi.sayuti.editor.manage.ProjectLibraryDownloader;
 import dev.pranav.filepicker.FilePickerCallback;
 import dev.pranav.filepicker.FilePickerDialogFragment;
 import dev.pranav.filepicker.FilePickerOptions;
@@ -312,6 +313,9 @@ public class BackupRestoreManager {
         private final Runnable onComplete;
         private final String targetFolderId;
         private String restoredScId;
+        /** text of the progress dialog (the libraries being downloaded) */
+        private android.widget.TextView progressText;
+        private int downloadedLibraries;
 
         RestoreAsyncTask(WeakReference<Activity> activityWeakReference, String file, boolean restoreLocalLibraries, ProjectsFragment projectsFragment) {
             this(activityWeakReference, file, restoreLocalLibraries, projectsFragment, null);
@@ -334,6 +338,7 @@ public class BackupRestoreManager {
             if (activityWeakReference.get() == null) return;
             ProgressMsgBoxBinding loadingDialogBinding = ProgressMsgBoxBinding.inflate(LayoutInflater.from(activityWeakReference.get()));
             loadingDialogBinding.tvProgress.setText(R.string.backup_restoring);
+            progressText = loadingDialogBinding.tvProgress;
             dlg = new MaterialAlertDialogBuilder(activityWeakReference.get())
                     .setTitle(R.string.common_word_please_wait)
                     .setCancelable(false)
@@ -354,6 +359,18 @@ public class BackupRestoreManager {
                 bm.error = e.getMessage();
                 error = true;
             }
+            if (!error && bm.isRestoreSuccess()) {
+                /* local libraries of the project that aren't on this device: downloaded again like the Library Manager */
+                try {
+                    downloadedLibraries = ProjectLibraryDownloader.downloadMissing(restoredScId, message -> {
+                        Activity activity = activityWeakReference.get();
+                        if (activity == null || progressText == null) return;
+                        activity.runOnUiThread(() -> progressText.setText(message));
+                    });
+                } catch (Throwable t) {
+                    android.util.Log.w("BackupRestore", "Downloading the libraries failed", t);
+                }
+            }
 
             return "";
         }
@@ -370,6 +387,9 @@ public class BackupRestoreManager {
                 }
                 projectsFragment.refreshProjectsList();
                 SketchwareUtil.toast(Helper.getResString(R.string.common_word_restored_successfully));
+                if (downloadedLibraries > 0) {
+                    SketchwareUtil.toast(Helper.getResString(R.string.backup_restore_libraries_downloaded, downloadedLibraries));
+                }
             } else {
                 SketchwareUtil.toast(Helper.getResString(R.string.backup_restored_successfully_refresh), Toast.LENGTH_LONG);
             }

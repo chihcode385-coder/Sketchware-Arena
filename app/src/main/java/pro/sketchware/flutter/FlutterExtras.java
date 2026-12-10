@@ -139,9 +139,35 @@ public final class FlutterExtras {
         File resources = new File(dataDir(scId), "files/resource");
         loadManifestInjection(scId, resources, p);
         p.androidResources = hasAndroidResources(resources);
+        loadMenus(new File(resources, "menu"), p.menus);
         try {
             p.obfuscate = new ProguardHandler(scId).isObfuscateEnabled();
         } catch (Exception ignored) {
+        }
+    }
+
+    private static final Pattern MENU_ITEM = Pattern.compile("<item\\b([^>]*)>");
+    private static final Pattern MENU_ID = Pattern.compile("android:id\\s*=\\s*\"@\\+?id/([^\"]+)\"");
+    private static final Pattern MENU_TITLE = Pattern.compile("android:title\\s*=\\s*\"([^\"]*)\"");
+
+    /** Menu resources (res/menu/*.xml of the Resource page) → their items {id, title} ("Menu get menu from file"). */
+    static void loadMenus(File menuDir, Map<String, List<String[]>> out) {
+        File[] files = menuDir.listFiles((d, n) -> n.endsWith(".xml"));
+        if (files == null) return;
+        for (File file : files) {
+            try {
+                String xml = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
+                        .replaceAll("(?s)<!--.*?-->", "");
+                List<String[]> items = new ArrayList<>();
+                Matcher item = MENU_ITEM.matcher(xml);
+                while (item.find()) {
+                    Matcher id = MENU_ID.matcher(item.group(1));
+                    Matcher title = MENU_TITLE.matcher(item.group(1));
+                    items.add(new String[]{id.find() ? id.group(1) : "", title.find() ? title.group(1) : ""});
+                }
+                out.put(file.getName().substring(0, file.getName().length() - 4), items);
+            } catch (IOException ignored) {
+            }
         }
     }
 
