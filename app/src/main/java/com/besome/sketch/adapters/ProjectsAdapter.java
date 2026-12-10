@@ -192,6 +192,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         holder.binding.packageName.setText(MapUtils.c(projectMap, "my_sc_pkg_name"));
         holder.binding.tvPublished.setVisibility(View.VISIBLE);
         holder.binding.tvPublished.setText(scId);
+        bindLanguage(holder.binding.projectLanguage, scId);
         holder.itemView.setTag("custom");
 
         holder.binding.getRoot().setOnClickListener(v -> {
@@ -352,6 +353,35 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         }
 
         projectOptionsBSD.show();
+    }
+
+    /** The project's language (Java / Kotlin / Flutter) as a small colored badge with its icon. */
+    private void bindLanguage(android.widget.TextView view, String scId) {
+        String language = pro.sketchware.project.ProjectLanguage.get(scId);
+        boolean night = (activity.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        int color = switch (language) {
+            case pro.sketchware.project.ProjectLanguage.KOTLIN -> night ? 0xFFB39DFF : 0xFF7F52FF;
+            case pro.sketchware.project.ProjectLanguage.FLUTTER -> night ? 0xFF54C5F8 : 0xFF0175C2;
+            default -> night ? 0xFFFFB74D : 0xFFE76F00;
+        };
+        view.setText(pro.sketchware.project.ProjectLanguage.getTitle(language));
+        view.setTextColor(color);
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setCornerRadius(100f);
+        background.setColor((color & 0x00FFFFFF) | 0x26000000);
+        view.setBackground(background);
+        float density = activity.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.Drawable icon = androidx.core.content.ContextCompat.getDrawable(activity,
+                pro.sketchware.project.ProjectLanguage.getIcon(language));
+        if (icon != null) {
+            icon = icon.mutate();
+            int size = (int) (14 * density);
+            icon.setBounds(0, 0, size, size);
+            // monochrome vectors: same color as the text
+            icon.setTint(color);
+        }
+        view.setCompoundDrawablesRelative(icon, null, null, null);
     }
 
     public static class ProjectViewHolder extends RecyclerView.ViewHolder {

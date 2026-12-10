@@ -629,9 +629,19 @@ public final class AiClient {
     private static final String MANUS_RULES = "You are called by the Sketchware Arena app through the API: nobody can"
             + " answer questions or confirm actions while you work. Answer directly in your chat message (put code in"
             + " fenced code blocks with the full code), don't put the answer only in files or attachments, and don't"
-            + " ask questions: make reasonable assumptions instead.\n\n";
+            + " ask questions: make reasonable assumptions instead. If the instructions say that the app runs your commands"
+            + " on the user's phone: those files and folders (/storage/emulated/0/…) exist ONLY on the phone, not in your"
+            + " sandbox. Never try to open them or run the commands yourself and never report that they are missing: just"
+            + " write your reply (the next command block) as a message and stop, the app runs it and sends you the output.\n\n";
     private static final Pattern TEXT_FILE = Pattern.compile(
             "(?i).*\\.(java|kt|kts|dart|xml|json|gradle|md|txt|yaml|yml|js|ts|html|css|py|sh|properties|pro)$");
+
+    /**
+     * Manus: when an agent message satisfies this (e.g. it contains the next command for the AI Agent), the task is
+     * stopped and that message is the answer: Manus must not go on working in its own sandbox.
+     */
+    @androidx.annotation.Nullable
+    public volatile java.util.function.Predicate<String> answerReady;
 
     private String[] manusAuth() {
         return new String[]{"x-manus-api-key", apiKey == null ? "" : apiKey.trim()};
@@ -705,6 +715,8 @@ public final class AiClient {
         }
 
         java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.function.Predicate<String> ready = answerReady;
+        boolean early = false;
         String status = null;
         String waitingFor = "";
         String error = null;
@@ -764,6 +776,7 @@ public final class AiClient {
                             if (answer != null && listener != null && !answer.isEmpty()) listener.onThinking(answer + "\n\n");
                             answer = m.optString("content", "");
                             answerAttachments = m.optJSONArray("attachments");
+                            if (ready != null && ready.test(answer)) early = true;
                         }
                         case "error_message" -> {
                             JSONObject m = event.optJSONObject("error_message");
@@ -787,9 +800,19 @@ public final class AiClient {
                         default -> {
                         }
                     }
+                    if (early) break;
                 }
-                cursor = page.optBoolean("has_more") ? page.optString("next_cursor", null) : null;
+                cursor = early ? null : page.optBoolean("has_more") ? page.optString("next_cursor", null) : null;
             } while (cursor != null && !cursor.isEmpty());
+
+            if (early) {
+                // the reply is there: stop the task before Manus tries to run it in its own sandbox
+                try {
+                    post(base() + "/v2/task.stop", new JSONObject().put("task_id", taskId).toString(), manusAuth());
+                } catch (Exception ignored) {
+                }
+                break;
+            }
 
             if ("error".equals(status)) {
                 throw new IOException("Manus: " + (error != null ? error : "the task failed") + " (" + taskUrl + ")");

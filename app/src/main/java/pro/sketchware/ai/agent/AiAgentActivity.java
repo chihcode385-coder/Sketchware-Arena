@@ -81,7 +81,6 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private static final int MAX_STEPS = 30;
     private static final int MAX_STEPS_FIX = 24;
     private static final long COMMAND_TIMEOUT = 900;
-    private static final Pattern CODE = Pattern.compile("```(?:bash|sh|shell|console)?[ \\t]*\\r?\\n(.*?)```", Pattern.DOTALL);
     private static final String PREFS = "ai_agent";
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -160,7 +159,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             finish();
             return;
         }
-        client = AiAssistant.client(this);
+        client = agentClient();
         shell = new AgentShell(this);
         if (!fixMode) chat = AgentChat.load(scId);
         buildUi();
@@ -185,7 +184,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         });
         if (client == null) {
             AiAssistant.showSettings(this, () -> {
-                client = AiAssistant.client(this);
+                client = agentClient();
                 if (fixMode && client != null) startFix();
                 if (autoBuild && client != null) startBuildLoop();
             });
@@ -193,6 +192,17 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         if (fixMode) startFix();
         if (autoBuild) startBuildLoop();
+    }
+
+    /** The AI client of the agent (Manus stops as soon as its message holds the next step, see AiClient#answerReady). */
+    @Nullable
+    private AiClient agentClient() {
+        AiClient c = AiAssistant.client(this);
+        if (c != null) {
+            c.answerReady = text -> extractCommand(text) != null || lineStarting(text, "DONE:") != null
+                    || lineStarting(text, "ASK:") != null || lineStarting(text, "BUILD:") != null;
+        }
+        return c;
     }
 
     private void leave() {
@@ -258,7 +268,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             return true;
         });
         toolbar.getMenu().add(R.string.ai_settings_title).setOnMenuItemClickListener(item -> {
-            AiAssistant.showSettings(this, () -> client = AiAssistant.client(this));
+            AiAssistant.showSettings(this, () -> client = agentClient());
             return true;
         });
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -443,7 +453,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 return;
             }
             if (client == null) {
-                AiAssistant.showSettings(this, () -> client = AiAssistant.client(this));
+                AiAssistant.showSettings(this, () -> client = agentClient());
                 return;
             }
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -712,7 +722,9 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                                 synchronized (partial) {
                                     text = partial.toString();
                                 }
-                                if (turn != null && !text.trim().isEmpty()) turn.setAnswer(AiAssistant.plainText(text));
+                                // the command isn't written in the message: it appears as the terminal below, running
+                                String shownText = withoutCommand(text);
+                                if (turn != null && !shownText.trim().isEmpty()) turn.setAnswer(AiAssistant.plainText(shownText));
                                 scrollDown();
                             }, 90);
                         });
@@ -745,7 +757,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 step--;
                 continue;
             }
-            String finalAnswer = answer;
+            String finalAnswer = withoutCommand(answer);
             post(() -> {
                 if (turn != null) turn.end(finalAnswer);
             });
@@ -753,10 +765,12 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             messages.add(AiClient.Message.assistant(answer));
             saveChat();
 
-            Matcher m = CODE.matcher(answer);
-            if (m.find()) {
-                String command = m.group(1).trim();
-                if (command.isEmpty()) continue;
+            String command = extractCommand(answer);
+            if (command != null) {
+                if (command.isEmpty()) {
+                    addUser(messages, "Your ```bash block was empty. Reply with the commands to run.");
+                    continue;
+                }
                 if (!autoRun) {
                     TerminalNode preview = postAndGet(() -> addCommand(command));
                     status(getString(R.string.ai_agent_confirm));
@@ -1318,7 +1332,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             return;
         }
         if (client == null) {
-            AiAssistant.showSettings(this, () -> client = AiAssistant.client(this));
+            AiAssistant.showSettings(this, () -> client = agentClient());
             return;
         }
         String t = task == null || task.isEmpty() ? currentTask : task;
@@ -1440,6 +1454,9 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 + "get the exit code and the output.\n"
                 + "2) or, when the task is complete, a line starting with `DONE:` and a short summary of what you changed (no code block).\n"
                 + (fixMode ? "" : "3) or, only if you really need the user's decision, a line starting with `ASK:` and the question.\n")
+                + "\nYou can't run anything yourself and you have no access to the phone: only the app can, by running your "
+                + "```bash block on the phone and sending you its output in the next message. Never run the commands in another "
+                + "environment and never say that these paths don't exist: write the command block and wait for its output.\n"
                 + "\nRules: work only inside the working directory and the folders the README names as editable; never touch other files "
                 + "of the phone. No interactive programs (no nano/vim/less; use -y). Keep outputs short (grep -n, head, sed -n 'a,bp', wc). "
                 + "Read before you edit, make the smallest correct change that fixes the root cause, then check your edit "
@@ -2039,6 +2056,95 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    // ------------------------------------------------------------------ the command of a reply
+
+    /** Fence languages that are shell commands (an empty language too). */
+    private static final java.util.Set<String> SHELL_LANGS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "", "bash", "sh", "shell", "console", "zsh", "terminal", "shell-session", "shellsession", "cmd", "command"));
+    private static final java.util.Set<String> PYTHON_LANGS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "python", "python3", "py"));
+
+    /**
+     * Finds the command block of a reply: the first fenced block whose language is a shell (or none) or Python,
+     * reading the fences line by line so the closing fence of another block (```java … ```) is never taken for an
+     * opening one. A block that isn't closed (the reply was cut) runs until the end.
+     *
+     * @return {start line, end line (exclusive, including the closing fence), 1 = python}, or null
+     */
+    @Nullable
+    static int[] commandBlock(String text) {
+        String[] lines = text.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String t = lines[i].trim();
+            if (!t.startsWith("```") && !t.startsWith("~~~")) {
+                // "text ```java" opens a block in the middle of a line: skip to its closing fence
+                int count = 0;
+                for (int k = t.indexOf("```"); k >= 0; k = t.indexOf("```", k + 3)) count++;
+                if (count % 2 == 1) {
+                    int j = i + 1;
+                    while (j < lines.length && !lines[j].trim().startsWith("```")) j++;
+                    i = j;
+                }
+                continue;
+            }
+            String fence = t.substring(0, 3);
+            String lang = t.substring(3).trim().toLowerCase(Locale.ROOT);
+            int close = -1;
+            for (int j = i + 1; j < lines.length; j++) {
+                String c = lines[j].trim();
+                if (c.startsWith(fence) && c.substring(3).trim().isEmpty()) {
+                    close = j;
+                    break;
+                }
+            }
+            if (lang.contains(" ")) lang = lang.substring(0, lang.indexOf(' '));
+            boolean python = PYTHON_LANGS.contains(lang);
+            if (SHELL_LANGS.contains(lang) || python) {
+                return new int[]{i, close < 0 ? lines.length : close + 1, python ? 1 : 0};
+            }
+            if (close < 0) return null;
+            i = close; // another kind of block (code shown to the user): skip it
+        }
+        return null;
+    }
+
+    /** The commands to run (Python blocks run with python3), or null if the reply has none. */
+    @Nullable
+    static String extractCommand(String text) {
+        if (text == null) return null;
+        int[] block = commandBlock(text);
+        if (block == null) return null;
+        String[] lines = text.split("\n", -1);
+        StringBuilder sb = new StringBuilder();
+        int end = Math.min(block[1], lines.length);
+        for (int i = block[0] + 1; i < end; i++) {
+            String l = lines[i];
+            if (i == end - 1) {
+                String c = l.trim();
+                if ((c.startsWith("```") || c.startsWith("~~~")) && c.substring(3).trim().isEmpty()) break;
+            }
+            sb.append(l.replace("\r", "")).append('\n');
+        }
+        String body = sb.toString().trim();
+        if (body.isEmpty()) return "";
+        if (block[2] == 1) return "python3 - <<'SKETCHWARE_PY'\n" + body + "\nSKETCHWARE_PY";
+        return body;
+    }
+
+    /** The reply as shown in the chat: without its command block (the command is shown as the terminal that runs it). */
+    static String withoutCommand(String text) {
+        if (text == null) return "";
+        int[] block = commandBlock(text);
+        if (block == null) return text;
+        String[] lines = text.split("\n", -1);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            if (i >= block[0] && i < block[1]) continue;
+            sb.append(lines[i]).append('\n');
+        }
+        return sb.toString().trim();
     }
 
     /** The text after "DONE:" / "ASK:" (also **DONE:** in Markdown), including the following lines. */
