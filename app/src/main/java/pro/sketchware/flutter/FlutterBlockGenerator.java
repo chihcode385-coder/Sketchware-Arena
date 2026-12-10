@@ -457,6 +457,13 @@ final class FlutterBlockGenerator {
                 String source = bean.parameters == null || bean.parameters.isEmpty() || bean.parameters.get(0) == null
                         ? "" : bean.parameters.get(0);
                 if (source.trim().isEmpty()) return "";
+                /* known Java code (FirebaseAuth user operations, FirebasePhoneAuth), or Dart after a "// dart" line */
+                JavaSnippetConverter java = new JavaSnippetConverter(gen);
+                String dart = java.convert(source);
+                if (dart != null) {
+                    unsupported += java.unconverted;
+                    return dart;
+                }
                 unsupported++;
                 return "// TODO: Java code (add source directly), write it in Dart:\n"
                         + FlutterGenerator.indent(source.replace("\r", ""), "// ");

@@ -1829,6 +1829,13 @@ public final class FlutterGenerator {
             case "onCreateUserComplete", "onSignInUserComplete" ->
                     c.type == Component.FIREBASE_AUTH ? "bool success, String errorMessage" : null;
             case "onResetPasswordEmailSent" -> c.type == Component.FIREBASE_AUTH ? "bool success" : null;
+            case "onUpdateEmailComplete", "onUpdatePasswordComplete", "onUpdateProfileComplete", "onDeleteUserComplete",
+                 "onEmailVerificationSent", "signInWithPhoneAuthComplete" ->
+                    c.type == Component.FIREBASE_AUTH ? "bool success, String errorMessage" : null;
+            /* FirebasePhoneAuth */
+            case "onVerificationCompleted" -> c.type == Component.FIREBASE_AUTH_PHONE ? "PhoneAuthCredential credential" : null;
+            case "onVerificationFailed" -> c.type == Component.FIREBASE_AUTH_PHONE ? "String exception" : null;
+            case "onCodeSent" -> c.type == Component.FIREBASE_AUTH_PHONE ? "String verificationId, int? token" : null;
             case "onGoogleSignIn" -> c.type == Component.FIREBASE_AUTH ? "bool success, String errorMessage" : null;
             /* Google sign-in (FirebaseGoogleLogin) */
             case "onAccountPicker" -> c.type == Component.GOOGLE_LOGIN ? "GoogleSignInAccount task" : null;
@@ -1877,7 +1884,10 @@ public final class FlutterGenerator {
     }
 
     private String componentEventMethod(String componentId, String eventName) {
-        return "on" + capitalize(ident(componentId)) + capitalize(eventName.substring(2));
+        /* signInWithPhoneAuthComplete has no "on" */
+        String event = eventName.startsWith("on") && eventName.length() > 2 && Character.isUpperCase(eventName.charAt(2))
+                ? eventName.substring(2) : eventName;
+        return "on" + capitalize(ident(componentId)) + capitalize(event);
     }
 
     private void componentEvent(Event e, String code) {
@@ -2648,6 +2658,129 @@ public final class FlutterGenerator {
         return a;
     }
 
+    /** Name of the first FirebaseAuth / FirebasePhoneAuth component of the screen, or null. */
+    String firstComponentName(int type) {
+        Component c = firstComponent(type);
+        return c == null ? null : c.name.trim();
+    }
+
+    boolean isFirebaseAuth(String name) {
+        return isComponent(name, Component.FIREBASE_AUTH);
+    }
+
+    boolean isPhoneAuth(String name) {
+        return isComponent(name, Component.FIREBASE_AUTH_PHONE);
+    }
+
+    /**
+     * The user operations of a FirebaseAuth component (update email / password / profile, delete, verification email,
+     * sign in with a phone credential): a method whose result goes to the event of the operation; its name or null.
+     */
+    String firebaseAuthUserOp(String name, String op) {
+        if (!isComponent(name, Component.FIREBASE_AUTH)) return null;
+        useFirebaseAuth();
+        String n = name.trim();
+        String method = ident(n) + op;
+        if (methods.containsKey(method)) return method;
+        String params, body, event;
+        switch (op) {
+            case "UpdateEmail" -> {
+                /* updateEmail was removed from Firebase: the new address is changed after the user verifies it */
+                params = "String email";
+                body = "await sketchFirebaseCurrentUser().verifyBeforeUpdateEmail(email);";
+                event = "onUpdateEmailComplete";
+            }
+            case "UpdatePassword" -> {
+                params = "String password";
+                body = "await sketchFirebaseCurrentUser().updatePassword(password);";
+                event = "onUpdatePasswordComplete";
+            }
+            case "UpdateProfile" -> {
+                params = "{String? displayName, String? photoUrl}";
+                body = "final user = sketchFirebaseCurrentUser();\n"
+                        + "    if (displayName != null) await user.updateDisplayName(displayName);\n"
+                        + "    if (photoUrl != null) await user.updatePhotoURL(photoUrl);";
+                event = "onUpdateProfileComplete";
+            }
+            case "DeleteUser" -> {
+                params = "";
+                body = "await sketchFirebaseCurrentUser().delete();";
+                event = "onDeleteUserComplete";
+            }
+            case "SendEmailVerification" -> {
+                params = "";
+                body = "await sketchFirebaseCurrentUser().sendEmailVerification();";
+                event = "onEmailVerificationSent";
+            }
+            case "SignInWithPhone" -> {
+                params = "AuthCredential credential";
+                body = "await FirebaseAuth.instance.signInWithCredential(credential);";
+                event = "signInWithPhoneAuthComplete";
+            }
+            default -> {
+                return null;
+            }
+        }
+        helpers.add("firebaseCurrentUser");
+        String ok = componentEventCall(n, event, "true, ''");
+        String fail = componentEventCall(n, event, "false, sketchFirebaseError(error)");
+        methods.put(method, "/// FirebaseAuth " + n + ": the result goes to " + event + ".\n"
+                + "Future<void> " + method + "(" + params + ") async {\n"
+                + "  try {\n"
+                + "    " + body + "\n"
+                + "    if (!mounted) return;\n"
+                + "    " + orLog(ok, ident(n), op + " done") + "\n"
+                + "  } catch (error) {\n"
+                + "    if (!mounted) return;\n"
+                + "    " + orLog(fail, ident(n), "$error") + "\n"
+                + "  }\n"
+                + "}");
+        return method;
+    }
+
+    /**
+     * FirebasePhoneAuth component: a method that sends the SMS code (onCodeSent) or verifies the number by itself
+     * (onVerificationCompleted); its errors go to onVerificationFailed. Its name or null.
+     */
+    String phoneAuthVerify(String name) {
+        if (!isComponent(name, Component.FIREBASE_AUTH_PHONE)) return null;
+        useFirebaseAuth();
+        String n = name.trim();
+        String ph = ident(n);
+        String method = ph + "Verify";
+        if (methods.containsKey(method)) return method;
+        field(ph + "ResendToken", "int? " + ph + "ResendToken;");
+        String completed = componentEventCall(n, "onVerificationCompleted", "phoneCredential");
+        String failed = componentEventCall(n, "onVerificationFailed", "phoneError.message ?? phoneError.code");
+        String failedOther = componentEventCall(n, "onVerificationFailed", "'$phoneError'");
+        String sent = componentEventCall(n, "onCodeSent", "phoneVerificationId, phoneToken");
+        methods.put(method, "/// FirebasePhoneAuth " + n + ": sends the code by SMS (onCodeSent) or verifies the number by itself\n"
+                + "/// (onVerificationCompleted); resend uses the token of the last onCodeSent.\n"
+                + "Future<void> " + method + "(String phoneNumber, int timeoutSeconds, {bool resend = false}) async {\n"
+                + "  try {\n"
+                + "    await FirebaseAuth.instance.verifyPhoneNumber(\n"
+                + "      phoneNumber: phoneNumber,\n"
+                + "      timeout: Duration(seconds: timeoutSeconds.clamp(0, 120)),\n"
+                + "      forceResendingToken: resend ? " + ph + "ResendToken : null,\n"
+                + "      verificationCompleted: (phoneCredential) {\n"
+                + "        if (mounted) " + orLog(completed, ph, "verification completed") + "\n"
+                + "      },\n"
+                + "      verificationFailed: (phoneError) {\n"
+                + "        if (mounted) " + orLog(failed, ph, "${phoneError.message}") + "\n"
+                + "      },\n"
+                + "      codeSent: (phoneVerificationId, phoneToken) {\n"
+                + "        " + ph + "ResendToken = phoneToken;\n"
+                + "        if (mounted) " + orLog(sent, ph, "code sent") + "\n"
+                + "      },\n"
+                + "      codeAutoRetrievalTimeout: (phoneVerificationId) {},\n"
+                + "    );\n"
+                + "  } catch (phoneError) {\n"
+                + "    if (mounted) " + orLog(failedOther, ph, "$phoneError") + "\n"
+                + "  }\n"
+                + "}");
+        return method;
+    }
+
     /** Reference + upload / download / delete methods of a FirebaseStorage component; null if it isn't one. */
     String firebaseStorageVar(String name) {
         if (!isComponent(name, Component.FIREBASE_STORAGE)) return null;
@@ -2981,6 +3114,19 @@ public final class FlutterGenerator {
                       } catch (error) {
                         debugPrint('FirebaseAuth: $error');
                       }
+                    }
+                    """);
+        }
+        if (helpers.contains("firebaseCurrentUser")) {
+            out.append("""
+
+                    /// The signed in user for the user operations of FirebaseAuth (an error if nobody is signed in).
+                    User sketchFirebaseCurrentUser() {
+                      final user = FirebaseAuth.instance.currentUser;
+                      if (user == null) {
+                        throw FirebaseAuthException(code: 'no-current-user', message: 'No user is signed in');
+                      }
+                      return user;
                     }
                     """);
         }

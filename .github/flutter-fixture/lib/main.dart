@@ -96,6 +96,7 @@ class SketchwareApp extends StatelessWidget {
         '/custom': (context) => const CustomScreen(),
         '/events': (context) => const EventsScreen(),
         '/moreblocks': (context) => const MoreblocksScreen(),
+        '/phoneauth': (context) => const PhoneauthScreen(),
       },
     );
   }
@@ -4459,7 +4460,7 @@ class _MoreblocksScreenState extends State<MoreblocksScreen> {
       /* AsyncTask task: the work runs after the current frame */
       () async {
         onTaskPreExecute();
-        final result = await Future(() => onTaskInBackground('go'.toString()));
+        final result = await Future(() => onTaskDoInBackground('go'.toString()));
         if (mounted) onTaskPostExecute(result);
       }();
       xlogText = xwebProgress.toInt().toString();
@@ -4489,7 +4490,7 @@ class _MoreblocksScreenState extends State<MoreblocksScreen> {
   }
 
   /// task doInBackground: its result goes to onPostExecute
-  String onTaskInBackground(String param) {
+  String onTaskDoInBackground(String param) {
     if (mounted) onTaskProgressUpdate(50);
     return param;
   }
@@ -4539,6 +4540,284 @@ class _MoreblocksScreenState extends State<MoreblocksScreen> {
   void onXnavNavigationItemSelected(int itemId) {
     setState(() {
       xlogText = itemId.toInt().toString();
+    });
+  }
+}
+
+/// phoneauth.xml (PhoneauthActivity)
+class PhoneauthScreen extends StatefulWidget {
+  const PhoneauthScreen({super.key});
+
+  @override
+  State<PhoneauthScreen> createState() => _PhoneauthScreenState();
+}
+
+class _PhoneauthScreenState extends State<PhoneauthScreen> {
+  String vid = '';
+  int? otpResendToken;
+  String ylogText = 'log';
+  final TextEditingController yphone = TextEditingController();
+  final TextEditingController ycode = TextEditingController();
+
+  @override
+  void dispose() {
+    yphone.dispose();
+    ycode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Phone auth'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(ylogText, style: TextStyle(fontSize: 12)),
+                    Container(
+                      width: double.infinity,
+                      child: TextField(
+                        controller: yphone,
+                        decoration: InputDecoration(hintText: '+20...'),
+                        style: TextStyle(fontSize: 12),
+                        maxLines: null,
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      child: TextField(
+                        controller: ycode,
+                        decoration: InputDecoration(hintText: 'code'),
+                        style: TextStyle(fontSize: 12),
+                        maxLines: null,
+                      ),
+                    ),
+                    ElevatedButton(
+                      onPressed: onYsendClick,
+                      child: Text('Send', style: TextStyle(fontSize: 12)),
+                    ),
+                    ElevatedButton(
+                      onPressed: onYverifyClick,
+                      child: Text('Verify', style: TextStyle(fontSize: 12)),
+                    ),
+                    ElevatedButton(
+                      onPressed: onYuserClick,
+                      child: Text('User ops', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// FirebasePhoneAuth otp: sends the code by SMS (onCodeSent) or verifies the number by itself
+  /// (onVerificationCompleted); resend uses the token of the last onCodeSent.
+  Future<void> otpVerify(String phoneNumber, int timeoutSeconds, {bool resend = false}) async {
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: phoneNumber,
+        timeout: Duration(seconds: timeoutSeconds.clamp(0, 120)),
+        forceResendingToken: resend ? otpResendToken : null,
+        verificationCompleted: (phoneCredential) {
+          if (mounted) onOtpVerificationCompleted(phoneCredential);
+        },
+        verificationFailed: (phoneError) {
+          if (mounted) onOtpVerificationFailed(phoneError.message ?? phoneError.code);
+        },
+        codeSent: (phoneVerificationId, phoneToken) {
+          otpResendToken = phoneToken;
+          if (mounted) onOtpCodeSent(phoneVerificationId, phoneToken);
+        },
+        codeAutoRetrievalTimeout: (phoneVerificationId) {},
+      );
+    } catch (phoneError) {
+      if (mounted) onOtpVerificationFailed('$phoneError');
+    }
+  }
+
+  /// ysend onClick
+  void onYsendClick() {
+    setState(() {
+      otpVerify(yphone.text.trim(), 60);
+      otpVerify('+20${yphone.text}', 60, resend: true);
+    });
+  }
+
+  /// FirebaseAuth fauth: the result goes to signInWithPhoneAuthComplete.
+  Future<void> fauthSignInWithPhone(AuthCredential credential) async {
+    try {
+      await FirebaseAuth.instance.signInWithCredential(credential);
+      if (!mounted) return;
+      onFauthSignInWithPhoneAuthComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onFauthSignInWithPhoneAuthComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// yverify onClick
+  void onYverifyClick() {
+    setState(() {
+      final credential = PhoneAuthProvider.credential(verificationId: vid, smsCode: ycode.text);
+      fauthSignInWithPhone(credential);
+    });
+  }
+
+  /// FirebaseAuth fauth: the result goes to onUpdateEmailComplete.
+  Future<void> fauthUpdateEmail(String email) async {
+    try {
+      await sketchFirebaseCurrentUser().verifyBeforeUpdateEmail(email);
+      if (!mounted) return;
+      onFauthUpdateEmailComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onFauthUpdateEmailComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth fauth: the result goes to onUpdatePasswordComplete.
+  Future<void> fauthUpdatePassword(String password) async {
+    try {
+      await sketchFirebaseCurrentUser().updatePassword(password);
+      if (!mounted) return;
+      onFauthUpdatePasswordComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onFauthUpdatePasswordComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth fauth: the result goes to onEmailVerificationSent.
+  Future<void> fauthSendEmailVerification() async {
+    try {
+      await sketchFirebaseCurrentUser().sendEmailVerification();
+      if (!mounted) return;
+      onFauthEmailVerificationSent(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onFauthEmailVerificationSent(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth fauth: the result goes to onUpdateProfileComplete.
+  Future<void> fauthUpdateProfile({String? displayName, String? photoUrl}) async {
+    try {
+      final user = sketchFirebaseCurrentUser();
+      if (displayName != null) await user.updateDisplayName(displayName);
+      if (photoUrl != null) await user.updatePhotoURL(photoUrl);
+      if (!mounted) return;
+      onFauthUpdateProfileComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onFauthUpdateProfileComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// FirebaseAuth fauth: the result goes to onDeleteUserComplete.
+  Future<void> fauthDeleteUser() async {
+    try {
+      await sketchFirebaseCurrentUser().delete();
+      if (!mounted) return;
+      onFauthDeleteUserComplete(true, '');
+    } catch (error) {
+      if (!mounted) return;
+      onFauthDeleteUserComplete(false, sketchFirebaseError(error));
+    }
+  }
+
+  /// yuser onClick
+  void onYuserClick() {
+    setState(() {
+      fauthUpdateEmail(yphone.text);
+      fauthUpdatePassword('secret123');
+      fauthSendEmailVerification();
+      fauthUpdateProfile(displayName: 'Ali', photoUrl: 'https://x.y/p.png');
+      fauthDeleteUser();
+      // TODO: Java code, write it in Dart: SketchwareUtil.showMessage(getApplicationContext(), "x");
+      ylogText = 'dart code';
+      // TODO: Java code (add source directly), write it in Dart:
+      // if (x) { y(); }
+    });
+  }
+
+  /// fauth onUpdateEmailComplete
+  void onFauthUpdateEmailComplete(bool success, String errorMessage) {
+    setState(() {
+      ylogText = errorMessage;
+    });
+  }
+
+  /// fauth onUpdatePasswordComplete
+  void onFauthUpdatePasswordComplete(bool success, String errorMessage) {
+    setState(() {
+      ylogText = errorMessage;
+    });
+  }
+
+  /// fauth onUpdateProfileComplete
+  void onFauthUpdateProfileComplete(bool success, String errorMessage) {
+    setState(() {
+      ylogText = errorMessage;
+    });
+  }
+
+  /// fauth onDeleteUserComplete
+  void onFauthDeleteUserComplete(bool success, String errorMessage) {
+    setState(() {
+      ylogText = errorMessage;
+    });
+  }
+
+  /// fauth onEmailVerificationSent
+  void onFauthEmailVerificationSent(bool success, String errorMessage) {
+    setState(() {
+      ylogText = errorMessage;
+    });
+  }
+
+  /// fauth signInWithPhoneAuthComplete
+  void onFauthSignInWithPhoneAuthComplete(bool success, String errorMessage) {
+    setState(() {
+      ylogText = errorMessage;
+    });
+  }
+
+  /// otp onCodeSent
+  void onOtpCodeSent(String verificationId, int? token) {
+    setState(() {
+      vid = verificationId;
+      // otpResendToken = token (kept by otpVerify)
+    });
+  }
+
+  /// otp onVerificationFailed
+  void onOtpVerificationFailed(String exception) {
+    setState(() {
+      ylogText = exception;
+    });
+  }
+
+  /// otp onVerificationCompleted
+  void onOtpVerificationCompleted(PhoneAuthCredential credential) {
+    setState(() {
+      fauthSignInWithPhone(credential);
     });
   }
 }
@@ -5213,6 +5492,15 @@ void sketchFirebaseSignOut() {
   } catch (error) {
     debugPrint('FirebaseAuth: $error');
   }
+}
+
+/// The signed in user for the user operations of FirebaseAuth (an error if nobody is signed in).
+User sketchFirebaseCurrentUser() {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) {
+    throw FirebaseAuthException(code: 'no-current-user', message: 'No user is signed in');
+  }
+  return user;
 }
 
 /// AdMob ad units of Library (Design drawer). Debug builds show Google's test ads, like
