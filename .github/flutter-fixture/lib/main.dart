@@ -107,6 +107,7 @@ class SketchwareApp extends StatelessWidget {
         '/fcm': (context) => const FcmScreen(),
         '/pages': (context) => const PagesScreen(),
         '/home_fragment': (context) => const HomeFragmentScreen(),
+        '/tabs16': (context) => const Tabs16Screen(),
       },
     );
   }
@@ -130,6 +131,8 @@ class _MainScreenState extends State<MainScreen> {
   Map<String, dynamic> data = {};
   List<String> items = [];
   List<Map<String, dynamic>> rows = [];
+  final List<({int id, String title})> contextMenu = [];
+  String contextMenuTitle = '';
   String textview1Text = 'Hello \$name \'q\'\nline2';
   String imageview1Visibility = 'VISIBLE';
   bool edittext1Enabled = true;
@@ -412,7 +415,10 @@ class _MainScreenState extends State<MainScreen> {
                                   children: [
                                     Transform.rotate(
                                       angle: textview3Rotation * 3.141592653589793 / 180,
-                                      child: Text(textview3Text, style: TextStyle(fontSize: 12)),
+                                      child: InkWell(
+                                        onLongPress: () => showContextMenu('textview3'),
+                                        child: Text(textview3Text, style: TextStyle(fontSize: 12)),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -514,6 +520,7 @@ class _MainScreenState extends State<MainScreen> {
   void initializeLogic() {
     if (!mounted) return;
     setState(() {
+      // registerForContextMenu(textview3): a long press opens its context menu
       screenTitle = 'Hello';
       count = sketchRandom(1, 10);
       seekbar1 = (50).clamp(0, seekbar1Max).toDouble();
@@ -617,6 +624,34 @@ class _MainScreenState extends State<MainScreen> {
   /// seekbar1 onStopTrackingTouch
   void onSeekbar1StopTrackingTouch() {
     // Called on onStopTrackingTouch of seekbar1.
+  }
+
+  /// onCreateContextMenu: builds the context menu of a view (registerForContextMenu), opened by a long press
+  void onCreateContextMenu(String view) {
+    if (!mounted) return;
+    contextMenu.clear();
+    contextMenuTitle = '';
+    setState(() {
+      contextMenuTitle = 'Options';
+      contextMenu.add((id: 1, title: 'Copy'));
+      contextMenu.add((id: 2, title: 'Share'));
+    });
+  }
+
+  /// onContextItemSelected: an item of the context menu is selected
+  void onContextItemSelected(int id, String title) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(title)));
+    });
+  }
+
+  /// dlink onSuccessLink: Firebase Dynamic Links was shut down by Google (August 2025)
+  /// and has no Flutter package, so nothing calls it. Use App Links / deep links (go_router, app_links) instead.
+  @Deprecated('Firebase Dynamic Links was shut down')
+  void onDlinkSuccessLink(String link) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('link')));
+    });
   }
 
   // TODO: the event "onTimerFinished" of timer1 isn't supported in Flutter yet. Its blocks in Dart:
@@ -749,6 +784,27 @@ class _MainScreenState extends State<MainScreen> {
   /// More Block: twice %d.n
   num _twice(num n) {
     return n * 2;
+  }
+
+  /// registerForContextMenu: a long press of the view opens its context menu
+  Future<void> showContextMenu(String view) async {
+    onCreateContextMenu(view);
+    final items = [for (final item in contextMenu) item];
+    if (items.isEmpty) return;
+    final selected = await showDialog<({int id, String title})>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: contextMenuTitle.isEmpty ? null : Text(contextMenuTitle),
+        children: [
+          for (final item in items)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, item),
+              child: Text(item.title),
+            ),
+        ],
+      ),
+    );
+    if (selected != null && mounted) onContextItemSelected(selected.id, selected.title);
   }
 
   /// textview1 onClick
@@ -2371,6 +2427,14 @@ class _CloudScreenState extends State<CloudScreen> {
           if (mounted) onDbCancelled(sketchDatabaseErrorCode(error), sketchFirebaseError(error));
         },
       ));
+      dbListeners.add(db.onChildMoved.listen(
+        (event) {
+          if (mounted) onDbChildMoved(event.snapshot.key ?? '', sketchFirebaseMap(event.snapshot.value));
+        },
+        onError: (Object error) {
+          if (mounted) onDbCancelled(sketchDatabaseErrorCode(error), sketchFirebaseError(error));
+        },
+      ));
     } catch (error) {
       debugPrint('db: $error');
     }
@@ -2504,6 +2568,13 @@ class _CloudScreenState extends State<CloudScreen> {
         if (mounted) onRewardUserEarnedReward(earned.amount, earned.type);
       },
     );
+  }
+
+  /// db onChildMoved
+  void onDbChildMoved(String childKey, Map<String, dynamic> childValue) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(childKey)));
+    });
   }
 
   /// Firebase dbroot (path ""): the child events of its data.
@@ -2838,6 +2909,9 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
     bt.onDataReceived = (tag, data) {
       if (mounted) onBtDataReceived(tag, data);
     };
+    bt.onDataSent = (tag, data) {
+      if (mounted) onBtDataSent(tag, data);
+    };
     bt.onConnectionError = (tag, connectionState, errorMessage) {
       if (mounted) onBtConnectionError(tag, connectionState, errorMessage);
     };
@@ -3006,6 +3080,13 @@ class _ExtrasScreenState extends State<ExtrasScreen> {
         });
       };
       bt.readyConnection('server');
+    });
+  }
+
+  /// bt onDataSent
+  void onBtDataSent(String tag, String data) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data)));
     });
   }
 
@@ -5153,6 +5234,132 @@ class _HomeFragmentScreenState extends State<HomeFragmentScreen> {
   }
 }
 
+/// tabs16.xml (Tabs16Activity)
+class Tabs16Screen extends StatefulWidget {
+  const Tabs16Screen({super.key});
+
+  @override
+  State<Tabs16Screen> createState() => _Tabs16ScreenState();
+}
+
+class _Tabs16ScreenState extends State<Tabs16Screen> {
+  List<String> pages16 = [];
+  final PageController tpagerPager = PageController();
+  int tpagerPage = 0;
+  List<dynamic> tpagerData = [];
+
+  @override
+  void initState() {
+    super.initState();
+    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)
+    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());
+  }
+
+  @override
+  void dispose() {
+    tpagerPager.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Tabs'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                child: tpagerData.isEmpty ? const SizedBox.shrink() : DefaultTabController(
+                  key: ValueKey(Object.hash(tpagerData.length, tpagerPage)),
+                  length: tpagerData.length,
+                  initialIndex: tpagerData.length == 0 ? 0 : tpagerPage.clamp(0, tpagerData.length - 1),
+                  child: TabBar(
+                    tabs: [for (var tabPosition = 0; tabPosition < tpagerData.length; tabPosition++) Tab(text: onTabLayoutNewTabAdded(tabPosition))],
+                    onTap: (index) {
+                      final previous = tpagerPage;
+                      if (index == previous) {
+                        return;
+                      }
+                      tpagerPager.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+                    },
+                  ),
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                height: 200,
+                child: PageView.builder(
+                  controller: tpagerPager,
+                  onPageChanged: (page) => setState(() => tpagerPage = page),
+                  itemCount: tpagerData.length,
+                  itemBuilder: (context, index) => _buildTpagerItem(context, index),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      tpagerData = pages16;
+    });
+  }
+
+  /// onTabLayoutNewTabAdded: the tab title of a position of a ViewPager linked to a TabLayout
+  String onTabLayoutNewTabAdded(int position) {
+    return position.toInt().toString();
+  }
+
+  /// Item of tpager (custom view item.xml).
+  /// tpagerData[index] holds the data of the item.
+  Widget _buildTpagerItem(BuildContext context, int index) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.all(8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                child: ClipOval(child: Image.asset('assets/images/logo.png', fit: BoxFit.cover)),
+              ),
+              Expanded(child: Text('Title', style: TextStyle(fontSize: 12))),
+              Checkbox(value: false, onChanged: (value) {}),
+              Container(width: 80, child: Slider(value: 20, max: 100, onChanged: (value) {})),
+              Container(
+                width: 80,
+                child: TextField(
+                  decoration: InputDecoration(hintText: 'note'),
+                  style: TextStyle(fontSize: 12),
+                  maxLines: null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -5985,6 +6192,7 @@ class SketchBluetooth {
 
   void Function(String tag, Map<String, dynamic> deviceData)? onConnected;
   void Function(String tag, String data)? onDataReceived;
+  void Function(String tag, String data)? onDataSent;
   void Function(String tag, String connectionState, String errorMessage)? onConnectionError;
   void Function(String tag)? onConnectionStopped;
 
@@ -6029,6 +6237,8 @@ class SketchBluetooth {
         listener?.onConnected?.call(tag, {'name': '${args['name'] ?? ''}', 'address': '${args['address'] ?? ''}'});
       case 'onDataReceived':
         listener?.onDataReceived?.call(tag, '${args['data'] ?? ''}');
+      case 'onDataSent':
+        listener?.onDataSent?.call(tag, '${args['data'] ?? ''}');
       case 'onConnectionError':
         listener?.onConnectionError?.call(tag, _state, '${args['message'] ?? ''}');
       case 'onConnectionStopped':

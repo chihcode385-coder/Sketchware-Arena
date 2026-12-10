@@ -38,6 +38,9 @@ final class JavaSnippetConverter {
     private static final Pattern VERIFY_NEW = Pattern.compile("PhoneAuthProvider\\.verifyPhoneNumber\\((.*)\\)");
     private static final Pattern RESEND_TOKEN = Pattern.compile("(\\w+)_resendToken\\s*=\\s*_token");
     private static final Pattern SETTER = Pattern.compile("\\.(set\\w+)\\(");
+    private static final Pattern CONTEXT_MENU = Pattern.compile("(?:\\w+\\.this\\.|this\\.)?registerForContextMenu\\((?:binding\\.)?(\\w+)\\)");
+    private static final Pattern MENU_ADD = Pattern.compile("(?:_?menu)\\.add\\((.*)\\)");
+    private static final Pattern MENU_HEADER = Pattern.compile("(?:_?menu)\\.setHeaderTitle\\((.*)\\)");
 
     private final FlutterGenerator gen;
     /** Java local variable → Dart */
@@ -83,6 +86,26 @@ final class JavaSnippetConverter {
 
     private String statement(String s) {
         Matcher m;
+        if ((m = CONTEXT_MENU.matcher(s)).matches()) {
+            /* the long press of the view opens the context menu */
+            return gen.registerContextMenu(m.group(1)) ? "// registerForContextMenu(" + m.group(1) + "): a long press opens its context menu" : null;
+        }
+        if (gen.inContextMenu() && (m = MENU_ADD.matcher(s)).matches()) {
+            /* menu.add(title) / menu.add(groupId, itemId, order, title) in onCreateContextMenu */
+            List<String> args = split(m.group(1), ',');
+            if (args.size() != 1 && args.size() != 4) return null;
+            String title = expr(args.get(args.size() - 1));
+            String id = args.size() == 4 ? expr(args.get(1)) : "contextMenu.length";
+            if (id == null || title == null) return null;
+            String menu = gen.contextMenuField();
+            return menu + ".add((id: " + id + ", title: " + title + "));";
+        }
+        if (gen.inContextMenu() && (m = MENU_HEADER.matcher(s)).matches()) {
+            String title = expr(m.group(1));
+            if (title == null) return null;
+            gen.contextMenuField();
+            return "contextMenuTitle = " + title + ";";
+        }
         if ((m = USER_VAR.matcher(s)).matches()) {
             users.put(m.group(1), authOf(m.group(2)));
             return "";

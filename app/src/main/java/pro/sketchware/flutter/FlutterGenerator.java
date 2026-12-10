@@ -257,6 +257,10 @@ public final class FlutterGenerator {
     private final Map<String, String> activityEvents = new LinkedHashMap<>();
     /** the screen has an options menu (onCreateOptionsMenu / menu blocks): AppBar actions */
     private boolean usesOptionsMenu;
+    /** views of registerForContextMenu: a long press opens the context menu (onCreateContextMenu) */
+    private final Set<String> contextMenuViews = new LinkedHashSet<>();
+    /** the blocks of onCreateContextMenu are converted: the menu blocks fill the context menu */
+    private boolean inContextMenu;
     /** the State needs a TickerProvider (ObjectAnimator components) */
     private boolean usesTicker;
     /** ObjectAnimator → the views it animates / the properties it changes ("*": any) */
@@ -1825,6 +1829,8 @@ public final class FlutterGenerator {
         hasBackPressed = false;
         activityEvents.clear();
         usesOptionsMenu = false;
+        contextMenuViews.clear();
+        inContextMenu = false;
         linkedPagers.clear();
         usesTicker = false;
         animatorTargets.clear();
@@ -1874,6 +1880,9 @@ public final class FlutterGenerator {
             if (e.type == Event.ACTIVITY && ("onCreateOptionsMenu".equals(e.eventName) || "onOptionsItemSelected".equals(e.eventName))) {
                 optionsMenuField();
             }
+            if (e.type == Event.ACTIVITY && ("onCreateContextMenu".equals(e.eventName) || "onContextItemSelected".equals(e.eventName))) {
+                contextMenuField();
+            }
             if ((e.type == Event.COMPONENT || e.type == Event.VIEW) && componentEventParams(e.targetId, e.eventName) != null) {
                 componentEvents.add(e.targetId + ":" + e.eventName);
                 /* the account of onAccountPicker is a GoogleSignInAccount */
@@ -1886,7 +1895,8 @@ public final class FlutterGenerator {
             if (c.type != Component.FIREBASE || c.name == null) continue;
             String n = c.name.trim();
             if (componentEvents.contains(n + ":onChildAdded") || componentEvents.contains(n + ":onChildChanged")
-                    || componentEvents.contains(n + ":onChildRemoved") || componentEvents.contains(n + ":onCancelled")) {
+                    || componentEvents.contains(n + ":onChildRemoved") || componentEvents.contains(n + ":onChildMoved")
+                    || componentEvents.contains(n + ":onCancelled")) {
                 inits.add(firebaseVar(n) + "StartListen();");
             }
         }
@@ -1897,7 +1907,9 @@ public final class FlutterGenerator {
             }
             boolean bind = "onBindCustomView".equals(e.eventName);
             eventTarget = e.type == Event.COMPONENT ? e.targetId : null;
+            inContextMenu = e.type == Event.ACTIVITY && "onCreateContextMenu".equals(e.eventName);
             String code = bind ? "" : blocks(blocks);
+            inContextMenu = false;
             eventTarget = null;
             if (bind) {
                 ViewBean list = screenScope.views.get(viewIdOf(e.targetId));
@@ -1936,6 +1948,10 @@ public final class FlutterGenerator {
                 componentEvent(e, code);
                 continue;
             }
+            if ("onSuccessLink".equals(e.eventName) || "onFailureLink".equals(e.eventName)) {
+                dynamicLinkEvent(e, code);
+                continue;
+            }
             String suffix = eventSuffix(e.eventName);
             if ((e.type != Event.VIEW && e.type != Event.DRAWER_VIEW) || suffix == null) {
                 unsupportedEvent(e, code);
@@ -1970,7 +1986,71 @@ public final class FlutterGenerator {
         for (MoreBlock mb : s.moreBlocks) {
             moreBlock(mb, blocks(s.blocks.get(mb.blocksKey)));
         }
+        if (!contextMenuViews.isEmpty()) contextMenuMethod();
         finishAnimators();
+    }
+
+    /** Firebase Dynamic Links (OnSuccessListener / OnFailureListener): the service was shut down by Google. */
+    private void dynamicLinkEvent(Event e, String code) {
+        boolean success = "onSuccessLink".equals(e.eventName);
+        String name = componentEventMethod(e.targetId, e.eventName);
+        methods.put(name, "/// " + e.targetId + " " + e.eventName + ": Firebase Dynamic Links was shut down by Google (August 2025)\n"
+                + "/// and has no Flutter package, so nothing calls it. Use App Links / deep links (go_router, app_links) instead.\n"
+                + "@Deprecated('Firebase Dynamic Links was shut down')\n"
+                + "void " + name + "(" + (success ? "String link" : "String errorMessage") + ") {\n"
+                + (code.isEmpty() ? "  // Called on " + e.eventName + ".\n" : stateBody(code))
+                + "}");
+    }
+
+    /** The items + title of the context menu (onCreateContextMenu): the name of the list field. */
+    String contextMenuField() {
+        field("contextMenu", "final List<({int id, String title})> contextMenu = [];");
+        field("contextMenuTitle", "String contextMenuTitle = '';");
+        return "contextMenu";
+    }
+
+    /** The blocks / Java code of onCreateContextMenu are being converted. */
+    boolean inContextMenu() {
+        return inContextMenu;
+    }
+
+    /** registerForContextMenu(view): a long press of the view opens the context menu; false if it isn't a view. */
+    boolean registerContextMenu(String viewId) {
+        ViewBean v = logicView(viewId);
+        if (v == null || logicScope.item) return false;
+        contextMenuViews.add(v.id);
+        contextMenuField();
+        return true;
+    }
+
+    /** showContextMenu: onCreateContextMenu, a floating list of its items (like Android), then onContextItemSelected. */
+    private void contextMenuMethod() {
+        boolean create = activityEvents.containsKey("onCreateContextMenu");
+        boolean select = activityEvents.containsKey("onContextItemSelected");
+        boolean hidden = fields.containsKey("contextMenuHidden"), disabled = fields.containsKey("contextMenuDisabled");
+        methods.put("showContextMenu", "/// registerForContextMenu: a long press of the view opens its context menu\n"
+                + "Future<void> showContextMenu(String view) async {\n"
+                + (create ? "  onCreateContextMenu(view);\n" : "  contextMenu.clear();\n")
+                + "  final items = [for (final item in contextMenu)"
+                + (hidden ? " if (!contextMenuHidden.contains(item.id))" : "") + " item];\n"
+                + "  if (items.isEmpty) return;\n"
+                + "  final selected = await showDialog<({int id, String title})>(\n"
+                + "    context: context,\n"
+                + "    builder: (context) => SimpleDialog(\n"
+                + "      title: contextMenuTitle.isEmpty ? null : Text(contextMenuTitle),\n"
+                + "      children: [\n"
+                + "        for (final item in items)\n"
+                + "          SimpleDialogOption(\n"
+                + "            onPressed: " + (disabled ? "contextMenuDisabled.contains(item.id) ? null : " : "")
+                + "() => Navigator.pop(context, item),\n"
+                + "            child: Text(item.title),\n"
+                + "          ),\n"
+                + "      ],\n"
+                + "    ),\n"
+                + "  );\n"
+                + (select ? "  if (selected != null && mounted) onContextItemSelected(selected.id, selected.title);\n"
+                : "  if (selected != null) debugPrint('context menu: ${selected.title}');\n")
+                + "}");
     }
 
     private String blocks(List<BlockBean> blocks) {
@@ -2019,7 +2099,7 @@ public final class FlutterGenerator {
         boolean fullScreenAd = c.type == Component.INTERSTITIAL_AD || c.type == Component.REWARDED_AD;
         return switch (eventName) {
             /* Firebase, FirebaseAuth, FirebaseStorage */
-            case "onChildAdded", "onChildChanged", "onChildRemoved" ->
+            case "onChildAdded", "onChildChanged", "onChildRemoved", "onChildMoved" ->
                     c.type == Component.FIREBASE ? "String childKey, Map<String, dynamic> childValue" : null;
             case "onCancelled" -> c.type == Component.FIREBASE ? "int errorCode, String errorMessage" : null;
             case "onCreateUserComplete", "onSignInUserComplete" ->
@@ -2038,7 +2118,7 @@ public final class FlutterGenerator {
             case "onAccountPickerCancelled" -> c.type == Component.GOOGLE_LOGIN ? "" : null;
             /* BluetoothConnect */
             case "onConnected" -> c.type == Component.BLUETOOTH ? "String tag, Map<String, dynamic> deviceData" : null;
-            case "onDataReceived" -> c.type == Component.BLUETOOTH ? "String tag, String data" : null;
+            case "onDataReceived", "onDataSent" -> c.type == Component.BLUETOOTH ? "String tag, String data" : null;
             case "onConnectionError" -> c.type == Component.BLUETOOTH ? "String tag, String connectionState, String errorMessage" : null;
             case "onConnectionStopped" -> c.type == Component.BLUETOOTH ? "String tag" : null;
             case "onUploadProgress", "onDownloadProgress" -> c.type == Component.FIREBASE_STORAGE ? "double progressValue" : null;
@@ -2266,13 +2346,15 @@ public final class FlutterGenerator {
     /** Activity events that are converted to methods of the State (besides initializeLogic / onBackPressed / onDestroy). */
     private static final Set<String> ACTIVITY_EVENTS = new HashSet<>(Arrays.asList("onPostCreate", "onStart", "onResume",
             "onPause", "onStop", "onSaveInstanceState", "onRestoreInstanceState", "onActivityResult",
-            "onCreateOptionsMenu", "onOptionsItemSelected"));
+            "onCreateOptionsMenu", "onOptionsItemSelected", "onCreateContextMenu", "onContextItemSelected", "onTabLayoutNewTabAdded"));
 
     private void activityEvent(String eventName, String code) {
         activityEvents.put(eventName, code);
         String params = switch (eventName) {
             case "onActivityResult" -> "int requestCode, int resultCode, Map<String, dynamic> data";
-            case "onOptionsItemSelected" -> "int id, String title";
+            case "onOptionsItemSelected", "onContextItemSelected" -> "int id, String title";
+            case "onCreateContextMenu" -> "String view";
+            case "onTabLayoutNewTabAdded" -> "int position";
             default -> "";
         };
         String doc = switch (eventName) {
@@ -2286,11 +2368,27 @@ public final class FlutterGenerator {
             case "onActivityResult" -> "a screen opened by startActivity closed (resultCode -1 = RESULT_OK when it returned data)";
             case "onCreateOptionsMenu" -> "builds the menu of the AppBar (Menu add blocks)";
             case "onOptionsItemSelected" -> "an item of the AppBar menu is selected";
+            case "onCreateContextMenu" -> "builds the context menu of a view (registerForContextMenu), opened by a long press";
+            case "onContextItemSelected" -> "an item of the context menu is selected";
+            case "onTabLayoutNewTabAdded" -> "the tab title of a position of a ViewPager linked to a TabLayout";
             default -> "";
         };
+        if (eventName.equals("onTabLayoutNewTabAdded")) {
+            /* getPageTitle of the pager adapters: it returns the title (returnTitle block) */
+            String last = code.substring(code.lastIndexOf('\n') + 1);
+            methods.put(eventName, "/// " + eventName + ": " + doc + "\n"
+                    + "String " + eventName + "(" + params + ") {\n"
+                    + (code.isEmpty() ? "" : indent(code, "  ") + "\n")
+                    + (last.startsWith("return ") ? "" : "  return '';\n")
+                    + "}");
+            return;
+        }
         StringBuilder body = new StringBuilder();
         if (eventName.equals("onCreateOptionsMenu")) body.append("  if (!mounted) return;\n  optionsMenu.clear();\n");
-        else if (!eventName.equals("onOptionsItemSelected")) body.append("  if (!mounted) return;\n");
+        else if (eventName.equals("onCreateContextMenu")) body.append("  if (!mounted) return;\n  contextMenu.clear();\n  contextMenuTitle = '';\n");
+        else if (!eventName.equals("onOptionsItemSelected") && !eventName.equals("onContextItemSelected")) {
+            body.append("  if (!mounted) return;\n");
+        }
         body.append(code.isEmpty() ? "  // Called on " + eventName + ".\n" : stateBody(code));
         methods.put(eventName, "/// " + eventName + ": " + doc + "\n"
                 + "void " + eventName + "(" + params + ") {\n" + body + "}");
@@ -2303,6 +2401,8 @@ public final class FlutterGenerator {
 
     /** Items of the options menu (the AppBar's PopupMenuButton): the name of the field. */
     String optionsMenuField() {
+        /* menu blocks in onCreateContextMenu fill the context menu */
+        if (inContextMenu) return contextMenuField();
         usesOptionsMenu = true;
         field("optionsMenu", "final List<({int id, String title})> optionsMenu = [];");
         return "optionsMenu";
@@ -2354,9 +2454,14 @@ public final class FlutterGenerator {
         if (screen == null || ctx.item) return null;
         boolean event = isWired(v.id, "onLongClick");
         boolean listener = screenScope != null && screenScope.has("OnLongClick", v.id);
-        if (!event && !listener) return null;
+        /* registerForContextMenu: the context menu opens when no long click listener consumes the long press */
+        boolean contextMenu = contextMenuViews.contains(v.id);
+        if (!event && !listener) return contextMenu ? "() => showContextMenu(" + str(v.id) + ")" : null;
         String method = eventMethodName(v.id, "LongClick");
         if (!listener) return method;
+        if (contextMenu && !event) {
+            return "(() => " + ident(v.id) + "OnLongClick != null ? " + ident(v.id) + "OnLongClick!() : showContextMenu(" + str(v.id) + "))";
+        }
         return event ? "(() => (" + ident(v.id) + "OnLongClick ?? " + method + ")())" : "(() => " + ident(v.id) + "OnLongClick?.call())";
     }
 
@@ -2812,7 +2917,7 @@ public final class FlutterGenerator {
                     .append("  ").append(fb).append("StopListen();\n")
                     .append("  try {\n");
             boolean any = false;
-            for (String event : new String[]{"onChildAdded", "onChildChanged", "onChildRemoved"}) {
+            for (String event : new String[]{"onChildAdded", "onChildChanged", "onChildRemoved", "onChildMoved"}) {
                 String call = componentEventCall(n, event, "event.snapshot.key ?? '', sketchFirebaseMap(event.snapshot.value)");
                 if (call == null && (any || !event.equals("onChildRemoved"))) continue;
                 any = true;
@@ -3491,6 +3596,7 @@ public final class FlutterGenerator {
             String[][] events = {
                     {"onConnected", "tag, deviceData"},
                     {"onDataReceived", "tag, data"},
+                    {"onDataSent", "tag, data"},
                     {"onConnectionError", "tag, connectionState, errorMessage"},
                     {"onConnectionStopped", "tag"}};
             for (String[] e : events) {
@@ -4158,6 +4264,7 @@ public final class FlutterGenerator {
                     btWriter.execute {
                         try {
                             socket.outputStream.write(data.toByteArray())
+                            btEmit("onDataSent", mapOf("tag" to tag, "data" to data))
                         } catch (e: Exception) {
                             // the reading thread reports the lost connection
                         }
@@ -4256,6 +4363,7 @@ public final class FlutterGenerator {
 
                       void Function(String tag, Map<String, dynamic> deviceData)? onConnected;
                       void Function(String tag, String data)? onDataReceived;
+                      void Function(String tag, String data)? onDataSent;
                       void Function(String tag, String connectionState, String errorMessage)? onConnectionError;
                       void Function(String tag)? onConnectionStopped;
 
@@ -4300,6 +4408,8 @@ public final class FlutterGenerator {
                             listener?.onConnected?.call(tag, {'name': '${args['name'] ?? ''}', 'address': '${args['address'] ?? ''}'});
                           case 'onDataReceived':
                             listener?.onDataReceived?.call(tag, '${args['data'] ?? ''}');
+                          case 'onDataSent':
+                            listener?.onDataSent?.call(tag, '${args['data'] ?? ''}');
                           case 'onConnectionError':
                             listener?.onConnectionError?.call(tag, _state, '${args['message'] ?? ''}');
                           case 'onConnectionStopped':
@@ -5808,8 +5918,7 @@ public final class FlutterGenerator {
 
     /** Ids of the options menu items that are disabled / hidden (menuItemSetEnabled / menuItemSetVisible). */
     String optionsMenuStateField(String kind) {
-        optionsMenuField();
-        String name = "optionsMenu" + kind;
+        String name = (optionsMenuField().equals("contextMenu") ? "contextMenu" : "optionsMenu") + kind;
         field(name, "final Set<int> " + name + " = <int>{};");
         return name;
     }
@@ -7309,10 +7418,15 @@ public final class FlutterGenerator {
                 boolean dynTabs = !ctx.item && dyn(ctx, "tabs", v.id);
                 /* setupWithViewPager with a FragmentAdapter: a tab per page, its title from onTabAdded */
                 boolean adapterTabs = !dynTabs && pagerLink != null && pagerAdapters.containsKey(pagerLink);
+                /* setupWithViewPager with a ViewPager of a list (custom view): a tab per item, its title from onTabLayoutNewTabAdded */
+                boolean titleTabs = !dynTabs && !adapterTabs && pagerLink != null && activityEvents.containsKey("onTabLayoutNewTabAdded");
+                if (titleTabs) field(pagerLink + "Data", "List<dynamic> " + pagerLink + "Data = [];");
                 List<String> bar = new ArrayList<>();
                 bar.add(dynTabs ? "tabs: [for (final tabTitle in " + id + "Tabs) Tab(text: tabTitle)]"
                         : adapterTabs ? "tabs: [for (var tabPosition = 0; tabPosition < " + pagerLink + "Fragments; tabPosition++) Tab(text: "
                         + fragmentTitle(pagerLink, "tabPosition") + ")]"
+                        : titleTabs ? "tabs: [for (var tabPosition = 0; tabPosition < " + pagerLink + "Data.length; tabPosition++) "
+                        + "Tab(text: onTabLayoutNewTabAdded(tabPosition))]"
                         : "tabs: const [Tab(text: 'Tab 1'), Tab(text: 'Tab 2'), Tab(text: 'Tab 3')]");
                 if (!ctx.item) {
                     /* setTabTextColors / setSelectedTabIndicatorColor / setSelectedTabIndicatorHeight / setTabRippleColor */
@@ -7325,13 +7439,14 @@ public final class FlutterGenerator {
                     }
                 }
                 bar.add(onTap);
-                String length = dynTabs ? id + "Tabs.length" : adapterTabs ? pagerLink + "Fragments" : "3";
+                String length = dynTabs ? id + "Tabs.length" : adapterTabs ? pagerLink + "Fragments" : titleTabs ? pagerLink + "Data.length" : "3";
                 String key = dynTabs || pagerLink != null ? "key: ValueKey(Object.hash(" + length + ", "
                         + (pagerLink != null ? pagerLink + "Page" : "0") + "))" : null;
                 String initial = pagerLink != null ? "initialIndex: " + length + " == 0 ? 0 : " + pagerLink + "Page.clamp(0, " + length + " - 1)" : null;
                 String tabs = call("DefaultTabController", key, "length: " + length, initial,
                         "child: " + call("TabBar", bar.toArray(new String[0])));
                 if (adapterTabs) return pagerLink + "Fragments == 0 ? const SizedBox.shrink() : " + tabs;
+                if (titleTabs) return pagerLink + "Data.isEmpty ? const SizedBox.shrink() : " + tabs;
                 return dynTabs ? id + "Tabs.isEmpty ? const SizedBox.shrink() : " + tabs : tabs;
             }
             case VIEWPAGER -> {

@@ -416,6 +416,7 @@ class MainActivity : FlutterActivity() {
         btWriter.execute {
             try {
                 socket.outputStream.write(data.toByteArray())
+                btEmit("onDataSent", mapOf("tag" to tag, "data" to data))
             } catch (e: Exception) {
                 // the reading thread reports the lost connection
             }
