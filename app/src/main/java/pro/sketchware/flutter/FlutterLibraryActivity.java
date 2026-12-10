@@ -160,15 +160,19 @@ public class FlutterLibraryActivity extends BaseAppCompatActivity {
         if (librariesStatus == null) return;
         boolean firebase = false;
         boolean admob = false;
+        boolean maps = false;
         try {
             ProjectLibraryBean f = jC.c(scId).d();
             ProjectLibraryBean a = jC.c(scId).b();
+            ProjectLibraryBean m = jC.c(scId).e();
             firebase = f != null && ProjectLibraryBean.LIB_USE_Y.equals(f.useYn);
             admob = a != null && ProjectLibraryBean.LIB_USE_Y.equals(a.useYn);
+            maps = m != null && ProjectLibraryBean.LIB_USE_Y.equals(m.useYn);
         } catch (Exception ignored) {
         }
         librariesStatus.setText("Firebase: " + (firebase ? "ON → firebase_core" : "OFF")
-                + "   •   AdMob: " + (admob ? "ON → google_mobile_ads" : "OFF"));
+                + "   •   AdMob: " + (admob ? "ON → google_mobile_ads" : "OFF")
+                + "   •   Google Maps: " + (maps ? "ON → API key" : "OFF"));
     }
 
     private void refresh() {

@@ -172,6 +172,13 @@ public final class FlutterExtras {
                     options.put("storageBucket", firebase.reserved3.trim());
                 }
                 p.firebase = options;
+                if (extras != null && extras.get("web_client_id") instanceof String clientId && !clientId.trim().isEmpty()) {
+                    p.googleWebClientId = clientId.trim();
+                }
+            }
+            ProjectLibraryBean maps = jC.c(scId).e();
+            if (maps != null && ProjectLibraryBean.LIB_USE_Y.equals(maps.useYn) && maps.data != null && !maps.data.trim().isEmpty()) {
+                p.googleMapsKey = maps.data.trim();
             }
             ProjectLibraryBean admob = jC.c(scId).b();
             if (admob != null && ProjectLibraryBean.LIB_USE_Y.equals(admob.useYn)) {

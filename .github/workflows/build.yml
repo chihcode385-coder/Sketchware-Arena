@@ -170,6 +170,10 @@ jobs:
           # Firebase / AdMob: minSdk 23 and the AdMob application id
           grep -n 'maxOf(flutter.minSdkVersion, 23)' android/app/build.gradle*
           grep -n 'com.google.android.gms.ads.APPLICATION_ID' android/app/src/main/AndroidManifest.xml
+          # MapView key, Bluetooth permissions + MainActivity channel
+          grep -n 'com.google.android.geo.API_KEY' android/app/src/main/AndroidManifest.xml
+          grep -n 'BLUETOOTH_CONNECT' android/app/src/main/AndroidManifest.xml
+          grep -rl 'sketchware/bluetooth' android/app/src/main
 
       - name: Analyze the generated Dart
         working-directory: .github/flutter-fixture

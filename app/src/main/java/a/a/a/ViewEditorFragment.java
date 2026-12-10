@@ -287,7 +287,7 @@ public class ViewEditorFragment extends qA {
     }
 
     public void e() {
-        /* Flutter projects: only the widgets that have a real Flutter equivalent are offered */
+        /* Flutter projects: every built-in widget has a Flutter equivalent; the custom widgets (Widgets creator) don't */
         boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(sc_id);
         viewEditor.removeWidgetsAndLayouts();
         viewEditor.setPaletteLayoutVisible(View.VISIBLE);
@@ -323,7 +323,7 @@ public class ViewEditorFragment extends qA {
         viewEditor.addWidget(PaletteWidget.b.m, "", "ProgressBar", "ProgressBar");
         viewEditor.extraWidget("", "RatingBar", "RatingBar");
         viewEditor.extraWidget("", "SearchView", "SearchView");
-        if (!flutter) viewEditor.extraWidget("", "VideoView", "VideoView");
+        viewEditor.extraWidget("", "VideoView", "VideoView");
         viewEditor.addWidget(PaletteWidget.b.h, "", "WebView", "WebView");
         if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Widgets");
 
@@ -336,18 +336,18 @@ public class ViewEditorFragment extends qA {
         if (!flutter) widgetsCreatorManager.addWidgetsByTitle("List");
 
         viewEditor.paletteWidget.extraTitle("Library", 1);
-        if (!flutter) viewEditor.extraWidget("", "WaveSideBar", "WaveSideBar");
-        if (!flutter) viewEditor.extraWidget("", "PatternLockView", "PatternLockView");
-        if (!flutter) viewEditor.extraWidget("", "CodeView", "CodeView");
-        if (!flutter) viewEditor.extraWidget("", "LottieAnimation", "LottieAnimation");
+        viewEditor.extraWidget("", "WaveSideBar", "WaveSideBar");
+        viewEditor.extraWidget("", "PatternLockView", "PatternLockView");
+        viewEditor.extraWidget("", "CodeView", "CodeView");
+        viewEditor.extraWidget("", "LottieAnimation", "LottieAnimation");
         viewEditor.extraWidget("", "OTPView", "OTPView");
         if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Library");
 
         viewEditor.paletteWidget.extraTitle("Google", 1);
-        if (!flutter) viewEditor.addWidget(PaletteWidget.b.l, "", "AdView", "AdView");
-        if (!flutter) viewEditor.addWidget(PaletteWidget.b.n, "", "MapView", "MapView");
+        viewEditor.addWidget(PaletteWidget.b.l, "", "AdView", "AdView");
+        viewEditor.addWidget(PaletteWidget.b.n, "", "MapView", "MapView");
         viewEditor.extraWidget("", "SignInButton", "SignInButton");
-        if (!flutter) viewEditor.extraWidget("", "YoutubePlayer", "YoutubePlayer");
+        viewEditor.extraWidget("", "YoutubePlayer", "YoutubePlayer");
         if (!flutter) widgetsCreatorManager.addWidgetsByTitle("Google");
 
         viewEditor.paletteWidget.extraTitle("Date & Time", 1);

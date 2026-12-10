@@ -343,8 +343,8 @@
     <string name="project_upload_github_open">فتح</string>
     <string name="project_upload_github_failed">فشل الرفع</string>
     <string name="flutter_library_title">المكتبات (Flutter)</string>
-    <string name="flutter_library_firebase_admob">Firebase / AdMob</string>
-    <string name="flutter_library_firebase_admob_desc">اضغط لإعدادها. Firebase يضيف firebase_core (يتم تهيئته بإعدادات Firebase بتاعتك) وfirebase_database / firebase_auth / firebase_storage لمكونات Firebase، وAdMob يضيف google_mobile_ads ومعرّف التطبيق ووحدات الإعلانات بتاعتك (نسخ الـ debug بتعرض إعلانات تجريبية).</string>
+    <string name="flutter_library_firebase_admob">Firebase / AdMob / Google Maps</string>
+    <string name="flutter_library_firebase_admob_desc">اضغط لإعدادها. Firebase يضيف firebase_core (يتم تهيئته بإعدادات Firebase بتاعتك) وfirebase_database / firebase_auth / firebase_storage لمكونات Firebase، وAdMob يضيف google_mobile_ads ومعرّف التطبيق ووحدات الإعلانات بتاعتك (نسخ الـ debug بتعرض إعلانات تجريبية)، وGoogle Maps يضيف مفتاح الـ API اللي MapView محتاجه. تسجيل الدخول بجوجل بيستخدم الـ web client id من إعدادات Firebase.</string>
     <string name="flutter_library_packages">حزم pub.dev</string>
     <string name="flutter_library_packages_desc">بتتضاف لـ dependencies في pubspec.yaml (وبتتعمل import في main.dart) علشان تستخدمها في كود Dart أو بلوكات ASD.</string>
     <string name="flutter_library_add">إضافة حزمة</string>

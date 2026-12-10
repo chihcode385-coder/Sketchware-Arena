@@ -101,8 +101,8 @@ final class FlutterBlockGenerator {
         if (op.startsWith("firebase")) return "a Firebase component of this screen";
         if (op.startsWith("adview") || op.startsWith("banneradview")) return "an AdView of this screen";
         if (op.startsWith("interstitialad") || op.startsWith("rewarded")) return "an AdMob component of this screen";
-        if (op.startsWith("bluetooth")) return "Bluetooth (a Bluetooth plugin)";
-        if (op.startsWith("mapview")) return "Google Maps (google_maps_flutter + an API key)";
+        if (op.startsWith("bluetooth")) return "a BluetoothConnect component of this screen";
+        if (op.startsWith("mapview")) return "a MapView of this screen";
         return null;
     }
 
@@ -1235,6 +1235,197 @@ final class FlutterBlockGenerator {
                 return "SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(statusBarColor: " + color + "));";
             }
 
+            /* ---------------- BluetoothConnect */
+            case "bluetoothConnectIsBluetoothEnabled", "bluetoothConnectIsBluetoothActivated", "bluetoothConnectGetRandomUuid",
+                 "bluetoothConnectActivateBluetooth", "bluetoothConnectGetPairedDevices", "bluetoothConnectReadyConnection",
+                 "bluetoothConnectReadyConnectionToUuid", "bluetoothConnectStartConnection",
+                 "bluetoothConnectStartConnectionToUuid", "bluetoothConnectStopConnection", "bluetoothConnectSendData": {
+                String bt = gen.bluetoothVar(p.get(0));
+                if (bt == null) return null;
+                return switch (op) {
+                    case "bluetoothConnectIsBluetoothEnabled" -> bt + ".isBluetoothEnabled";
+                    case "bluetoothConnectIsBluetoothActivated" -> bt + ".isBluetoothActivated";
+                    case "bluetoothConnectGetRandomUuid" -> bt + ".getRandomUuid()";
+                    case "bluetoothConnectActivateBluetooth" -> bt + ".activateBluetooth();";
+                    case "bluetoothConnectGetPairedDevices" -> bt + ".getPairedDevices(" + var(p.get(1)) + ");";
+                    case "bluetoothConnectReadyConnection" -> bt + ".readyConnection(" + p.get(1) + ");";
+                    case "bluetoothConnectReadyConnectionToUuid" -> bt + ".readyConnection(" + p.get(2) + ", " + p.get(1) + ");";
+                    case "bluetoothConnectStartConnection" -> bt + ".startConnection(" + p.get(1) + ", " + p.get(2) + ");";
+                    case "bluetoothConnectStartConnectionToUuid" ->
+                            bt + ".startConnection(" + p.get(2) + ", " + p.get(3) + ", " + p.get(1) + ");";
+                    case "bluetoothConnectStopConnection" -> bt + ".stopConnection(" + p.get(1) + ");";
+                    default -> bt + ".sendData(" + p.get(1) + ", " + p.get(2) + ");";
+                };
+            }
+
+            /* ---------------- MapView (google_maps_flutter) */
+            case "mapViewSetMapType", "mapViewMoveCamera", "mapViewZoomTo", "mapViewZoomIn", "mapViewZoomOut", "mapViewAddMarker",
+                 "mapViewSetMarkerInfo", "mapViewSetMarkerPosition", "mapViewSetMarkerColor", "mapViewSetMarkerIcon",
+                 "mapViewSetMarkerVisible": {
+                ViewBean v = gen.logicView(p.get(0));
+                String m = v == null ? null : gen.mapField(v);
+                if (m == null) return null;
+                return switch (op) {
+                    case "mapViewSetMapType" -> m + "MapType = " + FlutterGenerator.mapType(p.get(1)) + ";";
+                    case "mapViewMoveCamera" -> m + "Map?.moveCamera(CameraUpdate.newLatLng(LatLng(" + toDouble(p.get(1)) + ", "
+                            + toDouble(p.get(2)) + ")));";
+                    case "mapViewZoomTo" -> m + "Map?.moveCamera(CameraUpdate.zoomTo(" + toDouble(p.get(1)) + "));";
+                    case "mapViewZoomIn" -> m + "Map?.moveCamera(CameraUpdate.zoomIn());";
+                    case "mapViewZoomOut" -> m + "Map?.moveCamera(CameraUpdate.zoomOut());";
+                    case "mapViewAddMarker" -> m + "AddMarker(" + p.get(1) + ", " + toDouble(p.get(2)) + ", " + toDouble(p.get(3)) + ");";
+                    case "mapViewSetMarkerInfo" -> m + "Marker(" + p.get(1) + ", (mk) => mk.copyWith(infoWindowParam: InfoWindow(title: "
+                            + p.get(2) + ", snippet: " + p.get(3) + ")));";
+                    case "mapViewSetMarkerPosition" -> m + "Marker(" + p.get(1) + ", (mk) => mk.copyWith(positionParam: LatLng("
+                            + toDouble(p.get(2)) + ", " + toDouble(p.get(3)) + ")));";
+                    case "mapViewSetMarkerColor" -> m + "Marker(" + p.get(1) + ", (mk) => mk.copyWith(iconParam: "
+                            + "BitmapDescriptor.defaultMarkerWithHue(" + FlutterGenerator.markerHue(p.get(2)) + "), alphaParam: "
+                            + toDouble(p.get(3)) + "));";
+                    case "mapViewSetMarkerIcon" -> {
+                        String asset = gen.imageAsset(p.get(2));
+                        yield asset == null ? null : m + "Marker(" + p.get(1) + ", (mk) => mk.copyWith(iconParam: AssetMapBitmap("
+                                + FlutterGenerator.str(asset) + ", width: 48)));";
+                    }
+                    default -> m + "Marker(" + p.get(1) + ", (mk) => mk.copyWith(visibleParam: " + p.get(2) + "));";
+                };
+            }
+
+            /* ---------------- LottieAnimation, CodeView, BadgeView, WaveSideBar, PatternLockView, YoutubePlayer, OTPView,
+             *                  SignInButton */
+            case "lottieSetAnimationFromAsset", "lottieSetAnimationFromJson", "lottieSetAnimationFromUrl", "lottieSetRepeatCount",
+                 "lottieSetSpeed": {
+                ViewBean v = gen.logicView(p.get(0));
+                String l = v == null ? null : gen.lottieField(v);
+                if (l == null) return null;
+                return switch (op) {
+                    case "lottieSetAnimationFromAsset" -> l + "Lottie = " + assetPath(p.get(1)) + ";";
+                    case "lottieSetAnimationFromJson", "lottieSetAnimationFromUrl" -> l + "Lottie = " + p.get(1) + ";";
+                    case "lottieSetRepeatCount" -> l + "LottieRepeat = " + toInt(p.get(1)) + ";";
+                    default -> l + "LottieSpeed = " + toDouble(p.get(1)) + ";";
+                };
+            }
+            case "codeviewSetCode", "codeviewSetTheme", "codeviewSetLanguage", "codeviewApply": {
+                ViewBean v = gen.logicView(p.get(0));
+                String c = v == null ? null : gen.codeViewField(v);
+                if (c == null) return null;
+                return switch (op) {
+                    case "codeviewSetCode" -> c + "Code = " + p.get(1) + ";";
+                    case "codeviewSetTheme" -> c + "CodeTheme = " + FlutterGenerator.codeViewTheme(p.get(1)) + ";";
+                    case "codeviewSetLanguage" -> c + "CodeLanguage = " + FlutterGenerator.codeViewLanguage(p.get(1)) + ";";
+                    /* the view is rebuilt with the new code (setState of the event) */
+                    default -> "";
+                };
+            }
+            case "getBadgeCount", "setBadgeNumber", "setBadgeString", "setBadgeBackground", "setBadgeTextColor",
+                 "setBadgeTextSize": {
+                ViewBean v = gen.logicView(p.get(0));
+                String b = v == null ? null : gen.badgeField(v);
+                if (b == null) return null;
+                switch (op) {
+                    case "getBadgeCount":
+                        return "(int.tryParse(" + b + "Badge) ?? 0)";
+                    case "setBadgeNumber":
+                        return b + "Badge = '${" + toInt(p.get(1)) + "}';";
+                    case "setBadgeString":
+                        return b + "Badge = " + p.get(1) + ";";
+                    case "setBadgeTextSize":
+                        return b + "BadgeTextSize = " + toDouble(p.get(1)) + ";";
+                    default: {
+                        String color = FlutterGenerator.colorExpr(p.get(1));
+                        if (color == null) return null;
+                        return b + (op.equals("setBadgeBackground") ? "BadgeBg" : "BadgeTextColor") + " = " + color + ";";
+                    }
+                }
+            }
+            case "setCustomLetter": {
+                ViewBean v = gen.logicView(p.get(0));
+                String sb = v == null ? null : gen.sideBarField(v);
+                if (sb == null) return null;
+                String letters = letterList(p.get(1));
+                return letters == null ? null : sb + "Letters = " + letters + ";";
+            }
+            case "patternToString", "patternToMD5", "patternToSha1": {
+                ViewBean v = gen.logicView(p.get(0));
+                if (v == null || v.type != FlutterGenerator.PATTERNLOCK) return null;
+                gen.useHelper(op.equals("patternToString") ? "pattern" : "patternHash");
+                String fn = op.equals("patternToString") ? "sketchPatternString" : op.equals("patternToMD5") ? "sketchPatternMd5"
+                        : "sketchPatternSha1";
+                return fn + "(" + var(p.get(1)) + ")";
+            }
+            case "patternSetDotCount", "patternSetNormalStateColor", "patternSetCorrectStateColor", "patternSetWrongStateColor",
+                 "patternSetViewMode", "patternLockClear": {
+                ViewBean v = gen.logicView(p.get(0));
+                String kind = switch (op) {
+                    case "patternSetDotCount" -> "dots";
+                    case "patternSetViewMode" -> "mode";
+                    case "patternLockClear" -> "clear";
+                    default -> "colors";
+                };
+                String pl = v == null ? null : gen.patternField(v, kind);
+                if (pl == null) return null;
+                switch (op) {
+                    case "patternSetDotCount":
+                        return pl + "PatternDots = " + toInt(p.get(1)) + ";";
+                    case "patternSetViewMode": {
+                        String mode = unquote(p.get(1)).replace("PatternLockView.PatternViewMode.", "").trim().toUpperCase(Locale.ROOT);
+                        if (!mode.equals("CORRECT") && !mode.equals("WRONG")) mode = "AUTO_DRAW";
+                        return pl + "PatternMode = '" + mode + "';";
+                    }
+                    case "patternLockClear":
+                        return pl + "PatternClear++;";
+                    default: {
+                        String color = FlutterGenerator.colorExpr(p.get(1));
+                        if (color == null) return null;
+                        String field = op.equals("patternSetNormalStateColor") ? "PatternNormal"
+                                : op.equals("patternSetCorrectStateColor") ? "PatternCorrect" : "PatternWrong";
+                        return pl + field + " = " + color + ";";
+                    }
+                }
+            }
+            case "YTPVLifecycle": {
+                ViewBean v = gen.logicView(p.get(0));
+                /* the player follows the lifecycle of the screen by itself */
+                return v == null || gen.youtubeField(v) == null ? null : "";
+            }
+            case "YTPVSetListener", "YTPVSetListenerAutoplay": {
+                ViewBean v = gen.logicView(p.get(0));
+                String y = v == null ? null : gen.youtubeField(v);
+                if (y == null) return null;
+                String ready = subStack(bean.subStack1);
+                return y + "." + (op.equals("YTPVSetListener") ? "cueVideoById" : "loadVideoById") + "(videoId: sketchYoutubeId("
+                        + p.get(1) + "));" + (ready.isEmpty() ? "" : "\n" + ready);
+            }
+            case "otpViewSetFieldCount", "otpViewSetOTPText", "otpViewGetOTPText", "otpViewSetOTPListener": {
+                ViewBean v = gen.logicView(p.get(0));
+                if (v == null || v.type != FlutterGenerator.OTP) return null;
+                switch (op) {
+                    case "otpViewSetFieldCount": {
+                        String count = gen.otpField(v, false);
+                        return count == null ? null : count + " = " + toInt(p.get(1)) + ";";
+                    }
+                    case "otpViewSetOTPText":
+                        return widget("setText", p);
+                    case "otpViewGetOTPText":
+                        return widget("getText", p);
+                    default: {
+                        String listener = gen.otpField(v, true);
+                        if (listener == null) return null;
+                        String entered = subStack(bean.subStack1);
+                        return listener + " = (otp) {\n"
+                                + "  if (!mounted) return;\n"
+                                + stateCallback(entered, "  ")
+                                + "};";
+                    }
+                }
+            }
+            case "signInButtonSetColorScheme", "signInButtonSetSize": {
+                ViewBean v = gen.logicView(p.get(0));
+                String sb = v == null ? null : gen.signInButtonField(v);
+                if (sb == null) return null;
+                String value = unquote(p.get(1)).replace("SignInButton.", "").trim().toUpperCase(Locale.ROOT);
+                if (op.equals("signInButtonSetColorScheme")) return sb + "SignInDark = " + value.equals("COLOR_DARK") + ";";
+                return sb + "SignInSize = " + (value.equals("SIZE_ICON_ONLY") ? 0 : value.equals("SIZE_WIDE") ? 2 : 1) + ";";
+            }
+
             /* ---------------- widgets */
             case "setText", "getText", "setEnable", "getEnable", "setVisible", "setChecked", "getChecked",
                  "seekBarSetProgress", "seekBarGetProgress", "seekBarSetMax", "seekBarGetMax", "setHint",
@@ -1265,6 +1456,33 @@ final class FlutterBlockGenerator {
             default:
                 return null;
         }
+    }
+
+    /** Path of a file of the assets folder: 'x.json' → 'assets/x.json' */
+    private static String assetPath(String name) {
+        String n = name.trim();
+        if (n.startsWith("'") && n.endsWith("'") && n.indexOf('\'', 1) == n.length() - 1) {
+            String file = n.substring(1, n.length() - 1).replaceFirst("^/+", "");
+            return FlutterGenerator.str(file.startsWith("assets/") ? file : "assets/" + file);
+        }
+        return "'assets/${" + n + "}'";
+    }
+
+    /** setCustomLetter: {"A", "B"} (Java array text typed in the block) → ['A', 'B'] */
+    private static String letterList(String raw) {
+        String t = raw.trim();
+        if (t.startsWith("{") && t.endsWith("}")) t = t.substring(1, t.length() - 1);
+        List<String> items = new ArrayList<>();
+        Matcher m = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)'").matcher(t);
+        while (m.find()) {
+            String item = m.group(1) != null ? m.group(1) : m.group(2);
+            items.add(FlutterGenerator.str(item.replace("\\\"", "\"").replace("\\'", "'")));
+        }
+        if (items.isEmpty()) {
+            /* a list variable / expression */
+            return t.isEmpty() ? null : "List<String>.from(" + t + ")";
+        }
+        return "[" + String.join(", ", items) + "]";
     }
 
     /** {@code setState(() { code });} for code that runs later (timer, dialog button). */

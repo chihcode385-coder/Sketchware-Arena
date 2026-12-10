@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -28,6 +29,18 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart'
+    show AssetMapBitmap, BitmapDescriptor, CameraPosition, CameraUpdate, GoogleMap, GoogleMapController, InfoWindow,
+        LatLng, MapType, Marker, MarkerId;
+import 'package:google_sign_in/google_sign_in.dart'
+    show GoogleSignIn, GoogleSignInAccount, GoogleSignInException, GoogleSignInExceptionCode;
+import 'package:lottie/lottie.dart' show Lottie, LottieComposition;
+import 'package:youtube_player_iframe/youtube_player_iframe.dart'
+    show YoutubePlayer, YoutubePlayerController, YoutubePlayerParams;
+import 'package:crypto/crypto.dart' show md5, sha1;
+import 'package:re_highlight/languages/all.dart' show builtinAllLanguages;
+import 'package:re_highlight/re_highlight.dart' show Highlight, TextSpanRenderer;
+import 'package:re_highlight/styles/all.dart' show builtinAllThemes;
 
 /// SharedPreferences of the app, loaded before the first screen (Sketchware's File component).
 late final SharedPreferences sketchPrefs;
@@ -77,6 +90,7 @@ class SketchwareApp extends StatelessWidget {
         '/tools': (context) => const ToolsScreen(),
         '/extra': (context) => const ExtraScreen(),
         '/cloud': (context) => const CloudScreen(),
+        '/extras': (context) => const ExtrasScreen(),
       },
     );
   }
@@ -2748,6 +2762,452 @@ class _CloudScreenState extends State<CloudScreen> {
   }
 }
 
+/// extras.xml (ExtrasActivity)
+class ExtrasScreen extends StatefulWidget {
+  const ExtrasScreen({super.key});
+
+  @override
+  State<ExtrasScreen> createState() => _ExtrasScreenState();
+}
+
+class _ExtrasScreenState extends State<ExtrasScreen> {
+  List<Map<String, dynamic>> devices = [];
+  List<String> pat = [];
+  String lottie1Lottie = 'assets/anim.json';
+  int lottie1LottieRepeat = -1;
+  double lottie1LottieSpeed = 1.0;
+  String code1Code = '';
+  String code1CodeTheme = 'default';
+  String code1CodeLanguage = 'auto';
+  String badge1Badge = '3';
+  Color? badge1BadgeBg;
+  Color? badge1BadgeTextColor;
+  double? badge1BadgeTextSize;
+  List<String> sidebar1Letters = List<String>.of(SketchSideBar.defaultLetters);
+  final YoutubePlayerController yt1Player = YoutubePlayerController(
+  params: const YoutubePlayerParams(showFullscreenButton: true),
+);
+  String status8Text = '...';
+  int pattern1PatternDots = 3;
+  Color pattern1PatternNormal = const Color(0xFF607D8B);
+  Color pattern1PatternCorrect = const Color(0xFF4CAF50);
+  Color pattern1PatternWrong = const Color(0xFFF4511E);
+  bool signin1SignInDark = false;
+  int signin1SignInSize = 1;
+  GoogleMapController? map1Map;
+  MapType map1MapType = MapType.normal;
+  final Map<String, Marker> map1Markers = {};
+  final SketchBluetooth bt = SketchBluetooth();
+  int otp1OtpCount = 6;
+  void Function(String otp)? otp1OnOtp;
+  int pattern1PatternClear = 0;
+  String pattern1PatternMode = 'AUTO_DRAW';
+  final TextEditingController otp1 = TextEditingController();
+  List<dynamic> list8Data = [];
+
+  @override
+  void initState() {
+    super.initState();
+    bt.onConnected = (tag, deviceData) {
+      if (mounted) onBtConnected(tag, deviceData);
+    };
+    bt.onDataReceived = (tag, data) {
+      if (mounted) onBtDataReceived(tag, data);
+    };
+    bt.onConnectionError = (tag, connectionState, errorMessage) {
+      if (mounted) onBtConnectionError(tag, connectionState, errorMessage);
+    };
+    bt.onConnectionStopped = (tag) {
+      if (mounted) onBtConnectionStopped(tag);
+    };
+    // after the first frame: the blocks can use the context (SnackBar, Navigator, ...)
+    WidgetsBinding.instance.addPostFrameCallback((_) => initializeLogic());
+  }
+
+  @override
+  void dispose() {
+    yt1Player.close();
+    map1Map?.dispose();
+    bt.dispose();
+    otp1.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Extras'),
+        backgroundColor: Color(0xFF008DCD),
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(status8Text, style: TextStyle(fontSize: 12)),
+              ElevatedButton(
+                onPressed: onBt8Click,
+                child: Text('Bluetooth', style: TextStyle(fontSize: 12)),
+              ),
+              Container(
+                width: double.infinity,
+                height: 250,
+                child: GoogleMap(
+                  initialCameraPosition: const CameraPosition(target: LatLng(0, 0), zoom: 2),
+                  mapType: map1MapType,
+                  markers: Set<Marker>.of(map1Markers.values),
+                  onMapCreated: (controller) {
+                    map1Map = controller;
+                    if (mounted) onMap1MapReady();
+                  },
+                ),
+              ),
+              Container(
+                width: 120,
+                height: 120,
+                child: SketchLottie(
+                  source: lottie1Lottie,
+                  repeatCount: lottie1LottieRepeat,
+                  speed: lottie1LottieSpeed,
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                height: 250,
+                child: YoutubePlayer(controller: yt1Player),
+              ),
+              Container(
+                width: 240,
+                height: 240,
+                child: SketchPatternLock(
+                  dotCount: pattern1PatternDots,
+                  normalColor: pattern1PatternNormal,
+                  correctColor: pattern1PatternCorrect,
+                  wrongColor: pattern1PatternWrong,
+                  viewMode: pattern1PatternMode,
+                  clearCount: pattern1PatternClear,
+                  onStarted: () {
+                    pattern1PatternMode = 'AUTO_DRAW';
+                    onPattern1PatternLockStarted();
+                  },
+                  onComplete: (pattern) => onPattern1PatternLockComplete(pattern),
+                  onCleared: () => onPattern1PatternLockCleared(),
+                ),
+              ),
+              SketchSideBar(
+                letters: sidebar1Letters,
+                onSelected: (index) => onSidebar1LetterSelected(index),
+              ),
+              Container(
+                width: double.infinity,
+                child: SketchCodeView(
+                  code: code1Code,
+                  theme: code1CodeTheme,
+                  language: code1CodeLanguage,
+                ),
+              ),
+              Badge(
+                label: Text(badge1Badge, style: TextStyle(color: badge1BadgeTextColor, fontSize: badge1BadgeTextSize)),
+                backgroundColor: badge1BadgeBg,
+              ),
+              TextField(
+                controller: otp1,
+                decoration: InputDecoration(counterText: '', hintText: '••••••'),
+                textAlign: TextAlign.center,
+                maxLength: otp1OtpCount,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(fontSize: 24, letterSpacing: 12),
+                maxLines: 1,
+                onChanged: (value) {
+                  if (value.length == otp1OtpCount) otp1OnOtp?.call(value);
+                },
+              ),
+              SketchGoogleButton(
+                onPressed: () {
+                  googleSignIn();
+                  onSignin1Click();
+                },
+                dark: signin1SignInDark,
+                size: signin1SignInSize,
+              ),
+              Container(
+                width: double.infinity,
+                height: 300,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: list8Data.length,
+                  itemBuilder: (context, index) => _buildList8Item(context, index),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// onCreate (initializeLogic)
+  void initializeLogic() {
+    if (!mounted) return;
+    setState(() {
+      lottie1Lottie = 'assets/loading.json';
+      lottie1LottieRepeat = 2;
+      lottie1LottieSpeed = 1.5;
+      code1Code = 'void main() {\n  print(\'hi\');\n}';
+      code1CodeTheme = 'atom-one-dark';
+      code1CodeLanguage = 'dart';
+      badge1Badge = '${5}';
+      badge1BadgeBg = const Color(0xFFFF0000);
+      badge1BadgeTextSize = 12.0;
+      sidebar1Letters = ['A', 'B', 'C', '#'];
+      yt1Player.cueVideoById(videoId: sketchYoutubeId('https://youtu.be/dQw4w9WgXcQ'));
+      status8Text = 'video ready';
+      pattern1PatternDots = 4;
+      pattern1PatternCorrect = const Color(0xFF00C853);
+      signin1SignInDark = true;
+      signin1SignInSize = 2;
+      map1MapType = MapType.hybrid;
+      bt.getPairedDevices(devices);
+      if (bt.isBluetoothActivated) {
+        status8Text = bt.getRandomUuid();
+      }
+      otp1OtpCount = 4;
+      otp1OnOtp = (otp) {
+        if (!mounted) return;
+        setState(() {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(otp1.text)));
+        });
+      };
+      bt.readyConnection('server');
+    });
+  }
+
+  /// MapView map1: adds a marker (its id is passed to onMarkerClicked); works after onMapReady.
+  void map1AddMarker(String id, double lat, double lng) {
+    if (map1Map == null) return;
+    map1Markers[id] = Marker(
+      markerId: MarkerId(id),
+      position: LatLng(lat, lng),
+      onTap: () {
+        if (mounted) onMap1MarkerClicked(id);
+      },
+    );
+  }
+
+  /// MapView map1: changes a marker added before (nothing if there's no marker with this id).
+  void map1Marker(String id, Marker Function(Marker marker) change) {
+    final marker = map1Markers[id];
+    if (marker != null) map1Markers[id] = change(marker);
+  }
+
+  /// bt8 onClick
+  void onBt8Click() {
+    setState(() {
+      if (bt.isBluetoothEnabled) {
+        bt.startConnection('00:11:22:33:44:55', 'client');
+        bt.startConnection('00:11:22:33:44:55', 'client2', '00001101-0000-1000-8000-00805F9B34FB');
+        bt.readyConnection('srv', '00001101-0000-1000-8000-00805F9B34FB');
+        bt.sendData('hello', 'client');
+        bt.stopConnection('client');
+        pattern1PatternClear++;
+        pattern1PatternMode = 'WRONG';
+        map1Map?.moveCamera(CameraUpdate.newLatLng(LatLng(30.0444, 31.2357)));
+        map1Map?.moveCamera(CameraUpdate.zoomTo(12.0));
+        map1Map?.moveCamera(CameraUpdate.zoomIn());
+        map1Map?.moveCamera(CameraUpdate.zoomOut());
+        map1AddMarker('cairo', 30.0444, 31.2357);
+        map1Marker('cairo', (mk) => mk.copyWith(infoWindowParam: InfoWindow(title: 'Cairo', snippet: 'Egypt')));
+        map1Marker('cairo', (mk) => mk.copyWith(positionParam: LatLng(30.05, 31.24)));
+        map1Marker('cairo', (mk) => mk.copyWith(iconParam: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), alphaParam: 0.8));
+        map1Marker('cairo', (mk) => mk.copyWith(iconParam: AssetMapBitmap('assets/images/logo.png', width: 48)));
+        map1Marker('cairo', (mk) => mk.copyWith(visibleParam: true));
+        lottie1Lottie = 'https://assets.example.com/a.json';
+        badge1Badge = 'new';
+        badge1BadgeTextColor = Colors.white;
+        otp1.text = '1234';
+        yt1Player.loadVideoById(videoId: sketchYoutubeId('dQw4w9WgXcQ'));
+      } else {
+        bt.activateBluetooth();
+      }
+    });
+  }
+
+  /// bt onConnected
+  void onBtConnected(String tag, Map<String, dynamic> deviceData) {
+    setState(() {
+      status8Text = tag;
+    });
+  }
+
+  /// bt onDataReceived
+  void onBtDataReceived(String tag, String data) {
+    setState(() {
+      status8Text = data;
+    });
+  }
+
+  /// bt onConnectionError
+  void onBtConnectionError(String tag, String connectionState, String errorMessage) {
+    setState(() {
+      status8Text = errorMessage;
+    });
+  }
+
+  /// bt onConnectionStopped
+  void onBtConnectionStopped(String tag) {
+    setState(() {
+      status8Text = tag;
+    });
+  }
+
+  /// google onAccountPickerCancelled
+  void onGoogleAccountPickerCancelled() {
+    setState(() {
+      status8Text = 'onAccountPickerCancelled';
+    });
+  }
+
+  /// auth8 onGoogleSignIn
+  void onAuth8GoogleSignIn(bool success, String errorMessage) {
+    setState(() {
+      status8Text = errorMessage;
+    });
+  }
+
+  /// map1 onMapReady
+  void onMap1MapReady() {
+    setState(() {
+      map1AddMarker('home', 30.0, 31.2);
+      map1Map?.moveCamera(CameraUpdate.newLatLng(LatLng(30.0, 31.2)));
+    });
+  }
+
+  /// map1 onMarkerClicked
+  void onMap1MarkerClicked(String id) {
+    setState(() {
+      status8Text = id;
+    });
+  }
+
+  /// pattern1 onPatternLockStarted
+  void onPattern1PatternLockStarted() {
+    setState(() {
+      status8Text = 'onPatternLockStarted';
+    });
+  }
+
+  /// pattern1 onPatternLockCleared
+  void onPattern1PatternLockCleared() {
+    setState(() {
+      status8Text = 'onPatternLockCleared';
+    });
+  }
+
+  /// sidebar1 onLetterSelected
+  void onSidebar1LetterSelected(String index) {
+    setState(() {
+      status8Text = index;
+    });
+  }
+
+  /// google onAccountPicker
+  void onGoogleAccountPicker(GoogleSignInAccount task) {
+    setState(() {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('signed in')));
+    });
+  }
+
+  /// pattern1 onPatternLockComplete
+  void onPattern1PatternLockComplete(List<String> pattern) {
+    setState(() {
+      status8Text = sketchPatternString(pattern);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sketchPatternSha1(pattern))));
+    });
+  }
+
+  /// signin1 onClick
+  void onSignin1Click() {
+    // Called when signin1 is clicked.
+    // Open another screen: Navigator.pushNamed(context, '/');
+  }
+
+  /// google (Google sign-in): the Google account picker; onAccountPicker gets the account,
+  /// then it signs in to Firebase Auth with it (onGoogleSignIn).
+  Future<void> googleSignIn() async {
+    GoogleSignInAccount? account;
+    String error = '';
+    try {
+      await sketchGoogleSignIn();
+      account = await GoogleSignIn.instance.authenticate();
+    } on GoogleSignInException catch (e) {
+      if (e.code != GoogleSignInExceptionCode.canceled) error = e.description ?? e.code.name;
+    } catch (e) {
+      error = '$e';
+    }
+    if (!mounted) return;
+    if (account == null) {
+      if (error.isNotEmpty) debugPrint('google: $error');
+      if (error.isNotEmpty) {
+        onAuth8GoogleSignIn(false, error);
+        return;
+      }
+      onGoogleAccountPickerCancelled();
+      return;
+    }
+    onGoogleAccountPicker(account);
+    try {
+      await FirebaseAuth.instance.signInWithCredential(
+          GoogleAuthProvider.credential(idToken: account.authentication.idToken));
+      if (!mounted) return;
+      onAuth8GoogleSignIn(true, '');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      onAuth8GoogleSignIn(false, e.message ?? e.code);
+    }
+  }
+
+  /// Item of list8 (custom view item8.xml).
+  /// list8Data[index] holds the data of the item.
+  Widget _buildList8Item(BuildContext context, int index) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: double.infinity, height: 100, child: const SketchWebView()),
+              const SketchBannerAd(),
+              Container(
+                width: double.infinity,
+                height: 100,
+                child: const ColoredBox(color: Colors.black),
+              ),
+              Container(
+                width: double.infinity,
+                height: 250,
+                child: const ColoredBox(color: Color(0xFFE0E0E0), child: Center(child: Icon(Icons.map, color: Colors.grey))),
+              ),
+              Container(
+                width: double.infinity,
+                height: 250,
+                child: const ColoredBox(color: Colors.black, child: Center(child: Icon(Icons.play_circle, color: Colors.white, size: 48))),
+              ),
+              Container(height: 250, child: const SketchPatternLock()),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Sketchware's File (SharedPreferences) blocks: every file is a key prefix.
 String prefGet(String file, String key) => sketchPrefs.getString('$file/$key') ?? '';
 
@@ -3370,3 +3830,612 @@ const String sketchInterstitialAdUnit =
     kReleaseMode ? 'ca-app-pub-3940256099942544/1033173712' : 'ca-app-pub-3940256099942544/1033173712';
 const String sketchRewardedAdUnit =
     kReleaseMode ? 'ca-app-pub-3940256099942544/5224354917' : 'ca-app-pub-3940256099942544/5224354917';
+
+/// BluetoothConnect component: classic Bluetooth (RFCOMM) through MainActivity (MethodChannel
+/// "sketchware/bluetooth"); one connection at a time like Sketchware. The events go to the component
+/// that called readyConnection / startConnection / stopConnection / sendData last.
+class SketchBluetooth {
+  SketchBluetooth() {
+    _start();
+  }
+
+  void Function(String tag, Map<String, dynamic> deviceData)? onConnected;
+  void Function(String tag, String data)? onDataReceived;
+  void Function(String tag, String connectionState, String errorMessage)? onConnectionError;
+  void Function(String tag)? onConnectionStopped;
+
+  static const String defaultUuid = '00001101-0000-1000-8000-00805F9B34FB';
+  static const MethodChannel _channel = MethodChannel('sketchware/bluetooth');
+  static SketchBluetooth? _listener;
+  static bool _started = false;
+  static bool _enabled = false;
+  static bool _activated = false;
+  static String _state = 'none';
+  static List<Map<String, dynamic>> _paired = [];
+
+  static void _start() {
+    if (_started) return;
+    _started = true;
+    _channel.setMethodCallHandler(_onCall);
+    _channel.invokeMethod<Object?>('init').then(_status, onError: (Object e) => debugPrint('Bluetooth: $e'));
+  }
+
+  static void _status(Object? status) {
+    if (status is! Map) return;
+    if (status.containsKey('enabled')) _enabled = status['enabled'] == true;
+    if (status.containsKey('activated')) _activated = status['activated'] == true;
+    if (status['state'] != null) _state = status['state'].toString();
+    final paired = status['paired'];
+    if (paired is List) {
+      _paired = [
+        for (final device in paired)
+          if (device is Map)
+            <String, dynamic>{'name': '${device['name'] ?? ''}', 'address': '${device['address'] ?? ''}'},
+      ];
+    }
+  }
+
+  static Future<Object?> _onCall(MethodCall call) async {
+    final args = call.arguments is Map ? call.arguments as Map : const {};
+    _status(args);
+    final tag = '${args['tag'] ?? ''}';
+    final listener = _listener;
+    switch (call.method) {
+      case 'onConnected':
+        listener?.onConnected?.call(tag, {'name': '${args['name'] ?? ''}', 'address': '${args['address'] ?? ''}'});
+      case 'onDataReceived':
+        listener?.onDataReceived?.call(tag, '${args['data'] ?? ''}');
+      case 'onConnectionError':
+        listener?.onConnectionError?.call(tag, _state, '${args['message'] ?? ''}');
+      case 'onConnectionStopped':
+        listener?.onConnectionStopped?.call(tag);
+    }
+    return null;
+  }
+
+  /// The device has Bluetooth
+  bool get isBluetoothEnabled => _enabled;
+
+  /// Bluetooth is on
+  bool get isBluetoothActivated => _activated;
+
+  /// Asks the user to turn Bluetooth on
+  void activateBluetooth() => _invoke('activate', {});
+
+  String getRandomUuid() {
+    final random = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  /// Adds the paired devices ({name, address}) to the list
+  void getPairedDevices(List<Map<String, dynamic>> results) {
+    results.addAll(_paired.map((device) => Map<String, dynamic>.of(device)));
+  }
+
+  /// Waits for a device to connect (server)
+  void readyConnection(String tag, [String uuid = defaultUuid]) {
+    _listener = this;
+    if (_state == 'none') _invoke('listen', {'tag': tag, 'uuid': uuid});
+  }
+
+  /// Connects to the device with this address
+  void startConnection(String address, String tag, [String uuid = defaultUuid]) {
+    _listener = this;
+    _state = 'connecting';
+    _invoke('connect', {'address': address, 'tag': tag, 'uuid': uuid});
+  }
+
+  void stopConnection(String tag) {
+    _listener = this;
+    _invoke('stop', {'tag': tag});
+  }
+
+  void sendData(String data, String tag) {
+    _listener = this;
+    if (_state != 'connected') {
+      onConnectionError?.call(tag, _state, 'Bluetooth is not connected yet');
+      return;
+    }
+    _invoke('send', {'data': data, 'tag': tag});
+  }
+
+  void _invoke(String method, Map<String, Object?> args) {
+    _channel.invokeMethod<Object?>(method, args).then((_) {}, onError: (Object e) {
+      onConnectionError?.call('${args['tag'] ?? ''}', _state, '$e');
+    });
+  }
+
+  void dispose() {
+    if (identical(_listener, this)) _listener = null;
+  }
+}
+
+/// google_sign_in: initialized once; serverClientId is the web client id of Firebase (for the id token).
+Future<void>? _sketchGoogleSignIn;
+
+Future<void> sketchGoogleSignIn() {
+  return _sketchGoogleSignIn ??= GoogleSignIn.instance.initialize(serverClientId: '123456789012-abc.apps.googleusercontent.com');
+}
+
+/// SignInButton: Google's sign-in button (size: 0 icon only, 1 standard, 2 wide).
+class SketchGoogleButton extends StatelessWidget {
+  const SketchGoogleButton({super.key, required this.onPressed, this.dark = false, this.size = 1, this.label = 'Sign in'});
+
+  final VoidCallback? onPressed;
+  final bool dark;
+  final int size;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final logo = Container(
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)),
+      child: const Text('G', style: TextStyle(color: Color(0xFF4285F4), fontWeight: FontWeight.bold, fontSize: 16)),
+    );
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: dark ? const Color(0xFF4285F4) : Colors.white,
+        foregroundColor: dark ? Colors.white : Colors.black87,
+        padding: EdgeInsets.symmetric(horizontal: size == 0 ? 6 : 12, vertical: 8),
+        minimumSize: const Size(40, 40),
+      ),
+      child: size == 0
+          ? logo
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [logo, const SizedBox(width: 12), Text(size == 2 && label == 'Sign in' ? 'Sign in with Google' : label)],
+            ),
+    );
+  }
+}
+
+/// LottieAnimation: an animation of the assets ('assets/x.json'), a URL or JSON text; repeatCount -1 repeats
+/// it forever, speed 2.0 plays it twice as fast.
+class SketchLottie extends StatefulWidget {
+  const SketchLottie({super.key, required this.source, this.repeatCount = -1, this.speed = 1, this.autoPlay = true});
+
+  final String source;
+  final int repeatCount;
+  final double speed;
+  final bool autoPlay;
+
+  @override
+  State<SketchLottie> createState() => _SketchLottieState();
+}
+
+class _SketchLottieState extends State<SketchLottie> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this);
+  Duration? _duration;
+  int _played = 0;
+  String _jsonSource = '';
+  Uint8List _json = Uint8List(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      _played++;
+      if (widget.repeatCount < 0 || _played <= widget.repeatCount) _controller.forward(from: 0);
+    });
+  }
+
+  @override
+  void didUpdateWidget(SketchLottie oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _duration = null;
+      _controller.reset();
+    } else if (oldWidget.speed != widget.speed || oldWidget.repeatCount != widget.repeatCount) {
+      _play();
+    }
+  }
+
+  void _play() {
+    final duration = _duration;
+    if (duration == null || !widget.autoPlay) return;
+    final speed = widget.speed <= 0 ? 1.0 : widget.speed;
+    _controller.duration = duration * (1 / speed);
+    _played = 0;
+    _controller.forward(from: 0);
+  }
+
+  void _loaded(LottieComposition composition) {
+    _duration = composition.duration;
+    _play();
+  }
+
+  Widget _error(BuildContext context, Object error, StackTrace? stackTrace) {
+    return const Icon(Icons.animation, size: 48, color: Colors.grey);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final source = widget.source.trim();
+    if (source.isEmpty) return _error(context, 'empty', null);
+    if (source.startsWith('{')) {
+      if (_jsonSource != source) {
+        _jsonSource = source;
+        _json = Uint8List.fromList(utf8.encode(source));
+      }
+      return Lottie.memory(_json, controller: _controller, onLoaded: _loaded, errorBuilder: _error);
+    }
+    if (source.startsWith('http://') || source.startsWith('https://')) {
+      return Lottie.network(source, controller: _controller, onLoaded: _loaded, errorBuilder: _error);
+    }
+    return Lottie.asset(source, controller: _controller, onLoaded: _loaded, errorBuilder: _error);
+  }
+}
+
+/// YoutubePlayer: the id of a video (a YouTube link works too).
+String sketchYoutubeId(String video) {
+  final id = video.trim();
+  if (!id.contains('://')) return id;
+  return YoutubePlayerController.convertUrlToId(id) ?? id;
+}
+
+/// PatternLockView: dotCount x dotCount dots joined by dragging; the pattern is the list of the dot ids
+/// (row * dotCount + column) like PatternLockView. viewMode: CORRECT, WRONG or AUTO_DRAW.
+class SketchPatternLock extends StatefulWidget {
+  const SketchPatternLock({
+    super.key,
+    this.dotCount = 3,
+    this.normalColor = const Color(0xFF607D8B),
+    this.correctColor = const Color(0xFF4CAF50),
+    this.wrongColor = const Color(0xFFF4511E),
+    this.viewMode = 'AUTO_DRAW',
+    this.clearCount = 0,
+    this.onStarted,
+    this.onProgress,
+    this.onComplete,
+    this.onCleared,
+  });
+
+  final int dotCount;
+  final Color normalColor;
+  final Color correctColor;
+  final Color wrongColor;
+  final String viewMode;
+
+  /// Changed by the clearPattern block
+  final int clearCount;
+  final VoidCallback? onStarted;
+  final ValueChanged<List<String>>? onProgress;
+  final ValueChanged<List<String>>? onComplete;
+  final VoidCallback? onCleared;
+
+  @override
+  State<SketchPatternLock> createState() => _SketchPatternLockState();
+}
+
+class _SketchPatternLockState extends State<SketchPatternLock> {
+  final List<int> _dots = [];
+  Offset? _finger;
+  String _mode = 'AUTO_DRAW';
+
+  int get _count => widget.dotCount < 2 ? 2 : widget.dotCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = widget.viewMode;
+  }
+
+  @override
+  void didUpdateWidget(SketchPatternLock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewMode != widget.viewMode) _mode = widget.viewMode;
+    if (oldWidget.clearCount != widget.clearCount || oldWidget.dotCount != widget.dotCount) {
+      _dots.clear();
+      _finger = null;
+      if (oldWidget.clearCount != widget.clearCount) {
+        _mode = 'AUTO_DRAW';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onCleared?.call();
+        });
+      }
+    }
+  }
+
+  List<String> get _pattern => [for (final dot in _dots) '$dot'];
+
+  void _add(Offset position, double size) {
+    final cell = size / _count;
+    final column = (position.dx / cell).floor();
+    final row = (position.dy / cell).floor();
+    if (column < 0 || row < 0 || column >= _count || row >= _count) return;
+    final center = Offset((column + 0.5) * cell, (row + 0.5) * cell);
+    if ((position - center).distance > cell * 0.35) return;
+    final dot = row * _count + column;
+    if (_dots.contains(dot)) return;
+    _dots.add(dot);
+    widget.onProgress?.call(_pattern);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth.isFinite ? constraints.maxWidth : 280.0;
+      final height = constraints.maxHeight.isFinite ? constraints.maxHeight : width;
+      final size = width < height ? width : height;
+      final color = _mode == 'WRONG'
+          ? widget.wrongColor
+          : _mode == 'CORRECT'
+              ? widget.correctColor
+              : widget.normalColor;
+      return Center(
+        child: GestureDetector(
+          onPanStart: (details) {
+            _dots.clear();
+            _mode = 'AUTO_DRAW';
+            _finger = details.localPosition;
+            widget.onStarted?.call();
+            _add(details.localPosition, size);
+            setState(() {});
+          },
+          onPanUpdate: (details) {
+            _finger = details.localPosition;
+            _add(details.localPosition, size);
+            setState(() {});
+          },
+          onPanEnd: (_) {
+            _finger = null;
+            setState(() {});
+            if (_dots.isNotEmpty) widget.onComplete?.call(_pattern);
+          },
+          child: CustomPaint(
+            size: Size.square(size),
+            painter: _SketchPatternPainter(_count, List<int>.of(_dots), _finger, color, widget.normalColor),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _SketchPatternPainter extends CustomPainter {
+  _SketchPatternPainter(this.count, this.dots, this.finger, this.color, this.dotColor);
+
+  final int count;
+  final List<int> dots;
+  final Offset? finger;
+  final Color color;
+  final Color dotColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cell = size.width / count;
+    Offset center(int dot) => Offset((dot % count + 0.5) * cell, (dot ~/ count + 0.5) * cell);
+    final line = Paint()
+      ..color = color
+      ..strokeWidth = cell * 0.08
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    for (var i = 1; i < dots.length; i++) {
+      canvas.drawLine(center(dots[i - 1]), center(dots[i]), line);
+    }
+    final end = finger;
+    if (end != null && dots.isNotEmpty) canvas.drawLine(center(dots.last), end, line);
+    for (var i = 0; i < count * count; i++) {
+      final selected = dots.contains(i);
+      canvas.drawCircle(center(i), cell * (selected ? 0.12 : 0.08), Paint()..color = selected ? color : dotColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+/// PatternLockView: the pattern as text / MD5 / SHA-1 (PatternLockUtils).
+String sketchPatternString(List<dynamic> pattern) => pattern.join();
+String sketchPatternMd5(List<dynamic> pattern) => md5.convert(utf8.encode(sketchPatternString(pattern))).toString();
+String sketchPatternSha1(List<dynamic> pattern) => sha1.convert(utf8.encode(sketchPatternString(pattern))).toString();
+
+/// WaveSideBar: an index bar of letters; touching / dragging selects a letter (onLetterSelected).
+class SketchSideBar extends StatefulWidget {
+  const SketchSideBar({super.key, this.letters = defaultLetters, this.onSelected});
+
+  static const List<String> defaultLetters = [
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', //
+    'V', 'W', 'X', 'Y', 'Z', '#',
+  ];
+
+  final List<String> letters;
+  final ValueChanged<String>? onSelected;
+
+  @override
+  State<SketchSideBar> createState() => _SketchSideBarState();
+}
+
+class _SketchSideBarState extends State<SketchSideBar> {
+  int _selected = -1;
+
+  void _select(double y, double letterHeight) {
+    final letters = widget.letters;
+    if (letters.isEmpty) return;
+    final row = (y / letterHeight).floor();
+    final index = row < 0 ? 0 : row >= letters.length ? letters.length - 1 : row;
+    if (index == _selected) return;
+    setState(() => _selected = index);
+    widget.onSelected?.call(letters[index]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final letters = widget.letters;
+    return LayoutBuilder(builder: (context, constraints) {
+      var letterHeight = 18.0;
+      if (constraints.maxHeight.isFinite && letters.isNotEmpty && letters.length * letterHeight > constraints.maxHeight) {
+        letterHeight = constraints.maxHeight / letters.length;
+      }
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (details) => _select(details.localPosition.dy, letterHeight),
+        onTapUp: (_) => setState(() => _selected = -1),
+        onVerticalDragStart: (details) => _select(details.localPosition.dy, letterHeight),
+        onVerticalDragUpdate: (details) => _select(details.localPosition.dy, letterHeight),
+        onVerticalDragEnd: (_) => setState(() => _selected = -1),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < letters.length; i++)
+              SizedBox(
+                width: 28,
+                height: letterHeight,
+                child: Center(
+                  child: Text(
+                    letters[i],
+                    style: TextStyle(
+                      fontSize: letterHeight * 0.6,
+                      fontWeight: i == _selected ? FontWeight.bold : FontWeight.normal,
+                      color: i == _selected ? Theme.of(context).colorScheme.primary : Colors.grey.shade700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// CodeView: highlighted code (re_highlight); theme 'atom-one-dark', ..., language 'java', ... or 'auto'.
+class SketchCodeView extends StatelessWidget {
+  const SketchCodeView({super.key, required this.code, this.theme = 'default', this.language = 'auto'});
+
+  final String code;
+  final String theme;
+  final String language;
+
+  static final Highlight _highlight = Highlight()..registerLanguages(builtinAllLanguages);
+  static const List<String> _autoLanguages = [
+    'java', 'kotlin', 'dart', 'javascript', 'typescript', 'python', 'xml', 'json', 'cpp', 'c', 'csharp', //
+    'css', 'bash', 'sql', 'php', 'go', 'swift', 'yaml', 'markdown',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final style = builtinAllThemes[theme] ?? builtinAllThemes['base16-$theme'] ?? builtinAllThemes['default']
+        ?? const <String, TextStyle>{};
+    final base = TextStyle(fontFamily: 'monospace', fontSize: 13, color: style['root']?.color ?? Colors.black87);
+    InlineSpan span = TextSpan(text: code, style: base);
+    try {
+      final result = builtinAllLanguages.containsKey(language)
+          ? _highlight.highlight(code: code, language: language)
+          : _highlight.highlightAuto(code, _autoLanguages);
+      final renderer = TextSpanRenderer(base, style);
+      result.render(renderer);
+      span = renderer.span ?? span;
+    } catch (e) {
+      debugPrint('CodeView: $e');
+    }
+    return Container(
+      color: style['root']?.backgroundColor ?? const Color(0xFFF6F8FA),
+      padding: const EdgeInsets.all(8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SelectableText.rich(TextSpan(children: [span])),
+      ),
+    );
+  }
+}
+
+/// WebView of a ListView item (its own controller).
+class SketchWebView extends StatefulWidget {
+  const SketchWebView({super.key, this.url = ''});
+
+  final String url;
+
+  @override
+  State<SketchWebView> createState() => _SketchWebViewState();
+}
+
+class _SketchWebViewState extends State<SketchWebView> {
+  late final WebViewController _controller = WebViewController()..setJavaScriptMode(JavaScriptMode.unrestricted);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(SketchWebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _load();
+  }
+
+  void _load() {
+    if (widget.url.isEmpty) {
+      _controller.loadHtmlString('<html><body></body></html>');
+    } else {
+      _controller.loadRequest(Uri.parse(widget.url));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => WebViewWidget(controller: _controller);
+}
+
+/// AdView of a ListView item: loads its own banner (AdMob).
+class SketchBannerAd extends StatefulWidget {
+  const SketchBannerAd({super.key, this.size = AdSize.banner});
+
+  final AdSize size;
+
+  @override
+  State<SketchBannerAd> createState() => _SketchBannerAdState();
+}
+
+class _SketchBannerAdState extends State<SketchBannerAd> {
+  BannerAd? _ad;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ad = BannerAd(
+      adUnitId: sketchBannerAdUnit,
+      size: widget.size,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (ad) {
+          if (mounted) setState(() => _loaded = true);
+        },
+        onAdFailedToLoad: (ad, error) {
+          ad.dispose();
+          if (identical(ad, _ad)) _ad = null;
+          debugPrint('AdView: ${error.message}');
+        },
+      ),
+    )..load();
+  }
+
+  @override
+  void dispose() {
+    _ad?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ad = _ad;
+    if (ad == null || !_loaded) return const SizedBox.shrink();
+    return SizedBox(width: ad.size.width.toDouble(), height: ad.size.height.toDouble(), child: AdWidget(ad: ad));
+  }
+}

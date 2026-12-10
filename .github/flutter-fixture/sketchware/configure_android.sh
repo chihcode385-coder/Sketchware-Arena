@@ -34,6 +34,9 @@ add_permission android.permission.POST_NOTIFICATIONS
 add_permission android.permission.READ_EXTERNAL_STORAGE
 add_permission android.permission.WRITE_EXTERNAL_STORAGE
 add_permission android.permission.INTERNET
+add_permission android.permission.BLUETOOTH
+add_permission android.permission.BLUETOOTH_ADMIN
+add_permission android.permission.BLUETOOTH_CONNECT
 if ! grep -q 'android.speech.RecognitionService' "$M"; then
   if grep -q '<queries>' "$M"; then
     sed -i '0,/<queries>/s//<queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" \/>\n        <\/intent>/' "$M"
@@ -48,25 +51,36 @@ if ! grep -q 'android:scheme="https"' "$M"; then
     sed -i 's/<\/manifest>/    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" \/>\n            <data android:scheme="https" \/>\n        <\/intent>\n    <\/queries>\n<\/manifest>/' "$M"
   fi
 fi
-# Notification blocks: MainActivity shows the notifications (MethodChannel "sketchware/notification")
+# MainActivity: native code of the blocks (MethodChannels "sketchware/...")
 MAIN=$(find android/app/src/main -name MainActivity.kt | head -1)
-if [ -n "$MAIN" ] && ! grep -q 'sketchware/notification' "$MAIN"; then
+if [ -n "$MAIN" ] && { false || ! grep -q 'sketchware/notification' "$MAIN" || ! grep -q 'sketchware/bluetooth' "$MAIN"; }; then
   MAIN_PKG=$(sed -n 's/^package //p' "$MAIN" | head -1)
   echo "package $MAIN_PKG" > "$MAIN"
   cat >> "$MAIN" <<'KOTLIN'
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -115,10 +129,271 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        btSetup(flutterEngine)
+    }
+
+    // ---- BluetoothConnect component (MethodChannel "sketchware/bluetooth"): one RFCOMM connection like Sketchware
+    private var btChannel: MethodChannel? = null
+    private var btReceiver: BroadcastReceiver? = null
+    private val btWriter = Executors.newSingleThreadExecutor()
+    @Volatile private var btState = "none"
+    @Volatile private var btSocket: BluetoothSocket? = null
+    @Volatile private var btServer: BluetoothServerSocket? = null
+    @Volatile private var btGeneration = 0
+
+    @SuppressLint("MissingPermission")
+    private fun btSetup(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sketchware/bluetooth")
+        btChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            val tag = call.argument<String>("tag") ?: ""
+            val uuid = call.argument<String>("uuid") ?: "00001101-0000-1000-8000-00805F9B34FB"
+            when (call.method) {
+                "init" -> {
+                    btRegisterReceiver()
+                    btRequestPermission()
+                    result.success(btStatus())
+                }
+                "activate" -> {
+                    if (!btAllowed()) {
+                        btRequestPermission()
+                        result.success(false)
+                    } else {
+                        try {
+                            startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("bluetooth", e.message, null)
+                        }
+                    }
+                }
+                "listen" -> {
+                    btListen(tag, uuid)
+                    result.success(null)
+                }
+                "connect" -> {
+                    btConnect(call.argument<String>("address") ?: "", tag, uuid)
+                    result.success(null)
+                }
+                "stop" -> {
+                    btStop(tag)
+                    result.success(null)
+                }
+                "send" -> {
+                    btSend(call.argument<String>("data") ?: "", tag)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1002) btEmit("status", btStatus())
+    }
+
+    override fun onDestroy() {
+        btReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (e: Exception) {
+            }
+        }
+        btReceiver = null
+        synchronized(this) {
+            btGeneration++
+            btClose()
+            btState = "none"
+        }
+        btWriter.shutdown()
+        super.onDestroy()
+    }
+
+    private fun btAdapter(): BluetoothAdapter? =
+        (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+
+    private fun btAllowed(): Boolean = Build.VERSION.SDK_INT < 31 ||
+        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun btRequestPermission() {
+        if (!btAllowed()) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 1002)
+    }
+
+    private fun btEmit(method: String, args: Map<String, Any?>) {
+        runOnUiThread { btChannel?.invokeMethod(method, args) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun btStatus(): Map<String, Any?> {
+        val adapter = btAdapter()
+        var activated = false
+        val paired = ArrayList<Map<String, Any?>>()
+        try {
+            activated = adapter?.isEnabled == true
+            if (adapter != null && btAllowed()) {
+                adapter.bondedDevices?.forEach { device ->
+                    paired.add(mapOf("name" to (device.name ?: ""), "address" to device.address))
+                }
+            }
+        } catch (e: SecurityException) {
+        }
+        return mapOf("enabled" to (adapter != null), "activated" to activated, "state" to btState, "paired" to paired)
+    }
+
+    private fun btRegisterReceiver() {
+        if (btReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                btEmit("status", btStatus())
+            }
+        }
+        btReceiver = receiver
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun btClose() {
+        try {
+            btServer?.close()
+        } catch (e: Exception) {
+        }
+        try {
+            btSocket?.close()
+        } catch (e: Exception) {
+        }
+        btServer = null
+        btSocket = null
+    }
+
+    private fun btFail(generation: Int, tag: String, message: String) {
+        synchronized(this) {
+            if (generation != btGeneration) return
+            btGeneration++
+            btClose()
+            btState = "none"
+        }
+        btEmit("onConnectionError", mapOf("tag" to tag, "state" to "none", "message" to message))
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun btListen(tag: String, uuid: String) {
+        if (btState != "none") return
+        val adapter = btAdapter()
+        val generation = synchronized(this) {
+            btGeneration++
+            btState = "listen"
+            btGeneration
+        }
+        thread {
+            try {
+                if (adapter == null) throw IllegalStateException("Bluetooth isn't supported")
+                if (!btAllowed()) throw SecurityException("The Bluetooth permission isn't granted")
+                val server = adapter.listenUsingRfcommWithServiceRecord(tag, UUID.fromString(uuid))
+                btServer = server
+                if (generation != btGeneration) {
+                    server.close()
+                } else {
+                    val socket = server.accept()
+                    try {
+                        server.close()
+                    } catch (e: Exception) {
+                    }
+                    btConnected(generation, tag, socket)
+                }
+            } catch (e: Exception) {
+                btFail(generation, tag, e.message ?: e.toString())
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun btConnect(address: String, tag: String, uuid: String) {
+        val adapter = btAdapter()
+        val generation = synchronized(this) {
+            btGeneration++
+            btClose()
+            btState = "connecting"
+            btGeneration
+        }
+        thread {
+            try {
+                if (adapter == null) throw IllegalStateException("Bluetooth isn't supported")
+                if (!btAllowed()) throw SecurityException("The Bluetooth permission isn't granted")
+                val socket = adapter.getRemoteDevice(address).createRfcommSocketToServiceRecord(UUID.fromString(uuid))
+                btSocket = socket
+                socket.connect()
+                btConnected(generation, tag, socket)
+            } catch (e: Exception) {
+                btFail(generation, tag, e.message ?: e.toString())
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun btConnected(generation: Int, tag: String, socket: BluetoothSocket) {
+        synchronized(this) {
+            if (generation != btGeneration) {
+                try {
+                    socket.close()
+                } catch (e: Exception) {
+                }
+                return
+            }
+            btSocket = socket
+            btState = "connected"
+        }
+        val device = socket.remoteDevice
+        val name = try {
+            device.name ?: ""
+        } catch (e: SecurityException) {
+            ""
+        }
+        btEmit("onConnected", mapOf("tag" to tag, "state" to "connected", "name" to name, "address" to device.address))
+        val buffer = ByteArray(1024)
+        try {
+            val input = socket.inputStream
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                btEmit("onDataReceived", mapOf("tag" to tag, "data" to String(buffer, 0, count)))
+            }
+        } catch (e: Exception) {
+        }
+        btFail(generation, tag, "Bluetooth connection is disconnected")
+    }
+
+    private fun btStop(tag: String) {
+        synchronized(this) {
+            btGeneration++
+            btClose()
+            btState = "none"
+        }
+        btEmit("onConnectionStopped", mapOf("tag" to tag, "state" to "none"))
+    }
+
+    private fun btSend(data: String, tag: String) {
+        val socket = btSocket
+        if (btState != "connected" || socket == null) {
+            btEmit("onConnectionError", mapOf("tag" to tag, "state" to btState, "message" to "Bluetooth is not connected yet"))
+            return
+        }
+        btWriter.execute {
+            try {
+                socket.outputStream.write(data.toByteArray())
+            } catch (e: Exception) {
+                // the reading thread reports the lost connection
+            }
+        }
     }
 }
 KOTLIN
-  echo "MainActivity: notification blocks"
+  echo "MainActivity: notification blocks, Bluetooth"
 fi
 
 M=android/app/src/main/AndroidManifest.xml
@@ -138,3 +413,11 @@ M=android/app/src/main/AndroidManifest.xml
 sed -i '/<!-- sketchware:admob-test-app -->/,/<!-- \/sketchware:admob-test-app -->/d' "$M"
 sed -i '0,/<\/application>/s#</application>#    <!-- sketchware:admob-test-app -->\n        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />\n        <!-- /sketchware:admob-test-app -->\n    </application>#' "$M"
 grep -n 'APPLICATION_ID' "$M"
+
+# MapView: the Google Maps API key (Library > Google Maps in the Design drawer)
+M=android/app/src/main/AndroidManifest.xml
+sed -i '/<!-- sketchware:maps-key -->/,/<!-- \/sketchware:maps-key -->/d' "$M"
+if ! grep -q 'com.google.android.geo.API_KEY' "$M"; then
+  sed -i '0,/<\/application>/s#</application>#    <!-- sketchware:maps-key -->\n        <meta-data android:name="com.google.android.geo.API_KEY" android:value="AIzaSyMapsKey0000000000000000000000000" />\n        <!-- /sketchware:maps-key -->\n    </application>#' "$M"
+fi
+grep -n 'geo.API_KEY' "$M" || true
