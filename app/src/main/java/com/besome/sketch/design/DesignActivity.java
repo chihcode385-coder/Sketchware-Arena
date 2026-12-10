@@ -724,15 +724,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             SketchwareUtil.toast(getString(R.string.ai_agent_wait_build));
             return;
         }
-        String[] choices = {"3", "5", "8", "12"};
-        int[] picked = {1};
+        // 0 = no limit: the agent builds the APK itself in its chat (it picks the method), until an APK is produced
+        String[] choices = {"0", "3", "5", "8", "12"};
+        int[] picked = {0};
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.ai_fix_title)
-                .setSingleChoiceItems(new String[]{
+                .setSingleChoiceItems(new String[]{getString(R.string.ai_fix_unlimited),
                         getString(R.string.ai_fix_attempts, 3), getString(R.string.ai_fix_attempts, 5),
-                        getString(R.string.ai_fix_attempts, 8), getString(R.string.ai_fix_attempts, 12)}, 1, (d, w) -> picked[0] = w)
+                        getString(R.string.ai_fix_attempts, 8), getString(R.string.ai_fix_attempts, 12)}, 0, (d, w) -> picked[0] = w)
                 .setPositiveButton(R.string.ai_fix_start, (d, w) -> pro.sketchware.ai.AiAssistant.ensureConfigured(this, () -> {
-                    pro.sketchware.ai.agent.AiFixLoop.start(sc_id, Integer.parseInt(choices[picked[0]]));
+                    int max = Integer.parseInt(choices[picked[0]]);
+                    if (max == 0) {
+                        pro.sketchware.ai.agent.AiFixLoop.stop();
+                        saveProjectThen(() -> openAiAgent.launch(pro.sketchware.ai.agent.AiAgentActivity.buildIntent(this, sc_id)));
+                        return;
+                    }
+                    pro.sketchware.ai.agent.AiFixLoop.start(sc_id, max);
                     launchAiFixAgent();
                 }))
                 .setNegativeButton(android.R.string.cancel, null)

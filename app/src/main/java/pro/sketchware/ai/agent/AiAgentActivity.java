@@ -67,6 +67,16 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     public static final String RESULT_APPLIED = "applied";
     /** Result extra: build again with Sketchware (AI Fix). */
     public static final String RESULT_REBUILD = "rebuild";
+    /**
+     * "Build until the APK is ready": the agent builds the APK itself (Sketchware's build, Gradle / Flutter in the
+     * terminal, GitHub Actions: it picks the method), reads the errors, fixes them and builds again, without a limit,
+     * until an APK is produced or the user presses Stop.
+     */
+    public static final String EXTRA_BUILD = "build";
+
+    private static final int BUILD_OK = 0;
+    private static final int BUILD_FAILED = 1;
+    private static final int BUILD_STOPPED = 2;
 
     private static final int MAX_STEPS = 30;
     private static final int MAX_STEPS_FIX = 24;
@@ -93,11 +103,32 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     /** Rebuilding the saved transcript: the views must not be recorded again. */
     private boolean restoring;
     private String currentTask = "";
+    private boolean lastAutoRun = true;
+
+    /** Build loop (see {@link #EXTRA_BUILD}). */
+    private boolean buildMode;
+    @Nullable
+    private AgentBuilder builder;
+    /** Methods that failed this run for reasons outside the project (no toolchain, not signed in, …). */
+    private final List<AgentBuilder.Method> brokenMethods = new ArrayList<>();
+    @Nullable
+    private AgentBuilder.Method currentMethod;
+    private int buildCount;
+    private int sameMethodFailures;
+    @Nullable
+    private volatile File builtApk;
+    /** The agent wrote its edits into the project (build loop): the editor must reload when we go back. */
+    private volatile boolean appliedSomething;
+    /** A failure card waits for "Retry" (true) or Stop (false). */
+    private volatile boolean waitingRetry;
+    private final BlockingQueue<Boolean> retryAnswers = new LinkedBlockingQueue<>();
 
     private LinearLayout setupBox;
     private MaterialButtonToggleGroup modeGroup;
     private TextInputEditText taskInput;
     private MaterialSwitch autoRunSwitch;
+    private MaterialSwitch buildSwitch;
+    private MaterialToolbar toolbarView;
     private LinearLayout transcript;
     private NestedScrollView scroll;
     private TextView statusText;
@@ -112,12 +143,19 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         return new Intent(context, AiAgentActivity.class).putExtra("sc_id", scId).putExtra(EXTRA_FIX, fix);
     }
 
+    /** Opens the project's agent chat and starts the build loop right away (fixing the last build log if there is one). */
+    public static Intent buildIntent(Context context, String scId) {
+        return intent(context, scId, false).putExtra(EXTRA_BUILD, true);
+    }
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         enableEdgeToEdgeNoContrast();
         super.onCreate(savedInstanceState);
         scId = getIntent().getStringExtra("sc_id");
         fixMode = getIntent().getBooleanExtra(EXTRA_FIX, false);
+        buildMode = !fixMode && getIntent().getBooleanExtra(EXTRA_BUILD, false);
+        boolean autoBuild = buildMode && savedInstanceState == null;
         if (scId == null) {
             finish();
             return;
@@ -149,17 +187,24 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             AiAssistant.showSettings(this, () -> {
                 client = AiAssistant.client(this);
                 if (fixMode && client != null) startFix();
+                if (autoBuild && client != null) startBuildLoop();
             });
             return;
         }
         if (fixMode) startFix();
+        if (autoBuild) startBuildLoop();
     }
 
     private void leave() {
         if (fixMode && !finishedOk) {
             AiFixLoop.stop();
         }
-        setResult(RESULT_CANCELED);
+        if (appliedSomething) {
+            // the build loop wrote the agent's edits into the project: the editor reloads it from disk
+            setResult(RESULT_OK, new Intent().putExtra(RESULT_APPLIED, true));
+        } else {
+            setResult(RESULT_CANCELED);
+        }
         finish();
     }
 
@@ -179,8 +224,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         root.setBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurface));
 
         MaterialToolbar toolbar = new MaterialToolbar(this);
+        toolbarView = toolbar;
         toolbar.setTitle(fixMode ? R.string.ai_fix_title : R.string.ai_agent_title);
-        toolbar.setSubtitle(fixMode ? getString(R.string.ai_fix_attempt, AiFixLoop.attempt(), AiFixLoop.maxAttempts()) : scId);
+        toolbar.setSubtitle(fixMode ? getString(R.string.ai_fix_attempt, AiFixLoop.attempt(), AiFixLoop.maxAttempts())
+                : buildMode ? getString(R.string.ai_build_subtitle, scId) : scId);
         TypedValue up = new TypedValue();
         if (getTheme().resolveAttribute(androidx.appcompat.R.attr.homeAsUpIndicator, up, true)) toolbar.setNavigationIcon(up.resourceId);
         toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
@@ -358,6 +405,16 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         autoRunSwitch.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("auto_run", true));
         setupBox.addView(autoRunSwitch);
 
+        buildSwitch = new MaterialSwitch(this);
+        buildSwitch.setText(R.string.ai_build_switch);
+        buildSwitch.setChecked(buildMode || getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("build_loop_" + scId, false));
+        setupBox.addView(buildSwitch);
+        TextView buildHint = new TextView(this);
+        buildHint.setText(R.string.ai_build_switch_hint);
+        buildHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        buildHint.setAlpha(0.75f);
+        setupBox.addView(buildHint);
+
         if (!shell.usesUbuntu()) {
             MaterialCardView card = new MaterialCardView(this);
             TextView note = new TextView(this);
@@ -376,7 +433,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         start.setIconResource(R.drawable.ic_mtrl_ai);
         start.setOnClickListener(v -> {
             String task = taskInput.getText() == null ? "" : taskInput.getText().toString().trim();
-            if (task.isEmpty()) {
+            boolean build = buildSwitch.isChecked();
+            if (task.isEmpty() && !build) {
                 taskLayout.setError(getString(R.string.ai_prompt_empty));
                 return;
             }
@@ -392,10 +450,17 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     .putString("last_task", task)
                     .putBoolean("auto_run", autoRunSwitch.isChecked())
                     .putBoolean("gradle_" + scId, mode == AgentWorkspace.Mode.GRADLE)
+                    .putBoolean("build_loop_" + scId, build)
                     .apply();
             setupBox.setVisibility(View.GONE);
             taskInput.setText("");
-            startAgent(task, autoRunSwitch.isChecked());
+            buildMode = build;
+            if (build) {
+                startAgent(buildTask(task), autoRunSwitch.isChecked(),
+                        task.isEmpty() ? getString(R.string.ai_build_started) : getString(R.string.ai_agent_task_label, task) + "\n" + getString(R.string.ai_build_started));
+            } else {
+                startAgent(task, autoRunSwitch.isChecked());
+            }
         });
         LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         startLp.topMargin = dp(12);
@@ -440,9 +505,27 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             sb.append("\nPrevious attempts (they did NOT fix the build, do something different):\n");
             for (String s : previous) sb.append("- ").append(s).append('\n');
         }
-        List<BuildErrorParser.BuildError> errors = BuildErrorParser.parse(log);
+        appendErrors(sb, log);
+        String tail = log.length() > 6000 ? "…\n" + log.substring(log.length() - 6000) : log;
+        sb.append("\nBuild log (end):\n```\n").append(tail).append("\n```\n");
+        return sb.toString();
+    }
+
+    /** The errors of a build log and where they come from in the project (blocks, events, layouts, files). */
+    private void appendErrors(StringBuilder sb, String log) {
+        List<BuildErrorParser.BuildError> errors;
+        try {
+            errors = BuildErrorParser.parse(log);
+        } catch (Exception e) {
+            return;
+        }
         if (!errors.isEmpty()) {
-            ErrorLocator locator = new ErrorLocator(scId);
+            ErrorLocator locator;
+            try {
+                locator = new ErrorLocator(scId);
+            } catch (Exception e) {
+                locator = null;
+            }
             sb.append("\nErrors and where they come from in the project:\n");
             int n = 0;
             for (BuildErrorParser.BuildError e : errors) {
@@ -450,10 +533,19 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     sb.append("- … ").append(errors.size() - 25).append(" more\n");
                     break;
                 }
-                ErrorLocator.Location loc = locator.locate(e);
                 sb.append("- ").append(e.severity == BuildErrorParser.Severity.WARNING ? "warning " : "")
                         .append(e.fileName != null ? e.fileName + (e.line > 0 ? " line " + e.line : "") + ": " : "")
                         .append(e.message.replace("\n", " | ")).append('\n');
+                ErrorLocator.Location loc;
+                try {
+                    loc = locator == null ? null : locator.locate(e);
+                } catch (Exception ex) {
+                    loc = null;
+                }
+                if (loc == null) {
+                    if (!e.detail.isEmpty()) sb.append("  ").append(e.detail.replace("\n", "\n  ")).append('\n');
+                    continue;
+                }
                 switch (loc.kind) {
                     case BLOCK -> sb.append("  → block id ").append(loc.blockId).append(" \"").append(loc.blockText)
                             .append("\" in section @").append(loc.javaName).append('_').append(loc.target).append('_').append(loc.event)
@@ -472,37 +564,104 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 else if (!e.detail.isEmpty()) sb.append("  ").append(e.detail.replace("\n", "\n  ")).append('\n');
             }
         }
-        String tail = log.length() > 6000 ? "…\n" + log.substring(log.length() - 6000) : log;
-        sb.append("\nBuild log (end):\n```\n").append(tail).append("\n```\n");
-        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ build loop
+
+    /** True: the loop builds before the AI's first turn (nothing to do yet but to see whether it builds). */
+    private volatile boolean buildFirst;
+
+    /** EXTRA_BUILD: starts the loop from the last build log (AI Fix) or with a first build. */
+    private void startBuildLoop() {
+        if (running) return;
+        setupBox.setVisibility(View.GONE);
+        status(getString(R.string.ai_fix_reading_errors));
+        new Thread(() -> {
+            String log = null;
+            try {
+                log = new CompileErrorSaver(scId).getLogsFromFile();
+            } catch (Exception ignored) {
+            }
+            String l = log;
+            String task;
+            if (l == null || l.trim().isEmpty()) {
+                task = buildTask("");
+            } else {
+                StringBuilder sb = new StringBuilder();
+                sb.append("Make this project build into a working APK. The last build FAILED: find the ROOT CAUSE and fix it in the ")
+                        .append("project (keep what the user wanted the app to do), then reply BUILD: <method>. Sketchware builds and ")
+                        .append("sends you the result; this repeats until the APK is built.\n");
+                appendErrors(sb, l);
+                sb.append("\nBuild log (the important part):\n```\n").append(AgentBuilder.importantPart(l, 6000)).append("\n```\n");
+                task = sb.toString();
+            }
+            boolean first = l == null || l.trim().isEmpty();
+            main.post(() -> {
+                if (isFinishing() || running) return;
+                buildMode = true;
+                buildFirst = first;
+                startAgent(task, true, getString(R.string.ai_build_started));
+            });
+        }, "ai-build-prepare").start();
+    }
+
+    /** The task the AI gets in the build loop ({@code userTask}: what the user typed, may be empty). */
+    private String buildTask(String userTask) {
+        buildFirst = userTask.isEmpty();
+        if (userTask.isEmpty()) {
+            return "Make this project build into a working APK. Sketchware builds it first and sends you the result: if it fails, "
+                    + "fix the ROOT CAUSE of the errors in the project (keep what the user wanted the app to do), then reply "
+                    + "BUILD: <method>. This repeats until the APK is built.";
+        }
+        return userTask + "\n\nWhen your changes are ready, reply BUILD: <method>: Sketchware builds the APK and sends you the "
+                + "result. Fix every build error and BUILD again until the APK is built.";
     }
 
     // ------------------------------------------------------------------ the agent loop
 
     private void startAgent(String task, boolean autoRun) {
+        startAgent(task, autoRun, fixMode ? getString(R.string.ai_fix_started) : getString(R.string.ai_agent_task_label, task));
+    }
+
+    private void startAgent(String task, boolean autoRun, String label) {
         currentTask = task;
+        lastAutoRun = autoRun;
         running = true;
         stopped = false;
+        builtApk = null;
+        brokenMethods.clear();
+        sameMethodFailures = 0;
+        retryAnswers.clear();
+        actionsRow.setVisibility(View.GONE);
         stopButton.setVisibility(View.VISIBLE);
         progress.setVisibility(View.VISIBLE);
+        if (toolbarView != null && !fixMode) {
+            toolbarView.setSubtitle(buildMode ? getString(R.string.ai_build_subtitle, scId) : scId);
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        addNote(fixMode ? getString(R.string.ai_fix_started) : getString(R.string.ai_agent_task_label, task), false);
+        addNote(label, false);
         new Thread(() -> runAgent(task, autoRun), "ai-agent").start();
     }
 
     private void runAgent(String task, boolean autoRun) {
-        try {
-            status(getString(R.string.ai_agent_preparing));
-            workspace = AgentWorkspace.prepare(getApplicationContext(), scId, mode);
-            post(() -> addNote(getString(R.string.ai_agent_workspace, workspace.dir.getAbsolutePath(),
-                    shell.usesUbuntu() ? "Ubuntu bash" : "Android sh"), false));
-        } catch (Exception e) {
-            post(() -> {
-                addNote("❌ " + e.getMessage(), true);
-                finishRun(false);
-            });
-            return;
+        while (true) {
+            try {
+                status(getString(R.string.ai_agent_preparing));
+                workspace = AgentWorkspace.prepare(getApplicationContext(), scId, mode);
+                post(() -> addNote(getString(R.string.ai_agent_workspace, workspace.dir.getAbsolutePath(),
+                        shell.usesUbuntu() ? "Ubuntu bash" : "Android sh"), false));
+                break;
+            } catch (Exception e) {
+                if (!awaitRetry(getString(R.string.ai_fail_prepare), String.valueOf(e.getMessage()))) {
+                    post(() -> {
+                        if (stopped) addNote(getString(R.string.ai_agent_stopped), true);
+                        finishRun(false);
+                    });
+                    return;
+                }
+            }
         }
+        if (buildMode) builder = new AgentBuilder(getApplicationContext(), scId, mode, shell);
         String system = systemPrompt();
         List<AiClient.Message> messages = chat != null ? chat.messages : new ArrayList<>();
         if (messages.isEmpty()) {
@@ -518,9 +677,21 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         int maxSteps = fixMode ? MAX_STEPS_FIX : MAX_STEPS;
         int nudges = 0;
         String doneSummary = null;
-        for (int step = 1; step <= maxSteps && !stopped; step++) {
+        if (buildMode && buildFirst) {
+            // nothing to change yet: build first, the AI only works if there are errors (no tokens spent if it builds)
+            buildFirst = false;
+            int outcome = runBuild(messages, null);
+            saveChat();
+            if (outcome == BUILD_OK) doneSummary = getString(R.string.ai_build_ok_first);
+        }
+        for (int step = 1; doneSummary == null && !stopped; step++) {
+            if (!buildMode && step > maxSteps) {
+                // the step limit: the user decides whether the agent goes on
+                if (!awaitRetry(getString(R.string.ai_fail_steps, maxSteps), getString(R.string.ai_fail_steps_cause))) break;
+                maxSteps += fixMode ? MAX_STEPS_FIX : MAX_STEPS;
+            }
             int s = step;
-            status(getString(R.string.ai_agent_thinking, s, maxSteps));
+            status(buildMode ? getString(R.string.ai_build_thinking, s, buildCount) : getString(R.string.ai_agent_thinking, s, maxSteps));
             AiTurn turn = postAndGet(this::addAiTurn);
             StringBuilder partial = new StringBuilder();
             boolean[] pending = {false};
@@ -558,18 +729,21 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 });
                 if (stopped) break;
                 String msg = e.getMessage();
-                post(() -> addNote("❌ " + msg, true));
                 boolean busy = msg != null && (msg.contains("HTTP 429") || msg.contains("HTTP 5"));
                 // dropped connection / timeout on the phone's network: try again instead of ending the task
                 boolean network = isNetworkError(e);
-                if (busy || network) {
+                if ((busy || network) && ++nudges <= 6) {
+                    post(() -> addNote("⚠ " + msg + "\n" + getString(R.string.ai_agent_retrying), true));
                     status(getString(R.string.ai_agent_retrying));
                     sleep(busy ? 8000 : 3000);
                     step--;
-                    if (++nudges > 6) break;
                     continue;
                 }
-                break;
+                // the run doesn't end: the failure and its cause are shown with a Retry button
+                if (!awaitRetry(getString(R.string.ai_fail_request), causeOf(e))) break;
+                nudges = 0;
+                step--;
+                continue;
             }
             String finalAnswer = answer;
             post(() -> {
@@ -642,12 +816,25 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
 
             String done = lineStarting(answer, "DONE:");
-            if (done != null) {
+            String buildRequest = buildMode ? lineStarting(answer, "BUILD:") : null;
+            if (done != null || buildRequest != null) {
                 String problems = workspace.validate();
                 if (problems != null) {
                     post(() -> addNote(getString(R.string.ai_agent_validation_failed) + "\n" + problems, true));
-                    addUser(messages, ("Sketchware checked the edited files and found problems. Fix them, then reply DONE: again.\n"
-                            + problems));
+                    addUser(messages, ("Sketchware checked the edited files and found problems. Fix them, then reply "
+                            + (buildMode ? "BUILD: <method>" : "DONE:") + " again.\n" + problems));
+                    continue;
+                }
+                if (buildMode) {
+                    int outcome = runBuild(messages, buildRequest);
+                    saveChat();
+                    if (outcome == BUILD_OK) {
+                        doneSummary = done != null && !done.trim().isEmpty() ? done.trim()
+                                : getString(R.string.ai_build_ok, buildCount, currentMethod == null ? "" : currentMethod.id);
+                        break;
+                    }
+                    if (outcome == BUILD_STOPPED) break;
+                    nudges = 0;
                     continue;
                 }
                 doneSummary = done.trim();
@@ -670,8 +857,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 addUser(messages, (reply));
                 continue;
             }
-            if (++nudges > 3) break;
-            addUser(messages, ("Reply with exactly one ```bash block to run, or a line starting with DONE: when the task is complete."));
+            if (++nudges > 3) {
+                if (!awaitRetry(getString(R.string.ai_fail_format), getString(R.string.ai_fail_format_cause))) break;
+                nudges = 0;
+            }
+            addUser(messages, buildMode
+                    ? "Reply with exactly one ```bash block to run, or a line starting with BUILD: <method> when your changes are ready to build."
+                    : "Reply with exactly one ```bash block to run, or a line starting with DONE: when the task is complete.");
         }
         String summary = doneSummary;
         post(() -> onAgentFinished(summary));
@@ -693,7 +885,18 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         if (wasStopped) {
             addNote(getString(R.string.ai_agent_stopped), true);
             if (fixMode) AiFixLoop.stop();
-            showUndoActions();
+            if (buildMode) showBuildActions(null);
+            else showUndoActions();
+            return;
+        }
+        if (buildMode) {
+            File apk = builtApk;
+            if (summary != null && apk != null) {
+                addDone(summary + "\n\n" + getString(R.string.ai_build_apk_ready, apk.getAbsolutePath()));
+            } else {
+                addNote(getString(R.string.ai_agent_no_done), true);
+            }
+            showBuildActions(summary != null ? apk : null);
             return;
         }
         if (summary == null) {
@@ -760,6 +963,374 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         });
         if (!fixMode) actionsRow.addView(again, 0);
+    }
+
+    /** End of the build loop: install the APK, go back to the (reloaded) editor, or a new task. */
+    private void showBuildActions(@Nullable File apk) {
+        actionsRow.removeAllViews();
+        actionsRow.setVisibility(View.VISIBLE);
+        MaterialButton again = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        again.setText(R.string.ai_agent_new_task);
+        again.setOnClickListener(v -> {
+            actionsRow.setVisibility(View.GONE);
+            setupBox.setVisibility(View.VISIBLE);
+            if (taskInput != null) {
+                taskInput.setText("");
+                taskInput.requestFocus();
+            }
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        });
+        actionsRow.addView(again);
+        if (appliedSomething) {
+            MaterialButton back = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            back.setText(R.string.ai_build_back_to_editor);
+            back.setOnClickListener(v -> {
+                finishedOk = true;
+                leave();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginStart(dp(8));
+            actionsRow.addView(back, lp);
+        }
+        if (apk != null && apk.isFile()) {
+            MaterialButton install = new MaterialButton(this);
+            install.setText(R.string.ai_build_install);
+            install.setOnClickListener(v -> installApk(apk));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginStart(dp(8));
+            actionsRow.addView(install, lp);
+        }
+        showUndoActions();
+    }
+
+    private void installApk(File apk) {
+        try {
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getApplicationContext(),
+                    getApplicationContext().getPackageName() + ".provider", apk);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+        }
+    }
+
+    // ------------------------------------------------------------------ build loop: one build
+
+    /**
+     * Applies the agent's edits and builds the APK (background thread). Failures that aren't the project's fault
+     * switch to another method; when none is left, the failure waits for Retry. Project errors go to the AI.
+     *
+     * @param requested the text after "BUILD:" (the method the AI chose), or null
+     */
+    private int runBuild(List<AiClient.Message> messages, @Nullable String requested) {
+        AgentBuilder b = builder;
+        if (b == null) return BUILD_STOPPED;
+        AgentBuilder.Method asked = AgentBuilder.Method.of(requested);
+        List<AgentBuilder.Method> methods = usableMethods(b);
+        if (asked != null && !methods.contains(asked)) {
+            String why = brokenMethods.contains(asked) ? "it failed earlier in this run for reasons outside the project"
+                    : b.whyUnavailable(asked);
+            AgentBuilder.Method a = asked;
+            post(() -> addNote(getString(R.string.ai_build_method_unavailable, a.id, why), true));
+            addUser(messages, "(The build method " + asked.id + " can't be used here: " + why + ".)");
+            asked = null;
+        }
+        AgentBuilder.Method method = asked != null ? asked
+                : currentMethod != null && methods.contains(currentMethod) ? currentMethod
+                : methods.isEmpty() ? null : methods.get(0);
+        if (mode == AgentWorkspace.Mode.SKETCHWARE) {
+            while (true) {
+                try {
+                    status(getString(R.string.ai_agent_applying));
+                    List<String> changed = workspace.apply(getApplicationContext());
+                    appliedSomething = true;
+                    if (!changed.isEmpty()) {
+                        String list = String.join(", ", changed);
+                        post(() -> addNote(getString(R.string.ai_build_applied, list), false));
+                    }
+                    break;
+                } catch (Exception e) {
+                    if (!awaitRetry(getString(R.string.ai_fail_apply), String.valueOf(e.getMessage()))) return BUILD_STOPPED;
+                }
+            }
+        }
+        while (!stopped) {
+            if (method == null) {
+                StringBuilder why = new StringBuilder();
+                for (AgentBuilder.Method m : AgentBuilder.all()) {
+                    why.append("• ").append(m.id).append(": ")
+                            .append(brokenMethods.contains(m) ? getString(R.string.ai_build_method_broken) : b.whyUnavailable(m)).append('\n');
+                }
+                if (!awaitRetry(getString(R.string.ai_fail_no_method), why.toString().trim())) return BUILD_STOPPED;
+                brokenMethods.clear();
+                methods = usableMethods(b);
+                method = methods.isEmpty() ? null : methods.get(0);
+                continue;
+            }
+            if (method != currentMethod) sameMethodFailures = 0;
+            currentMethod = method;
+            int n = ++buildCount;
+            AgentBuilder.Method m = method;
+            String title = getString(R.string.ai_build_card, n, m.id);
+            status(getString(R.string.ai_build_running, n, m.id));
+            TerminalNode node = postAndGet(() -> addTerminal("⚙ " + title));
+            StringBuilder shown = new StringBuilder();
+            boolean[] pending = {false};
+            AgentBuilder.Result r = b.build(m, new AgentBuilder.Listener() {
+                @Override
+                public void onLine(String line) {
+                    synchronized (shown) {
+                        shown.append(line).append('\n');
+                        if (shown.length() > 20000) shown.delete(0, shown.length() - 20000);
+                    }
+                    main.post(() -> {
+                        if (pending[0]) return;
+                        pending[0] = true;
+                        main.postDelayed(() -> {
+                            pending[0] = false;
+                            String out;
+                            synchronized (shown) {
+                                out = shown.toString();
+                            }
+                            if (node != null) node.update(out, null, false);
+                            scrollDown();
+                        }, 150);
+                    });
+                }
+
+                @Override
+                public boolean isCanceled() {
+                    return stopped;
+                }
+            });
+            if (stopped) return BUILD_STOPPED;
+            String full;
+            synchronized (shown) {
+                full = shown.toString();
+            }
+            String out = tail(full.isEmpty() || !r.ok && r.log.length() > full.length() ? r.log : full + "\n" + (r.ok ? r.log : ""), 20000);
+            post(() -> {
+                if (node != null) node.update(out, r.ok ? 0 : 1, false);
+                scrollDown();
+            });
+            log("build #" + n + " · " + m.id, tail(r.log, 30000));
+            if (r.ok) {
+                builtApk = r.apk;
+                addUser(messages, "Build #" + n + " with " + m.id + " SUCCEEDED: the APK is ready (" + r.apk + ").");
+                return BUILD_OK;
+            }
+            if (r.environment) {
+                brokenMethods.add(m);
+                String cause = environmentCause(r.log);
+                List<AgentBuilder.Method> rest = usableMethods(b);
+                if (!rest.isEmpty()) {
+                    AgentBuilder.Method next = rest.get(0);
+                    post(() -> addFailure(getString(R.string.ai_build_env_failed, n, m.id),
+                            cause + "\n" + getString(R.string.ai_build_switching, next.id)));
+                    addUser(messages, "(Build #" + n + " with " + m.id + " couldn't run, not because of the project: " + cause
+                            + ". Sketchware switched to " + next.id + ".)");
+                    method = next;
+                    continue;
+                }
+                if (!awaitRetry(getString(R.string.ai_build_env_failed, n, m.id), cause)) return BUILD_STOPPED;
+                brokenMethods.remove(m);
+                continue;
+            }
+            // errors in the project: the AI fixes them and builds again
+            sameMethodFailures++;
+            String cause = buildCause(r.log);
+            post(() -> addFailure(getString(R.string.ai_build_failed, n, m.id), cause + "\n" + getString(R.string.ai_build_fixing)));
+            addUser(messages, buildFailureMessage(n, m, r.log, usableMethods(b)));
+            return BUILD_FAILED;
+        }
+        return BUILD_STOPPED;
+    }
+
+    private List<AgentBuilder.Method> usableMethods(AgentBuilder b) {
+        List<AgentBuilder.Method> out = new ArrayList<>(b.available());
+        out.removeAll(brokenMethods);
+        return out;
+    }
+
+    private String buildFailureMessage(int n, AgentBuilder.Method m, String log, List<AgentBuilder.Method> usable) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Build #").append(n).append(" with ").append(m.id).append(" FAILED. Find the ROOT CAUSE and fix it")
+                .append(mode == AgentWorkspace.Mode.SKETCHWARE ? " in the project data (blocks, layouts, screens, Java/Resource "
+                        + "manager files, libraries): the errors point at the generated code, change what generates it" : "")
+                .append(". Keep what the user wanted the app to do. Then reply BUILD: <method> to build again.\n");
+        appendErrors(sb, log);
+        sb.append("\nBuild log (the important part):\n```\n").append(AgentBuilder.importantPart(log, 7000)).append("\n```\n");
+        if (sameMethodFailures >= 3 && usable.size() > 1) {
+            sb.append("\nThis method failed ").append(sameMethodFailures).append(" times in a row. If the errors are not in the ")
+                    .append("project (toolchain / Gradle / SDK / dependency download problems), switch: methods available: ");
+            for (AgentBuilder.Method u : usable) sb.append(u.id).append(' ');
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** The first errors of a failed build, for the failure card. */
+    private static String buildCause(String log) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            int n = 0;
+            List<BuildErrorParser.BuildError> errors = BuildErrorParser.parse(log);
+            for (BuildErrorParser.BuildError e : errors) {
+                if (e.severity == BuildErrorParser.Severity.WARNING) continue;
+                if (n++ >= 3) {
+                    sb.append("… +").append(errors.size() - 3).append('\n');
+                    break;
+                }
+                sb.append("• ").append(e.fileName != null ? e.fileName + (e.line > 0 ? ":" + e.line : "") + ": " : "")
+                        .append(cut(e.message.replace("\n", " "), 200)).append('\n');
+            }
+        } catch (Exception ignored) {
+        }
+        if (sb.length() == 0) {
+            String[] lines = log.split("\n");
+            List<String> picked = new ArrayList<>();
+            for (int i = lines.length - 1; i >= 0 && picked.size() < 3; i--) {
+                String l = lines[i].trim();
+                String low = l.toLowerCase(Locale.ROOT);
+                if (l.isEmpty() || l.length() > 400) continue;
+                if (low.contains("error") || low.contains("failed") || low.contains("exception") || l.startsWith("✗")
+                        || low.startsWith("e: ") || low.contains("what went wrong")) {
+                    picked.add(0, "• " + cut(l, 200));
+                }
+            }
+            if (picked.isEmpty()) picked.add(cut(lastLine(log), 300));
+            sb.append(String.join("\n", picked));
+        }
+        return sb.toString().trim();
+    }
+
+    /** Why a build method couldn't run (the script's "✗ …" line, or the last line). */
+    private static String environmentCause(String log) {
+        String[] lines = log.split("\n");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String l = lines[i].trim();
+            if (l.startsWith("✗")) return cut(l.substring(1).trim(), 400);
+        }
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String l = lines[i].trim();
+            if (!l.isEmpty()) return cut(l, 400);
+        }
+        return "?";
+    }
+
+    private static String cut(String s, int max) {
+        return s.length() > max ? s.substring(0, max) + "…" : s;
+    }
+
+    // ------------------------------------------------------------------ failures: cause + Retry
+
+    /**
+     * Background thread: shows what failed, its cause and a Retry button under it, and waits.
+     *
+     * @return true if the user tapped Retry (the same step runs again), false if they stopped the agent
+     */
+    private boolean awaitRetry(String what, String cause) {
+        if (stopped) return false;
+        retryAnswers.clear();
+        waitingRetry = true;
+        post(() -> addFailure(what, cause));
+        status(getString(R.string.ai_fail_waiting));
+        Boolean again = take(retryAnswers);
+        waitingRetry = false;
+        if (Boolean.TRUE.equals(again) && !stopped) {
+            post(() -> addNote(getString(R.string.ai_fail_retrying), false));
+            return true;
+        }
+        return false;
+    }
+
+    /** A user-readable cause of a failed AI request. */
+    private String causeOf(Exception e) {
+        String msg = String.valueOf(e.getMessage());
+        String cause;
+        if (msg.contains("HTTP 401") || msg.contains("HTTP 403")) cause = getString(R.string.ai_fail_cause_auth);
+        else if (msg.contains("HTTP 429")) cause = getString(R.string.ai_fail_cause_rate);
+        else if (msg.contains("HTTP 5")) cause = getString(R.string.ai_fail_cause_server);
+        else if (msg.contains("HTTP 400") || msg.contains("HTTP 404") || msg.contains("HTTP 422")) cause = getString(R.string.ai_fail_cause_request);
+        else if (isNetworkError(e)) cause = getString(R.string.ai_fail_cause_network);
+        else cause = null;
+        return cause == null ? msg : cause + "\n(" + cut(msg, 500) + ")";
+    }
+
+    /** The failure card: "❌ what", the cause under it and a Retry button beside it. */
+    private void addFailure(String what, String cause) {
+        addFailure(what, cause, currentTask, buildMode);
+    }
+
+    private void addFailure(String what, String cause, String task, boolean build) {
+        record("fail", "what", what, "cause", cause, "task", task, "build", build);
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorErrorContainer));
+        card.setStrokeWidth(0);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(8), dp(8), dp(8));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("❌ " + what);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnErrorContainer));
+        texts.addView(title);
+        TextView why = new TextView(this);
+        why.setText(getString(R.string.ai_fail_cause, cause));
+        why.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        why.setTextIsSelectable(true);
+        why.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnErrorContainer));
+        why.setPadding(0, dp(4), 0, 0);
+        texts.addView(why);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        MaterialButton retry = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        retry.setText(R.string.ai_fail_retry);
+        retry.setOnClickListener(v -> onRetryClicked(task, build));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMarginStart(dp(8));
+        row.addView(retry, rlp);
+        card.addView(row);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        transcript.addView(card, lp);
+        if (!restoring) {
+            log("FAILED", what + "\n" + cause);
+            scrollDown();
+        }
+    }
+
+    /**
+     * Retry: the paused run goes on with the step that failed. When no run is waiting (it ended, or the chat was
+     * reopened), the same task starts again.
+     */
+    private void onRetryClicked(@Nullable String task, boolean build) {
+        if (waitingRetry) {
+            retryAnswers.offer(true);
+            return;
+        }
+        if (running) {
+            SketchwareUtil.toast(getString(R.string.ai_fail_busy));
+            return;
+        }
+        if (client == null) {
+            AiAssistant.showSettings(this, () -> client = AiAssistant.client(this));
+            return;
+        }
+        String t = task == null || task.isEmpty() ? currentTask : task;
+        if (t == null || t.isEmpty()) {
+            setupBox.setVisibility(View.VISIBLE);
+            return;
+        }
+        setupBox.setVisibility(View.GONE);
+        buildMode = build && !fixMode;
+        buildFirst = false;
+        startAgent(t + (chat != null && !chat.isEmpty() ? "\n\n(Retry: the previous attempt of this task stopped because of a failure;"
+                + " continue from where it stopped.)" : ""), lastAutoRun, getString(R.string.ai_fail_retrying));
     }
 
     private void showUndoActions() {
@@ -850,6 +1421,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }, "ai-agent-stop").start();
         decisions.offer(false);
         replies.offer("");
+        retryAnswers.offer(false);
     }
 
     private void decide(boolean run) {
@@ -877,8 +1449,37 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 + "from Java code (no new LinearLayout(this), addView, setBackground… in addSourceDirectly or the Java manager). Change the "
                 + "existing views of the layout before adding new ones. Logic: write it in blocks/<Activity>.java so it becomes real "
                 + "blocks; use addSourceDirectly only for code that has no block equivalent.\n" : "")
+                + buildPrompt()
                 + "\n"
                 + "README of the workspace:\n" + workspace.readme();
+    }
+
+    /** The build loop's part of the system prompt: how to ask for a build, and the methods on this phone. */
+    private String buildPrompt() {
+        AgentBuilder b = builder;
+        if (!buildMode || b == null) return "";
+        StringBuilder sb = new StringBuilder("\nBUILD MODE: the goal is an APK that builds. When your changes are ready, reply with a line ")
+                .append("`BUILD: <method>` (no code block in that reply) instead of DONE. Sketchware applies your edits, builds the APK ")
+                .append("and sends you the result. If it fails you get the errors: fix the root cause and reply BUILD again. This ")
+                .append("repeats without a limit until the APK is built (DONE: works like BUILD with the last method). Pick the method ")
+                .append("yourself; if a method fails for reasons outside the project (toolchain, SDK or dependency downloads, network) ")
+                .append("switch to another one. Never delete the user's features just to make the build pass.\nMethods on this phone:\n");
+        List<AgentBuilder.Method> available = b.available();
+        for (AgentBuilder.Method m : AgentBuilder.all()) {
+            sb.append("- ").append(m.id).append(": ");
+            switch (m) {
+                case BUILTIN -> sb.append("Sketchware's own fast build (aapt2, Java compiler, d8); its errors map to the blocks");
+                case TERMINAL -> sb.append(b.isFlutter() ? "flutter build apk -v in the Ubuntu terminal of the phone"
+                        : "real Gradle (assembleDebug --info --stacktrace) in the Ubuntu terminal of the phone; slow the first time");
+                case GITHUB -> sb.append("GitHub Actions on GitHub's servers (needs internet, takes a few minutes)");
+            }
+            sb.append(available.contains(m) ? "" : " — NOT AVAILABLE: " + b.whyUnavailable(m)).append('\n');
+        }
+        if (b.isFlutter()) {
+            sb.append("This is a FLUTTER project: Sketchware converts the screens, blocks and layouts to Dart (lib/main.dart) and ")
+                    .append("pubspec.yaml. Errors point at the generated Dart: fix the project data that generates it.\n");
+        }
+        return sb.toString();
     }
 
     private static boolean isNetworkError(Throwable e) {
@@ -952,6 +1553,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     case "term" -> addTerminal(e.optString("cmd")).update(e.optString("out"),
                             e.has("exit") ? e.optInt("exit") : -1, e.optBoolean("timeout"));
                     case "done" -> addDone(e.optString("text"));
+                    case "fail" -> addFailure(e.optString("what"), e.optString("cause"), e.optString("task"), e.optBoolean("build"));
                     default -> {
                     }
                 }
@@ -1263,7 +1865,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             String first = command.trim();
             int nl = first.indexOf('\n');
             if (nl >= 0) first = first.substring(0, nl) + "  …";
-            node.title.setText("$ " + first);
+            node.title.setText(first.startsWith("⚙") ? first : "$ " + first);
             node.title.setTextColor(0xFF8BC34A);
             node.setContent(terminalText(command, "", null));
             if (showCommand) {
@@ -1311,7 +1913,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private static CharSequence terminalText(String command, String output, @Nullable Integer exit) {
         SpannableStringBuilder sb = new SpannableStringBuilder();
         int start = sb.length();
-        sb.append("$ ").append(command);
+        sb.append(command.startsWith("⚙") ? "" : "$ ").append(command);
         sb.setSpan(new ForegroundColorSpan(0xFF8BC34A), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         String shown = output;
         String[] lines = shown.split("\n", -1);
