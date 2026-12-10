@@ -81,6 +81,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private static final int MAX_STEPS = 30;
     private static final int MAX_STEPS_FIX = 24;
     private static final long COMMAND_TIMEOUT = 900;
+    /** One opencode run (it works through many steps by itself). */
+    private static final long OPENCODE_TIMEOUT = 3600;
     private static final String PREFS = "ai_agent";
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -124,6 +126,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     private LinearLayout setupBox;
     private MaterialButtonToggleGroup modeGroup;
+    /** This run uses opencode (installed in Terminal Android) instead of Sketchware's own agent loop. */
+    private boolean engineOpencode;
+    @Nullable
+    private Runnable refreshOpencode;
     private TextInputEditText taskInput;
     private MaterialSwitch autoRunSwitch;
     private MaterialSwitch buildSwitch;
@@ -216,6 +222,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             setResult(RESULT_CANCELED);
         }
         finish();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // back from Terminal Android: opencode may have been installed meanwhile
+        if (refreshOpencode != null) refreshOpencode.run();
     }
 
     @Override
@@ -402,6 +415,75 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         setupBox.addView(modeGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setupBox.addView(modeHint);
 
+        // engine: Sketchware's own agent, or opencode installed in the Ubuntu of Terminal Android
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        setupBox.addView(label(getString(R.string.ai_agent_engine)));
+        MaterialButtonToggleGroup engineGroup = new MaterialButtonToggleGroup(this);
+        engineGroup.setSingleSelection(true);
+        engineGroup.setSelectionRequired(true);
+        MaterialButton builtinEngine = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        builtinEngine.setId(View.generateViewId());
+        builtinEngine.setText(R.string.ai_agent_engine_builtin);
+        MaterialButton opencodeEngine = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        opencodeEngine.setId(View.generateViewId());
+        opencodeEngine.setText(R.string.ai_agent_engine_opencode);
+        engineGroup.addView(builtinEngine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        engineGroup.addView(opencodeEngine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        engineGroup.check(prefs.getBoolean("engine_opencode", false) ? opencodeEngine.getId() : builtinEngine.getId());
+        setupBox.addView(engineGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout ocBox = new LinearLayout(this);
+        ocBox.setOrientation(LinearLayout.VERTICAL);
+        TextView ocIntro = new TextView(this);
+        ocIntro.setText(R.string.ai_opencode_hint);
+        ocIntro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ocIntro.setAlpha(0.75f);
+        ocBox.addView(ocIntro);
+        TextView ocStatus = new TextView(this);
+        ocStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        ocStatus.setPadding(0, dp(6), 0, 0);
+        ocBox.addView(ocStatus);
+        MaterialButton ocInstall = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        ocInstall.setIconResource(R.drawable.ic_mtrl_terminal);
+        ocInstall.setOnClickListener(v -> installOpencode());
+        ocBox.addView(ocInstall, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        MaterialSwitch ocUseAi = new MaterialSwitch(this);
+        ocUseAi.setText(R.string.ai_opencode_use_assistant);
+        ocUseAi.setChecked(prefs.getBoolean("opencode_use_ai", true));
+        ocBox.addView(ocUseAi);
+        TextView ocUseAiHint = new TextView(this);
+        ocUseAiHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ocUseAiHint.setAlpha(0.75f);
+        ocBox.addView(ocUseAiHint);
+        TextInputLayout ocModelLayout = field(getString(R.string.ai_opencode_model_hint));
+        TextInputEditText ocModel = (TextInputEditText) ocModelLayout.getEditText();
+        ocModel.setSingleLine(true);
+        ocModel.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        ocModel.setText(prefs.getString("opencode_model", ""));
+        ocBox.addView(ocModelLayout);
+        setupBox.addView(ocBox);
+        refreshOpencode = () -> {
+            boolean oc = engineGroup.getCheckedButtonId() == opencodeEngine.getId();
+            ocBox.setVisibility(oc ? View.VISIBLE : View.GONE);
+            if (autoRunSwitch != null) autoRunSwitch.setVisibility(oc ? View.GONE : View.VISIBLE);
+            if (!oc) return;
+            boolean ubuntu = AgentShell.isUbuntuInstalled(this);
+            boolean installed = OpencodeAgent.isInstalled(this);
+            ocStatus.setText(!ubuntu ? R.string.ai_opencode_no_ubuntu
+                    : installed ? R.string.ai_opencode_installed : R.string.ai_opencode_not_installed);
+            ocStatus.setTextColor(ThemeUtils.getColor(this, installed ? R.attr.colorPrimary : R.attr.colorError));
+            ocInstall.setText(installed ? R.string.ai_opencode_update : R.string.ai_opencode_install);
+            String model = OpencodeAgent.modelRef(ocUseAi.isChecked() ? AiAssistant.client(this) : null, null);
+            ocUseAiHint.setText(getString(R.string.ai_opencode_use_assistant_hint,
+                    model == null ? getString(R.string.ai_opencode_own_model) : model));
+        };
+        engineGroup.addOnButtonCheckedListener((group, id, checked) -> {
+            if (checked && refreshOpencode != null) refreshOpencode.run();
+        });
+        ocUseAi.setOnCheckedChangeListener((b, checked) -> {
+            if (refreshOpencode != null) refreshOpencode.run();
+        });
+
         TextInputLayout taskLayout = field(getString(R.string.ai_agent_task_hint));
         taskInput = (TextInputEditText) taskLayout.getEditText();
         taskInput.setMinLines(3);
@@ -424,6 +506,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         buildHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         buildHint.setAlpha(0.75f);
         setupBox.addView(buildHint);
+        refreshOpencode.run();
 
         if (!shell.usesUbuntu()) {
             MaterialCardView card = new MaterialCardView(this);
@@ -452,7 +535,24 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 SketchwareUtil.toast(getString(R.string.ai_agent_mode_gradle_missing));
                 return;
             }
-            if (client == null) {
+            boolean oc = engineGroup.getCheckedButtonId() == opencodeEngine.getId();
+            String ocModelText = ocModel.getText() == null ? "" : ocModel.getText().toString().trim();
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("engine_opencode", oc)
+                    .putBoolean("opencode_use_ai", ocUseAi.isChecked())
+                    .putString("opencode_model", ocModelText)
+                    .apply();
+            if (oc) {
+                if (!AgentShell.isUbuntuInstalled(this) || !OpencodeAgent.isInstalled(this)) {
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.ai_agent_engine_opencode)
+                            .setMessage(AgentShell.isUbuntuInstalled(this) ? R.string.ai_opencode_not_installed : R.string.ai_opencode_no_ubuntu)
+                            .setPositiveButton(R.string.ai_opencode_install, (d, w) -> installOpencode())
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                    return;
+                }
+            } else if (client == null) {
                 AiAssistant.showSettings(this, () -> client = agentClient());
                 return;
             }
@@ -475,6 +575,20 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         startLp.topMargin = dp(12);
         setupBox.addView(start, startLp);
+    }
+
+    /** Installs opencode in the Ubuntu of Terminal Android (visibly, in a terminal session). */
+    private void installOpencode() {
+        if (!AgentShell.isUbuntuInstalled(this)) {
+            SketchwareUtil.toast(getString(R.string.ai_opencode_no_ubuntu));
+            startActivity(new Intent(this, com.example.ubuntuterminal.MainActivity.class));
+            return;
+        }
+        try {
+            pro.sketchware.gradle.TerminalBuild.launch(this, OpencodeAgent.installCommand(this));
+        } catch (Exception e) {
+            SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+        }
     }
 
     private void openTerminal() {
@@ -635,6 +749,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     private void startAgent(String task, boolean autoRun, String label) {
         currentTask = task;
+        engineOpencode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("engine_opencode", false)
+                && OpencodeAgent.isInstalled(this);
         lastAutoRun = autoRun;
         running = true;
         stopped = false;
@@ -672,6 +788,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
         }
         if (buildMode) builder = new AgentBuilder(getApplicationContext(), scId, mode, shell);
+        if (engineOpencode) {
+            String summary = runOpencode(task);
+            post(() -> onAgentFinished(summary));
+            return;
+        }
         String system = systemPrompt();
         List<AiClient.Message> messages = chat != null ? chat.messages : new ArrayList<>();
         if (messages.isEmpty()) {
@@ -881,6 +1002,224 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         String summary = doneSummary;
         post(() -> onAgentFinished(summary));
+    }
+
+    // ------------------------------------------------------------------ opencode engine
+
+    /**
+     * The task done by opencode (Terminal Android's Ubuntu) instead of the built-in loop: opencode reads, edits and runs
+     * commands by itself; its answers and tool calls are shown in this chat. Sketchware then checks the edited files
+     * and, in build mode, builds the APK and sends the errors back to the same opencode session until it builds.
+     *
+     * @return the summary when the task is done, null if it was stopped / not finished
+     */
+    @Nullable
+    private String runOpencode(String task) {
+        List<AiClient.Message> messages = chat != null ? chat.messages : new ArrayList<>();
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        AiClient settings = prefs.getBoolean("opencode_use_ai", true) ? AiAssistant.client(this) : null;
+        if (OpencodeAgent.providerId(settings) == null) settings = null; // e.g. Manus: opencode uses its own login
+        String model = OpencodeAgent.modelRef(settings, prefs.getString("opencode_model", ""));
+        String shownModel = model == null ? getString(R.string.ai_opencode_own_model) : model;
+        post(() -> addNote(getString(R.string.ai_opencode_engine_note, shownModel), false));
+        AgentChat c = chat;
+        String session = c != null ? c.opencodeSession : null;
+        addUser(messages, "NEW TASK (done by the opencode engine):\n" + task);
+        saveChat();
+        String body = task;
+        boolean newTask = true;
+        if (buildMode && buildFirst) {
+            // nothing changed yet: build first, opencode only works if there are errors
+            buildFirst = false;
+            int outcome = runBuild(messages, null);
+            saveChat();
+            if (outcome == BUILD_OK) return getString(R.string.ai_build_ok_first);
+            if (outcome == BUILD_STOPPED) return null;
+            body = task + "\n\n" + lastUserMessage(messages);
+        }
+        int round = 0;
+        int checks = 0;
+        while (!stopped) {
+            round++;
+            String prompt = opencodePrompt(body, session == null, newTask);
+            OpencodeAgent.Result r = runOpencodeOnce(prompt, session, settings, model, round);
+            if (stopped) return null;
+            if (r.notInstalled) {
+                post(() -> addNote(getString(R.string.ai_opencode_not_installed), true));
+                return null;
+            }
+            if (r.sessionMissing && session != null) {
+                // the session was deleted (e.g. opencode reinstalled): a new one with the full instructions
+                session = null;
+                if (c != null) c.opencodeSession = null;
+                post(() -> addNote(getString(R.string.ai_opencode_session_reset), false));
+                continue;
+            }
+            if (r.sessionId != null) {
+                session = r.sessionId;
+                if (c != null) c.opencodeSession = session;
+            }
+            String text = r.text.toString().trim();
+            if (!text.isEmpty()) messages.add(AiClient.Message.assistant(text));
+            saveChat();
+            if (r.exitCode != 0 || r.timedOut || (text.isEmpty() && r.errors.length() > 0)) {
+                if (!awaitRetry(getString(R.string.ai_opencode_failed), r.cause())) return null;
+                continue; // the same prompt again
+            }
+            newTask = false;
+            String problems = workspace.validate();
+            if (problems != null && ++checks <= 5) {
+                post(() -> addNote(getString(R.string.ai_agent_validation_failed) + "\n" + problems, true));
+                body = "Sketchware checked the edited files and found problems. Fix them:\n" + problems;
+                addUser(messages, body);
+                continue;
+            }
+            String summary = r.lastText.trim().isEmpty() ? getString(R.string.ai_opencode_done) : cut(r.lastText.trim(), 1500);
+            if (!buildMode) return summary;
+            int outcome = runBuild(messages, null);
+            saveChat();
+            if (outcome == BUILD_OK) return summary;
+            if (outcome == BUILD_STOPPED) return null;
+            body = lastUserMessage(messages) + "\n\nFix the root cause in the project files, then finish: Sketchware builds again.";
+        }
+        return null;
+    }
+
+    /** The tasks are written for the built-in loop: opencode just finishes with its summary. */
+    private static final String OPENCODE_PROTOCOL_NOTE = "If the task says to reply DONE or BUILD: <method>, don't write that: "
+            + "just do the work and finish with your summary, Sketchware then checks (and builds) the project itself.\n";
+
+    private static String lastUserMessage(List<AiClient.Message> messages) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if ("user".equals(messages.get(i).role)) return messages.get(i).content;
+        }
+        return "";
+    }
+
+    /** What opencode gets: the instructions of Sketchware (first message of a session) and the task / follow-up. */
+    private String opencodePrompt(String body, boolean intro, boolean newTask) {
+        String language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH);
+        boolean sketchware = workspace.mode == AgentWorkspace.Mode.SKETCHWARE;
+        StringBuilder sb = new StringBuilder();
+        if (intro) {
+            sb.append("You work for the Sketchware Pro app (an Android app builder) on the user's phone, in Ubuntu (PRoot). ")
+                    .append("The working directory is the workspace of the project ").append(scId).append(". ")
+                    .append(sketchware ? "Read README.md first: it explains the files and which ones you may edit. " : "")
+                    .append("Work only inside the working directory and the folders the README names as editable; never touch ")
+                    .append("other files of the phone. Nobody can answer questions while you work: make reasonable assumptions ")
+                    .append("instead of asking. Run no interactive programs. Read before you edit and make the smallest correct ")
+                    .append("change. When you finish, end with a short summary of what you changed, written in ")
+                    .append(language).append(".\n")
+                    .append(OPENCODE_PROTOCOL_NOTE);
+            if (sketchware) {
+                sb.append("Design requests (look, layout, colors, new buttons/fields, …): edit layouts/<screen>.xml — never create ")
+                        .append("or style views from Java code. Logic: write it in blocks/<Activity>.java so it becomes real blocks; ")
+                        .append("use addSourceDirectly only for code that has no block equivalent.\n");
+            }
+            if (buildMode) {
+                sb.append("When you finish, Sketchware applies your edits and builds the APK itself; if the build fails you get ")
+                        .append("the errors in the next message. Don't build it yourself and never delete the user's features ")
+                        .append("just to make the build pass.\n");
+            }
+            if (!sketchware) sb.append("\nREADME of the workspace:\n").append(workspace.readme()).append('\n');
+            String earlier = chat != null ? chat.taskSummary() : "";
+            if (!earlier.isEmpty()) sb.append("\nEarlier tasks of this chat:\n").append(earlier);
+            sb.append("\nTask:\n");
+        } else if (newTask) {
+            sb.append(sketchware ? "NEW TASK. The workspace was prepared again from the current project: your earlier edits are only "
+                    + "in it if the user applied them, so look at the files again before editing (README.md).\n" : "NEW TASK.\n");
+            sb.append(OPENCODE_PROTOCOL_NOTE).append('\n');
+        }
+        return sb.append(body).toString();
+    }
+
+    /** One opencode run, shown live: its texts as AI answers, its tool calls as terminal cards. */
+    private OpencodeAgent.Result runOpencodeOnce(String prompt, @Nullable String session, @Nullable AiClient settings,
+                                                 @Nullable String model, int round) {
+        status(getString(R.string.ai_opencode_running, round));
+        log("opencode prompt", prompt);
+        OpencodeView view = new OpencodeView(round);
+        OpencodeAgent.Result r = OpencodeAgent.run(getApplicationContext(), shell, workspace, prompt, session, settings,
+                model, OPENCODE_TIMEOUT, view);
+        view.endTurn();
+        if (r.version != null) log("opencode", "version " + r.version + ", exit " + r.exitCode);
+        String raw = r.raw.toString().trim();
+        if (!raw.isEmpty()) log("opencode output", tail(raw, 6000));
+        return r;
+    }
+
+    /** Puts opencode's events into the chat (called on the shell's reader thread). */
+    private final class OpencodeView implements OpencodeAgent.Listener {
+        private final int round;
+        private final StringBuilder text = new StringBuilder();
+        @Nullable
+        private AiTurn turn;
+
+        OpencodeView(int round) {
+            this.round = round;
+        }
+
+        private synchronized AiTurn current() {
+            if (turn == null) {
+                turn = postAndGet(AiAgentActivity.this::addAiTurn);
+                text.setLength(0);
+            }
+            return turn;
+        }
+
+        synchronized void endTurn() {
+            AiTurn t = turn;
+            String answer = text.toString();
+            turn = null;
+            text.setLength(0);
+            if (t != null) {
+                log("opencode", answer);
+                post(() -> t.end(answer));
+            }
+        }
+
+        @Override
+        public void onText(String piece) {
+            AiTurn t = current();
+            String all;
+            synchronized (this) {
+                if (text.length() > 0) text.append("\n\n");
+                text.append(piece);
+                all = text.toString();
+            }
+            if (t != null) post(() -> {
+                t.setAnswer(AiAssistant.plainText(all));
+                scrollDown();
+            });
+        }
+
+        @Override
+        public void onThinking(String piece) {
+            AiTurn t = current();
+            if (t != null) t.onThinking(piece);
+        }
+
+        @Override
+        public void onTool(String label, String output, int exit) {
+            endTurn();
+            log("$ " + label, output + "\n(exit " + exit + ")");
+            post(() -> {
+                TerminalNode node = addTerminal(label);
+                node.update(output, exit, false);
+                scrollDown();
+            });
+        }
+
+        @Override
+        public void onStep(int step) {
+            status(getString(R.string.ai_opencode_step, round, step));
+        }
+
+        @Override
+        public void onError(String message) {
+            endTurn();
+            post(() -> addNote("⚠ opencode: " + message, true));
+        }
     }
 
     private void onAgentFinished(@Nullable String summary) {

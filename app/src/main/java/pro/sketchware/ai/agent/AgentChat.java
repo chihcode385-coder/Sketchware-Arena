@@ -30,6 +30,8 @@ public final class AgentChat {
     /** "Task: … → Result: …" of finished tasks, used when old messages don't fit anymore. */
     private final List<String> tasks = new ArrayList<>();
     private final List<JSONObject> entries = new ArrayList<>();
+    /** The opencode session of this chat (opencode engine): the next task continues it so opencode remembers. */
+    public volatile String opencodeSession;
 
     private AgentChat(String scId) {
         this.scId = scId;
@@ -73,6 +75,8 @@ public final class AgentChat {
             if (t != null) for (int i = 0; i < t.length(); i++) chat.tasks.add(t.optString(i));
             JSONArray e = json.optJSONArray("entries");
             if (e != null) for (int i = 0; i < e.length(); i++) chat.entries.add(e.getJSONObject(i));
+            String session = json.optString("opencode_session", "");
+            chat.opencodeSession = session.isEmpty() ? null : session;
         } catch (Exception ignored) {
             // unreadable: start a new chat
         }
@@ -110,6 +114,7 @@ public final class AgentChat {
         messages.clear();
         tasks.clear();
         entries.clear();
+        opencodeSession = null;
         //noinspection ResultOfMethodCallIgnored
         file(scId).delete();
     }
@@ -132,6 +137,8 @@ public final class AgentChat {
             JSONArray e = new JSONArray();
             for (JSONObject entry : entries) e.put(entry);
             json.put("entries", e);
+            String session = opencodeSession;
+            if (session != null) json.put("opencode_session", session);
             File f = file(scId);
             File dir = f.getParentFile();
             if (dir != null) //noinspection ResultOfMethodCallIgnored

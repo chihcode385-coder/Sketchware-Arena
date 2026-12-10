@@ -425,4 +425,23 @@
     <string name="ai_image_key_helper">لو فاضي: بيستخدم مفتاح المزوّد ده من إعدادات AI Assistant</string>
     <string name="ai_image_not_configured">حط مفتاح الـ API والموديل من إعدادات AI Image</string>
     <string name="backup_restore_libraries_downloaded">تم تحميل %1$d مكتبة للمشروع (Local libraries)</string>
+    <string name="ai_agent_engine">المحرك</string>
+    <string name="ai_agent_engine_builtin">Sketchware AI</string>
+    <string name="ai_agent_engine_opencode">opencode</string>
+    <string name="ai_opencode_hint">opencode (Agent برمجة مفتوح المصدر) بيشتغل جوه Ubuntu بتاع Terminal Android: بيقرا ملفات المشروع ويعدّلها وبيشغّل الأوامر بنفسه. ردوده وأوامره بتظهر في الشات ده، ووضع البناء وفحوصات Sketchware شغالة زي ما هي.</string>
+    <string name="ai_opencode_installed">✓ opencode متثبت في Terminal Android</string>
+    <string name="ai_opencode_not_installed">opencode لسه مش متثبت. ثبّته في Terminal Android الأول (هيفتح التيرمنال ويثبّته هناك).</string>
+    <string name="ai_opencode_no_ubuntu">opencode محتاج Ubuntu بتاع Terminal Android: افتح Terminal Android وثبّت Ubuntu الأول.</string>
+    <string name="ai_opencode_install">ثبّت في التيرمنال</string>
+    <string name="ai_opencode_update">تحديث / إعادة تثبيت</string>
+    <string name="ai_opencode_use_assistant">استخدم المزوّد والمفتاح بتوع AI Assistant</string>
+    <string name="ai_opencode_use_assistant_hint">الموديل: %1$s. لو قفلته: opencode بيستخدم تسجيل الدخول بتاعه (شغّل \"opencode auth login\" في Terminal Android).</string>
+    <string name="ai_opencode_model_hint">موديل opencode (provider/model، اختياري)</string>
+    <string name="ai_opencode_own_model">إعدادات opencode نفسه</string>
+    <string name="ai_opencode_engine_note">المحرك: opencode · الموديل: %1$s</string>
+    <string name="ai_opencode_running">opencode شغال… (جولة %1$d)</string>
+    <string name="ai_opencode_step">opencode شغال… (جولة %1$d، خطوة %2$d)</string>
+    <string name="ai_opencode_failed">opencode فشل</string>
+    <string name="ai_opencode_done">opencode خلّص المهمة.</string>
+    <string name="ai_opencode_session_reset">جلسة opencode القديمة مش موجودة: بدأنا جلسة جديدة.</string>
 </resources>
