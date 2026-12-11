@@ -15,6 +15,8 @@ public class BuildSettings extends ProjectSettings implements Serializable {
     public static final String SETTING_NO_HTTP_LEGACY = "no_http_legacy";
     public static final String SETTING_NO_WARNINGS = "no_warn";
     public static final String SETTING_ENABLE_LOGCAT = "enable_logcat";
+    /** "Fast build": unchanged resources, classes and DEX files of the previous build are reused (default on). */
+    public static final String SETTING_INCREMENTAL_BUILD = "incremental_build";
 
     public static final String SETTING_DEXER_D8 = "D8";
     public static final String SETTING_DEXER_DX = "Dx";

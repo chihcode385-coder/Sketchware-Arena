@@ -2468,12 +2468,20 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
+                /* Fast build: a normal debug build reuses the unchanged resources, classes and DEX files of the previous one */
+                boolean fastBuild = !applyBuild && !gradleMode && q.N != null && q.N.isDebugBuild
+                        && !"false".equals(new mod.hey.studios.build.BuildSettings(sc_id).getValue(
+                        mod.hey.studios.build.BuildSettings.SETTING_INCREMENTAL_BUILD, "true"));
+                builder.incrementalBuild = fastBuild;
+                String resourcesSlot = applyBuild ? "res" : "res-run";
+
                 String resourcesKey = null;
                 boolean resourcesReused = false;
-                if (applyBuild) {
+                if (applyBuild || fastBuild) {
                     try {
                         resourcesKey = ApplyChanges.resourcesKey(builder);
-                        resourcesReused = ApplyChanges.restoreResources(activity.getApplicationContext(), builder, resourcesKey);
+                        resourcesReused = ApplyChanges.restoreResources(activity.getApplicationContext(), builder, resourcesKey,
+                                resourcesSlot);
                     } catch (Exception e) {
                         LogUtil.e("DesignActivity$BuildTask", "Apply Changes: resource cache unavailable", e);
                         resourcesKey = null;
@@ -2485,7 +2493,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     onProgress(Helper.getResString(R.string.design_progress_aapt2_running), 8);
                     builder.compileResources();
                     if (resourcesKey != null) {
-                        ApplyChanges.storeResources(activity.getApplicationContext(), builder, resourcesKey);
+                        ApplyChanges.storeResources(activity.getApplicationContext(), builder, resourcesKey, resourcesSlot);
                     }
                 }
                 if (canceled) {
@@ -2501,6 +2509,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 if (applyBuild) {
                     /* Only the changed sources are compiled, against the classes of the previous Apply Changes build */
                     IncrementalCompiler.compile(activity.getApplicationContext(), builder, this);
+                } else if (fastBuild) {
+                    /* Only the changed sources (and the files using their classes) are compiled */
+                    IncrementalCompiler.compile(activity.getApplicationContext(), builder, this, "javac-run");
                 } else {
                     KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
                     if (canceled) {
@@ -2532,7 +2543,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
 
                 onProgress(builder.getDxRunningText(), 17);
-                if (applyBuild) {
+                boolean shrunk = !builder.shrinkerSkipped && builder.proguard != null && builder.proguard.isShrinkingEnabled();
+                if (applyBuild || (fastBuild && !shrunk)) {
                     try {
                         ApplyChanges.dexIncremental(activity.getApplicationContext(), builder, this);
                     } catch (Throwable e) {

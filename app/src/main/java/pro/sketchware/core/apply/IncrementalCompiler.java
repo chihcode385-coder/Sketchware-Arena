@@ -65,12 +65,21 @@ public final class IncrementalCompiler {
      * Compiles the project's Kotlin and Java sources into {@code yq.compiledClassesPath}, incrementally when possible.
      */
     public static Result compile(Context context, ProjectBuilder builder, BuildProgressReceiver progress) throws Throwable {
+        return compile(context, builder, progress, "javac");
+    }
+
+    /**
+     * @param cacheName own cache per kind of build ("javac" Apply Changes, "javac-run" normal fast builds), so they
+     *                  don't throw each other's cache away (their sources differ: Apply Changes adds an agent class)
+     */
+    public static Result compile(Context context, ProjectBuilder builder, BuildProgressReceiver progress, String cacheName)
+            throws Throwable {
         yq q = builder.yq;
         /* Same as ProjectBuilder#compileJavaCode: the package-less R.java breaks compiling */
         File rWithoutPackage = new File(q.rJavaDirectoryPath, "R.java");
         if (rWithoutPackage.exists()) rWithoutPackage.delete();
 
-        File cache = new File(context.getCacheDir(), "apply_changes" + File.separator + q.sc_id + File.separator + "javac");
+        File cache = new File(context.getCacheDir(), "apply_changes" + File.separator + q.sc_id + File.separator + cacheName);
         File cachedClasses = new File(cache, "classes");
         File manifestFile = new File(cache, "manifest");
         File configFile = new File(cache, "config");
@@ -124,7 +133,8 @@ public final class IncrementalCompiler {
         FileUtil.deleteFile(q.compiledClassesPath);
         new File(q.compiledClassesPath).mkdirs();
         KotlinCompilerBridge.compileKotlinCodeIfPossible(progress, builder);
-        progress.onProgress("⚡ Compiling all sources (first Instant Run build)", 13);
+        progress.onProgress("javac".equals(cacheName) ? "⚡ Compiling all sources (first Instant Run build)"
+                : "Compiling all sources (the next builds only compile what changed)", 13);
         builder.compileJavaCode();
         try {
             FileUtil.deleteFile(cache.getAbsolutePath());
@@ -216,8 +226,13 @@ public final class IncrementalCompiler {
     private static Map<String, Source> collectSources(ProjectBuilder builder) throws Exception {
         yq q = builder.yq;
         Map<String, Source> result = new LinkedHashMap<>();
-        String[] roots = {q.javaFilesPath, q.rJavaDirectoryPath, builder.fpu.getPathJava(q.sc_id),
-                builder.fpu.getPathBroadcast(q.sc_id), builder.fpu.getPathService(q.sc_id)};
+        List<String> rootList = new ArrayList<>(java.util.Arrays.asList(q.javaFilesPath, q.rJavaDirectoryPath,
+                builder.fpu.getPathJava(q.sc_id), builder.fpu.getPathBroadcast(q.sc_id), builder.fpu.getPathService(q.sc_id)));
+        /* sources of the project's Android modules are compiled with the app */
+        for (File dir : pro.sketchware.modules.ModuleBuildMerger.sourceDirs(builder.getAndroidModules())) {
+            rootList.add(dir.getAbsolutePath());
+        }
+        String[] roots = rootList.toArray(new String[0]);
         for (int i = 0; i < roots.length; i++) {
             if (roots[i] == null) continue;
             File root = new File(roots[i]);

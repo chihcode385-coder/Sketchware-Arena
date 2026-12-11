@@ -106,8 +106,13 @@ public final class ApplyChanges {
 
     /** @return true if the linked resources (resources.ap_, R.java) were restored from the cache */
     public static boolean restoreResources(Context context, ProjectBuilder builder, String key) {
+        return restoreResources(context, builder, key, "res");
+    }
+
+    /** @param slot own cache per kind of build ("res" Apply Changes, "res-run" normal fast builds) */
+    public static boolean restoreResources(Context context, ProjectBuilder builder, String key, String slot) {
         try {
-            File dir = cacheDir(context, builder.yq.sc_id, "res");
+            File dir = cacheDir(context, builder.yq.sc_id, slot);
             File keyFile = new File(dir, "key");
             File apk = new File(dir, "resources.ap_");
             File rJava = new File(dir, "rjava");
@@ -126,8 +131,12 @@ public final class ApplyChanges {
     }
 
     public static void storeResources(Context context, ProjectBuilder builder, String key) {
+        storeResources(context, builder, key, "res");
+    }
+
+    public static void storeResources(Context context, ProjectBuilder builder, String key, String slot) {
         try {
-            File dir = cacheDir(context, builder.yq.sc_id, "res");
+            File dir = cacheDir(context, builder.yq.sc_id, slot);
             FileUtil.deleteFile(dir.getAbsolutePath());
             dir.mkdirs();
             copy(new File(builder.yq.resourcesApkPath), new File(dir, "resources.ap_"));
@@ -153,6 +162,9 @@ public final class ApplyChanges {
         hashSignature(digest, new File(builder.fpu.getPathResource(q.sc_id)));
         for (String path : builder.mll.getResLocalLibrary()) hashSignature(digest, new File(path));
         for (String path : builder.mll.getAssets()) hashSignature(digest, new File(path));
+        List<pro.sketchware.modules.AndroidModules.Module> modules = builder.getAndroidModules();
+        for (File dir : pro.sketchware.modules.ModuleBuildMerger.resDirs(modules)) hashSignature(digest, dir);
+        for (File dir : pro.sketchware.modules.ModuleBuildMerger.assetDirs(modules)) hashSignature(digest, dir);
         StringBuilder extra = new StringBuilder();
         for (Jp library : builder.builtInLibraryManager.getLibraries()) extra.append(library.getName()).append(';');
         extra.append(builder.settings.getMinSdkVersion()).append(';')

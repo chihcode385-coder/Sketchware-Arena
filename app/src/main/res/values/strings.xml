@@ -1919,6 +1919,7 @@ ACTION_VIEW
     <string name="ai_agent_validation_failed">Sketchware found problems in the edited files, the agent fixes them:</string>
     <string name="ai_agent_files_adopted">Files the AI wrote outside Sketchware were moved into the Designer / blocks:</string>
     <string name="ai_opencode_reconnecting">🔄 The connection to the AI dropped, opencode continues in %1$d s (%2$d/%3$d)…</string>
+    <string name="build_incremental_title">Fast build: reuse the unchanged resources, classes and DEX files of the previous build (turn off for a clean build)</string>
     <string name="ai_agent_stopped">Stopped.</string>
     <string name="ai_agent_no_done">The agent stopped without finishing the task.</string>
     <string name="ai_agent_finished">Finished</string>

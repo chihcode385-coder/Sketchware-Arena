@@ -327,7 +327,7 @@ public class ResourceCompiler {
                     /* Apply Changes: reuse the compiled resources of unchanged local libraries */
                     File compiledTarget = new File(outputPath, localLibraryDirectory.getName() + ".zip");
                     File cachedCompiled = null;
-                    if (buildHelper.applyChangesBuild) {
+                    if (buildHelper.applyChangesBuild || buildHelper.incrementalBuild) {
                         String key = pro.sketchware.core.apply.ApplyChanges.signature(localLibraryResDirectory);
                         if (key != null) {
                             cachedCompiled = pro.sketchware.core.apply.ApplyChanges.localLibraryResCache(

@@ -120,6 +120,8 @@ public class ProjectBuilder {
     public boolean shrinkerSkipped;
     /** "Apply Changes" build: reuse cached compiled resources of local libraries. */
     public boolean applyChangesBuild;
+    /** Normal debug build with the "Fast build" setting: unchanged parts of the previous build are reused. */
+    public boolean incrementalBuild;
     /** Extra JARs for the compile classpath ("Gradle Android" build: app/libs of the Gradle project). */
     public final ArrayList<String> extraClasspathJars = new ArrayList<>();
     /** Extra pre-dexed library files ("Gradle Android" build). */
