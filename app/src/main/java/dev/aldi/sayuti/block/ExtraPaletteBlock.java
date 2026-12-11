@@ -1,5 +1,8 @@
 package dev.aldi.sayuti.block;
 
+import pro.sketchware.activities.blocksmanager.BlockBrowser;
+import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
+import pro.sketchware.activities.blocksmanager.BlockLanguages;
 import static pro.sketchware.utility.ThemeUtils.getColor;
 import static pro.sketchware.utility.ThemeUtils.isDarkThemeEnabled;
 
@@ -1224,52 +1227,161 @@ public class ExtraPaletteBlock {
                 return;
 
             default:
-                int paletteIndex = -1, paletteBlocks = 0;
-                ArrayList<HashMap<String, Object>> extraBlockData = ExtraBlockFile.getExtraBlockData();
-                for (int i = 0, extraBlockDataSize = extraBlockData.size(); i < extraBlockDataSize; i++) {
-                    HashMap<String, Object> map = extraBlockData.get(i);
-
-                    Object palette = map.get("palette");
-                    if (palette instanceof String paletteString) {
-
-                        if (paletteString.equals(String.valueOf(paletteId))) {
-                            if (paletteIndex == -1) paletteIndex = Integer.parseInt(paletteString);
-                            paletteBlocks++;
-
-                            Object type = map.get("type");
-                            if (type instanceof String typeString) {
-
-                                if (typeString.equals("h")) {
-                                    Object spec = map.get("spec");
-                                    if (spec instanceof String specString) {
-                                        logicEditor.a(specString, getTitleBgColor());
-                                    } else {
-                                        SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_spec, paletteBlocks));
-                                    }
-                                } else {
-                                    Object name = map.get("name");
-                                    if (name instanceof String nameString) {
-
-                                        Object typeName = map.get("typeName");
-                                        if (typeName instanceof String typeNameString) {
-
-                                            logicEditor.a("", typeString, typeNameString, nameString);
-                                        } else {
-                                            logicEditor.a("", typeString, "", nameString);
-                                        }
-                                    } else {
-                                        SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_name, paletteBlocks));
-                                    }
-                                }
-                            } else {
-                                SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_type, paletteBlocks));
-                            }
-                        }
-                    } else {
-                        SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_palette, paletteBlocks));
-                    }
+                // Sketchware Arena: a folder of the Block Manager opens like a file browser
+                if (BlockBrowser.isFolderId(paletteId)) {
+                    String folderId = BlockBrowser.folderOf(paletteId);
+                    browseTopFolder = folderId == null ? BlockFoldersStore.ROOT : folderId;
+                    browseFolder = browseTopFolder;
+                    browsePalette = -1;
+                    renderBrowser();
+                    return;
                 }
+                addPaletteBlocks(paletteId, BlockLanguages.projectLanguage(sc_id), new int[1]);
                 break;
+        }
+    }
+
+    // ------------------------------------------------------------------ Sketchware Arena: folders + languages
+
+    private String browseTopFolder = BlockFoldersStore.ROOT;
+    private String browseFolder = BlockFoldersStore.ROOT;
+    /** Palette (id) opened inside a folder, -1 if none. */
+    private int browsePalette = -1;
+
+    /**
+     * Adds the blocks of a palette whose language works with the project.
+     *
+     * @param hidden its first item is increased for every block hidden because of its language
+     * @return how many blocks were added
+     */
+    private int addPaletteBlocks(int paletteId, String projectLanguage, int[] hidden) {
+        int shown = 0, paletteBlocks = 0;
+        ArrayList<HashMap<String, Object>> extraBlockData = ExtraBlockFile.getExtraBlockData();
+        for (HashMap<String, Object> map : extraBlockData) {
+            Object palette = map.get("palette");
+            if (palette instanceof String paletteString) {
+                if (paletteString.trim().equals(String.valueOf(paletteId))) {
+                    paletteBlocks++;
+                    if (!BlockLanguages.isCompatible(map, projectLanguage)) {
+                        hidden[0]++;
+                        continue;
+                    }
+                    if (addCustomBlock(map, paletteBlocks)) shown++;
+                }
+            } else {
+                SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_palette, paletteBlocks));
+            }
+        }
+        return shown;
+    }
+
+    /** Adds one custom block (or header) of block.json to the palette. */
+    private boolean addCustomBlock(HashMap<String, Object> map, int number) {
+        Object type = map.get("type");
+        if (!(type instanceof String typeString)) {
+            SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_type, number));
+            return false;
+        }
+        if (typeString.equals("h")) {
+            Object spec = map.get("spec");
+            if (spec instanceof String specString) {
+                logicEditor.a(specString, getTitleBgColor());
+                return true;
+            }
+            SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_spec, number));
+            return false;
+        }
+        Object name = map.get("name");
+        if (!(name instanceof String nameString)) {
+            SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_name, number));
+            return false;
+        }
+        Object typeName = map.get("typeName");
+        logicEditor.a("", typeString, typeName instanceof String typeNameString ? typeNameString : "", nameString);
+        return true;
+    }
+
+    /** Shows the opened folder: back, its path, its sub-folders and palettes, then its blocks. */
+    private void renderBrowser() {
+        logicEditor.m.a();
+        BlockFoldersStore store = BlockBrowser.store();
+        if (!BlockFoldersStore.isRoot(browseTopFolder) && !store.exists(browseTopFolder)) browseTopFolder = BlockFoldersStore.ROOT;
+        if (!BlockFoldersStore.isRoot(browseFolder) && !store.exists(browseFolder)) {
+            browseFolder = browseTopFolder;
+            browsePalette = -1;
+        }
+        String projectLanguage = BlockLanguages.projectLanguage(sc_id);
+        int titleColor = getTitleBgColor();
+        ArrayList<HashMap<String, Object>> palettes = BlockBrowser.palettes();
+
+        StringBuilder path = new StringBuilder();
+        if (BlockFoldersStore.isRoot(browseFolder)) {
+            path.append(Helper.getResString(R.string.block_folder_my_blocks));
+        } else {
+            path.append(android.text.TextUtils.join(" / ", store.getPathNames(browseFolder)));
+        }
+        int paletteIndex = browsePalette - 9;
+        if (paletteIndex >= 0 && paletteIndex < palettes.size()) {
+            path.append(" / ").append(palettes.get(paletteIndex).get("name"));
+        } else {
+            browsePalette = -1;
+        }
+
+        boolean atTop = browsePalette < 0 && browseFolder.equals(browseTopFolder);
+        if (!atTop) {
+            logicEditor.b("\u2190 " + Helper.getResString(R.string.block_folder_back), "blockFolderBack", v -> {
+                if (browsePalette >= 0) {
+                    browsePalette = -1;
+                } else {
+                    BlockFoldersStore.Folder folder = store.get(browseFolder);
+                    browseFolder = folder == null || folder.parentId == null ? browseTopFolder : folder.parentId;
+                }
+                renderBrowser();
+            });
+        }
+        logicEditor.a("\uD83D\uDCC1 " + path, titleColor);
+
+        int shown = 0;
+        int[] hidden = new int[1];
+        if (browsePalette >= 0) {
+            shown = addPaletteBlocks(browsePalette, projectLanguage, hidden);
+        } else {
+            // The root entry only has the blocks of the root: its folders are in the palette column already
+            if (!BlockFoldersStore.isRoot(browseFolder)) {
+                for (BlockFoldersStore.Folder child : store.getChildren(browseFolder)) {
+                    logicEditor.b("\uD83D\uDCC1 " + child.name, "blockFolderOpen", v -> {
+                        browseFolder = child.id;
+                        browsePalette = -1;
+                        renderBrowser();
+                    });
+                    shown++;
+                }
+                for (int i = 0; i < palettes.size(); i++) {
+                    if (!browseFolder.equals(store.getPaletteFolder(palettes.get(i)))) continue;
+                    int id = i + 9;
+                    logicEditor.b("\uD83C\uDFA8 " + palettes.get(i).get("name"), "blockPaletteOpen", v -> {
+                        browsePalette = id;
+                        renderBrowser();
+                    });
+                    shown++;
+                }
+            }
+            int number = 0;
+            for (HashMap<String, Object> map : ExtraBlockFile.getExtraBlockData()) {
+                if (!BlockLanguages.isDirect(map) || !browseFolder.equals(BlockLanguages.folderOf(map, store))) continue;
+                number++;
+                if (!BlockLanguages.isCompatible(map, projectLanguage)) {
+                    hidden[0]++;
+                    continue;
+                }
+                if (addCustomBlock(map, number)) shown++;
+            }
+        }
+        if (hidden[0] > 0) {
+            logicEditor.a(Helper.getResString(R.string.block_folder_hidden_blocks, hidden[0],
+                    Helper.getResString(BlockLanguages.title(projectLanguage))), titleColor);
+        } else if (shown == 0) {
+            logicEditor.a(Helper.getResString(R.string.block_folder_empty), titleColor);
         }
     }
 

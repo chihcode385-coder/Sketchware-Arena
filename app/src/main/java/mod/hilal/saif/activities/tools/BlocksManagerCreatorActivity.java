@@ -41,6 +41,9 @@ import a.a.a.Rs;
 import mod.hey.studios.util.Helper;
 import mod.hilal.saif.lib.PCP;
 import pro.sketchware.R;
+import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
+import pro.sketchware.activities.blocksmanager.BlockLanguages;
+import pro.sketchware.activities.blocksmanager.MoveToBlockFolderSheet;
 import pro.sketchware.databinding.ActivityBlocksManagerCreatorBinding;
 import pro.sketchware.lib.base.BaseTextWatcher;
 import pro.sketchware.lib.highlighter.SimpleHighlighter;
@@ -64,6 +67,11 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
     private int blockPosition = 0;
     private String palletColour = "";
     private String path = "";
+    /** Sketchware Arena: language of the block's code, and its folder if it is directly in a folder (no palette). */
+    private String language = BlockLanguages.JAVA;
+    private String folderId = BlockFoldersStore.ROOT;
+    private boolean direct;
+    private BlockFoldersStore folderStore;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -216,6 +224,23 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         });
 
         binding.reset.setOnClickListener(v -> binding.colour.setText(palletColour));
+        binding.languageGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            if (checkedId == R.id.language_kotlin) {
+                language = BlockLanguages.KOTLIN;
+            } else if (checkedId == R.id.language_dart) {
+                language = BlockLanguages.DART;
+            } else {
+                language = BlockLanguages.JAVA;
+            }
+            binding.languageHint.setText(switch (language) {
+                case BlockLanguages.KOTLIN -> R.string.block_language_hint_kotlin;
+                case BlockLanguages.DART -> R.string.block_language_hint_dart;
+                default -> R.string.block_language_hint;
+            });
+        });
+        binding.folder.setOnClickListener(v -> showFolderPicker());
+        binding.folderLayout.setEndIconOnClickListener(v -> showFolderPicker());
         binding.spec.setOnTouchListener((v, event) -> {
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
@@ -338,18 +363,77 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         path = getIntent().getStringExtra("path");
         palletColour = getIntent().getStringExtra("color");
         getBlockList();
+        if (palletColour == null || palletColour.isEmpty()) palletColour = BlockLanguages.DEFAULT_COLOR;
+        try {
+            folderStore = new BlockFoldersStore(BlockLanguages.paletteFilePath());
+        } catch (Exception e) {
+            folderStore = null;
+        }
         if (mode.equals("add")) {
             blockPosition = Integer.parseInt(getIntent().getStringExtra("pallet"));
+            direct = blockPosition == BlockLanguages.DIRECT_PALETTE;
+            String folder = getIntent().getStringExtra("folder");
+            folderId = folder == null || folderStore == null || !folderStore.exists(folder) ? BlockFoldersStore.ROOT : folder;
+            setLanguage(BlockLanguages.normalize(getIntent().getStringExtra("language")));
             binding.colour.setText(palletColour);
             getSupportActionBar().setTitle(R.string.blocks_manager_add_new_block);
+            updateFolderField();
             return;
         }
         blockPosition = Integer.parseInt(getIntent().getStringExtra("pos"));
+        if (blockPosition >= 0 && blockPosition < blocksList.size()) {
+            HashMap<String, Object> block = blocksList.get(blockPosition);
+            direct = BlockLanguages.isDirect(block);
+            folderId = BlockLanguages.folderOf(block, folderStore);
+            setLanguage(BlockLanguages.of(block));
+        } else {
+            setLanguage(BlockLanguages.JAVA);
+        }
+        updateFolderField();
         binding.colour.setText(palletColour);
         getSupportActionBar().setTitle(R.string.common_word_insert_block);
         if (mode.equals("edit")) {
             getSupportActionBar().setTitle(R.string.common_word_edit_block);
             fillUpInputs(blockPosition);
+        }
+    }
+
+    private void setLanguage(String value) {
+        language = BlockLanguages.normalize(value);
+        binding.languageGroup.check(switch (language) {
+            case BlockLanguages.KOTLIN -> R.id.language_kotlin;
+            case BlockLanguages.DART -> R.id.language_dart;
+            default -> R.id.language_java;
+        });
+    }
+
+    /** The folder can only be chosen for blocks that are directly in a folder; blocks of palettes are in their palette. */
+    private void updateFolderField() {
+        binding.folderLayout.setVisibility(direct ? View.VISIBLE : View.GONE);
+        if (!direct) return;
+        if (BlockFoldersStore.isRoot(folderId) || folderStore == null) {
+            binding.folder.setText(R.string.block_folders_root);
+            return;
+        }
+        binding.folder.setText(TextUtils.join(" / ", folderStore.getPathNames(folderId)));
+    }
+
+    private void showFolderPicker() {
+        if (folderStore == null) return;
+        new MoveToBlockFolderSheet(this, folderStore, getString(R.string.block_folder_pick_title),
+                Helper.getText(binding.name).isEmpty() ? getString(R.string.blocks_manager_add_new_block) : Helper.getText(binding.name),
+                "*none*", null, null,
+                target -> {
+                    folderId = BlockFoldersStore.isRoot(target) ? BlockFoldersStore.ROOT : target;
+                    updateFolderField();
+                }).show();
+    }
+
+    private void putLanguageAndFolder(HashMap<String, Object> block) {
+        block.put(BlockLanguages.KEY_LANGUAGE, language);
+        if (direct) {
+            block.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
+            BlockLanguages.setFolder(block, folderId);
         }
     }
 
@@ -502,6 +586,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         }
         tempMap.put("code", Helper.getText(binding.code));
         tempMap.put("palette", String.valueOf(blockPosition));
+        putLanguageAndFolder(tempMap);
         blocksList.add(tempMap);
         FileUtil.writeFile(path, getGson().toJson(blocksList));
         SketchwareUtil.toast(getString(R.string.common_word_saved));
@@ -527,6 +612,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         }
         tempMap.put("code", Helper.getText(binding.code));
         tempMap.put("palette", blocksList.get(position).get("palette"));
+        putLanguageAndFolder(tempMap);
         blocksList.add(position, tempMap);
         FileUtil.writeFile(path, getGson().toJson(blocksList));
         SketchwareUtil.toast(getString(R.string.common_word_saved));
@@ -549,6 +635,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         }
         tempMap.put("imports", Helper.getText(binding.customImport));
         tempMap.put("code", Helper.getText(binding.code));
+        putLanguageAndFolder(tempMap);
         FileUtil.writeFile(path, getGson().toJson(blocksList));
         SketchwareUtil.toast(getString(R.string.common_word_saved));
         finish();

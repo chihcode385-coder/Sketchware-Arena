@@ -2139,4 +2139,21 @@ ACTION_VIEW
     <string name="ai_image_base_url">Base URL (OpenAI-compatible)</string>
     <string name="ai_image_key_helper">Empty: the AI Assistant\'s key of this provider is used</string>
     <string name="ai_image_not_configured">Set the API key and the model in AI Image settings</string>
+    <!-- Sketchware Arena: blocks without palettes, languages and folders -->
+    <string name="block_language_dart">Dart (Flutter)</string>
+    <string name="block_language_title">Programming language</string>
+    <string name="block_language_hint">Java blocks appear in Java and Kotlin projects (their code is converted to Kotlin).</string>
+    <string name="block_language_hint_kotlin">Kotlin blocks only appear in Kotlin projects.</string>
+    <string name="block_language_hint_dart" formatted="false">Dart blocks only appear in Flutter projects. Parameters are %s, %b, %d… like Java blocks.</string>
+    <string name="block_folder_hint">Folder</string>
+    <string name="block_folder_pick_title">Choose the folder of the block</string>
+    <string name="block_folder_move_block">Move to folder</string>
+    <string name="block_folder_blocks_title">Blocks</string>
+    <string name="block_folder_create_block">Create block</string>
+    <string name="block_folder_create_block_desc">A new block directly, no palette needed</string>
+    <string name="block_folder_create_block_in_folder_desc">A new block inside this folder</string>
+    <string name="block_folder_my_blocks">My blocks</string>
+    <string name="block_folder_back">Back</string>
+    <string name="block_folder_empty">This folder is empty</string>
+    <string name="block_folder_hidden_blocks">%1$d block(s) hidden: their language doesn\'t work with this project (%2$s)</string>
 </resources>

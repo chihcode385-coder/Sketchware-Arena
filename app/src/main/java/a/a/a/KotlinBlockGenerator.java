@@ -1477,7 +1477,8 @@ public class KotlinBlockGenerator {
 
         String javaCode = blockInfo.getCode();
         if (javaCode == null || javaCode.trim().isEmpty()) return "";
-        String kotlinCode = KotlinCodeConverter.looksLikeKotlin(javaCode) ? javaCode : KotlinCodeConverter.convert(javaCode);
+        String kotlinCode = "kotlin".equals(blockInfo.getLanguage()) || KotlinCodeConverter.looksLikeKotlin(javaCode)
+                ? javaCode : KotlinCodeConverter.convert(javaCode);
         try {
             return String.format(kotlinCode, parameters.toArray(new Object[0]));
         } catch (Exception e) {

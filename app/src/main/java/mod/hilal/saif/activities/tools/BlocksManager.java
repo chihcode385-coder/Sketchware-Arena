@@ -59,6 +59,7 @@ import androidx.activity.OnBackPressedCallback;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
+import pro.sketchware.activities.blocksmanager.BlockLanguages;
 import pro.sketchware.activities.blocksmanager.MoveToBlockFolderSheet;
 import pro.sketchware.databinding.ItemBlockFolderBinding;
 import pro.sketchware.databinding.ItemBlockPaletteBinding;
@@ -96,14 +97,17 @@ public class BlocksManager extends BaseAppCompatActivity {
     private static final class Row {
         final BlockFoldersStore.Folder folder;
         int paletteIndex;
+        /** Sketchware Arena: the row of the blocks that are directly in the current folder (no palette). */
+        boolean blocksRow;
 
         Row(BlockFoldersStore.Folder folder, int paletteIndex) {
             this.folder = folder;
             this.paletteIndex = paletteIndex;
         }
 
+        /** Folders and the blocks row: everything that isn't a palette (can't be dragged, selected or deleted as one). */
         boolean isFolder() {
-            return folder != null;
+            return folder != null || blocksRow;
         }
     }
 
@@ -634,6 +638,11 @@ public class BlocksManager extends BaseAppCompatActivity {
             currentFolderId = BlockFoldersStore.ROOT;
         }
         rows.clear();
+        if (countDirectBlocksIn(currentFolderId) > 0) {
+            Row blocksRow = new Row(null, -1);
+            blocksRow.blocksRow = true;
+            rows.add(blocksRow);
+        }
         for (BlockFoldersStore.Folder folder : folders.getChildren(currentFolderId)) {
             rows.add(new Row(folder, -1));
         }
@@ -673,6 +682,40 @@ public class BlocksManager extends BaseAppCompatActivity {
         return count;
     }
 
+    /** Blocks that are directly in a folder (no palette); a block whose folder was removed is in the root. */
+    private int countDirectBlocksIn(String folderId) {
+        if (all_blocks_list == null) return 0;
+        int count = 0;
+        for (HashMap<String, Object> block : all_blocks_list) {
+            if (BlockLanguages.isDirect(block) && folderId.equals(BlockLanguages.folderOf(block, folders))) count++;
+        }
+        return count;
+    }
+
+    private void openDirectBlocks(String folderId) {
+        Intent intent = new Intent(getApplicationContext(), BlocksManagerDetailsActivity.class);
+        intent.putExtra("position", BlockLanguages.DIRECT_PALETTE_VALUE);
+        intent.putExtra("folder", folderId);
+        intent.putExtra("dirB", blocks_dir);
+        intent.putExtra("dirP", pallet_dir);
+        startActivity(intent);
+    }
+
+    /** Sketchware Arena: blocks are created directly in the current folder, without a palette. */
+    private void createBlockHere() {
+        Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
+        intent.putExtra("mode", "add");
+        intent.putExtra("color", BlockLanguages.DEFAULT_COLOR);
+        intent.putExtra("path", blocks_dir);
+        intent.putExtra("pallet", BlockLanguages.DIRECT_PALETTE_VALUE);
+        intent.putExtra("folder", currentFolderId);
+        startActivity(intent);
+    }
+
+    private void saveBlocks() {
+        FileUtil.writeFile(blocks_dir, getGson().toJson(all_blocks_list));
+    }
+
     private void savePalettes() {
         FileUtil.writeFile(pallet_dir, getGson().toJson(pallet_listmap));
     }
@@ -681,15 +724,14 @@ public class BlocksManager extends BaseAppCompatActivity {
         OptionsBottomSheet sheet = new OptionsBottomSheet(this)
                 .setTitle(getString(R.string.block_folders_create_title))
                 .setSubtitle(BlockFoldersStore.isRoot(currentFolderId) ? getString(R.string.block_folders_root) : buildFolderPath(currentFolderId));
-        Runnable createPalette = () -> showPaletteDialog(false, null, null, "#ffffff", null);
+        // Sketchware Arena: no palettes anymore, blocks are created directly (old palettes still work)
         Runnable createFolder = () -> showFolderNameDialog(null, currentFolderId, null);
-        if (BlockFoldersStore.isRoot(currentFolderId)) {
-            sheet.addOption(R.drawable.ic_mtrl_palette, R.string.block_folders_create_palette, R.string.block_folders_create_palette_desc, createPalette)
-                    .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder, R.string.block_folders_create_folder_desc, createFolder);
-        } else {
-            sheet.addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder, R.string.block_folders_create_subfolder_desc, createFolder)
-                    .addOption(R.drawable.ic_mtrl_palette, R.string.block_folders_create_palette, R.string.block_folders_create_palette_in_folder_desc, createPalette);
-        }
+        sheet.addOption(R.drawable.ic_mtrl_add, R.string.block_folder_create_block,
+                        BlockFoldersStore.isRoot(currentFolderId) ? R.string.block_folder_create_block_desc : R.string.block_folder_create_block_in_folder_desc,
+                        this::createBlockHere)
+                .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder,
+                        BlockFoldersStore.isRoot(currentFolderId) ? R.string.block_folders_create_folder_desc : R.string.block_folders_create_subfolder_desc,
+                        createFolder);
         sheet.show();
     }
 
@@ -790,11 +832,19 @@ public class BlocksManager extends BaseAppCompatActivity {
         for (int i = 0; i < pallet_listmap.size(); i++) {
             if (subtree.contains(folders.getPaletteFolder(pallet_listmap.get(i)))) inside.add(i);
         }
+        // Sketchware Arena: blocks directly in the folder (or its sub-folders)
+        List<HashMap<String, Object>> directBlocks = new ArrayList<>();
+        if (all_blocks_list != null) {
+            for (HashMap<String, Object> block : all_blocks_list) {
+                if (BlockLanguages.isDirect(block) && subtree.contains(BlockLanguages.folderOf(block, folders))) directBlocks.add(block);
+            }
+        }
+        String parentOfDeleted = folder.parentId == null ? BlockFoldersStore.ROOT : folder.parentId;
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
                 .setIcon(R.drawable.ic_mtrl_delete)
                 .setTitle(getString(R.string.block_folders_delete_folder_title, folder.name))
                 .setNegativeButton(R.string.common_word_cancel, null);
-        if (inside.isEmpty() && subtree.size() == 1) {
+        if (inside.isEmpty() && directBlocks.isEmpty() && subtree.size() == 1) {
             dialog.setMessage(R.string.block_folders_delete_empty_folder_message)
                     .setPositiveButton(R.string.common_word_delete, (d, w) -> {
                         folders.delete(folder.id, true, pallet_listmap);
@@ -803,11 +853,20 @@ public class BlocksManager extends BaseAppCompatActivity {
         } else {
             dialog.setMessage(getString(R.string.block_folders_delete_folder_message, inside.size(), subtree.size() - 1))
                     .setPositiveButton(R.string.block_folders_delete_keep_contents, (d, w) -> {
+                        for (HashMap<String, Object> block : directBlocks) {
+                            if (folder.id.equals(BlockLanguages.folderOf(block, folders))) BlockLanguages.setFolder(block, parentOfDeleted);
+                        }
+                        if (!directBlocks.isEmpty()) saveBlocks();
                         folders.delete(folder.id, true, pallet_listmap);
                         savePalettes();
                         rebuildRows();
                     })
                     .setNeutralButton(R.string.block_folders_delete_with_contents, (d, w) -> {
+                        for (HashMap<String, Object> block : directBlocks) block.put("palette", "-1");
+                        if (!directBlocks.isEmpty()) {
+                            saveBlocks();
+                            binding.recycleSub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(-1)));
+                        }
                         folders.delete(folder.id, false, pallet_listmap);
                         if (inside.isEmpty()) {
                             rebuildRows();
@@ -1025,6 +1084,18 @@ public class BlocksManager extends BaseAppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             Row row = rows.get(position);
+            if (holder instanceof FolderHolder folderHolder && row.blocksRow) {
+                String folderId = currentFolderId;
+                folderHolder.binding.title.setText(R.string.block_folder_blocks_title);
+                folderHolder.binding.sub.setText(getString(R.string.blocks_manager_blocks_count, (long) countDirectBlocksIn(folderId)));
+                folderHolder.binding.backgroundCard.setAlpha(1f);
+                folderHolder.binding.backgroundCard.setOnClickListener(v -> openDirectBlocks(folderId));
+                folderHolder.binding.backgroundCard.setOnLongClickListener(v -> {
+                    createBlockHere();
+                    return true;
+                });
+                return;
+            }
             if (holder instanceof FolderHolder folderHolder) {
                 BlockFoldersStore.Folder folder = row.folder;
                 folderHolder.binding.title.setText(folder.name);

@@ -9,6 +9,8 @@ public class ExtraBlockInfo {
     private int paletteColor = 0;
     private String spec = "";
     private String spec2 = "";
+    /** Sketchware Arena: language of the code (java, kotlin or dart), null for old blocks (Java). */
+    private String language;
 
     public String getName() {
         return name;
@@ -56,5 +58,13 @@ public class ExtraBlockInfo {
 
     public void setSpec2(String str) {
         spec2 = str;
+    }
+
+    public String getLanguage() {
+        return language == null ? "java" : language;
+    }
+
+    public void setLanguage(String language) {
+        this.language = language;
     }
 }

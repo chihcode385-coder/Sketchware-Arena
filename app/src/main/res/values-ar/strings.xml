@@ -447,4 +447,21 @@
     <string name="ai_opencode_failed">opencode فشل</string>
     <string name="ai_opencode_done">opencode خلّص المهمة.</string>
     <string name="ai_opencode_session_reset">جلسة opencode القديمة مش موجودة: بدأنا جلسة جديدة.</string>
+    <!-- Sketchware Arena: blocks without palettes, languages and folders -->
+    <string name="block_language_dart">Dart (Flutter)</string>
+    <string name="block_language_title">اللغة البرمجية</string>
+    <string name="block_language_hint">بلوكات Java بتظهر في مشاريع Java و Kotlin (الكود بيتحول لـ Kotlin).</string>
+    <string name="block_language_hint_kotlin">بلوكات Kotlin بتظهر في مشاريع Kotlin بس.</string>
+    <string name="block_language_hint_dart" formatted="false">بلوكات Dart بتظهر في مشاريع Flutter بس. الباراميترات %s و %b و %d… زي بلوكات Java.</string>
+    <string name="block_folder_hint">الفولدر</string>
+    <string name="block_folder_pick_title">اختار فولدر البلوكة</string>
+    <string name="block_folder_move_block">نقل لفولدر</string>
+    <string name="block_folder_blocks_title">البلوكات</string>
+    <string name="block_folder_create_block">إنشاء بلوكة</string>
+    <string name="block_folder_create_block_desc">بلوكة جديدة على طول من غير باليت</string>
+    <string name="block_folder_create_block_in_folder_desc">بلوكة جديدة جوه الفولدر ده</string>
+    <string name="block_folder_my_blocks">بلوكاتي</string>
+    <string name="block_folder_back">رجوع</string>
+    <string name="block_folder_empty">الفولدر ده فاضي</string>
+    <string name="block_folder_hidden_blocks">%1$d بلوكة مخفية: لغتها مش متوافقة مع المشروع ده (%2$s)</string>
 </resources>

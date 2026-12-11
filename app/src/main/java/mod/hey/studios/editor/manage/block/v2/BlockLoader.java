@@ -139,6 +139,8 @@ public class BlockLoader {
                 }
             }
 
+            info.setLanguage(pro.sketchware.activities.blocksmanager.BlockLanguages.of(map));
+
             if (map.containsKey("code")) {
                 Object code = map.get("code");
 
@@ -160,6 +162,8 @@ public class BlockLoader {
                         continue;
                     }
                 }
+            } else if (pro.sketchware.activities.blocksmanager.BlockLanguages.isDirect(map)) {
+                info.setColor(Color.parseColor(pro.sketchware.activities.blocksmanager.BlockLanguages.DEFAULT_COLOR));
             } else {
                 if (!map.containsKey("palette")) {
                     continue;

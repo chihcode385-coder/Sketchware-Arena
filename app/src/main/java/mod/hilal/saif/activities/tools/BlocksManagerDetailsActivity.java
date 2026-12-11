@@ -42,6 +42,9 @@ import dev.pranav.filepicker.FilePickerDialogFragment;
 import dev.pranav.filepicker.FilePickerOptions;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
+import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
+import pro.sketchware.activities.blocksmanager.BlockLanguages;
+import pro.sketchware.activities.blocksmanager.MoveToBlockFolderSheet;
 import pro.sketchware.databinding.ActivityBlocksManagerDetailsBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
@@ -59,6 +62,9 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
     private ArrayList<HashMap<String, Object>> pallet_list = new ArrayList<>();
     private String pallet_path = "";
     private int palette = 0;
+    /** Sketchware Arena: palette -2 lists the blocks that are directly in this folder (no palette). */
+    private String directFolder = BlockFoldersStore.ROOT;
+    private BlockFoldersStore folderStore;
     private Parcelable listViewSavedState;
 
     private Toolbar toolbar;
@@ -107,6 +113,17 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         });
 
         fab_button.setOnClickListener(v -> {
+            if (isDirect()) {
+                Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
+                intent.putExtra("mode", "add");
+                intent.putExtra("color", BlockLanguages.DEFAULT_COLOR);
+                intent.putExtra("path", blocks_path);
+                intent.putExtra("pallet", BlockLanguages.DIRECT_PALETTE_VALUE);
+                intent.putExtra("folder", directFolder);
+                intent.putExtra("language", lastLanguage());
+                startActivity(intent);
+                return;
+            }
             Object paletteColor = pallet_list.get(palette - 9).get("color");
             if (paletteColor instanceof String) {
                 Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
@@ -198,7 +215,7 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         } else if (title.equals(getString(R.string.common_word_import))) {
                 openFileExplorerImport();
         } else if (title.equals(getString(R.string.common_word_export))) {
-                Object paletteName = pallet_list.get(palette - 9).get("name");
+                Object paletteName = isDirect() ? folderTitle() : pallet_list.get(palette - 9).get("name");
                 if (paletteName instanceof String) {
                     String paletteString = (String) paletteName;
                     // Palette names are only checked for non-emptiness at creation. Encode
@@ -221,8 +238,18 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         palette = Integer.parseInt(getIntent().getStringExtra("position"));
         pallet_path = getIntent().getStringExtra("dirP");
         blocks_path = getIntent().getStringExtra("dirB");
+        try {
+            folderStore = new BlockFoldersStore(pallet_path);
+        } catch (Exception e) {
+            folderStore = null;
+        }
+        String folder = getIntent().getStringExtra("folder");
+        directFolder = folder == null || folderStore == null || !folderStore.exists(folder) ? BlockFoldersStore.ROOT : folder;
         _refreshLists();
-        if (palette == -1) {
+        if (isDirect()) {
+            getSupportActionBar().setTitle(R.string.block_folder_blocks_title);
+            getSupportActionBar().setSubtitle(folderTitle());
+        } else if (palette == -1) {
             getSupportActionBar().setTitle(R.string.blocks_manager_recycle_bin_title);
             fab_button.setVisibility(View.GONE);
         } else {
@@ -289,7 +316,8 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
             Object blockPalette = block.get("palette");
             if (blockPalette instanceof String) {
                 try {
-                    if (Integer.parseInt((String) blockPalette) == palette) {
+                    if (Integer.parseInt(((String) blockPalette).trim()) == palette
+                            && (!isDirect() || directFolder.equals(BlockLanguages.folderOf(block, folderStore)))) {
                         reference_list.add(i);
                         filtered_list.add(block);
                     }
@@ -308,6 +336,39 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         Collections.swap(all_blocks_list, sourcePosition, targetPosition);
         FileUtil.writeFile(blocks_path, getGson().toJson(all_blocks_list));
         _refreshLists();
+    }
+
+    private boolean isDirect() {
+        return palette == BlockLanguages.DIRECT_PALETTE;
+    }
+
+    private String folderTitle() {
+        if (BlockFoldersStore.isRoot(directFolder) || folderStore == null) return getString(R.string.block_folders_root);
+        return android.text.TextUtils.join(" / ", folderStore.getPathNames(directFolder));
+    }
+
+    /** New blocks of a folder get the language of its last block. */
+    private String lastLanguage() {
+        return filtered_list.isEmpty() ? BlockLanguages.JAVA : BlockLanguages.of(filtered_list.get(filtered_list.size() - 1));
+    }
+
+    /** The color new/edited blocks start with: the palette's, or the default color for blocks in folders. */
+    private Object paletteColorValue() {
+        if (isDirect() || palette - 9 < 0 || palette - 9 >= pallet_list.size()) return BlockLanguages.DEFAULT_COLOR;
+        return pallet_list.get(palette - 9).get("color");
+    }
+
+    private void _moveToFolder(int position) {
+        if (folderStore == null) return;
+        HashMap<String, Object> block = all_blocks_list.get(position);
+        new MoveToBlockFolderSheet(this, folderStore, getString(R.string.block_folder_move_block),
+                String.valueOf(block.get("name")), isDirect() ? directFolder : "*none*", null, null,
+                target -> {
+                    block.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
+                    BlockLanguages.setFolder(block, target);
+                    FileUtil.writeFile(blocks_path, getGson().toJson(all_blocks_list));
+                    _refreshLists();
+                }).show();
     }
 
     private void _showItemPopup(View view, int position) {
@@ -335,13 +396,14 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         menu.add(R.string.blocks_manager_insert_above);
         menu.add(R.string.common_word_delete);
         menu.add(R.string.common_word_duplicate);
-        menu.add(R.string.blocks_manager_move_to_palette);
+        if (!isDirect()) menu.add(R.string.blocks_manager_move_to_palette);
+        menu.add(R.string.block_folder_move_block);
         popupMenu.setOnMenuItemClickListener(item -> {
             String itemTitle = item.getTitle().toString();
             if (itemTitle.equals(getString(R.string.common_word_duplicate))) {
                     _duplicateBlock(position);
             } else if (itemTitle.equals(getString(R.string.blocks_manager_insert_above))) {
-                    Object paletteColor = pallet_list.get(palette - 9).get("color");
+                    Object paletteColor = paletteColorValue();
                     if (paletteColor instanceof String) {
                         Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
                         intent.putExtra("mode", "insert");
@@ -354,6 +416,8 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
                     }
             } else if (itemTitle.equals(getString(R.string.blocks_manager_move_to_palette))) {
                     _changePallette(position);
+            } else if (itemTitle.equals(getString(R.string.block_folder_move_block))) {
+                    _moveToFolder(position);
             } else if (itemTitle.equals(getString(R.string.common_word_delete))) {
                     new MaterialAlertDialogBuilder(this)
                             .setTitle(R.string.blocks_manager_delete_block_title)
@@ -415,11 +479,23 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
                 .setNegativeButton(R.string.common_word_cancel, null);
         if (palette == -1) {
             AtomicInteger restoreToChoice = new AtomicInteger(-1);
+            // Sketchware Arena: blocks can also go back to a folder (without a palette)
+            HashMap<String, Object> restored = all_blocks_list.get(position);
+            String restoreFolder = BlockLanguages.folderOf(restored, folderStore);
+            paletteNames.add(0, "\uD83D\uDCC1 " + (BlockFoldersStore.isRoot(restoreFolder) || folderStore == null
+                    ? getString(R.string.block_folders_root)
+                    : android.text.TextUtils.join(" / ", folderStore.getPathNames(restoreFolder))));
             builder.setTitle(R.string.common_word_restore_to)
                     .setSingleChoiceItems(paletteNames.toArray(new String[0]), -1, (dialog, which) -> restoreToChoice.set(which))
                     .setPositiveButton(R.string.common_word_restore, (dialog, which) -> {
-                        if (restoreToChoice.get() != -1) {
-                            all_blocks_list.get(position).put("palette", String.valueOf(restoreToChoice.get() + 9));
+                        if (restoreToChoice.get() == 0) {
+                            restored.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
+                            BlockLanguages.setFolder(restored, restoreFolder);
+                            Collections.swap(all_blocks_list, position, all_blocks_list.size() - 1);
+                            FileUtil.writeFile(blocks_path, getGson().toJson(all_blocks_list));
+                            _refreshLists();
+                        } else if (restoreToChoice.get() > 0) {
+                            all_blocks_list.get(position).put("palette", String.valueOf(restoreToChoice.get() - 1 + 9));
                             Collections.swap(all_blocks_list, position, all_blocks_list.size() - 1);
                             FileUtil.writeFile(blocks_path, getGson().toJson(all_blocks_list));
                             _refreshLists();
@@ -471,6 +547,7 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
                     continue;
                 }
                 map.put("palette", String.valueOf(palette));
+                if (isDirect()) BlockLanguages.setFolder(map, directFolder);
                 all_blocks_list.add(map);
                 if (name instanceof String) {
                     existingNames.add((String) name);
@@ -657,8 +734,7 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
                         SketchwareUtil.toastError(getString(R.string.blocks_manager_invalid_color_entry_in_block, position + 1));
                     }
                 } else {
-                    HashMap<String, Object> paletteObject = pallet_list.get(palette - 9);
-                    Object paletteColor = paletteObject.get("color");
+                    Object paletteColor = paletteColorValue();
 
                     if (paletteColor instanceof String) {
                         try {
@@ -687,7 +763,7 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
                     if (palette == -1) {
                         _showItemPopup(background, reference_list.get(position));
                     } else {
-                        Object paletteColor = pallet_list.get(palette - 9).get("color");
+                        Object paletteColor = paletteColorValue();
 
                         if (paletteColor instanceof String) {
                             Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);

@@ -87,9 +87,38 @@ public class PaletteSelector extends RecyclerView {
             allPalettes.add(new paletteSelectorRecord(MainCategoriesIds[i], MainCategoriesNames[i], MainCategoriesColors[i]));
         }
 
+        // Sketchware Arena: the folders of the Block Manager come instead of the palettes that are in them
+        java.util.Set<Integer> palettesInFolders = java.util.Collections.emptySet();
+        try {
+            pro.sketchware.activities.blocksmanager.BlockFoldersStore store = pro.sketchware.activities.blocksmanager.BlockBrowser.store();
+            if (pro.sketchware.activities.blocksmanager.BlockBrowser.rootHasBlocks(store)) {
+                String title = Helper.getResString(R.string.block_folder_my_blocks);
+                if (matchesSearch(title)) {
+                    allPalettes.add(new paletteSelectorRecord(pro.sketchware.activities.blocksmanager.BlockBrowser.idOf(
+                            pro.sketchware.activities.blocksmanager.BlockFoldersStore.ROOT), title,
+                            pro.sketchware.activities.blocksmanager.BlockBrowser.FOLDER_COLOR));
+                }
+            }
+            for (pro.sketchware.activities.blocksmanager.BlockFoldersStore.Folder folder
+                    : store.getChildren(pro.sketchware.activities.blocksmanager.BlockFoldersStore.ROOT)) {
+                if (matchesSearch(folder.name)) {
+                    allPalettes.add(new paletteSelectorRecord(pro.sketchware.activities.blocksmanager.BlockBrowser.idOf(folder.id),
+                            "\uD83D\uDCC1 " + folder.name, pro.sketchware.activities.blocksmanager.BlockBrowser.FOLDER_COLOR));
+                }
+            }
+            palettesInFolders = pro.sketchware.activities.blocksmanager.BlockBrowser.palettesInFolders(store,
+                    pro.sketchware.activities.blocksmanager.BlockBrowser.palettes());
+        } catch (Exception ignored) {
+        }
+
+        java.util.Set<Integer> hidden = palettesInFolders;
         new mod.agus.jcoderz.editor.manage.block.palette.PaletteSelector()
                 .getPaletteSelector()
-                .forEach(this::addDynamicPalette);
+                .forEach(palette -> {
+                    Object index = palette.get("index");
+                    if (index != null && hidden.contains(Integer.parseInt(index.toString()))) return;
+                    addDynamicPalette(palette);
+                });
 
         paletteAdapter.setPalettes(allPalettes);
 

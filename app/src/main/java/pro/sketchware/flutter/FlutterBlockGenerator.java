@@ -1483,6 +1483,30 @@ final class FlutterBlockGenerator {
         }
     }
 
+    /**
+     * The code of a custom block whose language is Dart: like Java blocks, its code is a format string with the
+     * parameters, then the blocks inside its first and second slot. Null if it isn't a Dart custom block.
+     */
+    private String customDartBlock(String op, List<String> p, BlockBean bean) {
+        mod.hey.studios.editor.manage.block.ExtraBlockInfo info;
+        try {
+            info = mod.hey.studios.editor.manage.block.v2.BlockLoader.getBlockInfo(op);
+        } catch (Throwable e) {
+            return null;
+        }
+        if (info == null || info.isMissing || !"dart".equals(info.getLanguage())) return null;
+        String code = info.getCode();
+        if (code == null || code.trim().isEmpty()) return "";
+        List<Object> args = new ArrayList<>(p);
+        args.add(bean.subStack1 >= 0 ? subStack(bean.subStack1) : " ");
+        args.add(bean.subStack2 >= 0 ? subStack(bean.subStack2) : " ");
+        try {
+            return String.format(code, args.toArray());
+        } catch (Exception e) {
+            return "/* Failed to resolve Custom Block's code: " + e + " */";
+        }
+    }
+
     /** Comment for a block that only changes something Flutter doesn't have (it is ignored). */
     private static String ignored(String op, String why) {
         return "// " + op + ": " + why;
@@ -1648,6 +1672,9 @@ final class FlutterBlockGenerator {
             default:
                 break;
         }
+        /* Sketchware Arena: custom blocks of the Block Manager that have Dart code */
+        String custom = customDartBlock(op, p, bean);
+        if (custom != null) return custom;
         /* blocks of a view */
         ViewBean v = p.isEmpty() ? null : gen.logicView(p.get(0));
         if (v == null) return null;
