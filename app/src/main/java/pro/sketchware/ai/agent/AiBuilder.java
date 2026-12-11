@@ -491,8 +491,8 @@ public final class AiBuilder {
         int checks = 0;
         for (int attempt = 0; attempt < 8 && !stopped; attempt++) {
             setStatus(String.format(Locale.US, "Round %d · opencode is working", round));
-            OpencodeAgent.Result r = OpencodeAgent.run(app, shell, workspace, prompt, opencodeSession, settings, model,
-                    OPENCODE_TIMEOUT, new OpencodeAgent.Listener() {
+            OpencodeAgent.Result r = OpencodeAgent.runWithReconnect(app, shell, workspace, prompt, opencodeSession, settings,
+                    model, OPENCODE_TIMEOUT, new OpencodeAgent.Listener() {
                         @Override
                         public void onText(String text) {
                             if (!text.trim().isEmpty()) add(AI, AiAssistant.plainText(text));
@@ -522,7 +522,13 @@ public final class AiBuilder {
                         public void onError(String message) {
                             add(ERROR, "❌ " + message);
                         }
-                    });
+
+                        @Override
+                        public void onReconnect(String cause, int attempt, int max, int waitSec) {
+                            add(NOTE, String.format(Locale.US, "🔄 Connection to the AI dropped, reconnecting in %d s (%d/%d)…",
+                                    waitSec, attempt, max));
+                        }
+                    }, () -> stopped);
             if (stopped) return null;
             if (r.notInstalled) {
                 add(ERROR, "opencode isn't installed (AI Agent → Engine → opencode → Install in Terminal).");
@@ -534,7 +540,7 @@ public final class AiBuilder {
                 continue;
             }
             if (r.sessionId != null) opencodeSession = r.sessionId;
-            if (r.exitCode != 0 || r.timedOut || (r.text.toString().trim().isEmpty() && r.errors.length() > 0)) {
+            if (r.exitCode != 0 || r.timedOut || r.networkError || (r.text.toString().trim().isEmpty() && r.errors.length() > 0)) {
                 String cause = r.cause();
                 add(ERROR, "opencode failed: " + (cause.length() > 1500 ? "…" + cause.substring(cause.length() - 1500) : cause));
                 return null;

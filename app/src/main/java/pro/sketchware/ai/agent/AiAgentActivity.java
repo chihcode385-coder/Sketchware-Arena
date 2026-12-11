@@ -1071,7 +1071,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             String text = r.text.toString().trim();
             if (!text.isEmpty()) messages.add(AiClient.Message.assistant(text));
             saveChat();
-            if (r.exitCode != 0 || r.timedOut || (text.isEmpty() && r.errors.length() > 0)) {
+            if (r.exitCode != 0 || r.timedOut || r.networkError || (text.isEmpty() && r.errors.length() > 0)) {
                 if (!awaitRetry(getString(R.string.ai_opencode_failed), r.cause())) return null;
                 continue; // the same prompt again
             }
@@ -1156,8 +1156,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         status(getString(R.string.ai_opencode_running, round));
         log("opencode prompt", prompt);
         OpencodeView view = new OpencodeView(round);
-        OpencodeAgent.Result r = OpencodeAgent.run(getApplicationContext(), shell, workspace, prompt, session, settings,
-                model, OPENCODE_TIMEOUT, view);
+        OpencodeAgent.Result r = OpencodeAgent.runWithReconnect(getApplicationContext(), shell, workspace, prompt, session,
+                settings, model, OPENCODE_TIMEOUT, view, () -> stopped);
         view.endTurn();
         if (r.version != null) log("opencode", "version " + r.version + ", exit " + r.exitCode);
         String raw = r.raw.toString().trim();
@@ -1236,6 +1236,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         public void onError(String message) {
             endTurn();
             post(() -> addNote("⚠ opencode: " + message, true));
+        }
+
+        @Override
+        public void onReconnect(String cause, int attempt, int max, int waitSec) {
+            endTurn();
+            post(() -> addNote(getString(R.string.ai_opencode_reconnecting, waitSec, attempt, max), false));
+            status(getString(R.string.ai_opencode_reconnecting, waitSec, attempt, max));
         }
     }
 

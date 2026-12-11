@@ -51,6 +51,104 @@ public final class OpencodeAgent {
 
         /** An error event of opencode. */
         void onError(String message);
+
+        /**
+         * The connection to the AI provider dropped (ECONNRESET, timeout, 5xx, …): opencode is started again in the
+         * same session after {@code waitSec} seconds ({@code attempt} of {@code max}).
+         */
+        default void onReconnect(String cause, int attempt, int max, int waitSec) {
+        }
+    }
+
+    /** Stop check of the caller (the user pressed Stop). */
+    public interface StopCheck {
+        boolean stopped();
+    }
+
+    /** Reconnect attempts after a dropped connection, and the waits between them (seconds). */
+    private static final int[] RECONNECT_WAITS = {3, 10, 20, 40, 60};
+
+    /** Network / provider errors that are worth retrying (lower case). */
+    private static final String[] NETWORK_ERRORS = {
+            "econnreset", "socket connection was closed", "socket hang up", "etimedout", "econnrefused",
+            "econnaborted", "epipe", "enetunreach", "ehostunreach", "enetdown", "eai_again", "enotfound",
+            "fetch failed", "network error", "networkerror", "connection reset", "connection closed",
+            "connection error", "unable to connect", "connectionrefused", "timed out", "timeout error",
+            "bad gateway", "service unavailable", "gateway timeout", "overloaded", "rate limit", "too many requests",
+            "status 429", "status code 429", "status 502", "status 503", "status 504", " 429 ", " 502 ", " 503 ", " 504 ",
+            "transport:"
+    };
+
+    static boolean isNetworkError(String text) {
+        String t = " " + text.toLowerCase(Locale.ROOT) + " ";
+        for (String e : NETWORK_ERRORS) if (t.contains(e)) return true;
+        return false;
+    }
+
+    private static final String RESUME_PROMPT = "The connection to the AI provider dropped in the middle of your work "
+            + "(%s). Continue the same task exactly where you stopped: check what is already done in the files, don't "
+            + "redo finished steps, then finish with your summary.";
+
+    /**
+     * {@link #run} that survives dropped connections: on a network error (ECONNRESET, socket closed, timeouts, 5xx,
+     * rate limits) opencode is started again in the same session with "continue where you stopped", up to 5 times
+     * with growing waits. The texts of all attempts are kept in the result.
+     */
+    public static Result runWithReconnect(Context context, AgentShell shell, AgentWorkspace workspace, String prompt,
+                                          @Nullable String session, @Nullable AiClient settings, @Nullable String model,
+                                          long timeoutSec, Listener listener, StopCheck stop) {
+        StringBuilder earlierText = new StringBuilder();
+        String currentPrompt = prompt;
+        String currentSession = session;
+        Result r = null;
+        for (int attempt = 0; ; attempt++) {
+            r = run(context, shell, workspace, currentPrompt, currentSession, settings, model, timeoutSec, listener);
+            if (earlierText.length() > 0) {
+                String now = r.text.toString();
+                r.text.setLength(0);
+                r.text.append(earlierText);
+                if (!now.trim().isEmpty()) r.text.append("\n\n").append(now);
+                if (r.lastText.trim().isEmpty()) r.lastText = lastParagraph(earlierText.toString());
+            }
+            if (r.notInstalled || r.sessionMissing || r.timedOut || stop.stopped()) return r;
+            String errors = r.errors.toString();
+            boolean network = !errors.trim().isEmpty() ? isNetworkError(errors)
+                    : r.exitCode != 0 && isNetworkError(r.raw.toString());
+            if (!network) return r;
+            r.networkError = true;
+            if (attempt >= RECONNECT_WAITS.length) return r;
+            int wait = RECONNECT_WAITS[attempt];
+            String cause = firstLine(errors.trim().isEmpty() ? r.raw.toString() : errors);
+            listener.onReconnect(cause, attempt + 1, RECONNECT_WAITS.length, wait);
+            for (int i = 0; i < wait * 10 && !stop.stopped(); i++) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return r;
+                }
+            }
+            if (stop.stopped()) return r;
+            earlierText.setLength(0);
+            earlierText.append(r.text);
+            if (r.sessionId != null) currentSession = r.sessionId;
+            // with a session opencode has the conversation: just continue; without one the task is sent again
+            currentPrompt = currentSession != null ? String.format(Locale.ROOT, RESUME_PROMPT, cut(cause, 200)) : prompt;
+        }
+    }
+
+    private static String firstLine(String s) {
+        for (String line : s.split("\n")) if (!line.trim().isEmpty()) return line.trim();
+        return s.trim();
+    }
+
+    private static String lastParagraph(String s) {
+        String[] parts = s.trim().split("\n\n");
+        return parts.length == 0 ? "" : parts[parts.length - 1].trim();
+    }
+
+    private static String cut(String s, int max) {
+        return s.length() > max ? s.substring(0, max) + "…" : s;
     }
 
     public static final class Result {
@@ -58,6 +156,8 @@ public final class OpencodeAgent {
         public boolean timedOut;
         public boolean notInstalled;
         public boolean sessionMissing;
+        /** the run ended because the connection to the AI provider dropped (also after the reconnect attempts) */
+        public boolean networkError;
         @Nullable
         public String sessionId;
         @Nullable
@@ -333,8 +433,39 @@ public final class OpencodeAgent {
             return result;
         }
         int[] steps = {0};
-        AgentShell.Result r = shell.run("bash " + DIR_IN_UBUNTU + "/run.sh", workspace.dir, workspace.binds(), timeoutSec,
-                line -> onLine(line, result, steps, listener));
+        AgentShell.Result r;
+        // the screen turning off (Doze / Wi-Fi sleep) cuts opencode's connection to the AI provider after a while
+        android.os.PowerManager.WakeLock wakeLock = null;
+        android.net.wifi.WifiManager.WifiLock wifiLock = null;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) context.getApplicationContext()
+                    .getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "sketchware:opencode");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire(Math.max(60, timeoutSec + 60) * 1000L);
+            }
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) context.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                //noinspection deprecation
+                wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sketchware:opencode");
+                wifiLock.setReferenceCounted(false);
+                wifiLock.acquire();
+            }
+        } catch (Throwable ignored) {
+            // locks are best effort
+        }
+        try {
+            r = shell.run("bash " + DIR_IN_UBUNTU + "/run.sh", workspace.dir, workspace.binds(), timeoutSec,
+                    line -> onLine(line, result, steps, listener));
+        } finally {
+            try {
+                if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+            } catch (Throwable ignored) {
+            }
+        }
         //noinspection ResultOfMethodCallIgnored
         new File(d, "env").delete();
         result.exitCode = r.exitCode;
