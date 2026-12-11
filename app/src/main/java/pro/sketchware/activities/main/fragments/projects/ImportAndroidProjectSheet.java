@@ -131,8 +131,11 @@ public class ImportAndroidProjectSheet {
         binding.languageGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isChecked) {
                 binding.languageNote.setVisibility(checkedId == R.id.language_flutter ? View.VISIBLE : View.GONE);
+                updateBuildWithVisibility(binding.keepOriginal.getVisibility() == View.VISIBLE);
             }
         });
+        binding.keepOriginal.setOnCheckedChangeListener((b, checked) ->
+                updateBuildWithVisibility(binding.keepOriginal.getVisibility() == View.VISIBLE));
 
         dialog.setOnDismissListener(d -> {
             dismissed = true;
@@ -325,6 +328,18 @@ public class ImportAndroidProjectSheet {
                 ? View.VISIBLE : View.GONE);
         binding.convertBlocks.setVisibility(v);
         binding.copyResources.setVisibility(v);
+        binding.keepOriginal.setVisibility(v);
+        updateBuildWithVisibility(visible);
+    }
+
+    /** "Build with" only matters when the original project is kept (and the project isn't converted to Flutter). */
+    private void updateBuildWithVisibility(boolean androidOptionsVisible) {
+        boolean show = androidOptionsVisible && binding.keepOriginal.isChecked()
+                && binding.languageGroup.getCheckedButtonId() != R.id.language_flutter;
+        int v = show ? View.VISIBLE : View.GONE;
+        binding.buildWithLabel.setVisibility(v);
+        binding.buildWithGroup.setVisibility(v);
+        binding.buildWithNote.setVisibility(v);
     }
 
     @Nullable
@@ -372,6 +387,8 @@ public class ImportAndroidProjectSheet {
         options.copyResources = binding.copyResources.isChecked();
         options.folderId = folderId;
         options.language = selectedLanguage();
+        options.keepOriginal = binding.keepOriginal.isChecked() && !ProjectLanguage.FLUTTER.equals(options.language);
+        options.buildWithGradle = options.keepOriginal && binding.buildWithGroup.getCheckedButtonId() == R.id.build_with_gradle;
         if (flutterInfo != null) {
             startFlutterImport(flutterInfo, options);
             return;
@@ -504,6 +521,7 @@ public class ImportAndroidProjectSheet {
         appendLog("Resource files:    " + report.resourceFiles);
         appendLog("Local libraries:   " + report.libraries + " (downloaded like the Library Manager)");
         if (report.modules > 0) appendLog("Android modules:   " + report.modules + " (Design drawer → Android modules)");
+        if (report.originalFiles > 0) appendLog("Original project:  " + report.originalFiles + " files kept for Terminal / GitHub builds");
         appendLog("Warnings:          " + report.warnings.size());
         appendLog(String.format(Locale.US, "Finished in %.1fs", tookMs / 1000f));
         appendLog("=======================================================");
@@ -536,6 +554,10 @@ public class ImportAndroidProjectSheet {
         binding.packageName.setEnabled(enabled);
         binding.convertBlocks.setEnabled(enabled);
         binding.copyResources.setEnabled(enabled);
+        binding.keepOriginal.setEnabled(enabled);
+        for (int i = 0; i < binding.buildWithGroup.getChildCount(); i++) {
+            binding.buildWithGroup.getChildAt(i).setEnabled(enabled);
+        }
         for (int i = 0; i < binding.languageGroup.getChildCount(); i++) {
             binding.languageGroup.getChildAt(i).setEnabled(enabled);
         }

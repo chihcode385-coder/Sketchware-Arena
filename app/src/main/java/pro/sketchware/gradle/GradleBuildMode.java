@@ -51,6 +51,34 @@ public final class GradleBuildMode {
 
     public static boolean isConverted(String scId) {
         File dir = getGradleProjectDir(scId);
+        if (isOriginalProject(scId)) return true;
         return new File(dir, "settings.gradle").isFile() && new File(dir, "app/src/main/AndroidManifest.xml").isFile();
+    }
+
+    /**
+     * Marker in the Gradle project of an imported Android Studio project: the folder holds the ORIGINAL project
+     * (kept as it was imported), built as is by Terminal / GitHub builds. Sketchware's generated files are never
+     * synced into it. Content: {@code module=<path of the app module, e.g. app>}.
+     */
+    public static final String ORIGINAL_MARKER = ".sketchware/original-project.properties";
+
+    /** @return whether the project's Gradle folder holds the original Android Studio project of an import */
+    public static boolean isOriginalProject(String scId) {
+        return new File(getGradleProjectDir(scId), ORIGINAL_MARKER).isFile();
+    }
+
+    /** The app module of the Gradle project ("app" unless the imported original project names it differently). */
+    public static String appModule(File gradleDir) {
+        File marker = new File(gradleDir, ORIGINAL_MARKER);
+        if (marker.isFile()) {
+            java.util.Properties p = new java.util.Properties();
+            try (java.io.InputStream in = new java.io.FileInputStream(marker)) {
+                p.load(in);
+                String module = p.getProperty("module", "").trim();
+                if (!module.isEmpty() && new File(gradleDir, module).isDirectory()) return module;
+            } catch (java.io.IOException ignored) {
+            }
+        }
+        return "app";
     }
 }

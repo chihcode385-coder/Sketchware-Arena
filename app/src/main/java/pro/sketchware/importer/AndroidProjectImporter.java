@@ -97,6 +97,14 @@ public class AndroidProjectImporter {
         public String language;
         /** Keep the other Gradle modules of the project (Design drawer → Android modules) */
         public boolean importModules = true;
+        /**
+         * Keep the original Android Studio project too, as the project's Gradle project ({@code mysc/<sc_id>-gradle}):
+         * ONE project that builds either with Sketchware (the converted screens / blocks) or with Terminal / GitHub
+         * (real Gradle on the original sources, as they were imported).
+         */
+        public boolean keepOriginal = true;
+        /** Build with Terminal (Gradle on the original project) instead of Sketchware's build after the import */
+        public boolean buildWithGradle;
     }
 
     public static class Report {
@@ -114,6 +122,8 @@ public class AndroidProjectImporter {
         public int libraries;
         /** Gradle modules kept (Design drawer → Android modules) */
         public int modules;
+        /** files of the original project kept as the project's Gradle project (0 = not kept) */
+        public int originalFiles;
         public final List<String> warnings = new ArrayList<>();
     }
 
@@ -534,12 +544,95 @@ public class AndroidProjectImporter {
             warn("Library " + jar.getName() + " not imported automatically (add it from Local libraries)");
         }
 
+        // ------------------------------------------------ 9. the original project (Terminal / GitHub builds)
+        if (options.keepOriginal && !flutterProject && info.projectRoot != null) {
+            listener.onProgress(97, "original");
+            try {
+                keepOriginalProject(info, sc, options.buildWithGradle);
+            } catch (Exception e) {
+                warn("Couldn't keep the original Android Studio project: " + e.getMessage());
+            }
+        }
+
         if (options.folderId != null && !ProjectFoldersManager.isRoot(options.folderId)) {
             ProjectFoldersManager.getInstance().setProjectFolder(sc, options.folderId);
         }
         listener.onProgress(100, "done");
         log("Import finished: project #" + sc);
         return report;
+    }
+
+    // ---------------------------------------------------------------- original project
+
+    private static final Set<String> NOT_KEPT = new HashSet<>(java.util.Arrays.asList(
+            ".gradle", ".idea", ".git", ".cxx", ".kotlin", "captures", ".externalNativeBuild", "local.properties", ".DS_Store"));
+
+    /**
+     * Copies the original Android Studio project into the project's Gradle folder ({@code mysc/<sc_id>-gradle}) and
+     * marks it as the original: Terminal / GitHub builds build it as it is (Sketchware never syncs into it), Sketchware
+     * builds use the converted screens. Build outputs, IDE files and Git data aren't copied.
+     */
+    private void keepOriginalProject(AndroidProjectScanner.ProjectInfo info, String sc, boolean buildWithGradle) throws IOException {
+        File root = info.projectRoot;
+        File target = pro.sketchware.gradle.GradleBuildMode.getGradleProjectDir(sc);
+        if (target.exists()) deleteTree(target);
+        if (!target.mkdirs()) throw new IOException("Can't create " + target);
+        int files = copyOriginal(root, target);
+        String module = "app";
+        if (info.moduleDir != null) {
+            String rootPath = root.getCanonicalPath();
+            String modulePath = info.moduleDir.getCanonicalPath();
+            if (modulePath.startsWith(rootPath + File.separator)) {
+                module = modulePath.substring(rootPath.length() + 1).replace(File.separatorChar, '/');
+            }
+        }
+        File marker = new File(target, pro.sketchware.gradle.GradleBuildMode.ORIGINAL_MARKER);
+        File parent = marker.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Can't create " + parent);
+        java.util.Properties p = new java.util.Properties();
+        p.setProperty("module", module);
+        p.setProperty("source", root.getAbsolutePath());
+        p.setProperty("imported", String.valueOf(System.currentTimeMillis()));
+        try (java.io.OutputStream out = new java.io.FileOutputStream(marker)) {
+            p.store(out, "Original Android Studio project kept by the import (built as is by Terminal / GitHub builds)");
+        }
+        report.originalFiles = files;
+        log("Original Android Studio project kept (" + files + " files, app module " + module + ") in "
+                + target.getAbsolutePath() + ": build it with Terminal / GitHub (Run → long press → build system)");
+        if (buildWithGradle) {
+            pro.sketchware.gradle.GradleBuildMode.setBuildSystem(sc, pro.sketchware.gradle.GradleBuildMode.BUILD_SYSTEM_TERMINAL);
+            log("Build system: Terminal (Gradle on the original project)");
+        }
+    }
+
+    private static int copyOriginal(File source, File target) throws IOException {
+        File[] children = source.listFiles();
+        if (children == null) return 0;
+        boolean gradleDir = new File(source, "build.gradle").isFile() || new File(source, "build.gradle.kts").isFile()
+                || new File(source, "settings.gradle").isFile() || new File(source, "settings.gradle.kts").isFile();
+        int count = 0;
+        for (File child : children) {
+            String name = child.getName();
+            if (NOT_KEPT.contains(name) || name.endsWith(".iml")) continue;
+            // build outputs of the project / its modules
+            if (gradleDir && child.isDirectory() && name.equals("build")) continue;
+            File to = new File(target, name);
+            if (child.isDirectory()) {
+                if (!to.isDirectory() && !to.mkdirs()) throw new IOException("Can't create " + to);
+                count += copyOriginal(child, to);
+            } else if (child.isFile()) {
+                java.nio.file.Files.copy(child.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.isDirectory() ? file.listFiles() : null;
+        if (children != null) for (File c : children) deleteTree(c);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     // ---------------------------------------------------------------- screens

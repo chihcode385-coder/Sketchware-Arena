@@ -206,7 +206,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         AiClient c = AiAssistant.client(this);
         if (c != null) {
             c.answerReady = text -> extractCommand(text) != null || lineStarting(text, "DONE:") != null
-                    || lineStarting(text, "ASK:") != null || lineStarting(text, "BUILD:") != null;
+                    || lineStarting(text, "ASK:") != null || lineStarting(text, "BUILD:") != null
+                    || lineStarting(text, "LIBRARY:") != null;
         }
         return c;
     }
@@ -945,6 +946,14 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                         + "\nOutput" + (result.output.length() > 7000 ? " (last 7000 characters)" : "") + ":\n```\n"
                         + (out.trim().isEmpty() ? "(no output)" : out) + "\n```"
                         + (result.exitCode != 0 && !result.timedOut ? failureHint(result.output) : "")));
+                saveChat();
+                nudges = 0;
+                continue;
+            }
+
+            String libraryRequest = workspace.mode == AgentWorkspace.Mode.SKETCHWARE ? lineStarting(answer, "LIBRARY:") : null;
+            if (libraryRequest != null) {
+                addUser(messages, downloadLibraries(libraryRequest));
                 saveChat();
                 nudges = 0;
                 continue;
@@ -1793,6 +1802,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 + "get the exit code and the output.\n"
                 + "2) or, when the task is complete, a line starting with `DONE:` and a short summary of what you changed (no code block).\n"
                 + (fixMode ? "" : "3) or, only if you really need the user's decision, a line starting with `ASK:` and the question.\n")
+                + (workspace.mode == AgentWorkspace.Mode.SKETCHWARE
+                ? "4) or, when the code needs a Maven/Gradle library the project doesn't have (errors like `package okhttp3 does not "
+                + "exist` / `cannot find symbol` for a library class), a line `LIBRARY: group:artifact:version` (several "
+                + "separated by spaces, no code block): Sketchware downloads them with their dependencies and enables them as "
+                + "local libraries of the project, then sends you the result. Never add Gradle dependency lines for that.\n" : "")
                 + "\nYou can't run anything yourself and you have no access to the phone: only the app can, by running your "
                 + "```bash block on the phone and sending you its output in the next message. Never run the commands in another "
                 + "environment and never say that these paths don't exist: write the command block and wait for its output.\n"
@@ -1922,6 +1936,50 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     }
 
     /** Tells the AI that a failed command is normal and how to go on (it used to give up after e.g. a missing folder). */
+    /**
+     * "LIBRARY: group:artifact:version …": downloads the Maven libraries (with their dependencies, from Maven Central,
+     * Google, JitPack, … like the Library Manager) and enables them as local libraries of the project. Libraries
+     * downloaded before aren't downloaded again. Returns the report for the AI.
+     */
+    private String downloadLibraries(String request) {
+        String firstLine = request.split("\n", 2)[0];
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("([A-Za-z0-9_.\\-]+):([A-Za-z0-9_.\\-]+):([A-Za-z0-9_.+\\-]+)").matcher(firstLine);
+        List<dev.aldi.sayuti.editor.manage.ProjectLibraryDownloader.Coordinate> coordinates = new ArrayList<>();
+        while (m.find()) {
+            coordinates.add(new dev.aldi.sayuti.editor.manage.ProjectLibraryDownloader.Coordinate(m.group(1), m.group(2), m.group(3)));
+        }
+        if (coordinates.isEmpty()) {
+            return "LIBRARY: needs Maven coordinates on the same line, e.g. LIBRARY: com.squareup.okhttp3:okhttp:4.12.0 "
+                    + "(several separated by spaces).";
+        }
+        status(getString(R.string.ai_agent_downloading_libraries, coordinates.size()));
+        post(() -> addNote("📦 " + firstLine.trim(), false));
+        StringBuilder report = new StringBuilder();
+        int added;
+        try {
+            added = dev.aldi.sayuti.editor.manage.ProjectLibraryDownloader.downloadAndEnable(scId, coordinates, line -> {
+                synchronized (report) {
+                    report.append(line).append('\n');
+                }
+            });
+        } catch (Throwable t) {
+            report.append("! ").append(t).append('\n');
+            added = 0;
+        }
+        String text = report.toString();
+        log("LIBRARY: " + firstLine.trim(), text);
+        boolean failed = text.contains("! ");
+        int finalAdded = added;
+        post(() -> addNote(getString(failed ? R.string.ai_agent_libraries_failed : R.string.ai_agent_libraries_done, finalAdded), failed));
+        return "Library download result (" + added + " local libraries newly enabled in the project; libraries that were "
+                + "already downloaded aren't downloaded again):\n```\n" + tail(text, 5000) + "\n```\n"
+                + (failed ? "Some downloads failed. If the library or version wasn't found, check the coordinate (group, "
+                + "artifact, an existing version — e.g. a newer or older release) and send LIBRARY: again, or solve it "
+                + "without the library. Don't retry the same coordinate unchanged." : "The libraries are part of the "
+                + "project now (Library Manager > Local libraries): you can use their classes (add the imports).");
+    }
+
     static String failureHint(String output) {
         StringBuilder sb = new StringBuilder("\nThe command failed. That's fine: read the error, fix the command and continue "
                 + "with the next ```bash block. Don't stop because of a failed command.");

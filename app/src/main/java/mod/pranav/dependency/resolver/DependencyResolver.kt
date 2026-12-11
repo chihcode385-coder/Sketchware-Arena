@@ -42,15 +42,46 @@ class DependencyResolver(
         private val DEFAULT_REPOS = """
           |[
           |    {"url": "$GOOGLE_MAVEN_URL", "name": "Google Maven"},
+          |    {"url": "https://repo1.maven.org/maven2", "name": "Maven Central"},
+          |    {"url": "https://jitpack.io", "name": "JitPack"},
+          |    {"url": "https://plugins.gradle.org/m2", "name": "Gradle Plugin Portal"},
           |    {"url": "https://repo.hortonworks.com/content/repositories/releases", "name": "HortanWorks"},
           |    {"url": "https://maven.atlassian.com/content/repositories/atlassian-public", "name": "Atlassian"},
           |    {"url": "https://jcenter.bintray.com", "name": "JCenter"},
           |    {"url": "https://oss.sonatype.org/content/repositories/releases", "name": "Sonatype"},
           |    {"url": "https://repo.spring.io/plugins-release", "name": "Spring Plugins"},
           |    {"url": "https://repo.spring.io/libs-milestone", "name": "Spring Milestone"},
-          |    {"url": "https://repo.maven.apache.org/maven2", "name": "Apache Maven"}
+          |    {"url": "https://repo.maven.apache.org/maven2", "name": "Apache Maven"},
+          |    {"url": "https://maven.aliyun.com/repository/public", "name": "Aliyun Public (mirror)"},
+          |    {"url": "https://maven.aliyun.com/repository/google", "name": "Aliyun Google (mirror)"}
           |]
         """.trimMargin()
+
+        /**
+         * Repositories added once to an existing repositories.json (made before they were part of the defaults);
+         * if the user removes them later they aren't added again.
+         */
+        private val ADDED_REPOS = listOf(
+            "https://repo1.maven.org/maven2" to "Maven Central",
+            "https://jitpack.io" to "JitPack",
+            "https://plugins.gradle.org/m2" to "Gradle Plugin Portal",
+            "https://maven.aliyun.com/repository/public" to "Aliyun Public (mirror)",
+            "https://maven.aliyun.com/repository/google" to "Aliyun Google (mirror)"
+        )
+        private const val ADDED_REPOS_MARKER = ".repositories_v2"
+
+        /**
+         * The resolver library's own repositories (Maven Central, Google, JitPack, Sonatype snapshots). The library
+         * keeps one global list: every DependencyResolver used to append repositories.json to it again, so each
+         * download searched the same (and dead) repositories more and more times.
+         */
+        private val BUILT_IN_REPOS: List<Repository> by lazy { repositories.toList() }
+
+        private fun normalizeUrl(url: String) = url.trim().trimEnd('/').lowercase()
+
+        /** repositories.json content last applied to the library's list (null = not applied yet). */
+        @Volatile
+        private var appliedRepositories: String? = null
     }
 
     private val downloadPath: String =
@@ -69,18 +100,41 @@ class DependencyResolver(
         }
         val configuredRepositories: ArrayList<HashMap<String, Any>> =
             Gson().fromJson(repositoriesJson.readText(), Helper.TYPE_MAP_LIST)
+        var changed = false
         if (configuredRepositories.none { it["url"] == GOOGLE_MAVEN_URL }) {
             configuredRepositories.add(
                 hashMapOf("url" to GOOGLE_MAVEN_URL, "name" to "Google Maven")
             )
-            repositoriesJson.writeText(Gson().toJson(configuredRepositories))
+            changed = true
         }
+        val marker = repositoriesJson.parent.resolve(ADDED_REPOS_MARKER)
+        if (Files.notExists(marker)) {
+            ADDED_REPOS.forEach { (url, name) ->
+                if (configuredRepositories.none { normalizeUrl(it["url"] as String? ?: "") == normalizeUrl(url) }) {
+                    configuredRepositories.add(hashMapOf("url" to url, "name" to name))
+                    changed = true
+                }
+            }
+            runCatching { marker.writeText("1") }
+        }
+        if (changed) repositoriesJson.writeText(Gson().toJson(configuredRepositories))
+
+        applyRepositories(configuredRepositories)
+    }
+
+    /** The library's repositories first, then the configured ones; each URL only once. */
+    private fun applyRepositories(configuredRepositories: List<Map<String, Any>>) = synchronized(DependencyResolver::class.java) {
+        val key = configuredRepositories.joinToString("\n") { (it["url"] as String? ?: "") + " " + (it["name"] as String? ?: "") }
+        if (key == appliedRepositories) return@synchronized
+        val builtIns = BUILT_IN_REPOS
+        val list = ArrayList<Repository>(builtIns)
+        val seenUrls = builtIns.map { normalizeUrl(it.getURL()) }.toMutableSet()
         configuredRepositories.forEach {
             val url: String? = it["url"] as String?
-            if (url != null) {
-                repositories.add(object : Repository {
+            if (url != null && url.isNotBlank() && seenUrls.add(normalizeUrl(url))) {
+                list.add(object : Repository {
                     override fun getName(): String {
-                        return it["name"] as String
+                        return it["name"] as String? ?: url
                     }
 
                     override fun getURL(): String {
@@ -93,6 +147,9 @@ class DependencyResolver(
                 })
             }
         }
+        repositories.clear()
+        repositories.addAll(list)
+        appliedRepositories = key
     }
 
     open class DependencyResolverCallback : EventReciever() {
@@ -150,6 +207,11 @@ class DependencyResolver(
             dependencyClasspath.add(Paths.get(it))
         }
 
+        val mainAlreadyPrepared = isPrepared(dependency)
+        if (mainAlreadyPrepared) {
+            // downloaded and dexed before (same version and minSdk): nothing to download again
+            callback.onResolutionComplete(dependency)
+        } else {
         dependency.downloadTo(
             File(downloadPath + "/${dirName(dependency)}/classes.${dependency.extension}")
                 .apply {
@@ -195,6 +257,7 @@ class DependencyResolver(
         } catch (e: Exception) {
             callback.dexingFailed(dependency, e)
         }
+        }
 
         if (skipDependencies) {
             callback.onSkippingResolution(dependency)
@@ -202,6 +265,7 @@ class DependencyResolver(
             return@runBlocking
         }
         dependency.resolveDependencyTree()
+        val prepared = HashSet<String>()
 
         dependency.getAllDependencies().forEach { dep ->
             println("Resolving dependency: ${dep.artifactId} v${dep.version}")
@@ -212,6 +276,13 @@ class DependencyResolver(
 
             if (dep.version.isEmpty()) {
                 callback.onVersionNotFound(dep)
+                return@forEach
+            }
+
+            if (isPrepared(dep)) {
+                // downloaded and dexed before: only needed on the classpath of the others
+                prepared.add(dirName(dep))
+                dependencyClasspath.add(Paths.get(downloadPath, dirName(dep), "classes.jar"))
                 return@forEach
             }
 
@@ -247,6 +318,10 @@ class DependencyResolver(
 
         dependency.getAllDependencies().forEach { dep ->
             val jar = Paths.get(downloadPath, "${dirName(dep)}", "classes.jar")
+            if (prepared.contains(dirName(dep))) {
+                callback.onResolutionComplete(dep)
+                return@forEach
+            }
 
             callback.dexing(dep)
             try {
@@ -264,6 +339,13 @@ class DependencyResolver(
             // dirName, not the bare name: downloads/compilation write into -api<min> dirs
             // since the DEX cache split; the completion callback must name the same dirs.
             dependency.getAllDependencies().map { dirName(it) })
+    }
+
+    /** Whether the artifact was already downloaded and dexed into its directory (classes.jar + classes.dex). */
+    private fun isPrepared(dep: Artifact): Boolean {
+        val dir = Paths.get(downloadPath, dirName(dep))
+        return Files.isRegularFile(dir.resolve("classes.jar")) && Files.isRegularFile(dir.resolve("classes.dex"))
+                && Files.size(dir.resolve("classes.dex")) > 0
     }
 
     private fun findPackageName(path: String, defaultValue: String): String {

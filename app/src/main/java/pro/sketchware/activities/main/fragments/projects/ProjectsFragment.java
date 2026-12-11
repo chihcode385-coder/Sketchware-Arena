@@ -92,6 +92,14 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             navigateUp();
         }
     };
+    /** Folder whose icon is being picked with {@link #pickFolderIcon}. */
+    private String pendingIconFolderId;
+    private final ActivityResultLauncher<String> pickFolderIcon = registerForActivityResult(
+            new ActivityResultContracts.GetContent(), uri -> {
+                String folderId = pendingIconFolderId;
+                pendingIconFolderId = null;
+                if (uri != null && folderId != null) setFolderIconFromUri(folderId, uri);
+            });
     public final ActivityResultLauncher<Intent> openProjectSettings = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == Activity.RESULT_OK) {
             Intent data = result.getData();
@@ -585,6 +593,23 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             dialog.dismiss();
             showFolderNameDialog(folder, null, null);
         });
+        sheetBinding.folderIconChange.setOnClickListener(v -> {
+            dialog.dismiss();
+            pendingIconFolderId = folder.id;
+            try {
+                pickFolderIcon.launch("image/*");
+            } catch (Exception e) {
+                pendingIconFolderId = null;
+                SketchwareUtil.toastError(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        });
+        boolean hasIcon = foldersManager.getIconFile(folder) != null;
+        sheetBinding.folderIconRemove.setVisibility(hasIcon ? View.VISIBLE : View.GONE);
+        sheetBinding.folderIconRemove.setOnClickListener(v -> {
+            dialog.dismiss();
+            foldersManager.setFolderIcon(folder.id, null);
+            refreshProjectsList();
+        });
         sheetBinding.moveFolder.setOnClickListener(v -> {
             dialog.dismiss();
             showMoveFolderSheet(folder);
@@ -604,6 +629,54 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                     .show();
         });
         dialog.show();
+    }
+
+    /** Copies the picked image (cropped to a square, scaled down) into the app's folder icons and uses it. */
+    private void setFolderIconFromUri(@NonNull String folderId, @NonNull Uri uri) {
+        android.content.Context context = requireContext().getApplicationContext();
+        new Thread(() -> {
+            String error = null;
+            try {
+                java.io.File tmp = new java.io.File(context.getCacheDir(), "folder_icon_pick");
+                try (java.io.InputStream in = context.getContentResolver().openInputStream(uri);
+                     java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+                    if (in == null) throw new java.io.IOException("Can't open " + uri);
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                }
+                android.graphics.Bitmap bitmap = FoldersAdapter.decodeIcon(tmp, 512);
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                if (bitmap == null) throw new java.io.IOException(context.getString(R.string.project_folders_icon_invalid));
+                int side = Math.min(bitmap.getWidth(), bitmap.getHeight());
+                android.graphics.Bitmap square = android.graphics.Bitmap.createBitmap(bitmap,
+                        (bitmap.getWidth() - side) / 2, (bitmap.getHeight() - side) / 2, side, side);
+                int target = Math.min(side, 256);
+                android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(square, target, target, true);
+                java.io.File iconFile = foldersManager.newIconFile(folderId);
+                try (java.io.OutputStream out = new java.io.FileOutputStream(iconFile)) {
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+                }
+                if (!foldersManager.setFolderIcon(folderId, iconFile.getName())) {
+                    //noinspection ResultOfMethodCallIgnored
+                    iconFile.delete();
+                }
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            String finalError = error;
+            if (getActivity() == null) return;
+            requireActivity().runOnUiThread(() -> {
+                if (binding == null) return;
+                if (finalError != null) {
+                    SketchwareUtil.toastError(finalError);
+                } else {
+                    SketchwareUtil.toast(getString(R.string.project_folders_icon_changed));
+                }
+                refreshProjectsList();
+            });
+        }, "folder-icon").start();
     }
 
     /**

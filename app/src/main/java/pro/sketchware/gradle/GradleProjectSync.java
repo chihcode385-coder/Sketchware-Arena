@@ -77,6 +77,10 @@ public final class GradleProjectSync {
      */
     public static File prepareForTerminal(yq q, ProjectBuilder builder) throws IOException {
         GradleProjectSync sync = new GradleProjectSync(q, builder);
+        if (GradleBuildMode.isOriginalProject(q.sc_id)) {
+            // the original Android Studio project of an import: built as it is, Sketchware's files aren't synced into it
+            return sync.gradleDir;
+        }
         q.generateGradleFiles();
         sync.loadState();
         if (!GradleBuildMode.isConverted(q.sc_id)) {
@@ -92,6 +96,14 @@ public final class GradleProjectSync {
 
     private void run() throws IOException {
         long started = System.currentTimeMillis();
+        if (GradleBuildMode.isOriginalProject(q.sc_id)) {
+            GradleBuildLog.append("Original Android Studio project (kept from the import): building "
+                    + gradleDir.getAbsolutePath() + " as it is, Sketchware's changes aren't synced into it");
+            mirrorIntoBuildDirectory();
+            addExtraLibraries();
+            GradleBuildLog.append("Gradle project ready in " + (System.currentTimeMillis() - started) + " ms");
+            return;
+        }
         q.generateGradleFiles();
         loadState();
         if (!GradleBuildMode.isConverted(q.sc_id)) {
@@ -237,7 +249,9 @@ public final class GradleProjectSync {
      * sources so build outputs (view binding, R.java, ...) never land in the Gradle project.
      */
     private void mirrorIntoBuildDirectory() throws IOException {
-        File gradleMain = new File(gradleDir, "app/src/main");
+        String module = GradleBuildMode.appModule(gradleDir);
+        File gradleMain = new File(gradleDir, module + "/src/main");
+        if (!gradleMain.isDirectory()) throw new IOException("No " + module + "/src/main in " + gradleDir);
         File buildMain = new File(myscDir, "app/src/main");
         deleteRecursively(buildMain);
         copyRecursively(gradleMain, buildMain);
@@ -257,7 +271,7 @@ public final class GradleProjectSync {
         String[] generated = new File(myscDir, "app/libs").list();
         if (generated != null) sketchwareLibraries.addAll(Arrays.asList(generated));
 
-        File[] files = new File(gradleDir, "app/libs").listFiles();
+        File[] files = new File(gradleDir, GradleBuildMode.appModule(gradleDir) + "/libs").listFiles();
         if (files == null) return;
         List<File> jars = new ArrayList<>();
         File cache = new File(gradleDir, "build/sketchware");

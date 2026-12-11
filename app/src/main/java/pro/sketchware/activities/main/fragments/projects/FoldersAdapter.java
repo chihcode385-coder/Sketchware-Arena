@@ -77,6 +77,7 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.FolderVi
         holder.itemView.setBackgroundResource(ProjectsAdapter.getShapedBackgroundForList(shownFolders, position));
         holder.binding.folderName.setText(folder.name);
         holder.binding.folderSummary.setText(buildSummary(context, folder.id));
+        bindIcon(holder, folder);
 
         holder.binding.getRoot().setOnClickListener(v -> {
             if (!UiUtils.a()) {
@@ -91,6 +92,58 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.FolderVi
             UiUtils.a(v);
             listener.onFolderOptionsClicked(folder);
         });
+    }
+
+    private static final android.util.LruCache<String, android.graphics.Bitmap> ICONS = new android.util.LruCache<>(32);
+
+    /** Shows the folder's own icon (an image the user picked) or the default folder icon. */
+    private static void bindIcon(@NonNull FolderViewHolder holder, @NonNull ProjectFoldersManager.Folder folder) {
+        android.widget.ImageView icon = holder.binding.folderIcon;
+        java.io.File file = ProjectFoldersManager.getInstance().getIconFile(folder);
+        android.graphics.Bitmap bitmap = null;
+        if (file != null) {
+            bitmap = ICONS.get(file.getPath());
+            if (bitmap == null) {
+                bitmap = decodeIcon(file, 256);
+                if (bitmap != null) ICONS.put(file.getPath(), bitmap);
+            }
+        }
+        ViewGroup.LayoutParams params = icon.getLayoutParams();
+        if (bitmap != null) {
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            icon.setLayoutParams(params);
+            icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            androidx.core.widget.ImageViewCompat.setImageTintList(icon, null);
+            icon.setImageBitmap(bitmap);
+        } else {
+            int size = (int) (30 * icon.getResources().getDisplayMetrics().density);
+            params.width = size;
+            params.height = size;
+            icon.setLayoutParams(params);
+            icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            androidx.core.widget.ImageViewCompat.setImageTintList(icon, holder.defaultIconTint);
+            icon.setImageResource(R.drawable.ic_mtrl_folder);
+        }
+    }
+
+    /** Decodes an image file, scaled down so its biggest side is at most about {@code maxSize} pixels. */
+    @androidx.annotation.Nullable
+    public static android.graphics.Bitmap decodeIcon(@NonNull java.io.File file, int maxSize) {
+        try {
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(file.getPath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+            options.inSampleSize = 1;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (options.inSampleSize * 2) >= maxSize) {
+                options.inSampleSize *= 2;
+            }
+            return android.graphics.BitmapFactory.decodeFile(file.getPath(), options);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public static String buildSummary(Context context, String folderId) {
@@ -114,10 +167,12 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.FolderVi
 
     public static class FolderViewHolder extends RecyclerView.ViewHolder {
         final MyprojectsFolderItemBinding binding;
+        final android.content.res.ColorStateList defaultIconTint;
 
         FolderViewHolder(MyprojectsFolderItemBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
+            defaultIconTint = androidx.core.widget.ImageViewCompat.getImageTintList(binding.folderIcon);
         }
     }
 }

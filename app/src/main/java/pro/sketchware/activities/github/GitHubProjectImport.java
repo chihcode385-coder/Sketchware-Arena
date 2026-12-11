@@ -44,18 +44,33 @@ final class GitHubProjectImport {
 
     static void start(@NonNull GitHubBaseActivity activity, @NonNull GitHubClient client, @NonNull String fullName,
                       @Nullable String ref) {
-        File dir = new File(activity.getCacheDir(), "github_import");
-        File zip = new File(dir, fullName.replace('/', '_') + "_" + System.currentTimeMillis() + ".zip");
+        // The repository is downloaded into Download/Sketchware Arena/GitHub (where the user can find it later),
+        // then restored / imported from there
+        String name = fullName.replace('/', '_') + (ref == null || ref.isEmpty() ? "" : "-" + ref.replaceAll("[^A-Za-z0-9._-]", "_"));
         SketchwareUtil.toast(activity.getString(R.string.github_downloading, fullName));
         activity.runAsync(() -> {
-            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Can't create " + dir);
-            File[] old = dir.listFiles();
-            if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
-                f.delete();
+            File zip = zipTarget(activity, name);
+            File part = new File(zip.getPath() + ".part");
             activity.setStatus(activity.getString(R.string.github_downloading, fullName));
-            client.downloadRepoZip(fullName, ref, zip);
-            return inspect(zip);
-        }, contents -> onDownloaded(activity, fullName, zip, contents));
+            client.downloadRepoZip(fullName, ref, part);
+            if (zip.exists() && !zip.delete()) throw new IOException("Can't replace " + zip);
+            if (!part.renameTo(zip)) throw new IOException("Can't rename " + part + " to " + zip);
+            return new Object[]{zip, inspect(zip)};
+        }, result -> {
+            File zip = (File) result[0];
+            SketchwareUtil.toast(activity.getString(R.string.github_import_saved_to, zip.getAbsolutePath()));
+            onDownloaded(activity, fullName, zip, (Contents) result[1]);
+        });
+    }
+
+    /** {@code Download/Sketchware Arena/GitHub/<name>.zip}, or the app's cache when the Download folder can't be written. */
+    private static File zipTarget(GitHubBaseActivity activity, String name) throws IOException {
+        File dir = GitHubClient.downloadsFolder();
+        if (!dir.isDirectory() || !dir.canWrite()) {
+            dir = new File(activity.getCacheDir(), "github_import");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Can't create " + dir);
+        }
+        return new File(dir, name + ".zip");
     }
 
     static Contents inspect(File zip) throws IOException {

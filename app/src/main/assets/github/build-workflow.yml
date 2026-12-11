@@ -41,7 +41,7 @@ jobs:
           echo "sdk.dir=$SDK" > local.properties
           SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKM" ] || SDKM=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
-          COMPILE_SDK=$(grep -oE 'compileSdk(Version)?[[:space:]=]*[0-9]+' app/build.gradle | grep -oE '[0-9]+$' | head -1)
+          COMPILE_SDK=$(cat app/build.gradle app/build.gradle.kts */build.gradle */build.gradle.kts 2>/dev/null | grep -oE 'compileSdk(Version)?[[:space:]=]*[0-9]+' | grep -oE '[0-9]+$' | head -1)
           COMPILE_SDK=${COMPILE_SDK:-37}
           echo "compileSdk: $COMPILE_SDK"
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
@@ -134,6 +134,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: app/build/outputs/apk/*/*.apk
+          path: '*/build/outputs/apk/**/*.apk'
           if-no-files-found: error
           retention-days: 1

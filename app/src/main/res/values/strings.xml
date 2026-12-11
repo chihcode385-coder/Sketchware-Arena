@@ -1011,6 +1011,11 @@ ACTION_VIEW
     <string name="import_android_package_name">Package name</string>
     <string name="import_android_convert_blocks">Convert Java code to blocks</string>
     <string name="import_android_copy_resources">Copy resources, assets and native libraries</string>
+    <string name="import_android_keep_original">Keep the original Android Studio project too</string>
+    <string name="import_android_build_with">Build with</string>
+    <string name="import_android_build_with_sketchware">Sketchware</string>
+    <string name="import_android_build_with_gradle">Terminal (Gradle)</string>
+    <string name="import_android_keep_original_note">One project: Sketchware builds the converted screens and blocks, Terminal / GitHub builds the original project with real Gradle, exactly as it was imported. You can switch any time: long press Run → build system.</string>
     <string name="import_android_language">Project language</string>
     <string name="import_android_language_auto">Auto</string>
     <string name="import_android_language_flutter_note">Flutter: the screens become Sketchware views and blocks, the app is generated in Dart (built with Terminal or GitHub Actions).</string>
@@ -1037,6 +1042,10 @@ ACTION_VIEW
     <string name="project_folders_location">Location: %1$s</string>
     <string name="project_folders_open">Open folder</string>
     <string name="project_folders_rename">Rename folder</string>
+    <string name="project_folders_icon_change">Change folder icon</string>
+    <string name="project_folders_icon_remove">Use the default folder icon</string>
+    <string name="project_folders_icon_changed">Folder icon changed</string>
+    <string name="project_folders_icon_invalid">This file is not an image that can be used</string>
     <string name="project_folders_delete">Delete folder</string>
     <string name="project_folders_delete_message">Delete the folder \"%1$s\"?\n\nThe projects and folders inside it will be moved to the parent folder. No project will be deleted.</string>
     <string name="project_folders_deleted">Folder deleted</string>
@@ -1259,6 +1268,10 @@ ACTION_VIEW
     <string name="build_system_reset_gradle">Re-convert Gradle project</string>
     <string name="build_system_reset_confirm">Delete %1$s? It will be generated again from the Sketchware project on the next Gradle build. Your edits in that folder are lost.</string>
     <string name="build_system_reset_done">Gradle project deleted</string>
+    <string name="build_system_terminal_original_desc">Real Gradle in the Ubuntu terminal on the ORIGINAL Android Studio project kept from the import (your Sketchware changes aren\'t part of it)</string>
+    <string name="build_system_github_original_desc">GitHub Actions builds the ORIGINAL Android Studio project kept from the import (your Sketchware changes aren\'t part of it)</string>
+    <string name="build_system_reset_original">Delete the original Android Studio project</string>
+    <string name="build_system_reset_original_confirm">Delete %1$s? It\'s the original Android Studio project kept from the import. Terminal / GitHub builds then use the Sketchware project converted to Gradle.</string>
     <string name="build_system_now">Build system: %1$s</string>
     <string name="gradle_build_log_title">Gradle build log</string>
     <string name="gradle_build_log_copy">Copy</string>
@@ -1449,6 +1462,7 @@ ACTION_VIEW
     <string name="github_import_android_project">Import the Android project</string>
     <string name="github_import_location">Imported from GitHub into: Projects</string>
     <string name="github_import_done">Project imported. Open the Projects tab to see it.</string>
+    <string name="github_import_saved_to">Downloaded to %1$s</string>
 
     <!-- GitHub Actions build notifications -->
     <string name="github_build_notification_channel">GitHub Actions builds</string>
@@ -1896,6 +1910,9 @@ ACTION_VIEW
     <string name="ai_agent_confirm">Run this command?</string>
     <string name="ai_agent_running_command">Running the command…</string>
     <string name="ai_agent_waiting_reply">The agent asks you something</string>
+    <string name="ai_agent_downloading_libraries">Downloading %1$d libraries…</string>
+    <string name="ai_agent_libraries_done">Libraries downloaded (%1$d added to the project)</string>
+    <string name="ai_agent_libraries_failed">Some libraries couldn\'t be downloaded (%1$d added to the project)</string>
     <string name="ai_agent_validation_failed">Sketchware found problems in the edited files, the agent fixes them:</string>
     <string name="ai_agent_stopped">Stopped.</string>
     <string name="ai_agent_no_done">The agent stopped without finishing the task.</string>

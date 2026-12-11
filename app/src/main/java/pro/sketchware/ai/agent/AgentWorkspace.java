@@ -74,6 +74,7 @@ public final class AgentWorkspace {
 
     public static boolean gradleProjectExists(String scId) {
         File d = gradleDir(scId);
+        if (GradleBuildMode.isOriginalProject(scId)) return new File(d, GradleBuildMode.appModule(d)).isDirectory();
         return new File(d, "app").isDirectory()
                 && (new File(d, "settings.gradle").isFile() || new File(d, "settings.gradle.kts").isFile() || new File(d, "app/build.gradle").isFile());
     }
@@ -165,8 +166,12 @@ public final class AgentWorkspace {
                     + "Edit the files directly. A backup was made (" + BACKUP + "), the user can undo everything.\n"
                     + (new File(dir, ".sketchware/terminal-build.sh").isFile()
                     ? "To build it with real Gradle (slow, downloads the SDK the first time): bash .sketchware/terminal-build.sh\n" : "")
-                    + "Sketchware copies files it generates into app/src/main when the user builds again with the Gradle build "
-                    + "system, but only files whose generated content changed — edits to other files are kept.\n";
+                    + (GradleBuildMode.isOriginalProject(scId)
+                    ? "This is the ORIGINAL Android Studio project the user imported (app module: " + GradleBuildMode.appModule(dir)
+                    + "). Sketchware never copies its generated files into it: it's built as it is with real Gradle "
+                    + "(Terminal / GitHub). Dependencies go in its Gradle scripts as usual.\n"
+                    : "Sketchware copies files it generates into app/src/main when the user builds again with the Gradle build "
+                    + "system, but only files whose generated content changed — edits to other files are kept.\n");
         }
         return "# Sketchware project " + scId + " (decrypted data files)\n\n"
                 + "You edit these files; Sketchware encrypts them back into the project when you are done:\n"

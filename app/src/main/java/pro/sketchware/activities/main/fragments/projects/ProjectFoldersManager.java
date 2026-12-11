@@ -202,6 +202,55 @@ public final class ProjectFoldersManager {
         return true;
     }
 
+    // region Folder icons
+
+    /** Folder icons (images picked by the user, copied here) live next to {@code project_folders.json}. */
+    @NonNull
+    public File getIconsDir() {
+        return new File(file.getParentFile(), "project_folder_icons");
+    }
+
+    /** @return the icon image of the folder, or null when it uses the default folder icon. */
+    @Nullable
+    public synchronized File getIconFile(@Nullable Folder folder) {
+        if (folder == null || folder.icon == null || folder.icon.isEmpty()) return null;
+        File icon = new File(getIconsDir(), folder.icon);
+        return icon.isFile() ? icon : null;
+    }
+
+    /** @return a new file to write the folder's icon to; pass its name to {@link #setFolderIcon}. */
+    @NonNull
+    public File newIconFile(@NonNull String folderId) {
+        File dir = getIconsDir();
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        // a new name each time, so image caches never show the old icon
+        return new File(dir, folderId + "_" + System.currentTimeMillis() + ".png");
+    }
+
+    /**
+     * Sets the icon of the folder ({@code iconFileName} is a file in {@link #getIconsDir()}), or removes it when
+     * {@code iconFileName} is null / empty. The previous icon file is deleted.
+     */
+    public synchronized boolean setFolderIcon(@NonNull String folderId, @Nullable String iconFileName) {
+        ensureLoaded();
+        Folder folder = folders.get(folderId);
+        if (folder == null) return false;
+        String newIcon = iconFileName == null ? "" : iconFileName;
+        if (!folder.icon.equals(newIcon)) deleteIconFile(folder.icon);
+        folder.icon = newIcon;
+        save();
+        return true;
+    }
+
+    private void deleteIconFile(@Nullable String iconFileName) {
+        if (iconFileName == null || iconFileName.isEmpty() || iconFileName.contains("/")) return;
+        //noinspection ResultOfMethodCallIgnored
+        new File(getIconsDir(), iconFileName).delete();
+    }
+
+    // endregion
+
     /**
      * @return the ids of all folders inside the given folder (recursively), not including the folder itself.
      */
@@ -258,6 +307,7 @@ public final class ProjectFoldersManager {
         ensureLoaded();
         Folder folder = folders.remove(folderId);
         if (folder == null) return;
+        deleteIconFile(folder.icon);
         String parent = folder.parentId;
 
         for (Folder child : folders.values()) {
@@ -362,7 +412,9 @@ public final class ProjectFoldersManager {
                     String id = obj.optString("id", "");
                     String name = obj.optString("name", "");
                     if (id.isEmpty() || name.isEmpty()) continue;
-                    folders.put(id, new Folder(id, name, obj.optString("parent", ROOT), obj.optLong("created", 0)));
+                    Folder loadedFolder = new Folder(id, name, obj.optString("parent", ROOT), obj.optLong("created", 0));
+                    loadedFolder.icon = obj.optString("icon", "");
+                    folders.put(id, loadedFolder);
                 }
             }
             // Folders whose parent no longer exists go back to the root
@@ -404,6 +456,7 @@ public final class ProjectFoldersManager {
                 obj.put("name", folder.name);
                 obj.put("parent", folder.parentId);
                 obj.put("created", folder.createdAt);
+                if (!folder.icon.isEmpty()) obj.put("icon", folder.icon);
                 folderArray.put(obj);
             }
             root.put("folders", folderArray);
@@ -456,6 +509,8 @@ public final class ProjectFoldersManager {
         public final long createdAt;
         public String name;
         public String parentId;
+        /** File name of the folder's icon in {@link ProjectFoldersManager#getIconsDir()}, empty = default icon. */
+        public String icon = "";
 
         Folder(String id, String name, String parentId, long createdAt) {
             this.id = id;
@@ -465,7 +520,9 @@ public final class ProjectFoldersManager {
         }
 
         Folder copy() {
-            return new Folder(id, name, parentId, createdAt);
+            Folder folder = new Folder(id, name, parentId, createdAt);
+            folder.icon = icon;
+            return folder;
         }
 
         @Override
@@ -473,7 +530,7 @@ public final class ProjectFoldersManager {
             if (this == o) return true;
             if (!(o instanceof Folder)) return false;
             Folder other = (Folder) o;
-            return id.equals(other.id) && name.equals(other.name) && parentId.equals(other.parentId);
+            return id.equals(other.id) && name.equals(other.name) && parentId.equals(other.parentId) && icon.equals(other.icon);
         }
 
         @Override

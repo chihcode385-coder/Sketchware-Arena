@@ -303,10 +303,31 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         cC.c(sc_id);
         bC.d(sc_id);
         if (!haveSavedState) {
-            var2.f();
-            var2.g();
-            var2.e();
+            // the copy used by "Discard changes" is updated in the background (and incrementally), so Design shows up
+            // without waiting for every image / sound / font of the project to be copied
+            final String id = sc_id;
+            pendingSnapshot = SNAPSHOT_EXECUTOR.submit(() -> pro.sketchware.project.ResourceSnapshot.take(id, var2));
         }
+    }
+
+    /** Copy of the project's resources that "Discard changes" restores; see {@link pro.sketchware.project.ResourceSnapshot}. */
+    private static final ExecutorService SNAPSHOT_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static volatile java.util.concurrent.Future<?> pendingSnapshot;
+
+    private static void awaitResourceSnapshot() {
+        java.util.concurrent.Future<?> f = pendingSnapshot;
+        if (f == null) return;
+        try {
+            f.get();
+        } catch (Exception e) {
+            LogUtil.e("DesignActivity", "Resource snapshot failed", e);
+        }
+        pendingSnapshot = null;
+    }
+
+    private static void takeResourceSnapshot() {
+        awaitResourceSnapshot();
+        pro.sketchware.project.ResourceSnapshot.take(sc_id, jC.d(sc_id));
     }
 
     private ProjectFileBean getDefaultProjectFile() {
@@ -517,9 +538,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.a(sc_id).j();
                 jC.d(sc_id).x();
                 saveVersionCodeInformationToProject();
-                jC.d(sc_id).f();
-                jC.d(sc_id).g();
-                jC.d(sc_id).e();
+                takeResourceSnapshot();
             } catch (Exception e) {
                 LogUtil.e("DesignActivity", "Saving for the AI Builder failed", e);
             }
@@ -681,9 +700,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.a(sc_id).j();
                 jC.d(sc_id).x();
                 saveVersionCodeInformationToProject();
-                jC.d(sc_id).f();
-                jC.d(sc_id).g();
-                jC.d(sc_id).e();
+                takeResourceSnapshot();
             } catch (Exception e) {
                 LogUtil.e("DesignActivity", "Saving before the AI agent failed", e);
             }
@@ -1679,14 +1696,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             startActivity(new Intent(this, GradleBuildLogActivity.class));
         });
         File gradleDir = GradleBuildMode.getGradleProjectDir(sc_id);
+        boolean originalProject = !ProjectLanguage.isFlutter(sc_id) && GradleBuildMode.isOriginalProject(sc_id);
         if (!ProjectLanguage.isFlutter(sc_id)) {
             sheet.resetGradle.setVisibility(gradleDir.exists() ? View.VISIBLE : View.GONE);
+        }
+        if (originalProject) {
+            // imported Android Studio project: Terminal / GitHub build the original sources, Sketchware the converted project
+            sheet.terminalDesc.setText(R.string.build_system_terminal_original_desc);
+            sheet.githubDesc.setText(R.string.build_system_github_original_desc);
+            sheet.resetGradle.setText(R.string.build_system_reset_original);
         }
         sheet.resetGradle.setOnClickListener(v -> {
             dialog.dismiss();
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.build_system_reset_gradle)
-                    .setMessage(getString(R.string.build_system_reset_confirm, gradleDir.getAbsolutePath()))
+                    .setMessage(getString(originalProject ? R.string.build_system_reset_original_confirm
+                            : R.string.build_system_reset_confirm, gradleDir.getAbsolutePath()))
                     .setNegativeButton(R.string.common_word_cancel, null)
                     .setPositiveButton(R.string.common_word_delete, (d, w) -> {
                         FileUtil.deleteFile(gradleDir.getAbsolutePath());
@@ -2787,9 +2812,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             DesignActivity activity = getActivity();
             if (activity != null) {
                 var sc_id = DesignActivity.sc_id;
-                jC.d(sc_id).v();
-                jC.d(sc_id).w();
-                jC.d(sc_id).u();
+                awaitResourceSnapshot();
+                pro.sketchware.project.ResourceSnapshot.restore(sc_id, jC.d(sc_id));
                 activity.runOnUiThread(() -> {
                     activity.h();
                     activity.finish();
@@ -2819,9 +2843,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.a(sc_id).j();
                 jC.d(sc_id).x();
                 activity.saveVersionCodeInformationToProject();
-                jC.d(sc_id).f();
-                jC.d(sc_id).g();
-                jC.d(sc_id).e();
+                takeResourceSnapshot();
                 pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
                 pro.sketchware.history.ProjectHistory.onProjectSaved(activity.getApplicationContext(), sc_id);
                 activity.runOnUiThread(() -> {
@@ -2853,7 +2875,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.a(sc_id).j();
                 jC.d(sc_id).x();
                 jC.c(sc_id).l();
-                jC.d(sc_id).h();
+                // the copy is kept: opening the project again then only copies what changed
+                awaitResourceSnapshot();
                 activity.saveVersionCodeInformationToProject();
                 pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
                 pro.sketchware.history.ProjectHistory.onProjectSaved(activity.getApplicationContext(), sc_id);
