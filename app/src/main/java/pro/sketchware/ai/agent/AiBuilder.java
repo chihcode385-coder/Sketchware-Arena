@@ -99,6 +99,11 @@ public final class AiBuilder {
     private volatile AiClient client;
     private volatile AgentShell shell;
     private Thread thread;
+    /** The rounds are done by opencode (Terminal Android's Ubuntu) instead of the built-in loop. */
+    private volatile boolean opencode;
+    /** opencode session of this builder: the rounds continue the same conversation. */
+    private volatile String opencodeSession;
+    private static final long OPENCODE_TIMEOUT = 3600;
 
     private AiBuilder(Context context, String scId, String idea, int maxRounds) {
         app = context.getApplicationContext();
@@ -230,10 +235,15 @@ public final class AiBuilder {
     private void runRounds() {
         try {
             client = AiAssistant.client(app);
-            if (client == null) {
+            opencode = AgentEngine.useOpencode(app);
+            if (AgentEngine.opencodeSelected(app) && !opencode) {
+                add(ERROR, "opencode isn't installed (AI Agent → Engine → opencode → Install in Terminal): Sketchware AI is used.");
+            }
+            if (client == null && !opencode) {
                 add(ERROR, "Set up the AI first (drawer → AI Agent → settings).");
                 return;
             }
+            if (opencode) add(NOTE, "Engine: opencode (Terminal Android's Ubuntu)");
             while (!stopped && round < maxRounds) {
                 round++;
                 String request = drainMessages();
@@ -260,7 +270,7 @@ public final class AiBuilder {
                     break;
                 }
                 shell = new AgentShell(app);
-                String summary = runRound(task, workspace);
+                String summary = opencode ? runRoundOpencode(task, workspace) : runRound(task, workspace);
                 if (stopped) break;
                 if (summary == null) {
                     if (workspace.changedFiles().isEmpty() || workspace.validate() != null) {
@@ -470,6 +480,102 @@ public final class AiBuilder {
             messages.add(AiClient.Message.user("Reply with exactly one ```bash block to run, or a line starting with DONE: when the task is complete."));
         }
         return null;
+    }
+
+    /** One round done by opencode; returns its summary or null. */
+    @Nullable
+    private String runRoundOpencode(String task, AgentWorkspace workspace) {
+        AiClient settings = AgentEngine.opencodeSettings(app);
+        String model = AgentEngine.opencodeModel(app, settings);
+        String prompt = opencodePrompt(task, opencodeSession == null);
+        int checks = 0;
+        for (int attempt = 0; attempt < 8 && !stopped; attempt++) {
+            setStatus(String.format(Locale.US, "Round %d · opencode is working", round));
+            OpencodeAgent.Result r = OpencodeAgent.run(app, shell, workspace, prompt, opencodeSession, settings, model,
+                    OPENCODE_TIMEOUT, new OpencodeAgent.Listener() {
+                        @Override
+                        public void onText(String text) {
+                            if (!text.trim().isEmpty()) add(AI, AiAssistant.plainText(text));
+                        }
+
+                        @Override
+                        public void onThinking(String text) {
+                        }
+
+                        @Override
+                        public void onTool(String label, String output, int exit) {
+                            Entry term = add(COMMAND, label);
+                            String shown = tail(output == null ? "" : output, 4000);
+                            main.post(() -> {
+                                term.output = shown;
+                                term.exitCode = exit;
+                                entryChanged(term);
+                            });
+                        }
+
+                        @Override
+                        public void onStep(int step) {
+                            setStatus(String.format(Locale.US, "Round %d · opencode · step %d", round, step));
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            add(ERROR, "❌ " + message);
+                        }
+                    });
+            if (stopped) return null;
+            if (r.notInstalled) {
+                add(ERROR, "opencode isn't installed (AI Agent → Engine → opencode → Install in Terminal).");
+                return null;
+            }
+            if (r.sessionMissing && opencodeSession != null) {
+                opencodeSession = null;
+                prompt = opencodePrompt(task, true);
+                continue;
+            }
+            if (r.sessionId != null) opencodeSession = r.sessionId;
+            if (r.exitCode != 0 || r.timedOut || (r.text.toString().trim().isEmpty() && r.errors.length() > 0)) {
+                String cause = r.cause();
+                add(ERROR, "opencode failed: " + (cause.length() > 1500 ? "…" + cause.substring(cause.length() - 1500) : cause));
+                return null;
+            }
+            String problems = workspace.validate();
+            if (problems != null && ++checks <= 4) {
+                add(ERROR, "Sketchware found problems in the edited files:\n" + problems);
+                prompt = "Sketchware checked the edited files and found problems. Fix them, then finish with your summary:\n"
+                        + problems;
+                continue;
+            }
+            String summary = r.lastText.trim();
+            if (summary.length() > 1500) summary = summary.substring(0, 1500) + "…";
+            return summary.isEmpty() ? "(opencode finished the round)" : summary;
+        }
+        return null;
+    }
+
+    /** What opencode gets: Sketchware's instructions (first message of the session) and the round's task. */
+    private String opencodePrompt(String task, boolean intro) {
+        String language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH);
+        StringBuilder sb = new StringBuilder();
+        if (intro) {
+            sb.append("You work for the Sketchware Pro app (an Android app builder) on the user's phone, in Ubuntu (PRoot). ")
+                    .append("You build and extend an app made with Sketchware, round after round, while the user keeps using the ")
+                    .append("editor. The working directory is the workspace of the project ").append(scId).append(". ")
+                    .append("Read README.md first: it explains the files and which ones you may edit. Work only inside the ")
+                    .append("working directory and the folders the README names as editable; never touch other files of the phone. ")
+                    .append("Nobody can answer questions while you work: make reasonable assumptions instead of asking. Run no ")
+                    .append("interactive programs. Read the existing data before you edit and write valid data.\n")
+                    .append("Design (screens, look, buttons, fields, …): edit layouts/<screen>.xml — never create or style views from ")
+                    .append("Java code. Logic: write it in blocks/<Activity>.java so it becomes real blocks; use addSourceDirectly ")
+                    .append("only for code that has no block equivalent.\n")
+                    .append("If the task says to reply DONE:, don't write that: just do the work and finish with a short summary ")
+                    .append("of what you added, written in ").append(language)
+                    .append(". Sketchware then checks the files and applies them to the project itself.\n\nTask:\n");
+        } else {
+            sb.append("NEW ROUND. The workspace was prepared again from the current project (the user may have changed it in the ")
+                    .append("editor): look at the files again before editing (README.md). Finish with a short summary, no DONE:.\n\n");
+        }
+        return sb.append(task).toString();
     }
 
     private String systemPrompt(AgentWorkspace workspace) {

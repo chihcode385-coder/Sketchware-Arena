@@ -749,7 +749,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 .setSingleChoiceItems(new String[]{getString(R.string.ai_fix_unlimited),
                         getString(R.string.ai_fix_attempts, 3), getString(R.string.ai_fix_attempts, 5),
                         getString(R.string.ai_fix_attempts, 8), getString(R.string.ai_fix_attempts, 12)}, 0, (d, w) -> picked[0] = w)
+                .setView(aiEngineChooserView())
                 .setPositiveButton(R.string.ai_fix_start, (d, w) -> pro.sketchware.ai.AiAssistant.ensureConfigured(this, () -> {
+                    if (pro.sketchware.ai.agent.AgentEngine.opencodeSelected(this)
+                            && !pro.sketchware.ai.agent.AgentEngine.useOpencode(this)) {
+                        SketchwareUtil.toast(getString(R.string.ai_engine_opencode_fallback));
+                    }
                     int max = Integer.parseInt(choices[picked[0]]);
                     if (max == 0) {
                         pro.sketchware.ai.agent.AiFixLoop.stop();
@@ -761,6 +766,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /** "Engine: Sketchware AI | opencode" for the AI Fix dialog. */
+    private View aiEngineChooserView() {
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        int h = (int) (24 * getResources().getDisplayMetrics().density);
+        frame.setPadding(h, h / 3, h, 0);
+        frame.addView(pro.sketchware.ai.agent.AgentEngine.chooser(this));
+        return frame;
     }
 
     private void launchAiFixAgent() {

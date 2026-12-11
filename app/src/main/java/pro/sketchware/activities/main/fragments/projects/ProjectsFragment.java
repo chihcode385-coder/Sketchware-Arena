@@ -467,8 +467,8 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         if (!isRoot) {
             binding.folderPath.setText(buildPath(currentFolderId));
         }
-        // The "Restore project" card only makes sense on the main screen
-        binding.specialActionContainer.setVisibility(isRoot ? View.VISIBLE : View.GONE);
+        // The Import card is shown in folders too: what is imported there lands in the open folder
+        binding.specialActionContainer.setVisibility(View.VISIBLE);
         updateBackCallback();
     }
 

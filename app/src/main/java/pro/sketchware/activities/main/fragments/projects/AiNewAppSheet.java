@@ -122,6 +122,9 @@ public final class AiNewAppSheet {
         }
         root.addView(rounds, margins(activity));
 
+        // Sketchware AI or opencode writes the app (the same choice as the AI Agent / AI Fix)
+        root.addView(pro.sketchware.ai.agent.AgentEngine.chooser(activity), margins(activity));
+
         LinearProgressIndicator progress = new LinearProgressIndicator(activity);
         progress.setIndeterminate(true);
         progress.setVisibility(View.GONE);

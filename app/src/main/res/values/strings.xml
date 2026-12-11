@@ -1870,6 +1870,9 @@ ACTION_VIEW
     <string name="ai_agent_engine">Engine</string>
     <string name="ai_agent_engine_builtin">Sketchware AI</string>
     <string name="ai_agent_engine_opencode">opencode</string>
+    <string name="ai_engine_opencode_ready">opencode is installed: it does the work in Terminal Android\'s Ubuntu.</string>
+    <string name="ai_engine_opencode_missing">opencode isn\'t installed yet: install it first (it opens Terminal Android). Until then Sketchware AI is used.</string>
+    <string name="ai_engine_opencode_fallback">opencode isn\'t installed: Sketchware AI is used this time</string>
     <string name="ai_opencode_hint">opencode (the open source coding agent) runs in the Ubuntu of Terminal Android: it reads and edits the project files and runs commands by itself. Its answers and commands appear in this chat; build mode and the checks of Sketchware still apply.</string>
     <string name="ai_opencode_installed">✓ opencode is installed in Terminal Android</string>
     <string name="ai_opencode_not_installed">opencode isn\'t installed yet. Install it in Terminal Android first (it opens the terminal and installs it there).</string>
