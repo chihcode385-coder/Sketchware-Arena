@@ -85,9 +85,9 @@ jobs:
           PORT=$(echo "$URI" | sed -E 's#.*:([0-9]+)/.*#\1#')
           adb forward tcp:$PORT tcp:$PORT
           flutter config --enable-custom-devices
-          CFG="${XDG_CONFIG_HOME:-$HOME/.config}/flutter"
-          mkdir -p "$CFG"
-          printf '{"custom-devices":[{"id":"sketchware-phone","label":"This phone","sdkNameAndVersion":"Android (Sketchware Arena)","platform":"linux-x64","enabled":true,"ping":["true"],"pingSuccessRegex":null,"postBuild":null,"install":["true"],"uninstall":["true"],"runDebug":["true"],"forwardPort":null,"forwardPortSuccessRegex":null,"screenshot":null}]}\n' > "$CFG/custom_devices.json"
+          J='{"id":"sketchware-phone","label":"This phone","sdkNameAndVersion":"Android (Sketchware Arena)","platform":"linux-x64","enabled":true,"ping":["true"],"pingSuccessRegex":null,"postBuild":null,"install":["true"],"uninstall":["true"],"runDebug":["true"],"forwardPort":null,"forwardPortSuccessRegex":null,"screenshot":null}'
+          flutter custom-devices add --no-check --json="$J" || true
+          ls -la ~/.config ~/.config/flutter 2>/dev/null; cat ~/.config/custom_devices.json ~/.config/flutter/custom_devices.json 2>/dev/null
           flutter custom-devices list || true
           flutter devices || true
           flutter attach -d sketchware-phone --debug-url "$URI" --pid-file /tmp/hr.pid > /tmp/attach.log 2>&1 < /dev/null &
