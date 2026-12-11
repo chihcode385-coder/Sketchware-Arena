@@ -180,6 +180,10 @@ public final class AiAssistant {
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         keyLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
         box.addView(keyLayout);
+        // GitHub Copilot: the key is the GitHub token of a device login
+        MaterialButton copilotLogin = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        copilotLogin.setText(R.string.ai_copilot_login);
+        box.addView(copilotLogin);
         TextInputLayout modelLayout = field(activity, activity.getString(R.string.ai_settings_model));
         TextInputEditText model = (TextInputEditText) modelLayout.getEditText();
         box.addView(modelLayout);
@@ -216,8 +220,15 @@ public final class AiAssistant {
             }
             keyLayout.setError(null);
             status.setText("");
+            copilotLogin.setVisibility(custom == null && providerOf(selected[0]) == AiClient.Provider.COPILOT
+                    ? View.VISIBLE : View.GONE);
         };
         fill.run();
+        copilotLogin.setOnClickListener(v -> copilotDeviceLogin(activity, token -> {
+            key.setText(token);
+            if (text(model).isEmpty()) model.setText(AiClient.Provider.COPILOT.defaultModel);
+            status.setText(R.string.ai_copilot_logged_in);
+        }));
         providerButton.setOnClickListener(v -> showProviderPicker(activity, prefs, selected[0], id -> {
             selected[0] = id;
             fill.run();
@@ -312,6 +323,87 @@ public final class AiAssistant {
             });
         });
         dialog.show();
+    }
+
+    /**
+     * Sketchware Arena: GitHub's device login for Copilot: shows the code, copies it, opens github.com/login/device and
+     * waits until the user approves.
+     */
+    private static void copilotDeviceLogin(Activity activity, Consumer<String> onToken) {
+        AtomicBoolean canceled = new AtomicBoolean();
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(activity, 24);
+        box.setPadding(pad, dp(activity, 12), pad, 0);
+        TextView message = new TextView(activity);
+        message.setText(R.string.ai_copilot_starting);
+        box.addView(message);
+        TextView code = new TextView(activity);
+        code.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        code.setGravity(Gravity.CENTER);
+        code.setTextIsSelectable(true);
+        code.setPadding(0, dp(activity, 16), 0, dp(activity, 16));
+        box.addView(code);
+        LinearProgressIndicator progress = new LinearProgressIndicator(activity);
+        progress.setIndeterminate(true);
+        box.addView(progress);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.ai_copilot_title)
+                .setView(box)
+                .setPositiveButton(R.string.ai_copilot_open, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> canceled.set(true))
+                .setCancelable(false)
+                .create();
+        String[] uri = {"https://github.com/login/device"};
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> openGithub(activity, uri[0], code.getText()));
+        });
+        dialog.show();
+        new Thread(() -> {
+            try {
+                CopilotAuth.DeviceCode device = CopilotAuth.startLogin();
+                uri[0] = device.verificationUri;
+                MAIN.post(() -> {
+                    if (!dialog.isShowing()) return;
+                    code.setText(device.userCode);
+                    message.setText(activity.getString(R.string.ai_copilot_message, device.verificationUri));
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    openGithub(activity, device.verificationUri, device.userCode);
+                });
+                String token = CopilotAuth.waitForLogin(device, canceled::get);
+                if (token == null) return;
+                CopilotAuth.forget();
+                MAIN.post(() -> {
+                    if (dialog.isShowing()) dialog.dismiss();
+                    onToken.accept(token);
+                });
+                // checks the account has Copilot (only a warning: the token itself is fine)
+                try {
+                    CopilotAuth.session(token);
+                } catch (Exception e) {
+                    MAIN.post(() -> SketchwareUtil.toastError(e.getMessage()));
+                }
+            } catch (Exception e) {
+                MAIN.post(() -> {
+                    if (canceled.get()) return;
+                    progress.setVisibility(View.GONE);
+                    message.setText("❌ " + e.getMessage());
+                });
+            }
+        }).start();
+    }
+
+    private static void openGithub(Activity activity, String uri, CharSequence code) {
+        ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null && code != null && code.length() > 0) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("GitHub code", code));
+        }
+        try {
+            activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)));
+        } catch (Exception ignored) {
+        }
     }
 
     /**

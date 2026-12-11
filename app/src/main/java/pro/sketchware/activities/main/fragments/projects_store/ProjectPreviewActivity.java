@@ -48,12 +48,49 @@ public class ProjectPreviewActivity extends BaseAppCompatActivity {
 
         String json = bundle.getString("project_json");
         project = new Gson().fromJson(json, ProjectModel.Project.class);
+        if (project == null) {
+            finish();
+            return;
+        }
+        bindProject();
+        binding.btnComments.setOnClickListener(v -> openCommentsSheet());
+        binding.btnDownload.setOnClickListener(v -> SketchubDownloadActivity.start(this, project.getId(), project.getTitle()));
+        binding.btnOpenIn.setOnClickListener(v -> openProject());
+        binding.btnBack.setOnClickListener(v -> finish());
+        UI.addSystemWindowInsetToPadding(binding.content, true, true, true, true);
+        UI.addSystemWindowInsetToMargin(binding.buttonsContainer, true, false, true, true);
+        UI.addSystemWindowInsetToPadding(binding.topScrim, false, true, false, false);
+        UI.addSystemWindowInsetToPadding(binding.toolbar, true, true, true, false);
+        setupScrollTitle();
+        if (empty(project.getUserName()) || empty(project.getProjectSize())) {
+            // a project of the website list: the rest of its details are on its page
+            new Thread(() -> {
+                try {
+                    pro.sketchware.activities.main.fragments.projects_store.api.SketchubWeb.details(project);
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) bindProject();
+                    });
+                } catch (Exception e) {
+                    android.util.Log.w("ProjectPreview", "Sketchub details", e);
+                }
+            }).start();
+        }
+    }
 
-        binding.name.setText(project.getTitle());
-        binding.author.setText(project.getUserName());
-        binding.description.setText(project.getDescription());
+    private static boolean empty(String s) {
+        return s == null || s.isEmpty();
+    }
 
-        String whatIsNew = project.getWhatsnew();
+    private static String orEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    private void bindProject() {
+        binding.name.setText(orEmpty(project.getTitle()));
+        binding.author.setText(orEmpty(project.getUserName()));
+        binding.description.setText(orEmpty(project.getDescription()));
+
+        String whatIsNew = orEmpty(project.getWhatsnew());
         if (whatIsNew.isEmpty()) {
             binding.cardWhatIsNew.setVisibility(View.GONE);
         } else {
@@ -61,27 +98,33 @@ public class ProjectPreviewActivity extends BaseAppCompatActivity {
             binding.whatIsNew.setText(whatIsNew);
         }
 
-        if (project.getIsEditorChoice().equals("1")) {
+        binding.chipsContainer.removeAllViews();
+        if ("1".equals(project.getIsEditorChoice())) {
             addChip(Helper.getResString(R.string.msg_editor_s_choice));
         }
 
-        if (project.getIsVerified().equals("1")) {
+        if ("1".equals(project.getIsVerified())) {
             addChip(Helper.getResString(R.string.project_preview_verified));
         }
 
-        addChip(project.getCategory());
+        if (!empty(project.getCategory())) addChip(project.getCategory());
+        if (!empty(project.getProjectType())) addChip(project.getProjectType());
 
-        binding.downloads.setText(Helper.getResString(R.string.project_preview_downloads_value, project.getDownloads()));
-        binding.filesize.setText(Helper.getResString(R.string.project_preview_size_value, project.getProjectSize()));
-        binding.timestamp.setText(Helper.getResString(R.string.project_preview_released_value, DateFormat.getDateInstance().format(new Date(Long.parseLong(project.getPublishedTimestamp())))));
-        binding.btnComments.setOnClickListener(v -> openCommentsSheet());
-        binding.btnDownload.setOnClickListener(v -> SketchwareUtil.toastError(Helper.getResString(R.string.project_preview_downloading_projects_unavailable)));
-        binding.btnOpenIn.setOnClickListener(v -> openProject());
-        binding.btnBack.setOnClickListener(v -> finish());
+        binding.downloads.setText(Helper.getResString(R.string.project_preview_downloads_value,
+                empty(project.getDownloads()) ? "–" : project.getDownloads()));
+        binding.filesize.setText(Helper.getResString(R.string.project_preview_size_value,
+                empty(project.getProjectSize()) ? "–" : project.getProjectSize()));
+        String released = "–";
+        try {
+            long time = Long.parseLong(project.getPublishedTimestamp());
+            released = DateFormat.getDateInstance().format(new Date(time));
+        } catch (Exception ignored) {
+        }
+        binding.timestamp.setText(Helper.getResString(R.string.project_preview_released_value, released));
 
         binding.toolbarTitle.setSelected(true);
-        binding.toolbarTitle.setText(project.getTitle());
-        binding.toolbarSubtitle.setText(project.getUserName());
+        binding.toolbarTitle.setText(orEmpty(project.getTitle()));
+        binding.toolbarSubtitle.setText(orEmpty(project.getUserName()));
 
         ArrayList<String> screenshots = new ArrayList<>();
         for (int i = 0; i <= 4; i++) {
@@ -92,13 +135,12 @@ public class ProjectPreviewActivity extends BaseAppCompatActivity {
         }
 
         binding.screenshots.setAdapter(new ProjectScreenshotsAdapter(screenshots));
+        binding.textScreenshots.setVisibility(screenshots.isEmpty() ? View.GONE : View.VISIBLE);
 
-        UI.loadImageFromUrl(binding.icon, project.getIcon());
-        UI.addSystemWindowInsetToPadding(binding.content, true, true, true, true);
-        UI.addSystemWindowInsetToMargin(binding.buttonsContainer, true, false, true, true);
-        UI.addSystemWindowInsetToPadding(binding.topScrim, false, true, false, false);
-        UI.addSystemWindowInsetToPadding(binding.toolbar, true, true, true, false);
+        if (!empty(project.getIcon())) UI.loadImageFromUrl(binding.icon, project.getIcon());
+    }
 
+    private void setupScrollTitle() {
         binding.scrollView.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener) (v, v1, v2, v3, v4) -> {
             int[] location = new int[2];
             binding.author.getLocationOnScreen(location);

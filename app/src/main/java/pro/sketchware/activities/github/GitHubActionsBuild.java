@@ -39,7 +39,10 @@ public final class GitHubActionsBuild {
     private static final String WORKFLOW_PATH = ".github/workflows/sketchware-arena-build.yml";
     /** Never uploaded: build outputs, caches and Sketchware's helper files. */
     public static final Set<String> EXCLUDED = new HashSet<>(Arrays.asList(
-            "build", "app/build", ".gradle", ".sketchware", "local.properties", ".idea", ".cxx", "app/.cxx"));
+            "build", "app/build", ".gradle", ".sketchware", "local.properties", ".idea", ".cxx", "app/.cxx",
+            // Flutter projects
+            ".dart_tool", ".flutter-plugins", ".flutter-plugins-dependencies", "android/.gradle", "android/build",
+            "android/app/build", "android/local.properties", "ios/Pods", ".pub-cache"));
 
     public interface Listener {
         void onProgress(String message);

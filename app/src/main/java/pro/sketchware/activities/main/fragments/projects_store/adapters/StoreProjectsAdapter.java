@@ -44,7 +44,8 @@ public class StoreProjectsAdapter extends RecyclerView.Adapter<StoreProjectsAdap
 
         holder.binding.title.setText(project.getTitle());
         holder.binding.likes.setText(project.getLikes());
-        holder.binding.downloads.setText(project.getDownloads());
+        String downloads = project.getDownloads();
+        holder.binding.downloads.setText(downloads == null || downloads.isEmpty() ? "–" : downloads);
         loadImageFromUrl(holder.binding.icon, project.getIcon());
 
         holder.binding.getRoot().setOnClickListener(v -> openProject(project));

@@ -302,7 +302,8 @@ public final class OpencodeAgent {
     @Nullable
     static String providerId(@Nullable AiClient c) {
         if (c == null) return null;
-        if (c.provider != AiClient.Provider.CUSTOM && c.provider.openAiCompatible() && c.baseUrl != null
+        if (c.provider != AiClient.Provider.CUSTOM && c.provider != AiClient.Provider.COPILOT
+                && c.provider.openAiCompatible() && c.baseUrl != null
                 && !c.baseUrl.trim().isEmpty() && !strip(c.baseUrl).equals(strip(c.provider.defaultBaseUrl))) {
             return CUSTOM_ID; // an own endpoint for an OpenAI-compatible provider (proxy, …)
         }
@@ -313,6 +314,7 @@ public final class OpencodeAgent {
             case OPENROUTER -> "openrouter";
             case GROQ -> "groq";
             case DEEPSEEK -> "deepseek";
+            case COPILOT -> "github-copilot";
             case CUSTOM -> CUSTOM_ID;
             case MANUS -> null;
         };
@@ -409,6 +411,7 @@ public final class OpencodeAgent {
                     case "openrouter" -> export(env, "OPENROUTER_API_KEY", key);
                     case "groq" -> export(env, "GROQ_API_KEY", key);
                     case "deepseek" -> export(env, "DEEPSEEK_API_KEY", key);
+                    case "github-copilot" -> writeCopilotAuth(context, key);
                     default -> {
                         export(env, "SKW_OC_KEY", key.isEmpty() ? "none" : key);
                         export(env, "SKW_OC_CUSTOM", "1");
@@ -476,6 +479,33 @@ public final class OpencodeAgent {
             result.sessionMissing = true;
         }
         return result;
+    }
+
+    /**
+     * Sketchware Arena: GitHub Copilot in opencode. opencode keeps its logins in ~/.local/share/opencode/auth.json;
+     * the GitHub token of the AI settings' device login is written there for its built-in "github-copilot" provider
+     * (opencode gets the Copilot token itself), the other logins of the file are kept.
+     */
+    private static void writeCopilotAuth(Context context, String githubToken) throws Exception {
+        if (githubToken == null || githubToken.isEmpty()) throw new IOException("Log in with GitHub first (AI settings → GitHub Copilot)");
+        File file = new File(home(context), ".local/share/opencode/auth.json");
+        File parent = file.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Can't create " + parent);
+        JSONObject auth;
+        try {
+            auth = file.isFile() ? new JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)) : new JSONObject();
+        } catch (Exception e) {
+            auth = new JSONObject();
+        }
+        JSONObject current = auth.optJSONObject("github-copilot");
+        if (current != null && githubToken.equals(current.optString("refresh"))) return; // opencode refreshes its access token
+        auth.put("github-copilot", new JSONObject().put("type", "oauth").put("refresh", githubToken)
+                .put("access", "").put("expires", 0));
+        Files.write(file.toPath(), auth.toString(2).getBytes(StandardCharsets.UTF_8));
+        //noinspection ResultOfMethodCallIgnored
+        file.setReadable(false, false);
+        //noinspection ResultOfMethodCallIgnored
+        file.setReadable(true, true);
     }
 
     private static void writeCustomConfigs(File d, String baseUrl, String model) throws Exception {

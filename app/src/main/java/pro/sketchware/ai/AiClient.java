@@ -33,6 +33,8 @@ public final class AiClient {
         OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
         GROQ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
         DEEPSEEK("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        /** GitHub Copilot: the "key" is the GitHub token of the device login ({@link CopilotAuth}). */
+        COPILOT("GitHub Copilot", CopilotAuth.DEFAULT_API, "gpt-4.1"),
         /** Manus agent (API v2, tasks): the "model" is the agent profile (standard, lite, max, ...). */
         MANUS("Manus", "https://api.manus.ai", "standard"),
         CUSTOM("Custom (OpenAI-compatible)", "http://192.168.1.10:11434/v1", "llama3.1");
@@ -98,6 +100,14 @@ public final class AiClient {
     }
 
     private String base() {
+        if (provider == Provider.COPILOT && (baseUrl == null || baseUrl.trim().isEmpty()
+                || baseUrl.trim().replaceAll("/+$", "").equals(Provider.COPILOT.defaultBaseUrl))) {
+            try {
+                return CopilotAuth.session(apiKey).api; // the API of the account's plan (individual, business, …)
+            } catch (IOException e) {
+                return CopilotAuth.DEFAULT_API;
+            }
+        }
         String b = baseUrl == null || baseUrl.trim().isEmpty() ? provider.defaultBaseUrl : baseUrl.trim();
         while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
         // users often paste the full endpoint of an OpenAI-compatible API
@@ -314,9 +324,7 @@ public final class AiClient {
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array).put("temperature", temperature).put("stream", true);
         if (maxTokens > 0) body.put("max_tokens", maxTokens);
         if (provider == Provider.OPENROUTER) body.put("include_reasoning", true);
-        String[] headers = provider == Provider.OPENROUTER
-                ? new String[]{"Authorization", "Bearer " + apiKey, "HTTP-Referer", "https://github.com/Sketchware-Pro", "X-Title", "Sketchware Arena"}
-                : new String[]{"Authorization", "Bearer " + (apiKey == null ? "" : apiKey)};
+        String[] headers = openAiHeaders();
         StringBuilder answer = new StringBuilder();
         ThinkSplitter splitter = new ThinkSplitter(listener, answer);
         stream(base() + "/chat/completions", body.toString(), listener, data -> {
@@ -525,15 +533,22 @@ public final class AiClient {
         return chat(system, messages);
     }
 
+    /** Headers of the OpenAI-compatible requests. */
+    private String[] openAiHeaders() throws IOException {
+        if (provider == Provider.OPENROUTER) {
+            return new String[]{"Authorization", "Bearer " + apiKey, "HTTP-Referer", "https://github.com/Sketchware-Pro", "X-Title", "Sketchware Arena"};
+        }
+        if (provider == Provider.COPILOT) return CopilotAuth.apiHeaders(CopilotAuth.session(apiKey));
+        return new String[]{"Authorization", "Bearer " + (apiKey == null ? "" : apiKey)};
+    }
+
     private String openAi(String system, List<Message> messages) throws IOException, JSONException {
         JSONArray array = new JSONArray();
         if (system != null) array.put(new JSONObject().put("role", "system").put("content", system));
         for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array).put("temperature", temperature);
         if (maxTokens > 0) body.put("max_tokens", maxTokens);
-        String[] headers = provider == Provider.OPENROUTER
-                ? new String[]{"Authorization", "Bearer " + apiKey, "HTTP-Referer", "https://github.com/Sketchware-Pro", "X-Title", "Sketchware Arena"}
-                : new String[]{"Authorization", "Bearer " + (apiKey == null ? "" : apiKey)};
+        String[] headers = openAiHeaders();
         JSONObject response = new JSONObject(post(base() + "/chat/completions", body.toString(), headers));
         return stripThinking(parseOpenAi(response));
     }
@@ -589,6 +604,11 @@ public final class AiClient {
     public List<String> listModels() throws IOException {
         List<String> models = new ArrayList<>();
         if (provider == Provider.MANUS) return new ArrayList<>(MANUS_PROFILES);
+        if (provider == Provider.COPILOT) {
+            models.addAll(CopilotAuth.models(apiKey));
+            Collections.sort(models);
+            return models;
+        }
         try {
             if (provider == Provider.GEMINI) {
                 JSONObject response = new JSONObject(get(base() + "/models?pageSize=200&key=" + URLEncoder.encode(apiKey == null ? "" : apiKey, "UTF-8")));

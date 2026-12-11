@@ -25,6 +25,11 @@ public class SketchubAPI {
         this.apiKey = apiKey;
     }
 
+    /** Whether a key was set at build time (SKETCHUB_API_KEY); without it the API answers "Invalid API key". */
+    public boolean hasKey() {
+        return apiKey != null && !apiKey.trim().isEmpty() && !"null".equals(apiKey.trim());
+    }
+
     public void getEditorsChoicerProjects(int pageNumber, Consumer<ProjectModel> consumer) {
         getProjects("editor_choice", pageNumber, consumer);
     }
@@ -47,7 +52,7 @@ public class SketchubAPI {
             if (response != null && !response.isEmpty()) {
                 try {
                     ProjectModel projectModel = gson.fromJson(response, ProjectModel.class);
-                    consumer.accept(projectModel);
+                    consumer.accept(projectModel == null || projectModel.getProjects() == null ? null : projectModel);
                 } catch (JsonSyntaxException e) {
                     Log.e(TAG, "Failed to parse response", e);
                     consumer.accept(null);

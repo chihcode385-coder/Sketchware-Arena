@@ -223,7 +223,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
 
         View.OnClickListener showProjectSettingsDialog = v -> {
             UiUtils.a(v);
-            int currentPosition = holder.getAbsoluteAdapterPosition();
+            int currentPosition = holder.getBindingAdapterPosition();
             if (currentPosition != RecyclerView.NO_POSITION) {
                 showProjectOptionsBottomSheet(projectMap, currentPosition);
             }
@@ -243,7 +243,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
                 if (!selectedIds.contains(scId)) holder.binding.selectCheck.setChecked(true);
                 showSelectionActionsSheet();
             } else {
-                showProjectOptionsBottomSheet(projectMap, holder.getAbsoluteAdapterPosition());
+                showProjectOptionsBottomSheet(projectMap, holder.getBindingAdapterPosition());
             }
             return true;
         });

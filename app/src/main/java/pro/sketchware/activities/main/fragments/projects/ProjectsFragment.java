@@ -259,11 +259,28 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         binding.swipeRefresh.setOnRefreshListener(this::refreshProjectsList);
 
         projectsAdapter = new ProjectsAdapter(this, projectsList);
-        binding.myprojects.setAdapter(projectsAdapter);
-        binding.myprojects.setHasFixedSize(true);
-
         foldersAdapter = new FoldersAdapter(this);
-        binding.foldersList.setAdapter(foldersAdapter);
+        // Sketchware Arena: folders and projects are one list. The folders had their own list above the projects,
+        // so the projects list scrolled under the folders (its first project was cut off below them).
+        binding.myprojects.setAdapter(new androidx.recyclerview.widget.ConcatAdapter(
+                new androidx.recyclerview.widget.ConcatAdapter.Config.Builder().setIsolateViewTypes(true).build(),
+                foldersAdapter, projectsAdapter));
+        binding.myprojects.setHasFixedSize(true);
+        int foldersGap = (int) (12 * getResources().getDisplayMetrics().density);
+        binding.myprojects.addItemDecoration(new androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
+            @Override
+            public void getItemOffsets(@NonNull android.graphics.Rect outRect, @NonNull View view,
+                                       @NonNull androidx.recyclerview.widget.RecyclerView parent,
+                                       @NonNull androidx.recyclerview.widget.RecyclerView.State state) {
+                androidx.recyclerview.widget.RecyclerView.ViewHolder holder = parent.getChildViewHolder(view);
+                if (holder instanceof FoldersAdapter.FolderViewHolder && foldersAdapter != null
+                        && holder.getBindingAdapterPosition() == foldersAdapter.getItemCount() - 1
+                        && projectsAdapter != null && projectsAdapter.getItemCount() > 0) {
+                    outRect.bottom = foldersGap;
+                }
+            }
+        });
+        binding.foldersList.setVisibility(View.GONE);
         binding.iconBack.setOnClickListener(v -> navigateUp());
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), folderBackCallback);
         updateFolderHeader();
@@ -322,6 +339,18 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         requireActivity().addMenuProvider(menuProvider);
     }
 
+    /** Sketchware Arena: set when a project was added from another screen (a Sketchub download). */
+    public static volatile boolean refreshOnShow;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (refreshOnShow && !isHidden() && binding != null) {
+            refreshOnShow = false;
+            refreshProjectsList();
+        }
+    }
+
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
@@ -330,6 +359,10 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             requireActivity().removeMenuProvider(menuProvider);
         } else {
             requireActivity().addMenuProvider(menuProvider);
+            if (refreshOnShow && binding != null) {
+                refreshOnShow = false;
+                refreshProjectsList();
+            }
         }
         updateBackCallback();
     }
@@ -491,7 +524,8 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         boolean hasProjects = projectsAdapter.getItemCount() > 0;
         boolean searching = projectsSearchView != null && projectsSearchView.getQuery().length() > 0;
 
-        binding.foldersList.setVisibility(hasFolders ? View.VISIBLE : View.GONE);
+        binding.foldersList.setVisibility(View.GONE);
+        binding.myprojects.invalidateItemDecorations();
         binding.emptyFolder.setVisibility(!hasFolders && !hasProjects && !searching
                 && !ProjectFoldersManager.isRoot(currentFolderId) ? View.VISIBLE : View.GONE);
     }

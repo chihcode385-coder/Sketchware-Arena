@@ -2256,6 +2256,34 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             });
         }
 
+        /**
+         * Sketchware Arena: the APK of a Flutter build on GitHub Actions is also kept in the Flutter project, where
+         * {@code flutter build apk} puts it (build/app/outputs/flutter-apk/app-release.apk) and where the terminal
+         * build leaves it (.sketchware/terminal-output.apk), plus a copy in Download/Sketchware Arena/GitHub.
+         */
+        private void saveFlutterApk(String scId, String appName, File flutterDir, File apk) {
+            String name = (appName == null || appName.trim().isEmpty() ? scId : appName.trim())
+                    .replaceAll("[\\/:*?\"<>|]", "_");
+            File[] targets = {
+                    new File(flutterDir, "build/app/outputs/flutter-apk/app-release.apk"),
+                    pro.sketchware.flutter.FlutterProject.outputApk(scId),
+                    new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(), name + "-flutter.apk"),
+            };
+            String saved = null;
+            for (File target : targets) {
+                try {
+                    if (target.getAbsoluteFile().equals(apk.getAbsoluteFile())) continue;
+                    File parent = target.getParentFile();
+                    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) continue;
+                    java.nio.file.Files.copy(apk.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    if (saved == null) saved = target.getAbsolutePath();
+                } catch (Exception e) {
+                    android.util.Log.w("DesignActivity", "Couldn't copy the Flutter APK to " + target, e);
+                }
+            }
+            if (saved != null) onProgress(Helper.getResString(R.string.flutter_github_apk_saved, saved), 99);
+        }
+
         /** GitHub Actions build finished: install / run the APK now, or when Sketchware is back in the foreground. */
         private void deliverGithubApk(DesignActivity activity, File apk) {
             applyOutput = apk;
@@ -2308,6 +2336,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                             }
                         }, true);
                 if (canceled) return;
+                saveFlutterApk(sc_id, q.applicationName, flutterDir, apk);
                 deliverGithubApk(activity, apk);
                 return;
             }

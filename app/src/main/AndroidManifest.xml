@@ -356,6 +356,9 @@
             android:name="pro.sketchware.activities.main.fragments.projects_store.ProjectPreviewActivity"
             android:configChanges="orientation|screenSize"
             android:theme="@style/Theme.SketchwarePro.ProjectPreview" />
+        <activity
+            android:name="pro.sketchware.activities.main.fragments.projects_store.SketchubDownloadActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
 
         <activity android:name="pro.sketchware.activities.settings.SettingsActivity" />
 
