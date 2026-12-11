@@ -1,0 +1,121 @@
+name: Flutter hot reload test
+
+# Checks the mechanism of Sketchware Arena's Flutter Hot Reload on an emulator:
+# the debug app reports its Dart VM service URI to 127.0.0.1:47115, `flutter attach` connects with
+# --debug-url through a custom device (no adb device needed), SIGUSR1 / SIGUSR2 = hot reload / restart.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  hot-reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create the app
+        run: |
+          flutter config --no-analytics --no-enable-web --no-enable-linux-desktop
+          flutter create --org com.sketchware.test --platforms android hrapp
+          cat > hrapp/lib/main.dart <<'EOF'
+          import 'dart:developer' as sketch_dev;
+          import 'dart:io' as sketch_io;
+
+          import 'package:flutter/material.dart';
+
+          void main() {
+            sketchHotReloadHello();
+            runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Hello A')))));
+          }
+
+          void sketchHotReloadHello() {
+            if (const bool.fromEnvironment('dart.vm.product')) return;
+            Future<void> hello() async {
+              var delay = 3;
+              while (true) {
+                try {
+                  final info = await sketch_dev.Service.getInfo();
+                  final uri = info.serverUri;
+                  if (uri == null) return;
+                  final socket = await sketch_io.Socket.connect('127.0.0.1', 47115, timeout: const Duration(seconds: 2));
+                  socket.write('$uri\n');
+                  await socket.flush();
+                  await socket.close();
+                  delay = 10;
+                } catch (_) {
+                  delay = 3;
+                }
+                await Future<void>.delayed(Duration(seconds: delay));
+              }
+            }
+            hello();
+          }
+          EOF
+          cat hrapp/lib/main.dart
+          cd hrapp && flutter build apk --debug --target-platform android-x64
+
+      - name: Write the test script
+        run: |
+          cat > hrapp-test.sh <<'EOF'
+          set -x
+          PKG=com.sketchware.test.hrapp
+          cd hrapp
+          adb install -r build/app/outputs/flutter-apk/app-debug.apk
+          adb reverse tcp:47115 tcp:47115
+          ( nc -l 47115 > /tmp/uri ) &
+          adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
+          for i in $(seq 1 90); do [ -s /tmp/uri ] && break; sleep 1; done
+          URI=$(head -1 /tmp/uri | tr -d '\r')
+          echo "VM service: $URI"
+          [ -n "$URI" ] || { echo "no URI"; exit 1; }
+          PORT=$(echo "$URI" | sed -E 's#.*:([0-9]+)/.*#\1#')
+          adb forward tcp:$PORT tcp:$PORT
+          flutter config --enable-custom-devices
+          CFG="${XDG_CONFIG_HOME:-$HOME/.config}/flutter"
+          mkdir -p "$CFG"
+          printf '{"custom-devices":[{"id":"sketchware-phone","label":"This phone","sdkNameAndVersion":"Android (Sketchware Arena)","platform":"linux-x64","enabled":true,"ping":["true"],"pingSuccessRegex":null,"postBuild":null,"install":["true"],"uninstall":["true"],"runDebug":["true"],"forwardPort":null,"forwardPortSuccessRegex":null,"screenshot":null}]}\n' > "$CFG/custom_devices.json"
+          flutter custom-devices list || true
+          flutter devices || true
+          flutter attach -d sketchware-phone --debug-url "$URI" --pid-file /tmp/hr.pid > /tmp/attach.log 2>&1 < /dev/null &
+          for i in $(seq 1 240); do grep -qE 'hot reload|Hot reload|key commands' /tmp/attach.log && break; sleep 1; done
+          cat /tmp/attach.log
+          [ -s /tmp/hr.pid ] || { echo "no pid file"; exit 1; }
+          sed -i 's/Hello A/Hello B/' lib/main.dart
+          sleep 1
+          kill -USR1 "$(cat /tmp/hr.pid)"
+          for i in $(seq 1 120); do grep -q 'Reloaded' /tmp/attach.log && break; sleep 1; done
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -o 'Hello [AB]' | head -3
+          sed -i 's/Hello B/Hello C/' lib/main.dart
+          sleep 1
+          kill -USR2 "$(cat /tmp/hr.pid)"
+          for i in $(seq 1 120); do grep -q 'Restarted' /tmp/attach.log && break; sleep 1; done
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -o 'Hello [ABC]' | head -3
+          echo "===== attach log ====="
+          cat /tmp/attach.log
+          grep -q 'Reloaded' /tmp/attach.log && grep -q 'Restarted' /tmp/attach.log && adb shell cat /sdcard/ui.xml | grep -q 'Hello C'
+          EOF
+
+      - name: Hot reload on the emulator (run)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash hrapp-test.sh
