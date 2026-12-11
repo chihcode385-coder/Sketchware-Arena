@@ -39,36 +39,60 @@ class DependencyResolver(
     companion object {
         private const val GOOGLE_MAVEN_URL = "https://dl.google.com/dl/android/maven2"
 
-        private val DEFAULT_REPOS = """
-          |[
-          |    {"url": "$GOOGLE_MAVEN_URL", "name": "Google Maven"},
-          |    {"url": "https://repo1.maven.org/maven2", "name": "Maven Central"},
-          |    {"url": "https://jitpack.io", "name": "JitPack"},
-          |    {"url": "https://plugins.gradle.org/m2", "name": "Gradle Plugin Portal"},
-          |    {"url": "https://repo.hortonworks.com/content/repositories/releases", "name": "HortanWorks"},
-          |    {"url": "https://maven.atlassian.com/content/repositories/atlassian-public", "name": "Atlassian"},
-          |    {"url": "https://jcenter.bintray.com", "name": "JCenter"},
-          |    {"url": "https://oss.sonatype.org/content/repositories/releases", "name": "Sonatype"},
-          |    {"url": "https://repo.spring.io/plugins-release", "name": "Spring Plugins"},
-          |    {"url": "https://repo.spring.io/libs-milestone", "name": "Spring Milestone"},
-          |    {"url": "https://repo.maven.apache.org/maven2", "name": "Apache Maven"},
-          |    {"url": "https://maven.aliyun.com/repository/public", "name": "Aliyun Public (mirror)"},
-          |    {"url": "https://maven.aliyun.com/repository/google", "name": "Aliyun Google (mirror)"}
-          |]
-        """.trimMargin()
+        /**
+         * The repositories libraries are searched in (25, all checked to answer): Google & Maven Central first, then
+         * JitPack, mirrors, snapshots and the vendor repositories Android apps use (Huawei HMS, Pangle, IronSource,
+         * GeckoView, Xposed, …). Dead / login-only repositories of older versions are removed ([DEAD_REPOS]).
+         */
+        private val DEFAULT_REPO_LIST = listOf(
+            GOOGLE_MAVEN_URL to "Google Maven",
+            "https://repo1.maven.org/maven2" to "Maven Central",
+            "https://jitpack.io" to "JitPack",
+            "https://repo.maven.apache.org/maven2" to "Apache Maven (Central mirror)",
+            "https://plugins.gradle.org/m2" to "Gradle Plugin Portal",
+            "https://maven.aliyun.com/repository/google" to "Aliyun Google (mirror)",
+            "https://maven.aliyun.com/repository/public" to "Aliyun Public (mirror)",
+            "https://maven.aliyun.com/repository/jcenter" to "Aliyun JCenter (mirror)",
+            "https://maven.aliyun.com/repository/gradle-plugin" to "Aliyun Gradle Plugin (mirror)",
+            "https://mirrors.cloud.tencent.com/nexus/repository/maven-public" to "Tencent Cloud (mirror)",
+            "https://repo.huaweicloud.com/repository/maven" to "Huawei Cloud (mirror)",
+            "https://central.sonatype.com/repository/maven-snapshots" to "Sonatype Central Snapshots",
+            "https://s01.oss.sonatype.org/content/repositories/snapshots" to "Sonatype s01 Snapshots",
+            "https://developer.huawei.com/repo" to "Huawei HMS",
+            "https://artifact.bytedance.com/repository/pangle" to "Pangle (ByteDance)",
+            "https://android-sdk.is.com" to "IronSource",
+            "https://maven.mozilla.org/maven2" to "Mozilla (GeckoView)",
+            "https://api.xposed.info" to "Xposed",
+            "https://repo.gradle.org/gradle/libs-releases" to "Gradle Libs",
+            "https://maven.artifacts.atlassian.com" to "Atlassian",
+            "https://repo.spring.io/milestone" to "Spring Milestone",
+            "https://repo.clojars.org" to "Clojars",
+            "https://repo.eclipse.org/content/groups/releases" to "Eclipse",
+            "https://repository.jboss.org/nexus/repository/releases" to "JBoss",
+            "https://maven.scijava.org/content/groups/public" to "SciJava"
+        )
+
+        private val DEFAULT_REPOS: String
+            get() = Gson().toJson(DEFAULT_REPO_LIST.map { (url, name) -> mapOf("url" to url, "name" to name) })
+
+        /** Repositories of older defaults that are gone, need a login, or only redirect to Maven Central. */
+        private val DEAD_REPOS = setOf(
+            "https://repo.hortonworks.com/content/repositories/releases",
+            "https://repo.spring.io/plugins-release",
+            "https://repo.spring.io/libs-milestone",
+            "https://jcenter.bintray.com",
+            "https://oss.sonatype.org/content/repositories/releases",
+            "https://maven.atlassian.com/content/repositories/atlassian-public",
+            "https://maven.pkg.jetbrains.space/public/p/compose/dev/maven",
+            "https://maven.pkg.jetbrains.space/kotlin/p/kotlin/dev"
+        )
 
         /**
          * Repositories added once to an existing repositories.json (made before they were part of the defaults);
          * if the user removes them later they aren't added again.
          */
-        private val ADDED_REPOS = listOf(
-            "https://repo1.maven.org/maven2" to "Maven Central",
-            "https://jitpack.io" to "JitPack",
-            "https://plugins.gradle.org/m2" to "Gradle Plugin Portal",
-            "https://maven.aliyun.com/repository/public" to "Aliyun Public (mirror)",
-            "https://maven.aliyun.com/repository/google" to "Aliyun Google (mirror)"
-        )
-        private const val ADDED_REPOS_MARKER = ".repositories_v2"
+        private val ADDED_REPOS = DEFAULT_REPO_LIST
+        private const val ADDED_REPOS_MARKER = ".repositories_v3"
 
         /**
          * The resolver library's own repositories (Maven Central, Google, JitPack, Sonatype snapshots). The library
@@ -79,6 +103,77 @@ class DependencyResolver(
 
         private fun normalizeUrl(url: String) = url.trim().trimEnd('/').lowercase()
 
+        private fun repositoriesJsonPath(): Path = Paths.get(SketchwarePaths.getRootPath(), "libs", "repositories.json")
+
+        /** repositories.json (created with the defaults; old files get the new defaults once, dead ones removed). */
+        @Synchronized
+        private fun loadConfiguredRepositories(): ArrayList<HashMap<String, Any>> {
+            val repositoriesJson = repositoriesJsonPath()
+            if (Files.notExists(repositoriesJson)) {
+                Files.createDirectories(repositoriesJson.parent)
+                repositoriesJson.writeText(DEFAULT_REPOS)
+                runCatching { repositoriesJson.parent.resolve(ADDED_REPOS_MARKER).writeText("1") }
+            }
+            val configuredRepositories: ArrayList<HashMap<String, Any>> =
+                runCatching<ArrayList<HashMap<String, Any>>?> {
+                    Gson().fromJson(repositoriesJson.readText(), Helper.TYPE_MAP_LIST)
+                }.getOrNull() ?: ArrayList()
+            var changed = false
+            if (configuredRepositories.none { normalizeUrl(it["url"] as String? ?: "") == normalizeUrl(GOOGLE_MAVEN_URL) }) {
+                configuredRepositories.add(0, hashMapOf("url" to GOOGLE_MAVEN_URL, "name" to "Google Maven"))
+                changed = true
+            }
+            val marker = repositoriesJson.parent.resolve(ADDED_REPOS_MARKER)
+            if (Files.notExists(marker)) {
+                val dead = DEAD_REPOS.map { normalizeUrl(it) }.toSet()
+                if (configuredRepositories.removeAll { normalizeUrl(it["url"] as String? ?: "") in dead }) changed = true
+                ADDED_REPOS.forEach { (url, name) ->
+                    if (configuredRepositories.none { normalizeUrl(it["url"] as String? ?: "") == normalizeUrl(url) }) {
+                        configuredRepositories.add(hashMapOf("url" to url, "name" to name))
+                        changed = true
+                    }
+                }
+                runCatching { marker.writeText("1") }
+            }
+            if (changed) repositoriesJson.writeText(Gson().toJson(configuredRepositories))
+            return configuredRepositories
+        }
+
+        /**
+         * Adds repositories (e.g. the `maven { url … }` of an imported project's Gradle files) to repositories.json,
+         * so its libraries are searched there too.
+         *
+         * @return the URLs that were added (the others were already there)
+         */
+        @JvmStatic
+        fun addRepositories(urls: List<String>): List<String> = synchronized(DependencyResolver::class.java) {
+            val added = ArrayList<String>()
+            runCatching {
+                val configured = loadConfiguredRepositories()
+                val known = configured.map { normalizeUrl(it["url"] as String? ?: "") }.toMutableSet()
+                known.addAll(BUILT_IN_REPOS.map { normalizeUrl(it.getURL()) })
+                for (raw in urls) {
+                    val url = raw.trim().trimEnd('/')
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) continue
+                    if (normalizeUrl(url) in DEAD_REPOS.map { normalizeUrl(it) }) continue
+                    if (known.add(normalizeUrl(url))) {
+                        configured.add(hashMapOf("url" to url, "name" to url.substringAfter("://").substringBefore('/')))
+                        added.add(url)
+                    }
+                }
+                if (added.isNotEmpty()) repositoriesJsonPath().writeText(Gson().toJson(configured))
+            }
+            added
+        }
+
+        /** Number of repositories libraries are searched in. */
+        @JvmStatic
+        fun repositoryCount(): Int = runCatching {
+            val urls = loadConfiguredRepositories().map { normalizeUrl(it["url"] as String? ?: "") }.toMutableSet()
+            urls.addAll(BUILT_IN_REPOS.map { normalizeUrl(it.getURL()) })
+            urls.size
+        }.getOrDefault(0)
+
         /** repositories.json content last applied to the library's list (null = not applied yet). */
         @Volatile
         private var appliedRepositories: String? = null
@@ -87,39 +182,8 @@ class DependencyResolver(
     private val downloadPath: String =
         SketchwarePaths.getRootPath() + "/libs/local_libs"
 
-    private val repositoriesJson = Paths.get(
-        SketchwarePaths.getRootPath(),
-        "libs",
-        "repositories.json"
-    )
-
     init {
-        if (Files.notExists(repositoriesJson)) {
-            Files.createDirectories(repositoriesJson.parent)
-            repositoriesJson.writeText(DEFAULT_REPOS)
-        }
-        val configuredRepositories: ArrayList<HashMap<String, Any>> =
-            Gson().fromJson(repositoriesJson.readText(), Helper.TYPE_MAP_LIST)
-        var changed = false
-        if (configuredRepositories.none { it["url"] == GOOGLE_MAVEN_URL }) {
-            configuredRepositories.add(
-                hashMapOf("url" to GOOGLE_MAVEN_URL, "name" to "Google Maven")
-            )
-            changed = true
-        }
-        val marker = repositoriesJson.parent.resolve(ADDED_REPOS_MARKER)
-        if (Files.notExists(marker)) {
-            ADDED_REPOS.forEach { (url, name) ->
-                if (configuredRepositories.none { normalizeUrl(it["url"] as String? ?: "") == normalizeUrl(url) }) {
-                    configuredRepositories.add(hashMapOf("url" to url, "name" to name))
-                    changed = true
-                }
-            }
-            runCatching { marker.writeText("1") }
-        }
-        if (changed) repositoriesJson.writeText(Gson().toJson(configuredRepositories))
-
-        applyRepositories(configuredRepositories)
+        applyRepositories(loadConfiguredRepositories())
     }
 
     /** The library's repositories first, then the configured ones; each URL only once. */

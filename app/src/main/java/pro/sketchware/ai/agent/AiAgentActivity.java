@@ -1077,9 +1077,16 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
             newTask = false;
             String problems = workspace.validate();
+            List<String> adopted = workspace.takeAdoptedFiles();
+            if (!adopted.isEmpty()) {
+                String moved = String.join("\n", adopted);
+                post(() -> addNote(getString(R.string.ai_agent_files_adopted) + "\n" + moved, false));
+            }
             if (problems != null && ++checks <= 5) {
                 post(() -> addNote(getString(R.string.ai_agent_validation_failed) + "\n" + problems, true));
-                body = "Sketchware checked the edited files and found problems. Fix them:\n" + problems;
+                body = "Sketchware checked the edited files and found problems. Fix them:\n" + problems
+                        + (adopted.isEmpty() ? "" : "\nFiles you wrote in the wrong place were moved (write there directly next time):\n"
+                        + String.join("\n", adopted) + "\n");
                 addUser(messages, body);
                 continue;
             }
@@ -1121,6 +1128,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     .append(language).append(".\n")
                     .append(OPENCODE_PROTOCOL_NOTE);
             if (sketchware) {
+                sb.append(AgentWorkspace.SKETCHWARE_EDIT_RULES);
                 sb.append("Design requests (look, layout, colors, new buttons/fields, …): edit layouts/<screen>.xml — never create ")
                         .append("or style views from Java code. Logic: write it in blocks/<Activity>.java so it becomes real blocks; ")
                         .append("use addSourceDirectly only for code that has no block equivalent.\n");

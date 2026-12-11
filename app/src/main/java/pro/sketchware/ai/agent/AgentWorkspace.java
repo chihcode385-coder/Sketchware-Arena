@@ -201,7 +201,14 @@ public final class AgentWorkspace {
                 + "    Only write the events / More Blocks (`_name` methods) / initializeLogic you add or change: each one replaces the\n"
                 + "    same event / More Block / onCreate of the screen, the others stay. Fields become variables / components.\n"
                 + "    Use the ids of views that exist in layouts/. Prefer this over `addSourceDirectly` blocks.\n"
+                + "- NEW SCREEN: just create blocks/<Name>Activity.java and/or layouts/<name>.xml (e.g. blocks/DetailsActivity.java +\n"
+                + "    layouts/details.xml): the screen is added to the project automatically. List rows / dialogs: layouts/item_<name>.xml\n"
+                + "    (item_/row_/dialog_/card_ names become custom views).\n"
                 + "- resource : images, sounds and fonts of the project.\n\n"
+                + "IMPORTANT: this is NOT an Android Studio / Gradle project. Never create app/, src/main/, build.gradle, settings.gradle,\n"
+                + "AndroidManifest.xml or res/layout/activity_*.xml here: Sketchware only uses the files listed above. Screen design ONLY in\n"
+                + "layouts/, screen logic ONLY in blocks/. (Activity classes / layouts written elsewhere are moved into blocks/ and\n"
+                + "layouts/ when possible, but write them in the right place.)\n\n"
                 + "Edited live (no copy, changes apply immediately): " + new File(dataDir(scId), "files").getAbsolutePath()
                 + " — java/ (Java manager), resource/ (Resource manager: res files), assets/, plus "
                 + new File(dataDir(scId), "Injection").getAbsolutePath() + " (AndroidManifest / AppCompat injections).\n"
@@ -214,6 +221,23 @@ public final class AgentWorkspace {
     }
 
     // ------------------------------------------------------------------ changes
+
+    /** For agents that work on their own (opencode): where Sketchware edits go, so they don't write a Gradle project. */
+    public static final String SKETCHWARE_EDIT_RULES = "THE PROJECT IS A SKETCHWARE PROJECT, NOT AN ANDROID STUDIO PROJECT. "
+            + "Never create app/, src/, build.gradle, settings.gradle, AndroidManifest.xml, res/layout/activity_*.xml or *.java files "
+            + "outside blocks/: Sketchware ignores them and the user sees nothing in the editor. Put every design change in "
+            + "layouts/<screen>.xml (main.xml = MainActivity; it is loaded into the Designer) and every piece of screen logic in "
+            + "blocks/<Activity>.java (it becomes real blocks). For a new screen create blocks/<Name>Activity.java + layouts/<name>.xml; "
+            + "Sketchware adds the screen itself. Helper classes without a screen go to the Java manager folder named in README.md.\n";
+
+    /**
+     * Files the AI wrote in the wrong place (an Android Studio style project, the Java manager, …) and that were moved
+     * into layouts/ / blocks/ / the managers since the last call, one line each.
+     */
+    public List<String> takeAdoptedFiles() {
+        if (mode != Mode.SKETCHWARE) return new ArrayList<>();
+        return design.takeAdopted();
+    }
 
     /** Data files whose decrypted copy was edited (Sketchware mode). */
     public List<String> changedFiles() {

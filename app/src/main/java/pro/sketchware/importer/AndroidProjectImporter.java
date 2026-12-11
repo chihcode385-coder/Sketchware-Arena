@@ -524,6 +524,7 @@ public class AndroidProjectImporter {
         } else if (options.downloadLibraries && !dependencies.isEmpty()) {
             /* 8. libraries: downloaded with their dependencies like the Library Manager (Local libraries) */
             listener.onProgress(94, "libraries");
+            ProjectLibraryDownloader.addGradleRepositories(info.projectRoot, info.moduleDir, this::log);
             List<ProjectLibraryDownloader.Coordinate> libraries = ProjectLibraryDownloader.fromGradle(
                     dependencies, info.projectRoot, info.moduleDir, this::log);
             if (!libraries.isEmpty()) {

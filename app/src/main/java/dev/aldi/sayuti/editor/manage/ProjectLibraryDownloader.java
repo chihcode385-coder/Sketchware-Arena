@@ -99,6 +99,48 @@ public final class ProjectLibraryDownloader {
 
     // ------------------------------------------------------------------ Gradle (Android project import)
 
+    /** maven { url "x" } / maven { url = uri("x") } / maven("x") / maven(url = "x") / maven { setUrl("x") } */
+    private static final Pattern GRADLE_MAVEN_REPO = Pattern.compile(
+            "maven\\s*(?:\\(\\s*(?:url\\s*=\\s*)?(?:uri\\s*\\(\\s*)?[\"']([^\"']+)[\"']"
+                    + "|\\{[^}]*?(?:url|setUrl)\\s*(?:=\\s*)?\\(?\\s*(?:uri\\s*\\(\\s*)?[\"']([^\"']+)[\"'])");
+
+    /**
+     * The Maven repositories an Android project declares (settings.gradle / build.gradle of the project and the
+     * module, Groovy or Kotlin DSL) are added to the repositories libraries are searched in.
+     *
+     * @return the repositories that were new
+     */
+    public static List<String> addGradleRepositories(File projectRoot, File moduleDir, Logger logger) {
+        Set<String> urls = new LinkedHashSet<>();
+        List<File> scripts = new ArrayList<>();
+        for (String name : new String[]{"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"}) {
+            if (projectRoot != null) scripts.add(new File(projectRoot, name));
+            if (moduleDir != null && !moduleDir.equals(projectRoot)) scripts.add(new File(moduleDir, name));
+        }
+        for (File script : scripts) {
+            if (!script.isFile()) continue;
+            try {
+                String text = new String(Files.readAllBytes(script.toPath()), StandardCharsets.UTF_8)
+                        .replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)^\\s*//.*$", "");
+                Matcher m = GRADLE_MAVEN_REPO.matcher(text);
+                while (m.find()) {
+                    String url = m.group(1) != null ? m.group(1) : m.group(2);
+                    if (url != null && !url.contains("$") && url.matches("https?://.+")) urls.add(url.trim());
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        if (urls.isEmpty()) return new ArrayList<>();
+        try {
+            List<String> added = DependencyResolver.addRepositories(new ArrayList<>(urls));
+            for (String url : added) logger.log("Maven repository of the project added: " + url);
+            return added;
+        } catch (Throwable t) {
+            logger.log("! Couldn't add the project's Maven repositories: " + t.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
     /**
      * Maven coordinates of the dependencies the project scanner found ("implementation com.x:y:1.0",
      * "api libs.some.alias", "implementation group: x, name: y, version: z"). Built-in libraries, test libraries and
@@ -341,6 +383,11 @@ public final class ProjectLibraryDownloader {
             BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
         } catch (Throwable t) {
             logger.log("! Couldn't extract android.jar: " + t.getMessage());
+        }
+        try {
+            int repositories = DependencyResolver.repositoryCount();
+            if (repositories > 0) logger.log("Searching " + repositories + " Maven repositories");
+        } catch (Throwable ignored) {
         }
         int added = 0;
         for (Coordinate c : coordinates) {

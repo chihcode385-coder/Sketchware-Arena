@@ -1917,6 +1917,7 @@ ACTION_VIEW
     <string name="ai_agent_libraries_done">Libraries downloaded (%1$d added to the project)</string>
     <string name="ai_agent_libraries_failed">Some libraries couldn\'t be downloaded (%1$d added to the project)</string>
     <string name="ai_agent_validation_failed">Sketchware found problems in the edited files, the agent fixes them:</string>
+    <string name="ai_agent_files_adopted">Files the AI wrote outside Sketchware were moved into the Designer / blocks:</string>
     <string name="ai_agent_stopped">Stopped.</string>
     <string name="ai_agent_no_done">The agent stopped without finishing the task.</string>
     <string name="ai_agent_finished">Finished</string>

@@ -540,10 +540,13 @@ public final class AiBuilder {
                 return null;
             }
             String problems = workspace.validate();
+            List<String> adopted = workspace.takeAdoptedFiles();
+            if (!adopted.isEmpty()) add(NOTE, "Moved into the Designer / blocks:\n" + String.join("\n", adopted));
             if (problems != null && ++checks <= 4) {
                 add(ERROR, "Sketchware found problems in the edited files:\n" + problems);
                 prompt = "Sketchware checked the edited files and found problems. Fix them, then finish with your summary:\n"
-                        + problems;
+                        + problems + (adopted.isEmpty() ? "" : "\nFiles you wrote in the wrong place were moved (write there "
+                        + "directly next time):\n" + String.join("\n", adopted) + "\n");
                 continue;
             }
             String summary = r.lastText.trim();
@@ -565,6 +568,7 @@ public final class AiBuilder {
                     .append("working directory and the folders the README names as editable; never touch other files of the phone. ")
                     .append("Nobody can answer questions while you work: make reasonable assumptions instead of asking. Run no ")
                     .append("interactive programs. Read the existing data before you edit and write valid data.\n")
+                    .append(AgentWorkspace.SKETCHWARE_EDIT_RULES)
                     .append("Design (screens, look, buttons, fields, …): edit layouts/<screen>.xml — never create or style views from ")
                     .append("Java code. Logic: write it in blocks/<Activity>.java so it becomes real blocks; use addSourceDirectly ")
                     .append("only for code that has no block equivalent.\n")

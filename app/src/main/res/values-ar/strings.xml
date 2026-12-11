@@ -365,6 +365,7 @@
     <string name="ai_build_subtitle">%1$s · بناء لحد ما الـ APK يطلع</string>
     <string name="ai_build_switch">ابني الـ APK وصلّح الأخطاء لحد ما يشتغل</string>
     <string name="ai_build_switch_hint">الـ Agent بيبني الـ APK بنفسه (Sketchware، أو Gradle / Flutter في التيرمنال، أو GitHub Actions: هو اللي بيختار الطريقة وبيغيّرها لو واحدة مش شغالة)، وبيقرا الأخطاء ويصلّحها ويبني تاني. من غير حد: لحد ما الـ APK يطلع أو تدوس إيقاف. تعديلاته بتتكتب في المشروع قبل كل بناء.</string>
+    <string name="ai_agent_files_adopted">ملفات الـ AI عملها برّه سكتشوير اتنقلت للـ Designer والبلوكات:</string>
     <string name="ai_build_started">🔁 بناء لحد ما الـ APK يطلع</string>
     <string name="ai_build_ok_first">المشروع اتبنى من أول مرة، مفيش حاجة محتاجة تصليح.</string>
     <string name="ai_build_ok">الـ APK اتبنى (بناء رقم %1$d، %2$s).</string>
