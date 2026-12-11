@@ -583,7 +583,7 @@ public final class AndroidModules {
         String s = script.replace("\r\n", "\n");
         /* plugins: alias(libs.plugins.x) → id */
         Matcher alias = Pattern.compile("alias\\s*\\(\\s*libs\\.plugins\\.([\\w.]+)\\s*\\)(\\s*apply\\s*\\(?\\s*(?:true|false)\\s*\\)?)?").matcher(s);
-        StringBuilder out = new StringBuilder();
+        StringBuffer out = new StringBuffer(); // Matcher.appendReplacement(StringBuilder) only exists on Android 14+
         while (alias.find()) {
             String id = catalog.plugin(alias.group(1));
             alias.appendReplacement(out, Matcher.quoteReplacement(kts ? "id(\"" + id + "\")" : "id '" + id + "'"));
@@ -598,7 +598,7 @@ public final class AndroidModules {
         s = s.replaceAll("(id\\s*\\(?\\s*[\"']com\\.android\\.(?:library|application)[\"']\\s*\\)?)\\s*version\\s*\\(?\\s*[\"'][^\"']*[\"']\\s*\\)?", "$1");
         /* versions: libs.versions.x.get() → "value" */
         Matcher version = Pattern.compile("libs\\.versions\\.([\\w.]+)\\.get\\(\\)").matcher(s);
-        out = new StringBuilder();
+        out = new StringBuffer();
         while (version.find()) {
             String v = catalog.version(version.group(1));
             version.appendReplacement(out, Matcher.quoteReplacement(v == null ? version.group() : "\"" + v + "\""));
@@ -607,7 +607,7 @@ public final class AndroidModules {
         s = out.toString();
         /* bundles: one dependency line per library */
         Matcher bundle = Pattern.compile("(?m)^([ \\t]*)(\\w+)\\s*\\(?\\s*libs\\.bundles\\.([\\w.]+)\\s*\\)?[ \\t]*$").matcher(s);
-        out = new StringBuilder();
+        out = new StringBuffer();
         while (bundle.find()) {
             List<String> libs = catalog.bundle(bundle.group(3));
             if (libs == null) {
@@ -625,7 +625,7 @@ public final class AndroidModules {
         s = out.toString();
         /* libraries: libs.x.y → "group:name:version" (platform(...) too) */
         Matcher lib = Pattern.compile("\\blibs\\.(?!plugins\\.|versions\\.|bundles\\.)([\\w.]+)").matcher(s);
-        out = new StringBuilder();
+        out = new StringBuffer();
         while (lib.find()) {
             String coordinate = catalog.library(lib.group(1));
             lib.appendReplacement(out, Matcher.quoteReplacement(coordinate == null ? lib.group()

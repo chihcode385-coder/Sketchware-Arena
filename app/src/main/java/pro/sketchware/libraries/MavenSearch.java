@@ -534,7 +534,7 @@ public final class MavenSearch {
         if (value == null) return null;
         for (int round = 0; round < 5 && value.contains("${"); round++) {
             Matcher m = PROPERTY.matcher(value);
-            StringBuilder sb = new StringBuilder();
+            StringBuffer sb = new StringBuffer(); // appendReplacement(StringBuilder) is Android 14+ only
             while (m.find()) {
                 String replacement = properties.get(m.group(1));
                 m.appendReplacement(sb, Matcher.quoteReplacement(replacement != null ? replacement : m.group()));
