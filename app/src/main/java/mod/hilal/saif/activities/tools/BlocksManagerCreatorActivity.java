@@ -520,8 +520,15 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
     }
 
     private void getBlockList() {
+        id_detector.clear();
+        String content = FileUtil.readFile(path);
+        if (content == null || content.trim().isEmpty()) {
+            // No blocks yet (a block created directly, before any palette wrote "[]"): that isn't a broken file
+            blocksList = new ArrayList<>();
+            return;
+        }
         try {
-            blocksList = getGson().fromJson(FileUtil.readFile(path), Helper.TYPE_MAP_LIST);
+            blocksList = getGson().fromJson(content, Helper.TYPE_MAP_LIST);
 
             if (blocksList != null) {
                 for (int i = 0, blocksListSize = blocksList.size(); i < blocksListSize; i++) {

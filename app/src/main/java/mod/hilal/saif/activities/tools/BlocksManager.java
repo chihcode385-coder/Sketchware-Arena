@@ -703,6 +703,8 @@ public class BlocksManager extends BaseAppCompatActivity {
 
     /** Sketchware Arena: blocks are created directly in the current folder, without a palette. */
     private void createBlockHere() {
+        String content = FileUtil.isExistFile(blocks_dir) ? FileUtil.readFile(blocks_dir) : "";
+        if (content.trim().isEmpty()) FileUtil.writeFile(blocks_dir, "[]");
         Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
         intent.putExtra("mode", "add");
         intent.putExtra("color", BlockLanguages.DEFAULT_COLOR);
