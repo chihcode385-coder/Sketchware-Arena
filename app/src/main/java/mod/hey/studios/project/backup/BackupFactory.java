@@ -406,6 +406,16 @@ public class BackupFactory {
             return;
         }
 
+        // Flutter projects: the Flutter project folder (Dart code of imported projects, edits, pub packages)
+        File flutterDir = getFlutterDir();
+        if (flutterDir.isDirectory() && pro.sketchware.project.ProjectLanguage.isFlutter(sc_id)) {
+            if (!copyExcluding(flutterDir, new File(outFolder, "flutter"), FLUTTER_SKIPPED)) {
+                error = "couldn't copy the Flutter project";
+                outPath = null;
+                return;
+            }
+        }
+
         // Find local libs used and include them in the backup
         if (backupLocalLibs) {
             File localLibs = getLocalLibsPath();
@@ -672,6 +682,23 @@ public class BackupFactory {
             }
         }
 
+        // Flutter project folder (mysc/<sc_id>-flutter) of Flutter projects, under the new sc_id
+        File flutterBackup = new File(outFolder, "flutter");
+        File flutterTarget = getFlutterDir();
+        boolean flutterRestored = false;
+        if (flutterBackup.isDirectory()) {
+            FileUtil.deleteFile(flutterTarget.getAbsolutePath());
+            if (!copy(flutterBackup, flutterTarget)) {
+                error = "couldn't restore the Flutter project";
+                restoreSuccess = false;
+                FileUtil.deleteFile(flutterTarget.getAbsolutePath());
+                rollbackRestoreArtifacts(preExistingData, resourceRollbacks);
+                FileUtil.deleteFile(outFolder.getAbsolutePath());
+                return false;
+            }
+            flutterRestored = true;
+        }
+
         // Copy project (this "publishes" the restored project - it runs last on purpose).
         // Copy through a temp file first: copy() truncates the destination up front, so a
         // mid-copy I/O error would destroy an existing project at this sc_id.
@@ -691,6 +718,7 @@ public class BackupFactory {
             if (!projectExisted) {
                 FileUtil.deleteFile(getProjectPath().getAbsolutePath());
             }
+            if (flutterRestored) FileUtil.deleteFile(flutterTarget.getAbsolutePath());
             rollbackRestoreArtifacts(preExistingData, resourceRollbacks);
             FileUtil.deleteFile(outFolder.getAbsolutePath());
             return false;
@@ -826,6 +854,31 @@ public class BackupFactory {
 
     private File getProjectPath() {
         return new File(SketchwarePaths.getRoot(), "mysc/list/" + sc_id + "/project");
+    }
+
+    /** mysc/<sc_id>-flutter: the Flutter project of a Flutter project. */
+    private File getFlutterDir() {
+        return new File(a.a.a.wq.d(sc_id) + "-flutter");
+    }
+
+    /** Build outputs / caches of a Flutter project that are never backed up. */
+    private static final Set<String> FLUTTER_SKIPPED = new HashSet<>(java.util.Arrays.asList(
+            "build", ".dart_tool", ".gradle", ".sketchware", ".idea", ".kotlin", ".cxx", ".flutter-plugins",
+            ".flutter-plugins-dependencies", "local.properties"));
+
+    /** {@link #copy} without the folders / files named in {@code skipped}. */
+    private static boolean copyExcluding(File source, File destination, Set<String> skipped) {
+        if (source.isDirectory()) {
+            if (!destination.exists() && !destination.mkdirs() && !destination.exists()) return false;
+            String[] files = source.list();
+            if (files == null) return false;
+            for (String file : files) {
+                if (skipped.contains(file)) continue;
+                if (!copyExcluding(new File(source, file), new File(destination, file), skipped)) return false;
+            }
+            return true;
+        }
+        return copy(source, destination);
     }
 
     private File getLocalLibsPath() {

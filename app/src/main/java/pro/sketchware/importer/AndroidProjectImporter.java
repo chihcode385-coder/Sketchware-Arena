@@ -89,6 +89,14 @@ public class AndroidProjectImporter {
         /** Download the Gradle dependencies like the Library Manager and enable them as local libraries */
         public boolean downloadLibraries = true;
         public String folderId;
+        /**
+         * Project language ({@link pro.sketchware.project.ProjectLanguage}): JAVA / KOTLIN / FLUTTER, null = automatic
+         * (Kotlin when the activities are Kotlin). FLUTTER: the screens are converted to Sketchware views + blocks as
+         * usual and the project generates a Flutter (Dart) app from them.
+         */
+        public String language;
+        /** Keep the other Gradle modules of the project (Design drawer → Android modules) */
+        public boolean importModules = true;
     }
 
     public static class Report {
@@ -104,6 +112,8 @@ public class AndroidProjectImporter {
         public int resourceFiles;
         /** local libraries downloaded and enabled for the project */
         public int libraries;
+        /** Gradle modules kept (Design drawer → Android modules) */
+        public int modules;
         public final List<String> warnings = new ArrayList<>();
     }
 
@@ -180,6 +190,11 @@ public class AndroidProjectImporter {
             }
         }
         String language = kotlinProject ? pro.sketchware.project.ProjectLanguage.KOTLIN : pro.sketchware.project.ProjectLanguage.JAVA;
+        if (!isEmpty(options.language)) {
+            language = options.language;
+            kotlinProject = false;
+        }
+        boolean flutterProject = pro.sketchware.project.ProjectLanguage.FLUTTER.equals(language);
         data.put(pro.sketchware.project.ProjectLanguage.KEY, language);
 
         boolean hasIcon = copyProjectIcon(info, sc);
@@ -197,6 +212,11 @@ public class AndroidProjectImporter {
         settings.setValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
         settings.setValue(pro.sketchware.project.ProjectLanguage.KEY, language);
         if (kotlinProject) log("Kotlin activities found - the project is imported as a Kotlin project");
+        if (!isEmpty(options.language)) log("Project language: " + language);
+        if (flutterProject) {
+            log("Flutter project: the screens become Sketchware views + blocks and the app is generated in Dart."
+                    + " Java/Kotlin code that isn't converted to blocks isn't part of the Flutter app.");
+        }
         if (info.minSdk > 0) {
             settings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, String.valueOf(Math.max(21, info.minSdk)));
         }
@@ -463,11 +483,39 @@ public class AndroidProjectImporter {
             copyFile(proguard, new File(dataDir, "proguard-rules.pro"));
         }
 
-        if (options.downloadLibraries && !info.dependencies.isEmpty()) {
+        // ------------------------------------------------ 7b. Gradle modules (Design drawer → Android modules)
+        List<String> dependencies = new ArrayList<>(info.dependencies);
+        if (options.importModules && !flutterProject && info.projectRoot != null) {
+            listener.onProgress(93, "modules");
+            try {
+                File modulesDir = pro.sketchware.modules.ModuleBuildMerger.modulesDir(sc);
+                List<pro.sketchware.modules.AndroidModules.Module> modules = pro.sketchware.modules.AndroidModules.importModules(
+                        info.projectRoot, info.moduleDir, AndroidProjectScanner.gradleTextOf(info.moduleDir), modulesDir, this::log);
+                report.modules = modules.size();
+                if (!modules.isEmpty()) {
+                    log("Gradle modules kept: " + modules.size() + " (Design drawer → Android modules)");
+                    Map<String, File> includes = pro.sketchware.modules.AndroidModules.settingsIncludes(info.projectRoot);
+                    for (pro.sketchware.modules.AndroidModules.Module m : modules) {
+                        if (!m.enabled) continue;
+                        File original = includes.get(m.gradlePath);
+                        for (String dependency : AndroidProjectScanner.parseDependencies(AndroidProjectScanner.gradleTextOf(
+                                original != null ? original : m.dir))) {
+                            if (!dependencies.contains(dependency)) dependencies.add(dependency);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                warn("Couldn't keep the Gradle modules: " + e.getMessage());
+            }
+        }
+
+        if (flutterProject && options.downloadLibraries && !dependencies.isEmpty()) {
+            log("Flutter project: Android libraries of build.gradle are skipped (add pub packages from the Library Manager)");
+        } else if (options.downloadLibraries && !dependencies.isEmpty()) {
             /* 8. libraries: downloaded with their dependencies like the Library Manager (Local libraries) */
             listener.onProgress(94, "libraries");
             List<ProjectLibraryDownloader.Coordinate> libraries = ProjectLibraryDownloader.fromGradle(
-                    info.dependencies, info.projectRoot, info.moduleDir, this::log);
+                    dependencies, info.projectRoot, info.moduleDir, this::log);
             if (!libraries.isEmpty()) {
                 log("Downloading " + libraries.size() + " libraries of build.gradle (Library Manager → Local libraries)");
                 report.libraries = ProjectLibraryDownloader.downloadAndEnable(sc, libraries, message -> {
@@ -477,7 +525,7 @@ public class AndroidProjectImporter {
                 log("Local libraries enabled for the project: " + report.libraries);
             }
         } else {
-            for (String dependency : info.dependencies) {
+            for (String dependency : dependencies) {
                 warn("Dependency not imported automatically: " + dependency
                         + " (add it from Library Manager → Local libraries)");
             }

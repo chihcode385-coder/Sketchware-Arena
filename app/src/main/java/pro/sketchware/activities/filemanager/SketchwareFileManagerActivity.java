@@ -62,6 +62,11 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
 
     /** String extra: show the files of this project only. */
     public static final String EXTRA_SC_ID = "sc_id";
+    /** String extra (absolute path): browse only this folder (e.g. one Android module). */
+    public static final String EXTRA_ROOT_DIR = "root_dir";
+    /** String extras: toolbar title / subtitle with {@link #EXTRA_ROOT_DIR}. */
+    public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_SUBTITLE = "subtitle";
     /** Top level of project mode: the project's folders. */
     private static final File PROJECT_ROOT = new File("/:project");
     private static final List<String> ENCRYPTED_DATA = Arrays.asList("view", "logic", "file", "library", "resource", "project");
@@ -109,8 +114,19 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             binding.rootSwitch.setVisibility(View.GONE);
             binding.toolbar.setTitle(R.string.file_manager_project_title);
         }
-        showingAppData = scId == null && savedInstanceState != null && savedInstanceState.getBoolean(STATE_APP_DATA);
-        root = scId != null ? PROJECT_ROOT : getRootFor(showingAppData);
+        String rootExtra = getIntent().getStringExtra(EXTRA_ROOT_DIR);
+        File customRoot = scId == null && rootExtra != null && !rootExtra.isEmpty() ? new File(rootExtra) : null;
+        if (customRoot != null) {
+            //noinspection ResultOfMethodCallIgnored
+            customRoot.mkdirs();
+            binding.rootSwitch.setVisibility(View.GONE);
+            String title = getIntent().getStringExtra(EXTRA_TITLE);
+            if (title != null) binding.toolbar.setTitle(title);
+            String subtitle = getIntent().getStringExtra(EXTRA_SUBTITLE);
+            if (subtitle != null) binding.toolbar.setSubtitle(subtitle);
+        }
+        showingAppData = scId == null && customRoot == null && savedInstanceState != null && savedInstanceState.getBoolean(STATE_APP_DATA);
+        root = scId != null ? PROJECT_ROOT : customRoot != null ? customRoot : getRootFor(showingAppData);
         currentDir = root;
         if (savedInstanceState != null) {
             String saved = savedInstanceState.getString(STATE_DIR);

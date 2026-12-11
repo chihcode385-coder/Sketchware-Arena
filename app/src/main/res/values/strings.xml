@@ -1011,6 +1011,12 @@ ACTION_VIEW
     <string name="import_android_package_name">Package name</string>
     <string name="import_android_convert_blocks">Convert Java code to blocks</string>
     <string name="import_android_copy_resources">Copy resources, assets and native libraries</string>
+    <string name="import_android_language">Project language</string>
+    <string name="import_android_language_auto">Auto</string>
+    <string name="import_android_language_flutter_note">Flutter: the screens become Sketchware views and blocks, the app is generated in Dart (built with Terminal or GitHub Actions).</string>
+    <string name="import_flutter_summary">Flutter project · %1$d Dart files · %2$s</string>
+    <string name="import_flutter_with_android">with its android/ folder</string>
+    <string name="import_flutter_without_android">Android runner added by flutter create</string>
     <string name="import_android_log">Configuration &amp; build log</string>
     <string name="import_android_copy_log">Copy log</string>
     <string name="import_android_start">Import</string>
@@ -1976,6 +1982,20 @@ ACTION_VIEW
     <!-- File Manager of a project (Design drawer) -->
     <string name="design_drawer_menu_file_manager">File Manager</string>
     <string name="design_drawer_menu_file_manager_subtitle">Browse all the files of this project</string>
+    <string name="design_drawer_menu_android_modules">Android modules</string>
+    <string name="design_drawer_menu_android_modules_subtitle">Gradle modules of the project, built with the app</string>
+    <string name="android_modules_title">Android modules</string>
+    <string name="android_modules_info">Gradle modules kept from the imported Android Studio project. Tap a module to browse and edit its files, long press to delete it. Enabled library modules are built with the app: Sketchware\'s builder merges their code, resources, assets, JARs and manifest like a local library (their Gradle plugins aren\'t run), Gradle builds (Terminal / GitHub Actions / Android Studio export) include them as real modules.</string>
+    <string name="android_modules_empty">This project has no Android modules.\n\nThey come from importing an Android Studio project that has several Gradle modules (Projects → Import Android project).</string>
+    <string name="android_modules_files">%d files</string>
+    <string name="android_modules_not_buildable">Kept, but not built (only library modules are built with the app)</string>
+    <string name="android_modules_delete_message">Delete this module and all its files from the project?</string>
+    <string name="android_modules_type_android">Android library</string>
+    <string name="android_modules_type_java">Java library</string>
+    <string name="android_modules_type_kotlin">Kotlin library</string>
+    <string name="android_modules_type_app">Application module</string>
+    <string name="android_modules_type_feature">Dynamic feature</string>
+    <string name="android_modules_type_other">Other module</string>
     <string name="file_manager_project_title">Project files</string>
     <string name="file_manager_project_source">Source code (last build)</string>
     <string name="file_manager_project_data">Project data</string>

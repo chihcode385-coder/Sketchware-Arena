@@ -124,6 +124,8 @@ public class ProjectBuilder {
     public final ArrayList<String> extraClasspathJars = new ArrayList<>();
     /** Extra pre-dexed library files ("Gradle Android" build). */
     public final ArrayList<File> extraDexFiles = new ArrayList<>();
+    /** Enabled Android modules of the project, merged into the app (read once per build). */
+    private List<pro.sketchware.modules.AndroidModules.Module> androidModules;
 
     public ProjectBuilder(Context context, yq yqVar) {
         /* Detect some bad behaviour of the app */
@@ -208,6 +210,17 @@ public class ProjectBuilder {
      *
      * @throws Exception Thrown when anything goes wrong while compiling resources
      */
+    /** Enabled Android / Java / Kotlin library modules merged into this build ({@link pro.sketchware.modules.ModuleBuildMerger}). */
+    public List<pro.sketchware.modules.AndroidModules.Module> getAndroidModules() {
+        if (androidModules == null) {
+            androidModules = pro.sketchware.modules.ModuleBuildMerger.buildModules(yq.sc_id);
+            if (!androidModules.isEmpty()) {
+                LogUtil.d(TAG, "Merging " + androidModules.size() + " Android module(s) into the build");
+            }
+        }
+        return androidModules;
+    }
+
     public void compileResources() throws Exception {
         timestampResourceCompilationStarted = System.currentTimeMillis();
         ResourceCompiler compiler = new ResourceCompiler(
@@ -332,6 +345,11 @@ public class ProjectBuilder {
 
         for (String extraJar : extraClasspathJars) {
             classpath.append(":").append(extraJar);
+        }
+
+        /* JARs of the project's Android modules (libs/*.jar) */
+        for (File moduleJar : pro.sketchware.modules.ModuleBuildMerger.jars(getAndroidModules())) {
+            classpath.append(":").append(moduleJar.getAbsolutePath());
         }
 
         return classpath.toString();
@@ -476,7 +494,8 @@ public class ProjectBuilder {
                 extraPackages.append(library.getPackageName()).append(":");
             }
         }
-        return extraPackages + mll.getPackageNameLocalLibrary();
+        return extraPackages + mll.getPackageNameLocalLibrary()
+                + pro.sketchware.modules.ModuleBuildMerger.extraPackages(getAndroidModules(), yq.packageName);
     }
 
     /**
@@ -552,6 +571,10 @@ public class ProjectBuilder {
             String pathService = fpu.getPathService(yq.sc_id);
             if (FileUtil.isExistFile(pathService)) {
                 args.add(pathService);
+            }
+            /* Sources of the project's Android modules */
+            for (File moduleSources : pro.sketchware.modules.ModuleBuildMerger.sourceDirs(getAndroidModules())) {
+                args.add(moduleSources.getAbsolutePath());
             }
 
             /* Avoid "package ;" line in that file causing issues while compiling */
@@ -711,6 +734,7 @@ public class ProjectBuilder {
             dexes.add(new File(file));
         }
         dexes.addAll(extraDexFiles);
+        dexes.addAll(pro.sketchware.modules.ModuleBuildMerger.dexJars(this, getAndroidModules()));
 
         LogUtil.d(TAG, "Will merge these " + dexes.size() + " DEX files to classes.dex: " + dexes);
 

@@ -42,6 +42,8 @@ import pro.sketchware.R;
 import pro.sketchware.databinding.BottomSheetImportAndroidProjectBinding;
 import pro.sketchware.importer.AndroidProjectImporter;
 import pro.sketchware.importer.AndroidProjectScanner;
+import pro.sketchware.importer.FlutterProjectImporter;
+import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.utility.SketchwareUtil;
 
 /**
@@ -80,6 +82,9 @@ public class ImportAndroidProjectSheet {
     private State state = State.IDLE;
     @Nullable
     private AndroidProjectScanner.ProjectInfo projectInfo;
+    /** A Flutter project (pubspec.yaml + lib/) was picked: imported as is. */
+    @Nullable
+    private FlutterProjectImporter.Info flutterInfo;
     @Nullable
     private File extractedDir;
     @Nullable
@@ -123,6 +128,11 @@ public class ImportAndroidProjectSheet {
             dialog.dismiss();
         });
         binding.copyLog.setOnClickListener(v -> copyLog());
+        binding.languageGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                binding.languageNote.setVisibility(checkedId == R.id.language_flutter ? View.VISIBLE : View.GONE);
+            }
+        });
 
         dialog.setOnDismissListener(d -> {
             dismissed = true;
@@ -174,6 +184,7 @@ public class ImportAndroidProjectSheet {
 
     private void onSourcePicked(File source, boolean isZip) {
         projectInfo = null;
+        flutterInfo = null;
         importedScId = null;
         binding.sourcePath.setVisibility(View.VISIBLE);
         binding.sourcePath.setText(source.getAbsolutePath());
@@ -196,6 +207,13 @@ public class ImportAndroidProjectSheet {
                     root = out;
                 }
                 postLog("> Scanning " + root.getAbsolutePath());
+                File flutterRoot = FlutterProjectImporter.findRoot(root);
+                if (flutterRoot != null) {
+                    postLog("pubspec.yaml found: Flutter project " + flutterRoot.getAbsolutePath());
+                    FlutterProjectImporter.Info flutter = FlutterProjectImporter.scan(flutterRoot);
+                    main.post(() -> onFlutterScanned(flutter));
+                    return;
+                }
                 AndroidProjectScanner.ProjectInfo info = new AndroidProjectScanner(this::postLog).scan(root);
                 main.post(() -> onScanned(info));
             } catch (Throwable t) {
@@ -223,7 +241,7 @@ public class ImportAndroidProjectSheet {
         appendLog("App name:     " + info.appLabel);
         appendLog("Version:      " + info.versionName + " (" + info.versionCode + ")");
         appendLog("SDK:          min " + info.minSdk + ", target " + info.targetSdk);
-        appendLog("Activities:   " + info.activities.size() + (kotlin > 0 ? " (" + kotlin + " Kotlin, will be skipped)" : ""));
+        appendLog("Activities:   " + info.activities.size() + (kotlin > 0 ? " (" + kotlin + " Kotlin)" : ""));
         for (AndroidProjectScanner.ActivityInfo a : info.activities) {
             appendLog("  - " + a.className + (a.launcher ? "  [launcher]" : ""));
         }
@@ -232,9 +250,22 @@ public class ImportAndroidProjectSheet {
         appendLog("Permissions:  " + info.permissions.size());
         appendLog("Dependencies: " + info.dependencies.size());
         for (String dep : info.dependencies) appendLog("  - " + dep);
-        if (info.usesKotlin) appendLog("! Kotlin sources can't be converted to blocks, they are skipped.");
+        if (kotlin > 0) appendLog("Kotlin activities: the project is imported as a Kotlin project (Auto language).");
         if (!info.dependencies.isEmpty()) {
-            appendLog("! Gradle dependencies must be added later with Library Manager / Local libraries.");
+            appendLog("Dependencies are downloaded and enabled as local libraries (Library Manager).");
+        }
+        try {
+            java.util.Map<String, File> includes = pro.sketchware.modules.AndroidModules.settingsIncludes(info.projectRoot);
+            String app = info.moduleDir.getCanonicalPath();
+            int modules = 0;
+            for (java.util.Map.Entry<String, File> e : includes.entrySet()) {
+                if (e.getValue().isDirectory() && !e.getValue().getCanonicalPath().equals(app)) {
+                    if (modules == 0) appendLog("Gradle modules (kept, Design drawer → Android modules):");
+                    appendLog("  - " + e.getKey());
+                    modules++;
+                }
+            }
+        } catch (Exception ignored) {
         }
         appendLog("");
         appendLog("Review the configuration, then press Import.");
@@ -247,9 +278,62 @@ public class ImportAndroidProjectSheet {
         binding.packageName.setText(info.finalApplicationId());
         binding.projectNameLayout.setError(null);
         binding.packageNameLayout.setError(null);
+        setAndroidOptionsVisible(true);
         binding.configContainer.setVisibility(View.VISIBLE);
         setInputsEnabled(true);
         setState(State.READY, R.string.import_android_status_ready);
+    }
+
+    private void onFlutterScanned(FlutterProjectImporter.Info info) {
+        if (dismissed) return;
+        flutterInfo = info;
+        binding.progress.setIndeterminate(false);
+        binding.progress.setProgress(0);
+        appendLog("");
+        appendLog("Flutter project: " + info.name);
+        if (!info.description.isEmpty()) appendLog("Description:  " + info.description);
+        appendLog("Version:      " + info.versionName + " (" + info.versionCode + ")");
+        appendLog("Dart files:   " + info.dartFiles);
+        appendLog("Android:      " + (info.hasAndroid ? "android/ folder (" + info.packageName + ")" : "none, added by flutter create"));
+        appendLog("");
+        appendLog("The project is imported as is: its Dart code, pubspec.yaml and assets are kept and edited in the"
+                + " file browser (Design drawer → File Manager → Flutter project). Build it with Terminal (Flutter)"
+                + " or GitHub Actions.");
+        appendLog("Review the configuration, then press Import.");
+
+        binding.summary.setText(context.getString(R.string.import_flutter_summary, info.dartFiles,
+                context.getString(info.hasAndroid ? R.string.import_flutter_with_android : R.string.import_flutter_without_android)));
+        String appName = !info.appLabel.isEmpty() ? info.appLabel : FlutterProjectImporter.prettyName(info.name);
+        binding.projectName.setText(AndroidProjectImporter.toProjectName(appName));
+        binding.appName.setText(appName);
+        binding.packageName.setText(!info.packageName.isEmpty() ? info.packageName
+                : "com.my." + (info.name.isEmpty() ? "flutterapp" : info.name.replaceAll("[^a-z0-9_]", "")));
+        binding.projectNameLayout.setError(null);
+        binding.packageNameLayout.setError(null);
+        setAndroidOptionsVisible(false);
+        binding.configContainer.setVisibility(View.VISIBLE);
+        setInputsEnabled(true);
+        setState(State.READY, R.string.import_android_status_ready);
+    }
+
+    /** Language and conversion options only apply to Android projects. */
+    private void setAndroidOptionsVisible(boolean visible) {
+        int v = visible ? View.VISIBLE : View.GONE;
+        binding.languageLabel.setVisibility(v);
+        binding.languageGroup.setVisibility(v);
+        binding.languageNote.setVisibility(visible && binding.languageGroup.getCheckedButtonId() == R.id.language_flutter
+                ? View.VISIBLE : View.GONE);
+        binding.convertBlocks.setVisibility(v);
+        binding.copyResources.setVisibility(v);
+    }
+
+    @Nullable
+    private String selectedLanguage() {
+        int id = binding.languageGroup.getCheckedButtonId();
+        if (id == R.id.language_java) return ProjectLanguage.JAVA;
+        if (id == R.id.language_kotlin) return ProjectLanguage.KOTLIN;
+        if (id == R.id.language_flutter) return ProjectLanguage.FLUTTER;
+        return null;
     }
 
     // ------------------------------------------------------------------ import
@@ -259,7 +343,7 @@ public class ImportAndroidProjectSheet {
             dialog.dismiss();
             return;
         }
-        if (state != State.READY || projectInfo == null) return;
+        if (state != State.READY || (projectInfo == null && flutterInfo == null)) return;
 
         String projectName = text(binding.projectName.getText());
         String appName = text(binding.appName.getText());
@@ -287,6 +371,11 @@ public class ImportAndroidProjectSheet {
         options.convertBlocks = binding.convertBlocks.isChecked();
         options.copyResources = binding.copyResources.isChecked();
         options.folderId = folderId;
+        options.language = selectedLanguage();
+        if (flutterInfo != null) {
+            startFlutterImport(flutterInfo, options);
+            return;
+        }
 
         setInputsEnabled(false);
         setState(State.IMPORTING, 0);
@@ -333,6 +422,68 @@ public class ImportAndroidProjectSheet {
         });
     }
 
+    private void startFlutterImport(FlutterProjectImporter.Info info, AndroidProjectImporter.Options options) {
+        setInputsEnabled(false);
+        setState(State.IMPORTING, 0);
+        binding.status.setText(context.getString(R.string.import_android_status_importing, 0));
+        appendLog("");
+        appendLog("> Importing the Flutter project as \"" + options.projectName + "\" (" + options.packageName + ")");
+        executor.execute(() -> {
+            long start = System.currentTimeMillis();
+            FlutterProjectImporter importer = new FlutterProjectImporter(context, new AndroidProjectImporter.Listener() {
+                @Override
+                public void onLog(String message) {
+                    postLog(message);
+                }
+
+                @Override
+                public void onWarning(String message) {
+                    postLog("! " + message);
+                }
+
+                @Override
+                public void onProgress(int percent, String step) {
+                    main.post(() -> {
+                        if (dismissed) return;
+                        binding.progress.setProgressCompat(percent, true);
+                        binding.status.setText(context.getString(R.string.import_android_status_importing, percent));
+                    });
+                }
+            });
+            try {
+                FlutterProjectImporter.Report report = importer.run(info, options);
+                long took = System.currentTimeMillis() - start;
+                main.post(() -> {
+                    importedScId = report.scId;
+                    if (report.scId != null) onImported.onImported(report.scId);
+                    if (dismissed) return;
+                    appendLog("");
+                    appendLog("==================== IMPORT SUMMARY ====================");
+                    appendLog("Project id:   #" + report.scId + " (Flutter)");
+                    appendLog("Files:        " + report.files);
+                    appendLog("Dart files:   " + report.dartFiles);
+                    appendLog(String.format(Locale.US, "Finished in %.1fs", took / 1000f));
+                    appendLog("========================================================");
+                    binding.progress.setProgressCompat(100, true);
+                    setState(State.DONE, R.string.import_android_status_done);
+                    binding.startImport.setText(R.string.import_android_done);
+                    binding.startImport.setEnabled(true);
+                    binding.cancel.setVisibility(View.GONE);
+                    binding.pickFolder.setEnabled(true);
+                    binding.pickZip.setEnabled(true);
+                });
+            } catch (Throwable t) {
+                postLog("! Import failed: " + describe(t));
+                main.post(() -> {
+                    if (dismissed) return;
+                    setInputsEnabled(true);
+                    setState(State.READY, R.string.import_android_status_failed);
+                    binding.status.setText(R.string.import_android_status_failed);
+                });
+            }
+        });
+    }
+
     private void onImportFinished(AndroidProjectImporter.Report report, String projectName, long tookMs) {
         importedScId = report.scId;
         // Refresh the list even if the sheet was closed meanwhile
@@ -352,6 +503,7 @@ public class ImportAndroidProjectSheet {
         appendLog("Java files copied: " + report.javaFiles);
         appendLog("Resource files:    " + report.resourceFiles);
         appendLog("Local libraries:   " + report.libraries + " (downloaded like the Library Manager)");
+        if (report.modules > 0) appendLog("Android modules:   " + report.modules + " (Design drawer → Android modules)");
         appendLog("Warnings:          " + report.warnings.size());
         appendLog(String.format(Locale.US, "Finished in %.1fs", tookMs / 1000f));
         appendLog("=======================================================");
@@ -384,6 +536,9 @@ public class ImportAndroidProjectSheet {
         binding.packageName.setEnabled(enabled);
         binding.convertBlocks.setEnabled(enabled);
         binding.copyResources.setEnabled(enabled);
+        for (int i = 0; i < binding.languageGroup.getChildCount(); i++) {
+            binding.languageGroup.getChildAt(i).setEnabled(enabled);
+        }
         binding.pickFolder.setEnabled(enabled);
         binding.pickZip.setEnabled(enabled);
     }

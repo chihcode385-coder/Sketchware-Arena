@@ -36,6 +36,13 @@ import mod.hey.studios.util.ProjectFile;
 public final class FlutterProject {
 
     public static final String OUTPUT_APK = ".sketchware/terminal-output.apk";
+    /**
+     * ProjectSettings key: "true" for an imported Flutter project. Its Dart code, pubspec.yaml, assets and android/
+     * folder are kept as they are (edited in the file browser), Sketchware doesn't generate them from the design.
+     */
+    public static final String SETTING_KEEP_SOURCES = "flutter_keep_sources";
+    /** Marker file: the build uses the project's own android/ folder (imported Flutter projects). */
+    public static final String KEEP_ANDROID_MARKER = "sketchware/keep_android";
 
     private FlutterProject() {
     }
@@ -47,6 +54,58 @@ public final class FlutterProject {
 
     public static File outputApk(String scId) {
         return new File(projectDir(scId), OUTPUT_APK);
+    }
+
+    /** An imported Flutter project: its sources are kept, not generated from the design. */
+    public static boolean keepsSources(String scId) {
+        try {
+            return "true".equals(new mod.hey.studios.project.ProjectSettings(scId).getValue(SETTING_KEEP_SOURCES, "false"));
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /**
+     * configure_android.sh of an imported Flutter project: {@code flutter create} only when it has no Android runner,
+     * its android/ folder isn't changed otherwise.
+     */
+    static String keepSourcesConfigureScript(String projectName, String packageName) {
+        String pkg = packageName == null || packageName.isEmpty() ? "com.my.newproject" : packageName;
+        int dot = pkg.lastIndexOf('.');
+        String org = dot > 0 ? pkg.substring(0, dot) : "com.sketchware";
+        String name = projectName == null || projectName.isEmpty() ? FlutterGenerator.packageName(pkg) : projectName;
+        return "#!/bin/bash\n"
+                + "# Imported Flutter project (Sketchware Arena): the project's own android/ folder is used.\n"
+                + "# Usage: bash sketchware/configure_android.sh [--no-ndk]   (run in the project folder)\n"
+                + "set -e\n"
+                + "ORG=" + FlutterGenerator.shell(org) + "\n"
+                + "NAME=" + FlutterGenerator.shell(name) + "\n"
+                + """
+                if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
+                  echo "Creating the Android runner (flutter create)"
+                  flutter create --org "$ORG" --project-name "$NAME" --platforms android --no-pub .
+                fi
+                if [ "$1" = "--no-ndk" ]; then
+                  # The NDK isn't available for ARM Linux hosts: debug builds don't need it
+                  G=android/app/build.gradle.kts
+                  [ -f "$G" ] || G=android/app/build.gradle
+                  [ -f "$G" ] && sed -i -E '/ndkVersion/d' "$G"
+                fi
+                echo "Android runner: android/ of the project"
+                """;
+    }
+
+    /** "name:" of pubspec.yaml, "" if none. */
+    public static String pubspecName(File pubspec) {
+        try {
+            for (String line : new String(Files.readAllBytes(pubspec.toPath()), StandardCharsets.UTF_8).split("\n")) {
+                if (line.startsWith("name:")) {
+                    return line.substring(5).replaceAll("#.*$", "").trim().replace("\"", "").replace("'", "");
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return "";
     }
 
     /** Reads the activities, views, events, images and fonts of a project. */
@@ -224,8 +283,20 @@ public final class FlutterProject {
 
     /** {@code lib/main.dart} and {@code pubspec.yaml} of a project (for "Show source code"). */
     public static LinkedHashMap<String, String> generateSources(String scId) {
-        FlutterGenerator generator = new FlutterGenerator(load(scId));
         LinkedHashMap<String, String> out = new LinkedHashMap<>();
+        if (keepsSources(scId)) {
+            File dir = projectDir(scId);
+            for (String path : new String[]{"lib/main.dart", "pubspec.yaml"}) {
+                File f = new File(dir, path);
+                try {
+                    out.put(f.getName(), f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : "");
+                } catch (IOException e) {
+                    out.put(f.getName(), "// " + e.getMessage());
+                }
+            }
+            return out;
+        }
+        FlutterGenerator generator = new FlutterGenerator(load(scId));
         out.put("main.dart", generator.mainDart());
         out.put("pubspec.yaml", generator.pubspec());
         return out;
@@ -236,6 +307,19 @@ public final class FlutterProject {
      * and sketchware/configure_android.sh (adds the Android runner with {@code flutter create}).
      */
     public static File export(String scId) throws IOException {
+        if (keepsSources(scId)) {
+            /* imported Flutter project: only the build helper files, the sources are the user's */
+            File dir = projectDir(scId);
+            if (!new File(dir, "pubspec.yaml").isFile()) {
+                throw new IOException("The imported Flutter project has no pubspec.yaml: " + dir);
+            }
+            HashMap<String, Object> meta = lC.b(scId);
+            String pkg = meta == null ? "" : nonEmpty(meta.get("my_sc_pkg_name"), "");
+            write(new File(dir, "sketchware/configure_android.sh"),
+                    keepSourcesConfigureScript(pubspecName(new File(dir, "pubspec.yaml")), pkg));
+            write(new File(dir, KEEP_ANDROID_MARKER), "The build uses the android/ folder of this project.\n");
+            return dir;
+        }
         FlutterGenerator.Project project = load(scId);
         FlutterGenerator generator = new FlutterGenerator(project);
         String mainDart = generator.mainDart();

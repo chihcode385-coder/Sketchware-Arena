@@ -84,6 +84,7 @@ public final class GradleProjectSync {
         } else {
             sync.syncMain();
             sync.syncLibraries();
+            sync.syncModules();
         }
         sync.saveState();
         return sync.gradleDir;
@@ -101,6 +102,7 @@ public final class GradleProjectSync {
             GradleBuildLog.append("Syncing Sketchware changes into " + gradleDir.getAbsolutePath());
             syncMain();
             syncLibraries();
+            syncModules();
             GradleBuildLog.append("Sync done: " + copied + " file(s) updated from Sketchware");
         }
         saveState();
@@ -206,6 +208,25 @@ public final class GradleProjectSync {
             }
             Files.write(buildGradle.toPath(), script.getBytes(StandardCharsets.UTF_8));
             GradleBuildLog.append("  declared new libraries in app/build.gradle");
+        }
+    }
+
+    /**
+     * Android modules (Design drawer → Android modules): files changed in Sketchware since the last sync reach the
+     * Gradle project's module folders; the modules are declared in settings.gradle / app/build.gradle.
+     */
+    private void syncModules() throws IOException {
+        List<pro.sketchware.modules.AndroidModules.Module> modules = new ArrayList<>();
+        for (pro.sketchware.modules.AndroidModules.Module m : pro.sketchware.modules.AndroidModules.list(
+                pro.sketchware.modules.ModuleBuildMerger.modulesDir(q.sc_id))) {
+            if (!m.enabled || !m.isBuildable()) continue;
+            File generated = new File(myscDir, m.gradleDir());
+            if (!generated.isDirectory()) continue;
+            syncTree(generated, new File(gradleDir, m.gradleDir()), m.gradleDir());
+            modules.add(m);
+        }
+        if (!modules.isEmpty()) {
+            pro.sketchware.modules.AndroidModules.patchGradleScripts(gradleDir, modules);
         }
     }
 

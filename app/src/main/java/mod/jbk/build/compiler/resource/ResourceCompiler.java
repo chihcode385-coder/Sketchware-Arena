@@ -131,6 +131,11 @@ public class ResourceCompiler {
             savedTimeMillis = System.currentTimeMillis();
             compileImportedResources(outputPath);
             LogUtil.d(TAG + ":c", "Compiling project imported resources took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+            compileModuleResources(outputPath);
+
+            /* Android modules: manifest entries + BuildConfig of their namespaces */
+            pro.sketchware.modules.ModuleBuildMerger.mergeManifests(buildHelper, buildHelper.getAndroidModules());
+            pro.sketchware.modules.ModuleBuildMerger.writeBuildConfigs(buildHelper, buildHelper.getAndroidModules());
 
             savedTimeMillis = System.currentTimeMillis();
             link();
@@ -207,6 +212,12 @@ public class ResourceCompiler {
                 linkingAssertDirectoryExists(localLibraryAssetsDirectory);
                 args.add("-A");
                 args.add(localLibraryAssetsDirectory);
+            }
+
+            /* Add the Android modules' assets */
+            for (File moduleAssets : pro.sketchware.modules.ModuleBuildMerger.assetDirs(buildHelper.getAndroidModules())) {
+                args.add("-A");
+                args.add(moduleAssets.getAbsolutePath());
             }
 
             /* Include compiled built-in library resources */
@@ -354,6 +365,29 @@ public class ResourceCompiler {
                             LogUtil.e(TAG, "Failed to cache compiled resources of " + localLibraryDirectory.getName(), e);
                         }
                     }
+                }
+            }
+        }
+
+        /** Resources of the project's Android modules: bin/res/module-<name>.zip, linked like local libraries. */
+        private void compileModuleResources(String outputPath) throws zy {
+            for (File resDir : pro.sketchware.modules.ModuleBuildMerger.resDirs(buildHelper.getAndroidModules())) {
+                if (progressListener != null) {
+                    progressListener.onProgressUpdate("Compiling resources of module " + resDir.getParentFile().getParentFile().getParentFile().getName(), 9);
+                }
+                ArrayList<String> commands = new ArrayList<>();
+                commands.add(aapt2.getAbsolutePath());
+                commands.add("compile");
+                commands.add("--dir");
+                commands.add(resDir.getAbsolutePath());
+                commands.add("-o");
+                commands.add(outputPath + File.separator + pro.sketchware.modules.ModuleBuildMerger.compiledResourcesName(resDir));
+                LogUtil.d(TAG + ":cMR", "Now executing: " + commands);
+                BinaryExecutor executor = new BinaryExecutor();
+                executor.setCommands(commands);
+                if (!executor.execute().isEmpty()) {
+                    LogUtil.e(TAG, executor.getLog());
+                    throw new zy(executor.getLog());
                 }
             }
         }

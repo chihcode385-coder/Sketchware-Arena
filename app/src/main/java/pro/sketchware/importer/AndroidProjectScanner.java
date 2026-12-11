@@ -281,16 +281,30 @@ public class AndroidProjectScanner {
                 || gradle.contains("viewBinding = true") || gradle.contains("viewBinding true");
         info.usesKotlin = gradle.contains("kotlin");
 
+        info.dependencies.addAll(parseDependencies(gradle));
+    }
+
+    /** "implementation x:y:1" lines of a build script (project / file / platform dependencies skipped). */
+    public static List<String> parseDependencies(String gradleText) {
+        List<String> out = new ArrayList<>();
+        String gradle = stripComments(gradleText == null ? "" : gradleText);
         Matcher dep = Pattern.compile("(?m)^\\s*(implementation|api|compileOnly|kapt|annotationProcessor)\\s*\\(?\\s*([^\\n]+)").matcher(gradle);
         while (dep.find()) {
             String value = dep.group(2).trim();
             if (value.endsWith(")")) value = value.substring(0, value.length() - 1).trim();
             value = value.replace("\"", "").replace("'", "");
-            if (value.startsWith("fileTree") || value.startsWith("project(") || value.startsWith("platform(")) {
+            if (value.startsWith("fileTree") || value.startsWith("project(") || value.startsWith("platform(")
+                    || value.startsWith("projects.") || value.startsWith("files(")) {
                 continue;
             }
-            info.dependencies.add(dep.group(1) + " " + value);
+            out.add(dep.group(1) + " " + value);
         }
+        return out;
+    }
+
+    /** Build script text of a module folder ("" if none). */
+    public static String gradleTextOf(File moduleDir) {
+        return readGradleText(moduleDir);
     }
 
     static String stripComments(String text) {

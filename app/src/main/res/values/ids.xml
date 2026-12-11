@@ -23,6 +23,7 @@
     <item name="item_terminal_android" type="id" />
     <item name="item_ai_agent" type="id" />
     <item name="item_file_manager" type="id" />
+    <item name="item_android_modules" type="id" />
     <item name="item_android_logcat" type="id" />
     <item name="item_strings_translator" type="id" />
     <item name="item_emulator_apps" type="id" />

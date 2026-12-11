@@ -167,8 +167,14 @@ public final class FlutterBuild {
             # ---------------------------------------------------------------- project
             step "Syncing the project to $WORK"
             mkdir -p "$WORK"
-            # android/, build/ and .dart_tool/ only exist in $WORK (created by flutter create / flutter build)
-            rsync -a --delete --exclude '/android' --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
+            # android/, build/ and .dart_tool/ only exist in $WORK (created by flutter create / flutter build).
+            # Imported Flutter projects (sketchware/keep_android) bring their own android/ folder.
+            ANDROID_EXCLUDES=(--exclude '/android')
+            if [ -f "$SRC/sketchware/keep_android" ]; then
+              ANDROID_EXCLUDES=(--exclude '/android/.gradle' --exclude '/android/build' --exclude '/android/app/build' \\
+                --exclude '/android/local.properties' --exclude '/android/.kotlin')
+            fi
+            rsync -a --delete "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
               --exclude '/.flutter-plugins*' --exclude '/.metadata' "$SRC/" "$WORK/" || fail "rsync failed"
             cd "$WORK" || fail "cd failed"
             bash sketchware/configure_android.sh --no-ndk || fail "flutter create failed"

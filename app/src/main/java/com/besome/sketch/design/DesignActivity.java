@@ -2093,6 +2093,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         startActivity(intent);
     }
 
+    /** Drawer → Android modules: the Gradle modules of the project, each with its file browser. */
+    void toAndroidModules() {
+        Intent intent = new Intent(getApplicationContext(), pro.sketchware.modules.AndroidModulesActivity.class);
+        intent.putExtra(pro.sketchware.modules.AndroidModulesActivity.EXTRA_SC_ID, sc_id);
+        startActivity(intent);
+    }
+
     /**
      * Opens {@link ManageXMLCommandActivity}.
      */

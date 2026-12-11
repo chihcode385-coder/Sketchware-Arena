@@ -257,6 +257,9 @@
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name="pro.sketchware.modules.AndroidModulesActivity"
+            android:configChanges="orientation|screenSize" />
+        <activity
             android:name="pro.sketchware.activities.translation.SketchwareTranslationActivity"
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />

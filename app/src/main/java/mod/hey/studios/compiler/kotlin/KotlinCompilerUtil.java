@@ -56,6 +56,11 @@ public class KotlinCompilerUtil {
                 new File(new FilePathUtil().getPathJava(scId))
         ));
 
+        // .sketchware/data/xxx/files/modules/<module>/src/main/{java,kotlin}
+        for (File moduleSources : pro.sketchware.modules.ModuleBuildMerger.sourceDirs(scId)) {
+            mFilesToCompile.addAll(getSourceFiles(moduleSources));
+        }
+
         return mFilesToCompile;
     }
 

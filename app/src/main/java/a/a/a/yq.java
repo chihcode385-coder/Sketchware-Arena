@@ -312,6 +312,14 @@ public class yq {
                 android.enableJetifier=true
                 android.useAndroidX=true
                 """.trim() + "\n");
+
+        /* Android modules of the project: real Gradle subprojects next to :app */
+        try {
+            pro.sketchware.modules.AndroidModules.writeIntoGradleProject(
+                    pro.sketchware.modules.ModuleBuildMerger.modulesDir(sc_id), new File(projectMyscPath), null);
+        } catch (Exception e) {
+            android.util.Log.w("yq", "Couldn't add the Android modules to the Gradle project", e);
+        }
     }
 
     /** Local libraries are repackaged as AARs so Gradle merges their resources, manifest and rules. */
