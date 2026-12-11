@@ -34,6 +34,48 @@ public final class GradleBuildMode {
         return BUILD_SYSTEM_GITHUB.equals(new ProjectSettings(scId).getValue(SETTING_BUILD_SYSTEM, BUILD_SYSTEM_SKETCHWARE));
     }
 
+    // ------------------------------------------------------------------ build type (Sketchware Arena)
+
+    public static final String BUILD_TYPE_DEBUG = "debug";
+    public static final String BUILD_TYPE_RELEASE = "release";
+    private static final String SETTING_BUILD_TYPE_PREFIX = "build_type_";
+
+    /**
+     * Debug or release for one build system (long press on it in the build sheet). By default everything builds
+     * debug, except Flutter on GitHub Actions (release, as before). Flutter in the terminal is always debug:
+     * Google publishes no AOT compilers for ARM Linux.
+     */
+    public static String getBuildType(String scId, String buildSystem) {
+        boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(scId);
+        if (flutter && !BUILD_SYSTEM_GITHUB.equals(buildSystem)) return BUILD_TYPE_DEBUG;
+        // GitHub with release signing on built signed releases before the build type existed: keep that default
+        boolean signing = false;
+        if (!flutter && BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
+            try {
+                signing = pro.sketchware.activities.github.GitHubSigning.load(
+                        pro.sketchware.SketchApplication.getContext(), scId).enabled;
+            } catch (Throwable ignored) {
+            }
+        }
+        String def = flutter || signing ? BUILD_TYPE_RELEASE : BUILD_TYPE_DEBUG;
+        String value = new ProjectSettings(scId).getValue(SETTING_BUILD_TYPE_PREFIX + buildSystem, def);
+        return BUILD_TYPE_RELEASE.equals(value) ? BUILD_TYPE_RELEASE : BUILD_TYPE_DEBUG;
+    }
+
+    public static boolean isRelease(String scId, String buildSystem) {
+        return BUILD_TYPE_RELEASE.equals(getBuildType(scId, buildSystem));
+    }
+
+    public static void setBuildType(String scId, String buildSystem, String buildType) {
+        new ProjectSettings(scId).setValue(SETTING_BUILD_TYPE_PREFIX + buildSystem,
+                BUILD_TYPE_RELEASE.equals(buildType) ? BUILD_TYPE_RELEASE : BUILD_TYPE_DEBUG);
+    }
+
+    /** The build system of the project (one of the BUILD_SYSTEM_ constants). */
+    public static String getBuildSystem(String scId) {
+        return new ProjectSettings(scId).getValue(SETTING_BUILD_SYSTEM, BUILD_SYSTEM_SKETCHWARE);
+    }
+
     public static void setBuildSystem(String scId, String buildSystem) {
         new ProjectSettings(scId).setValue(SETTING_BUILD_SYSTEM, buildSystem);
     }

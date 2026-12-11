@@ -137,9 +137,33 @@ public final class ProjectLanguage {
      */
     @NonNull
     public static String getSourceFileName(@Nullable String scId, @NonNull String javaFileName) {
+        if (isFlutter(scId) && javaFileName.endsWith(".java")) return dartFileName(javaFileName);
         if (isKotlin(scId) && javaFileName.endsWith(".java")) {
             return javaFileName.substring(0, javaFileName.length() - 5) + ".kt";
         }
         return javaFileName;
+    }
+
+    /**
+     * Sketchware Arena: the Dart name of a screen of a Flutter project, in Dart's snake_case file naming
+     * ({@code MainActivity.java} → {@code main.dart}, {@code SecondPageActivity.java} → {@code second_page.dart}).
+     */
+    @NonNull
+    public static String dartFileName(@NonNull String javaFileName) {
+        String name = javaFileName.endsWith(".java") ? javaFileName.substring(0, javaFileName.length() - 5) : javaFileName;
+        if (name.endsWith("Activity") && name.length() > "Activity".length()) {
+            name = name.substring(0, name.length() - "Activity".length());
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (Character.isUpperCase(c)) {
+                if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '_') sb.append('_');
+                sb.append(Character.toLowerCase(c));
+            } else {
+                sb.append(c);
+            }
+        }
+        return (sb.length() == 0 ? "main" : sb.toString()) + ".dart";
     }
 }

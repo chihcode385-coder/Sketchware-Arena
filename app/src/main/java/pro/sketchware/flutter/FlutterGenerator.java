@@ -273,6 +273,38 @@ public final class FlutterGenerator {
     private final Set<String> helpers = new LinkedHashSet<>();
     private int unsupportedBlocks;
 
+    /**
+     * Sketchware Arena Hot Reload: a debug build reports the URI of its Dart VM service to the hot reload session
+     * of the Ubuntu terminal (127.0.0.1:47115, the terminal shares the phone's network), which then runs
+     * {@code flutter attach --debug-url}. Release builds skip it.
+     */
+    static final String HOT_RELOAD_HELLO = """
+            /// Sketchware Arena Hot Reload: tells the hot reload session of the Ubuntu terminal where the Dart VM
+            /// service of this debug build listens (127.0.0.1:47115). Does nothing in release builds.
+            void sketchHotReloadHello() {
+              if (const bool.fromEnvironment('dart.vm.product')) return;
+              Future<void> hello() async {
+                var delay = 3;
+                while (true) {
+                  try {
+                    final uri = (await sketch_dev.Service.getInfo()).serverUri;
+                    if (uri == null) return;
+                    final socket = await sketch_io.Socket.connect('127.0.0.1', 47115, timeout: const Duration(seconds: 2));
+                    socket.write('$uri\\n');
+                    await socket.flush();
+                    await socket.close();
+                    delay = 10;
+                  } catch (_) {
+                    delay = 3;
+                  }
+                  await Future<void>.delayed(Duration(seconds: delay));
+                }
+              }
+              hello();
+            }
+
+            """;
+
     public FlutterGenerator(Project project) {
         this.project = project;
     }
@@ -291,12 +323,14 @@ public final class FlutterGenerator {
                 .append("// Each Sketchware activity is a screen (route); the Android widgets of the designer are\n")
                 .append("// converted to the equivalent Flutter widgets.\n\n")
                 .append(imports.contains("async") ? "import 'dart:async';\n" : "")
+                // Sketchware Arena Hot Reload (debug builds only, see sketchHotReloadHello)
+                .append("import 'dart:developer' as sketch_dev;\n")
                 .append(imports.contains("convert") ? "import 'dart:convert';\n" : "")
                 .append(imports.contains("io") ? "import 'dart:io';\n" : "")
                 .append(imports.contains("math") ? "import 'dart:math' as math;\n" : "")
                 .append(imports.contains("typed_data") ? "import 'dart:typed_data';\n" : "")
-                .append(imports.contains("async") || imports.contains("convert") || imports.contains("math")
-                        || imports.contains("io") || imports.contains("typed_data") ? "\n" : "")
+                .append("import 'dart:io' as sketch_io;\n")
+                .append("\n")
                 .append("import 'package:flutter/material.dart';\n");
         if (helpers.contains("admobUnits")) out.append("import 'package:flutter/foundation.dart' show kReleaseMode;\n");
         if (imports.contains("services")) out.append("import 'package:flutter/services.dart';\n");
@@ -416,12 +450,14 @@ public final class FlutterGenerator {
         if (init.length() > 0) {
             out.append("\nFuture<void> main() async {\n")
                     .append("  WidgetsFlutterBinding.ensureInitialized();\n")
+                    .append("  sketchHotReloadHello();\n")
                     .append(init)
                     .append("  runApp(const SketchwareApp());\n")
                     .append("}\n\n");
         } else {
-            out.append("\nvoid main() {\n  runApp(const SketchwareApp());\n}\n\n");
+            out.append("\nvoid main() {\n  sketchHotReloadHello();\n  runApp(const SketchwareApp());\n}\n\n");
         }
+        out.append(HOT_RELOAD_HELLO);
 
         Screen first = project.screens.isEmpty() ? null : project.screens.get(0);
         StringBuilder routes = new StringBuilder();

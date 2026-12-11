@@ -37,6 +37,8 @@ public final class GitHubActionsBuild {
     /** Flutter projects (pro.sketchware.flutter): flutter create + flutter build apk --release. */
     private static final String FLUTTER_WORKFLOW_ASSET = "github/flutter-build-workflow.yml";
     private static final String WORKFLOW_PATH = ".github/workflows/sketchware-arena-build.yml";
+    public static final String RELEASE_DEBUG_SIGNING_ASSET = "github/release-debug-signing.gradle";
+    private static final String RELEASE_DEBUG_SIGNING_PATH = "sketchware-release-debug-signing.gradle";
     /** Never uploaded: build outputs, caches and Sketchware's helper files. */
     public static final Set<String> EXCLUDED = new HashSet<>(Arrays.asList(
             "build", "app/build", ".gradle", ".sketchware", "local.properties", ".idea", ".cxx", "app/.cxx",
@@ -99,9 +101,25 @@ public final class GitHubActionsBuild {
             throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
         }
         GitHubSigning signing = GitHubSigning.load(context, projectId);
-        boolean release = signing.enabled;
+        /* Build type (long press on GitHub in the build sheet): a signed build needs Release */
+        boolean releaseType = pro.sketchware.gradle.GradleBuildMode.isRelease(projectId,
+                pro.sketchware.gradle.GradleBuildMode.BUILD_SYSTEM_GITHUB);
+        boolean release = signing.enabled && releaseType;
         JSONObject signingInputs = null;
         byte[] workflow = readAsset(context, flutter ? FLUTTER_WORKFLOW_ASSET : WORKFLOW_ASSET);
+        String workflowText = new String(workflow, StandardCharsets.UTF_8);
+        if (flutter && !releaseType) {
+            // Debug: JIT build (supports hot reload); the code shrinking flags only apply to release builds
+            workflowText = workflowText
+                    .replace("flutter build apk -v --release $(cat sketchware/build_flags 2>/dev/null)", "flutter build apk -v --debug")
+                    .replace("flutter-apk/app-release.apk", "flutter-apk/app-debug.apk");
+        } else if (!flutter && releaseType && !release) {
+            // Release without a keystore: assembleRelease, signed with the debug key so it installs
+            changes.put(RELEASE_DEBUG_SIGNING_PATH, GitHubClient.Change.content(readAsset(context, RELEASE_DEBUG_SIGNING_ASSET)));
+            workflowText = workflowText.replace("gradle ${SW_TASK:-assembleDebug}",
+                    "gradle ${SW_TASK:-assembleRelease} -I " + RELEASE_DEBUG_SIGNING_PATH);
+        }
+        workflow = workflowText.getBytes(StandardCharsets.UTF_8);
         if (release) {
             String problem = signing.validate();
             if (problem != null) {

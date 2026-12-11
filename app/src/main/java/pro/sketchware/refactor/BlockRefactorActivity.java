@@ -105,7 +105,7 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
 
     private void pickScreen() {
         String[] names = new String[screens.size()];
-        for (int i = 0; i < names.length; i++) names[i] = screens.get(i).getJavaName();
+        for (int i = 0; i < names.length; i++) names[i] = pro.sketchware.project.ProjectLanguage.getSourceFileName(scId, screens.get(i).getJavaName());
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.refactor_screen)
                 .setItems(names, (d, which) -> {
@@ -116,7 +116,7 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
     }
 
     private void load() {
-        binding.screen.setText(screen.getJavaName());
+        binding.screen.setText(pro.sketchware.project.ProjectLanguage.getSourceFileName(scId, screen.getJavaName()));
         refactor = new BlockRefactor(scId, screen.getJavaName(), screen.getXmlName());
         try {
             symbols = refactor.analyze();

@@ -58,7 +58,7 @@ public class JavaFileAdapter extends RecyclerView.Adapter<JavaFileAdapter.ViewHo
             binding.tvFilename.setVisibility(View.VISIBLE);
             binding.tvLinkedFilename.setVisibility(View.VISIBLE);
             binding.tvFilename.setText(isKotlinProject
-                    ? projectFile.getActivityName() + ".kt" : projectFile.getJavaName());
+                    ? projectFile.getActivityName() + ".kt" : ProjectLanguage.getSourceFileName(sc_id, projectFile.getJavaName()));
             binding.tvLinkedFilename.setText(projectFile.getXmlName());
             binding.getRoot().setOnClickListener(v -> {
                 if (listener != null) {

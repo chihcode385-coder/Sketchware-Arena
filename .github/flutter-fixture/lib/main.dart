@@ -3,10 +3,12 @@
 // converted to the equivalent Flutter widgets.
 
 import 'dart:async';
+import 'dart:developer' as sketch_dev;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:io' as sketch_io;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -49,6 +51,7 @@ late final SharedPreferences sketchPrefs;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  sketchHotReloadHello();
   try {
     await Firebase.initializeApp(
       options: const FirebaseOptions(
@@ -75,6 +78,30 @@ Future<void> main() async {
   sketchAppChannel.invokeMethod('requestPermissions', {'permissions': ['android.permission.CAMERA']}).catchError((_) => null);
   sketchPrefs = await SharedPreferences.getInstance();
   runApp(const SketchwareApp());
+}
+
+/// Sketchware Arena Hot Reload: tells the hot reload session of the Ubuntu terminal where the Dart VM
+/// service of this debug build listens (127.0.0.1:47115). Does nothing in release builds.
+void sketchHotReloadHello() {
+  if (const bool.fromEnvironment('dart.vm.product')) return;
+  Future<void> hello() async {
+    var delay = 3;
+    while (true) {
+      try {
+        final uri = (await sketch_dev.Service.getInfo()).serverUri;
+        if (uri == null) return;
+        final socket = await sketch_io.Socket.connect('127.0.0.1', 47115, timeout: const Duration(seconds: 2));
+        socket.write('$uri\n');
+        await socket.flush();
+        await socket.close();
+        delay = 10;
+      } catch (_) {
+        delay = 3;
+      }
+      await Future<void>.delayed(Duration(seconds: delay));
+    }
+  }
+  hello();
 }
 
 class SketchwareApp extends StatelessWidget {

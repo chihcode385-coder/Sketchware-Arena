@@ -1061,10 +1061,32 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
 
         btnOptions = binding.btnOptions;
-        btnOptions.setOnClickListener(v -> bottomPopupMenu.show());
+        btnOptions.setOnClickListener(v -> {
+            MenuItem stopHotReload = bottomMenu.findItem(28);
+            if (stopHotReload != null) {
+                stopHotReload.setVisible(pro.sketchware.flutter.FlutterHotReload.isRunning(sc_id));
+            }
+            bottomPopupMenu.show();
+        });
 
         bottomPopupMenu = new PopupMenu(this, btnOptions);
         bottomMenu = bottomPopupMenu.getMenu();
+        if (ProjectLanguage.isFlutter(sc_id)) {
+            // Sketchware Arena: Flutter Hot Reload / Hot Restart through the Ubuntu terminal session
+            bottomMenu.add(Menu.NONE, 26, Menu.NONE, R.string.flutter_hot_reload).setOnMenuItemClickListener(item -> {
+                flutterHotReload(false);
+                return true;
+            });
+            bottomMenu.add(Menu.NONE, 27, Menu.NONE, R.string.flutter_hot_restart).setOnMenuItemClickListener(item -> {
+                flutterHotReload(true);
+                return true;
+            });
+            bottomMenu.add(Menu.NONE, 28, Menu.NONE, R.string.flutter_hot_reload_stop).setOnMenuItemClickListener(item -> {
+                pro.sketchware.flutter.FlutterHotReload.stop(sc_id);
+                SketchwareUtil.toast(getString(R.string.flutter_hot_reload_stopping));
+                return true;
+            });
+        }
         bottomMenu.add(Menu.NONE, 9, Menu.NONE, getString(R.string.remote_debug_title)).setOnMenuItemClickListener(item -> {
             toRemoteDebug();
             return true;
@@ -1525,6 +1547,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     private void showCurrentActivitySrcCode() {
         if (projectFile == null) return;
+        if (ProjectLanguage.isFlutter(sc_id)) {
+            // the screens of a Flutter project are Dart (lib/main.dart), shown by the source viewer
+            toSourceCodeViewer();
+            return;
+        }
         k();
         new Thread(() -> {
             var filename = Helper.getText(fileName);
@@ -1698,6 +1725,26 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             sheet.openBuildLog.setVisibility(View.GONE);
             sheet.resetGradle.setVisibility(View.GONE);
         }
+        // Sketchware Arena: long press on a build system -> Release / Debug for it
+        Object[][] typeRows = {
+                {sheet.buildSketchware, sheet.typeSketchware, GradleBuildMode.BUILD_SYSTEM_SKETCHWARE, R.string.build_system_sketchware},
+                {sheet.buildGradle, sheet.typeGradle, GradleBuildMode.BUILD_SYSTEM_GRADLE, R.string.build_system_gradle},
+                {sheet.buildTerminal, sheet.typeTerminal, GradleBuildMode.BUILD_SYSTEM_TERMINAL, R.string.build_system_terminal},
+                {sheet.buildGithub, sheet.typeGithub, GradleBuildMode.BUILD_SYSTEM_GITHUB, R.string.build_system_github},
+        };
+        for (Object[] row : typeRows) {
+            View item = (View) row[0];
+            android.widget.TextView label = (android.widget.TextView) row[1];
+            String system = (String) row[2];
+            int nameRes = (int) row[3];
+            Runnable refreshLabel = () -> label.setText(getString(R.string.build_type_label,
+                    getString(GradleBuildMode.isRelease(sc_id, system) ? R.string.build_type_release : R.string.build_type_debug)));
+            refreshLabel.run();
+            item.setOnLongClickListener(v -> {
+                showBuildTypeSheet(system, getString(nameRes), refreshLabel);
+                return true;
+            });
+        }
         sheet.githubSigning.setVisibility(github ? View.VISIBLE : View.GONE);
         sheet.githubSigning.setText(pro.sketchware.activities.github.GitHubSigning.load(this, sc_id).enabled
                 ? R.string.github_signing_title_on : R.string.github_signing_title);
@@ -1732,6 +1779,146 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         SketchwareUtil.toast(getString(R.string.build_system_reset_done));
                     })
                     .show();
+        });
+        dialog.show();
+    }
+
+    /**
+     * Sketchware Arena: Flutter Hot Reload ({@code restart} false) or Hot Restart. The first time it starts the
+     * session in the Ubuntu terminal and opens the app; then every request (and every save) updates the running app.
+     */
+    private void flutterHotReload(boolean restart) {
+        if (q == null) return;
+        if (!pro.sketchware.flutter.FlutterBuild.isReady(this)) {
+            SketchwareUtil.toast(getString(R.string.flutter_hot_reload_need_sdk));
+            return;
+        }
+        String packageName = q.packageName;
+        String appName = q.applicationName;
+        boolean running = pro.sketchware.flutter.FlutterHotReload.isRunning(sc_id);
+        if (!running && !ApplyChanges.isInstalled(this, packageName)) {
+            SketchwareUtil.toast(getString(R.string.flutter_hot_reload_need_install));
+            return;
+        }
+        saveProjectThen(() -> new Thread(() -> {
+            try {
+                File flutterDir = pro.sketchware.flutter.FlutterProject.export(sc_id);
+                if (pro.sketchware.flutter.FlutterHotReload.isRunning(sc_id)) {
+                    sendHotReload(restart, packageName, true);
+                    return;
+                }
+                if (!TerminalBuild.isReachableFromTerminal(flutterDir)) {
+                    throw new IOException("The project folder " + flutterDir.getAbsolutePath()
+                            + " is not on the shared storage, the Ubuntu terminal can't reach it.");
+                }
+                String command = pro.sketchware.flutter.FlutterHotReload.prepare(sc_id, appName, flutterDir);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    SketchwareUtil.toast(getString(R.string.flutter_hot_reload_starting));
+                    TerminalBuild.launch(this, command);
+                    // the app reports its VM service to the session; a cold start also gets a fixed service port
+                    handler.postDelayed(() -> pro.sketchware.flutter.FlutterHotReload.launchApp(
+                            getApplicationContext(), packageName, true), 4000);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> SketchwareUtil.toastError(String.valueOf(e.getMessage())));
+            }
+        }, "flutter-hot-reload").start());
+    }
+
+    /** Sends a request to the running session and shows the result (background thread). */
+    private void sendHotReload(boolean restart, String packageName, boolean bringAppToFront) throws IOException {
+        String[] current = pro.sketchware.flutter.FlutterHotReload.status(sc_id);
+        if (current != null && ("waiting".equals(current[0]) || "attaching".equals(current[0]))) {
+            // not connected to the app yet: open it so it reports its VM service to the session (not on save)
+            if (!bringAppToFront) return;
+            runOnUiThread(() -> {
+                SketchwareUtil.toast(getString(R.string.flutter_hot_reload_waiting));
+                pro.sketchware.flutter.FlutterHotReload.launchApp(getApplicationContext(), packageName, true);
+            });
+            return;
+        }
+        runOnUiThread(() -> SketchwareUtil.toast(getString(restart ? R.string.flutter_hot_restarting : R.string.flutter_hot_reloading)));
+        long at = pro.sketchware.flutter.FlutterHotReload.request(sc_id, restart);
+        String[] result = pro.sketchware.flutter.FlutterHotReload.awaitResult(sc_id, at, 120_000);
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            switch (result[0]) {
+                case "reloaded", "restarted" -> {
+                    SketchwareUtil.toast(result[2].isEmpty()
+                            ? getString(restart ? R.string.flutter_hot_restarted : R.string.flutter_hot_reloaded) : result[2]);
+                    if (bringAppToFront) {
+                        pro.sketchware.flutter.FlutterHotReload.launchApp(getApplicationContext(), packageName, false);
+                    }
+                }
+                case "error" -> new MaterialAlertDialogBuilder(this)
+                        .setTitle(restart ? R.string.flutter_hot_restart : R.string.flutter_hot_reload)
+                        .setMessage(result[2].replace('|', '\n'))
+                        .setPositiveButton(R.string.common_word_ok, null)
+                        .show();
+                case "waiting" -> SketchwareUtil.toast(getString(R.string.flutter_hot_reload_waiting));
+                default -> SketchwareUtil.toast(getString(R.string.flutter_hot_reload_no_answer));
+            }
+        });
+    }
+
+    /** Reload on save: a save updates the running app when a hot reload session is connected. */
+    void hotReloadAfterSave() {
+        if (q == null || !ProjectLanguage.isFlutter(sc_id) || !pro.sketchware.flutter.FlutterHotReload.isRunning(sc_id)) return;
+        String packageName = q.packageName;
+        new Thread(() -> {
+            try {
+                pro.sketchware.flutter.FlutterProject.export(sc_id);
+                sendHotReload(false, packageName, false);
+            } catch (Exception e) {
+                runOnUiThread(() -> SketchwareUtil.toastError(String.valueOf(e.getMessage())));
+            }
+        }, "flutter-reload-on-save").start();
+    }
+
+    /** Release / Debug of one build system, opened with a long press on it in the build sheet. */
+    private void showBuildTypeSheet(String buildSystem, String systemName, Runnable onChanged) {
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        pro.sketchware.databinding.BottomSheetBuildTypeBinding sheet =
+                pro.sketchware.databinding.BottomSheetBuildTypeBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheet.getRoot());
+        sheet.subtitle.setText(getString(R.string.build_type_subtitle, systemName));
+        boolean release = GradleBuildMode.isRelease(sc_id, buildSystem);
+        sheet.checkRelease.setVisibility(release ? View.VISIBLE : View.INVISIBLE);
+        sheet.checkDebug.setVisibility(release ? View.INVISIBLE : View.VISIBLE);
+        boolean flutter = ProjectLanguage.isFlutter(sc_id);
+        boolean github = GradleBuildMode.BUILD_SYSTEM_GITHUB.equals(buildSystem);
+        boolean flutterTerminal = flutter && !github;
+        if (flutterTerminal) {
+            sheet.note.setVisibility(View.VISIBLE);
+            sheet.note.setText(R.string.build_type_flutter_terminal_note);
+            sheet.release.setAlpha(0.5f);
+        } else if (github && !flutter) {
+            sheet.note.setVisibility(View.VISIBLE);
+            sheet.note.setText(pro.sketchware.activities.github.GitHubSigning.load(this, sc_id).enabled
+                    ? R.string.build_type_github_signed_note : R.string.build_type_github_note);
+        } else if (!github && !GradleBuildMode.BUILD_SYSTEM_TERMINAL.equals(buildSystem)) {
+            sheet.note.setVisibility(View.VISIBLE);
+            sheet.note.setText(R.string.build_type_sketchware_note);
+        } else {
+            sheet.note.setVisibility(View.VISIBLE);
+            sheet.note.setText(R.string.build_type_terminal_note);
+        }
+        sheet.release.setOnClickListener(v -> {
+            if (flutterTerminal) {
+                SketchwareUtil.toast(getString(R.string.build_type_flutter_terminal_note));
+                return;
+            }
+            dialog.dismiss();
+            GradleBuildMode.setBuildType(sc_id, buildSystem, GradleBuildMode.BUILD_TYPE_RELEASE);
+            SketchwareUtil.toast(getString(R.string.build_type_now, systemName, getString(R.string.build_type_release)));
+            onChanged.run();
+        });
+        sheet.debug.setOnClickListener(v -> {
+            dialog.dismiss();
+            GradleBuildMode.setBuildType(sc_id, buildSystem, GradleBuildMode.BUILD_TYPE_DEBUG);
+            SketchwareUtil.toast(getString(R.string.build_type_now, systemName, getString(R.string.build_type_debug)));
+            onChanged.run();
         });
         dialog.show();
     }
@@ -2412,7 +2599,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 var fileManager = jC.b(sc_id);
                 var dataManager = jC.a(sc_id);
                 var libraryManager = jC.c(sc_id);
-                q.a(libraryManager, fileManager, dataManager);
+                /* Build type of the build system (long press on it in the build sheet). Release: real AdMob ids, no
+                 * logcat reader, merged DEX, no fast build. Apply Changes always builds debug. */
+                String buildSystem = terminalMode ? GradleBuildMode.BUILD_SYSTEM_TERMINAL
+                        : githubMode ? GradleBuildMode.BUILD_SYSTEM_GITHUB
+                        : gradleMode ? GradleBuildMode.BUILD_SYSTEM_GRADLE : GradleBuildMode.BUILD_SYSTEM_SKETCHWARE;
+                boolean releaseBuild = applyMode == null && GradleBuildMode.isRelease(sc_id, buildSystem);
+                q.a(libraryManager, fileManager, dataManager, releaseBuild ? yq.ExportType.SIGN_APP : yq.ExportType.DEBUG_APP);
                 builder.buildBuiltInLibraryInformation();
                 q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
                 q.f();
@@ -2904,6 +3097,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.h();
+                    activity.hotReloadAfterSave();
                 });
             }
         }
