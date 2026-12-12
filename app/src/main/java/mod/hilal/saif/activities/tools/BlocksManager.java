@@ -714,6 +714,15 @@ public class BlocksManager extends BaseAppCompatActivity {
         startActivity(intent);
     }
 
+    /** Sketchware Arena: the AI writes a block, then the user picks its folder. */
+    private void createAiBlock() {
+        new pro.sketchware.activities.blocksmanager.AiBlockDialog(this, blocks_dir, folders, currentFolderId, folderId -> {
+            readSettings();
+            refreshList();
+            if (!folderId.equals(currentFolderId)) openFolder(folderId);
+        }).show();
+    }
+
     private void saveBlocks() {
         FileUtil.writeFile(blocks_dir, getGson().toJson(all_blocks_list));
     }
@@ -731,6 +740,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         sheet.addOption(R.drawable.ic_mtrl_add, R.string.block_folder_create_block,
                         BlockFoldersStore.isRoot(currentFolderId) ? R.string.block_folder_create_block_desc : R.string.block_folder_create_block_in_folder_desc,
                         this::createBlockHere)
+                .addOption(R.drawable.ic_mtrl_ai, R.string.ai_block_title, R.string.ai_block_option_desc, this::createAiBlock)
                 .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder,
                         BlockFoldersStore.isRoot(currentFolderId) ? R.string.block_folders_create_folder_desc : R.string.block_folders_create_subfolder_desc,
                         createFolder);

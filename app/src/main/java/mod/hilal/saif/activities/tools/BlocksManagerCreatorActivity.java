@@ -42,6 +42,7 @@ import mod.hey.studios.util.Helper;
 import mod.hilal.saif.lib.PCP;
 import pro.sketchware.R;
 import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
+import pro.sketchware.activities.blocksmanager.BlockAttachments;
 import pro.sketchware.activities.blocksmanager.BlockLanguages;
 import pro.sketchware.activities.blocksmanager.MoveToBlockFolderSheet;
 import pro.sketchware.databinding.ActivityBlocksManagerCreatorBinding;
@@ -72,6 +73,10 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
     private String folderId = BlockFoldersStore.ROOT;
     private boolean direct;
     private BlockFoldersStore folderStore;
+    /** Sketchware Arena: files that come with the block (name → content), see BlockAttachments. */
+    private final java.util.LinkedHashMap<String, String> blockFiles = new java.util.LinkedHashMap<>();
+    private final androidx.activity.result.ActivityResultLauncher<String[]> importFileLauncher = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(), this::onFileImported);
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -238,6 +243,15 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
                 case BlockLanguages.DART -> R.string.block_language_hint_dart;
                 default -> R.string.block_language_hint;
             });
+            updateAttachmentHints();
+        });
+        binding.blockFilesAdd.setOnClickListener(v -> editBlockFile(null));
+        binding.blockFilesImport.setOnClickListener(v -> {
+            try {
+                importFileLauncher.launch(new String[]{"*/*"});
+            } catch (Exception e) {
+                SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+            }
         });
         binding.folder.setOnClickListener(v -> showFolderPicker());
         binding.folderLayout.setEndIconOnClickListener(v -> showFolderPicker());
@@ -256,10 +270,166 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         });
     }
 
+    // ------------------------------------------------------------------ Sketchware Arena: block files + library
+
+    private void updateAttachmentHints() {
+        if (binding == null) return;
+        boolean dart = BlockLanguages.DART.equals(language);
+        binding.blockFilesHint.setText(dart ? R.string.block_files_hint_dart : R.string.block_files_hint_java);
+        binding.dependencies.setHint(dart ? R.string.block_library_hint_dart : R.string.block_library_hint);
+        renderBlockFiles();
+    }
+
+    private void renderBlockFiles() {
+        if (binding == null) return;
+        binding.blockFilesHolder.removeAllViews();
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        for (java.util.Map.Entry<String, String> file : blockFiles.entrySet()) {
+            String name = file.getKey();
+            boolean fits = BlockAttachments.fitsLanguage(name, language);
+            com.google.android.material.card.MaterialCardView card = new com.google.android.material.card.MaterialCardView(this, null,
+                    com.google.android.material.R.attr.materialCardViewOutlinedStyle);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(pad * 2, pad, pad, pad);
+            TextView label = new TextView(this);
+            int lines = file.getValue().isEmpty() ? 0 : file.getValue().split("\n", -1).length;
+            label.setText(name + "  ·  " + getString(R.string.block_files_lines, lines)
+                    + (fits ? "" : "\n" + getString(R.string.block_files_other_language)));
+            label.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
+            row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            com.google.android.material.button.MaterialButton remove = new com.google.android.material.button.MaterialButton(this, null,
+                    com.google.android.material.R.attr.materialIconButtonStyle);
+            remove.setIconResource(R.drawable.ic_mtrl_delete);
+            remove.setContentDescription(getString(R.string.common_word_delete));
+            remove.setOnClickListener(v -> {
+                blockFiles.remove(name);
+                renderBlockFiles();
+            });
+            row.addView(remove);
+            card.addView(row);
+            card.setOnClickListener(v -> editBlockFile(name));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = pad / 2;
+            binding.blockFilesHolder.addView(card, lp);
+        }
+    }
+
+    /** Adds ({@code oldName} null) or edits a file of the block. */
+    private void editBlockFile(@androidx.annotation.Nullable String oldName) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        com.google.android.material.textfield.TextInputLayout nameLayout = new com.google.android.material.textfield.TextInputLayout(this);
+        nameLayout.setHint(getString(R.string.block_files_name_hint, String.join(" / ", BlockAttachments.extensions(language))));
+        com.google.android.material.textfield.TextInputEditText name = new com.google.android.material.textfield.TextInputEditText(nameLayout.getContext());
+        name.setSingleLine(true);
+        nameLayout.addView(name);
+        box.addView(nameLayout);
+        com.google.android.material.textfield.TextInputLayout contentLayout = new com.google.android.material.textfield.TextInputLayout(this);
+        contentLayout.setHint(getString(R.string.block_files_content_hint));
+        com.google.android.material.textfield.TextInputEditText content = new com.google.android.material.textfield.TextInputEditText(contentLayout.getContext());
+        content.setMinLines(8);
+        content.setMaxLines(18);
+        content.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        content.setTypeface(android.graphics.Typeface.MONOSPACE);
+        content.setTextSize(13);
+        content.setHorizontallyScrolling(true);
+        content.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        contentLayout.addView(content);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = pad / 2;
+        box.addView(contentLayout, lp);
+        if (oldName != null) {
+            name.setText(oldName);
+            content.setText(blockFiles.get(oldName));
+        } else {
+            name.setText(BlockLanguages.DART.equals(language) ? "helper.dart"
+                    : BlockLanguages.KOTLIN.equals(language) ? "Helper.kt" : "Helper.java");
+        }
+        androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(this);
+        scroll.addView(box);
+        androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(oldName == null ? R.string.block_files_add : R.string.block_files_edit)
+                .setView(scroll)
+                .setPositiveButton(R.string.common_word_save, null)
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String fileName = BlockAttachments.safeName(Helper.getText(name));
+            if (fileName.isEmpty() || !BlockAttachments.fitsLanguage(fileName, language)) {
+                nameLayout.setError(getString(R.string.block_files_bad_name, String.join(" / ", BlockAttachments.extensions(language))));
+                return;
+            }
+            if (!fileName.equals(oldName) && blockFiles.containsKey(fileName)) {
+                nameLayout.setError(getString(R.string.block_files_name_exists));
+                return;
+            }
+            String text = content.getText() == null ? "" : content.getText().toString();
+            if (oldName != null && !oldName.equals(fileName)) {
+                java.util.LinkedHashMap<String, String> copy = new java.util.LinkedHashMap<>();
+                for (java.util.Map.Entry<String, String> e : blockFiles.entrySet()) {
+                    if (e.getKey().equals(oldName)) copy.put(fileName, text);
+                    else copy.put(e.getKey(), e.getValue());
+                }
+                blockFiles.clear();
+                blockFiles.putAll(copy);
+            } else {
+                blockFiles.put(fileName, text);
+            }
+            renderBlockFiles();
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private void onFileImported(@androidx.annotation.Nullable android.net.Uri uri) {
+        if (uri == null) return;
+        try {
+            String fileName = null;
+            try (android.database.Cursor c = getContentResolver().query(uri,
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) fileName = c.getString(0);
+            }
+            if (fileName == null) fileName = uri.getLastPathSegment();
+            fileName = BlockAttachments.safeName(fileName);
+            if (fileName.isEmpty() || !BlockAttachments.fitsLanguage(fileName, language)) {
+                SketchwareUtil.toastError(getString(R.string.block_files_bad_name, String.join(" / ", BlockAttachments.extensions(language))));
+                return;
+            }
+            String text;
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.IOException("Can't read " + fileName);
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, n);
+                    if (out.size() > 2 * 1024 * 1024) throw new java.io.IOException("The file is too big (max 2 MB)");
+                }
+                text = out.toString("UTF-8");
+            }
+            blockFiles.put(fileName, text);
+            renderBlockFiles();
+        } catch (Exception e) {
+            SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+        }
+    }
+
+    private void putAttachments(HashMap<String, Object> block) {
+        BlockAttachments.put(block, blockFiles, Helper.getText(binding.dependencies));
+    }
+
     private void initializeLogic() {
         inputProperties();
         addParameters();
         receiveIntents();
+        updateAttachmentHints();
         new SimpleHighlighter(binding.code);
 
         {
@@ -489,6 +659,11 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
             }
         }
 
+        blockFiles.clear();
+        blockFiles.putAll(BlockAttachments.files(block));
+        binding.dependencies.setText(BlockAttachments.dependencies(block));
+        renderBlockFiles();
+
         Object importsObject = block.get("imports");
         if (importsObject != null) {
             if (importsObject instanceof String) {
@@ -594,6 +769,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         tempMap.put("code", Helper.getText(binding.code));
         tempMap.put("palette", String.valueOf(blockPosition));
         putLanguageAndFolder(tempMap);
+        putAttachments(tempMap);
         blocksList.add(tempMap);
         FileUtil.writeFile(path, getGson().toJson(blocksList));
         SketchwareUtil.toast(getString(R.string.common_word_saved));
@@ -620,6 +796,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         tempMap.put("code", Helper.getText(binding.code));
         tempMap.put("palette", blocksList.get(position).get("palette"));
         putLanguageAndFolder(tempMap);
+        putAttachments(tempMap);
         blocksList.add(position, tempMap);
         FileUtil.writeFile(path, getGson().toJson(blocksList));
         SketchwareUtil.toast(getString(R.string.common_word_saved));
@@ -643,6 +820,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         tempMap.put("imports", Helper.getText(binding.customImport));
         tempMap.put("code", Helper.getText(binding.code));
         putLanguageAndFolder(tempMap);
+        putAttachments(tempMap);
         FileUtil.writeFile(path, getGson().toJson(blocksList));
         SketchwareUtil.toast(getString(R.string.common_word_saved));
         finish();

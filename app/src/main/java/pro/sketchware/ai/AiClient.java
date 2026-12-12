@@ -317,7 +317,93 @@ public final class AiClient {
         return chatStream(system, messages, listener);
     }
 
+    /** Copilot models that only have the Responses API (GPT-5 and later, Grok, …). */
+    private boolean copilotResponses() {
+        return provider == Provider.COPILOT && CopilotAuth.usesResponses(modelName());
+    }
+
+    private JSONObject responsesBody(String system, List<Message> messages, boolean stream) throws JSONException {
+        JSONArray input = new JSONArray();
+        for (Message m : messages) {
+            input.put(new JSONObject().put("role", m.role.equals("assistant") ? "assistant" : "user").put("content", m.content));
+        }
+        JSONObject body = new JSONObject().put("model", modelName()).put("input", input).put("stream", stream);
+        if (system != null) body.put("instructions", system);
+        if (maxTokens > 0) body.put("max_output_tokens", Math.max(maxTokens, 1024));
+        return body;
+    }
+
+    private static String parseResponses(JSONObject json) throws JSONException {
+        JSONObject response = json.optJSONObject("response");
+        if (response != null && !json.has("output")) json = response;
+        String direct = json.optString("output_text", "");
+        if (!direct.isEmpty()) return direct;
+        StringBuilder sb = new StringBuilder();
+        JSONArray output = json.optJSONArray("output");
+        if (output != null) for (int i = 0; i < output.length(); i++) {
+            JSONObject item = output.getJSONObject(i);
+            if (!"message".equals(item.optString("type"))) continue;
+            JSONArray content = item.optJSONArray("content");
+            if (content != null) for (int j = 0; j < content.length(); j++) {
+                JSONObject part = content.getJSONObject(j);
+                if ("output_text".equals(part.optString("type")) || "text".equals(part.optString("type"))) {
+                    sb.append(part.optString("text"));
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** OpenAI Responses API (Copilot's GPT-5 and later). */
+    private String responses(String system, List<Message> messages) throws IOException, JSONException {
+        CopilotAuth.enableIfNeeded(apiKey, modelName());
+        JSONObject response = new JSONObject(post(base() + "/responses", responsesBody(system, messages, false).toString(),
+                openAiHeaders()));
+        return stripThinking(parseResponses(response));
+    }
+
+    private String responsesStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
+        CopilotAuth.enableIfNeeded(apiKey, modelName());
+        StringBuilder answer = new StringBuilder();
+        ThinkSplitter splitter = new ThinkSplitter(listener, answer);
+        boolean[] gotDelta = {false};
+        stream(base() + "/responses", responsesBody(system, messages, true).toString(), listener, data -> {
+            if (data.equals("[DONE]")) return;
+            JSONObject json = new JSONObject(data);
+            String type = json.optString("type");
+            switch (type) {
+                case "response.output_text.delta" -> {
+                    String piece = json.optString("delta", "");
+                    if (!piece.isEmpty()) {
+                        gotDelta[0] = true;
+                        splitter.feed(piece);
+                    }
+                }
+                case "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> {
+                    String piece = json.optString("delta", "");
+                    if (!piece.isEmpty()) listener.onThinking(piece);
+                }
+                case "response.completed" -> {
+                    if (!gotDelta[0]) splitter.feed(parseResponses(json));
+                }
+                case "response.failed", "error" -> {
+                    JSONObject error = json.optJSONObject("error");
+                    if (error == null && json.optJSONObject("response") != null) {
+                        error = json.getJSONObject("response").optJSONObject("error");
+                    }
+                    throw new IOException(describeError(400, error == null ? data : error.toString()));
+                }
+                default -> {
+                }
+            }
+        }, full -> splitter.feed(parseResponses(new JSONObject(full))), openAiHeaders());
+        splitter.finish();
+        return stripThinking(answer.toString());
+    }
+
     private String openAiStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
+        if (copilotResponses()) return responsesStream(system, messages, listener);
+        if (provider == Provider.COPILOT) CopilotAuth.enableIfNeeded(apiKey, modelName());
         JSONArray array = new JSONArray();
         if (system != null) array.put(new JSONObject().put("role", "system").put("content", system));
         for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
@@ -543,6 +629,8 @@ public final class AiClient {
     }
 
     private String openAi(String system, List<Message> messages) throws IOException, JSONException {
+        if (copilotResponses()) return responses(system, messages);
+        if (provider == Provider.COPILOT) CopilotAuth.enableIfNeeded(apiKey, modelName());
         JSONArray array = new JSONArray();
         if (system != null) array.put(new JSONObject().put("role", "system").put("content", system));
         for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));

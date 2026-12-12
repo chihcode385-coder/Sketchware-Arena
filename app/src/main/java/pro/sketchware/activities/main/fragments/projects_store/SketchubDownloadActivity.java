@@ -231,8 +231,8 @@ public class SketchubDownloadActivity extends AppCompatActivity {
     }
 
     /**
-     * Asks for the Sketchub API key and account once (saved, the email and password only RSA encrypted), then
-     * downloads directly. {@code first}: shown on opening, "Captcha page" is the other way.
+     * Asks for the Sketchub email and password once (Sketchware Arena's API key is built in; saved only RSA
+     * encrypted), then downloads directly. {@code first}: shown on opening, "Captcha page" is the other way.
      */
     private void askAccount(boolean first) {
         if (isFinishing() || isDestroyed()) return;
@@ -244,33 +244,11 @@ public class SketchubDownloadActivity extends AppCompatActivity {
         TextView info = new TextView(this);
         info.setText(R.string.store_sketchub_account_message);
         box.addView(info);
-        TextView register = new TextView(this);
-        register.setText(R.string.store_sketchub_get_key);
-        register.setPadding(0, SketchwareUtil.dpToPx(8), 0, SketchwareUtil.dpToPx(4));
-        TypedValue accent = new TypedValue();
-        if (getTheme().resolveAttribute(androidx.appcompat.R.attr.colorPrimary, accent, true)) register.setTextColor(accent.data);
-        register.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SketchubAccount.REGISTER_API_URL)));
-            } catch (Exception e) {
-                SketchwareUtil.toastError(e.getMessage());
-            }
-        });
-        box.addView(register);
-        TextInputEditText key = field(box, R.string.store_sketchub_api_key, saved.apiKey, InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        TextInputEditText user = field(box, R.string.store_sketchub_username,
-                saved.userName.isEmpty() ? saved.uid : saved.userName, InputType.TYPE_CLASS_TEXT);
-        boolean hasLogin = !saved.emailEncrypted.isEmpty() && !saved.passwordEncrypted.isEmpty();
-        int savedHint = hasLogin ? R.string.store_sketchub_saved_hint : 0;
-        TextInputEditText email = field(box, R.string.store_sketchub_email, null, InputType.TYPE_CLASS_TEXT
+        TextInputEditText email = field(box, R.string.store_sketchub_email,
+                saved.canDownload() ? saved.userName : null, InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         TextInputEditText password = field(box, R.string.store_sketchub_password, null, InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        if (savedHint != 0) {
-            email.setHint(savedHint);
-            password.setHint(savedHint);
-        }
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(box);
         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
@@ -282,23 +260,13 @@ public class SketchubDownloadActivity extends AppCompatActivity {
                 .setOnCancelListener(d -> finishIfIdle())
                 .create();
         dialog.setOnShowListener(d -> dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String keyText = text(key);
-            String userText = text(user);
             String emailText = text(email);
-            String passwordText = text(password);
-            if (keyText.isEmpty()) {
-                key.setError(getString(R.string.store_sketchub_required));
-                return;
-            }
-            if (userText.isEmpty()) {
-                user.setError(getString(R.string.store_sketchub_required));
-                return;
-            }
-            if (!hasLogin && emailText.isEmpty()) {
+            String passwordText = password.getText() == null ? "" : password.getText().toString();
+            if (emailText.isEmpty()) {
                 email.setError(getString(R.string.store_sketchub_required));
                 return;
             }
-            if (!hasLogin && passwordText.isEmpty()) {
+            if (passwordText.isEmpty()) {
                 password.setError(getString(R.string.store_sketchub_required));
                 return;
             }
@@ -306,18 +274,7 @@ public class SketchubDownloadActivity extends AppCompatActivity {
             progress.setVisibility(View.VISIBLE);
             new Thread(() -> {
                 try {
-                    SketchubAccount account = SketchubAccount.load(this);
-                    SketchubAccount.checkApiKey(keyText);
-                    account.apiKey = keyText;
-                    if (userText.matches("\\d+")) {
-                        account.uid = userText;
-                        account.userName = "";
-                    } else {
-                        account.uid = SketchubAccount.findUid(keyText, userText);
-                        account.userName = userText;
-                    }
-                    if (!emailText.isEmpty()) account.emailEncrypted = SketchubAccount.encrypt(emailText);
-                    if (!passwordText.isEmpty()) account.passwordEncrypted = SketchubAccount.encrypt(passwordText);
+                    SketchubAccount account = SketchubAccount.signIn(emailText, passwordText);
                     account.save(this);
                     runOnUiThread(() -> {
                         progress.setVisibility(View.GONE);

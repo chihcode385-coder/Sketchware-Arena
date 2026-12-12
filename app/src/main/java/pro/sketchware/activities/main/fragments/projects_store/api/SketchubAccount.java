@@ -51,6 +51,8 @@ public final class SketchubAccount {
             + "gq83T0PQyZ0NHKtsE7wAqCt2Nf2pQUcJpjzveubtqrmE7/JmVXdvsJduwtoIZT2g/SmyXTAIvB0T6+0YRKweHbioVYEOfn70r3Nv2ommAbcv5B1PVCC"
             + "K3FiSMEffwIDAQAB";
     private static final String PREFS = "sketchub_account";
+    /** Sketchware Arena's Sketchub API key (Web API key, 200 queries per hour). */
+    public static final String BUILT_IN_API_KEY = "69fa8294-abfb-49a1-8949-0ad8b24adf0d";
 
     public String apiKey = "";
     public String uid = "";
@@ -66,6 +68,7 @@ public final class SketchubAccount {
         SharedPreferences prefs = prefs(context);
         SketchubAccount account = new SketchubAccount();
         account.apiKey = prefs.getString("api_key", "");
+        if (account.apiKey.trim().isEmpty()) account.apiKey = builtInKey();
         account.uid = prefs.getString("uid", "");
         account.userName = prefs.getString("user_name", "");
         account.emailEncrypted = prefs.getString("email", "");
@@ -87,11 +90,42 @@ public final class SketchubAccount {
         prefs(context).edit().clear().apply();
     }
 
-    /** The API key for the store lists: the user's, else the one of the build (SKETCHUB_API_KEY). */
+    /** The key of the build (SKETCHUB_API_KEY) if set, else Sketchware Arena's. */
+    public static String builtInKey() {
+        String build = BuildConfig.SKETCHUB_API_KEY;
+        if (build != null && !build.trim().isEmpty() && !"null".equals(build.trim())) return build.trim();
+        return BUILT_IN_API_KEY;
+    }
+
+    /** The API key for the store lists. */
     public static String effectiveApiKey(Context context) {
         String own = load(context).apiKey;
         if (own != null && !own.trim().isEmpty()) return own.trim();
-        return BuildConfig.SKETCHUB_API_KEY;
+        return builtInKey();
+    }
+
+    /**
+     * Signs in with the Sketchub email and password only (API v2 login, no captcha needed with an API key) and
+     * keeps the uid with the RSA encrypted email and password.
+     */
+    public static SketchubAccount signIn(String email, String password) throws Exception {
+        SketchubAccount account = new SketchubAccount();
+        account.apiKey = builtInKey();
+        account.emailEncrypted = encrypt(email.trim());
+        account.passwordEncrypted = encrypt(password);
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("email", account.emailEncrypted);
+        form.put("password", account.passwordEncrypted);
+        form.put("login", "true");
+        form.put("api_key", account.apiKey);
+        JSONObject json = postJson(API + "v2/login.php", form);
+        String uid = json.optString("uid", "");
+        if (!"success".equals(json.optString("status")) || uid.isEmpty() || "null".equals(uid)) {
+            throw new IOException("Sketchub: " + message(json, "sign in failed"));
+        }
+        account.uid = uid;
+        account.userName = email.trim();
+        return account;
     }
 
     /** Everything a direct download needs is set. */

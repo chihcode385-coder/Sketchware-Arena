@@ -31,9 +31,9 @@ public final class CopilotAuth {
     private static final String TOKEN_URL = "https://api.github.com/copilot_internal/v2/token";
 
     public static final String[] HEADERS = {
-            "User-Agent", "GitHubCopilotChat/0.26.7",
-            "Editor-Version", "vscode/1.99.3",
-            "Editor-Plugin-Version", "copilot-chat/0.26.7",
+            "User-Agent", "GitHubCopilotChat/0.32.4",
+            "Editor-Version", "vscode/1.105.1",
+            "Editor-Plugin-Version", "copilot-chat/0.32.4",
             "Copilot-Integration-Id", "vscode-chat",
     };
 
@@ -175,13 +175,35 @@ public final class CopilotAuth {
                 "X-Initiator", "user");
     }
 
-    /** The chat models of the account (the ones Copilot shows in its model picker). */
+    /** The API version of the model list (newer models are only listed with it). */
+    private static final String MODELS_API_VERSION = "2025-10-01";
+    /** Per model: the API endpoints it supports ("/chat/completions", "/responses", "/v1/messages"). */
+    private static final java.util.Map<String, List<String>> ENDPOINTS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Per model: its policy state ("enabled", "unconfigured", …). */
+    private static final java.util.Map<String, String> POLICIES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * All chat models of the account. Not only the ones of Copilot's model picker: models the plan has but that
+     * aren't in the picker by default, and models that still need to be turned on ("unconfigured", turned on when
+     * used), are listed too. Only models the plan or the organization disabled are left out.
+     */
     public static List<String> models(String githubToken) throws IOException {
         Session session = session(githubToken);
-        HttpURLConnection connection = open("GET", session.api + "/models", apiHeaders(session));
+        String[] headers = apiHeaders(session);
+        String[] withVersion = new String[headers.length + 2];
+        System.arraycopy(headers, 0, withVersion, 0, headers.length);
+        withVersion[headers.length] = "X-GitHub-Api-Version";
+        withVersion[headers.length + 1] = MODELS_API_VERSION;
+        HttpURLConnection connection = open("GET", session.api + "/models", withVersion);
         int code = connection.getResponseCode();
         String text = read(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
         connection.disconnect();
+        if (code == 400 || code == 404) { // older deployments without that API version
+            connection = open("GET", session.api + "/models", headers);
+            code = connection.getResponseCode();
+            text = read(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
+            connection.disconnect();
+        }
         if (code >= 400) throw new IOException("Copilot: HTTP " + code + " " + shorten(text));
         List<String> models = new ArrayList<>();
         try {
@@ -189,16 +211,53 @@ public final class CopilotAuth {
             if (data == null) return models;
             for (int i = 0; i < data.length(); i++) {
                 JSONObject model = data.getJSONObject(i);
+                String id = model.optString("id", "");
+                if (id.isEmpty()) continue;
                 JSONObject capabilities = model.optJSONObject("capabilities");
                 if (capabilities != null && !"chat".equals(capabilities.optString("type", "chat"))) continue;
-                if (model.has("model_picker_enabled") && !model.optBoolean("model_picker_enabled")) continue;
-                String id = model.optString("id", "");
-                if (!id.isEmpty() && !models.contains(id)) models.add(id);
+                JSONObject policy = model.optJSONObject("policy");
+                String state = policy == null ? "" : policy.optString("state", "");
+                if ("disabled".equals(state)) continue;
+                if (!state.isEmpty()) POLICIES.put(id, state);
+                JSONArray endpoints = model.optJSONArray("supported_endpoints");
+                if (endpoints != null) {
+                    List<String> list = new ArrayList<>();
+                    for (int j = 0; j < endpoints.length(); j++) list.add(endpoints.optString(j));
+                    ENDPOINTS.put(id, list);
+                }
+                if (!models.contains(id)) models.add(id);
             }
         } catch (org.json.JSONException e) {
             throw new IOException("Unexpected answer from Copilot: " + shorten(text), e);
         }
         return models;
+    }
+
+    /**
+     * Whether a model is only served by the Responses API: its advertised endpoints, else (models not listed yet)
+     * GPT-5 and later except GPT-5 mini, Grok and MAI Code, as opencode does.
+     */
+    public static boolean usesResponses(String model) {
+        if (model == null) return false;
+        List<String> endpoints = ENDPOINTS.get(model);
+        if (endpoints != null && !endpoints.isEmpty()) {
+            return !endpoints.contains("/chat/completions") && endpoints.contains("/responses");
+        }
+        java.util.regex.Matcher gpt = java.util.regex.Pattern.compile("^gpt-(\\d+)").matcher(model);
+        if (gpt.find() && Integer.parseInt(gpt.group(1)) >= 5 && !model.startsWith("gpt-5-mini")) return true;
+        return model.startsWith("grok-") || model.startsWith("mai-code-");
+    }
+
+    /** Turns on a model that the account didn't turn on yet (what Copilot asks once in the editor). Best effort. */
+    public static void enableIfNeeded(String githubToken, String model) {
+        if (model == null || !"unconfigured".equals(POLICIES.get(model))) return;
+        try {
+            Session session = session(githubToken);
+            request("POST", session.api + "/models/" + model + "/policy", "{\"state\":\"enabled\"}",
+                    withHeaders("Authorization", "Bearer " + session.token, "Content-Type", "application/json"));
+            POLICIES.put(model, "enabled");
+        } catch (IOException ignored) {
+        }
     }
 
     // ------------------------------------------------------------------ http

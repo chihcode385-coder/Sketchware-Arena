@@ -2618,6 +2618,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         && ApplyChanges.isInstalled(activity.getApplicationContext(), q.packageName);
                 onProgress(applyBuild ? "⚡ Instant Run: preparing changes" : Helper.getResString(R.string.design_progress_deleting_temp_files), 1);
                 FileUtil.deleteFile(q.projectMyscPath);
+                // Sketchware Arena: files and libraries of the custom blocks the project uses
+                pro.sketchware.activities.blocksmanager.BlockAttachments.apply(activity.getApplicationContext(), sc_id, true,
+                        message -> onProgress(message.length() > 120 ? message.substring(0, 120) + "…" : message, 1));
 
                 if (flutterMode) {
                     buildFlutter(activity);
@@ -3147,6 +3150,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 jC.a(sc_id).j();
                 jC.d(sc_id).x();
                 activity.saveVersionCodeInformationToProject();
+                // Sketchware Arena: files of the custom blocks the project uses (their libraries: on building)
+                String attached = pro.sketchware.activities.blocksmanager.BlockAttachments.apply(
+                        activity.getApplicationContext(), sc_id, false, null);
+                if (!attached.isEmpty()) activity.runOnUiThread(() -> SketchwareUtil.toast(attached));
                 takeResourceSnapshot();
                 pro.sketchware.backup.DriveBackup.onProjectSaved(activity.getApplicationContext(), sc_id);
                 pro.sketchware.history.ProjectHistory.onProjectSaved(activity.getApplicationContext(), sc_id);

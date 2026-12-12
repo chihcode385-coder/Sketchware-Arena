@@ -110,6 +110,28 @@ public final class AiBuilder {
         this.scId = scId;
         this.idea = idea;
         this.maxRounds = maxRounds;
+        // the builder of a project keeps its opencode chat (also after a crash or a restart of the app)
+        android.content.SharedPreferences p = sessions();
+        if (String.valueOf(idea == null ? "" : idea.trim()).equals(p.getString("idea_" + scId, null))) {
+            opencodeSession = p.getString("session_" + scId, null);
+            opencodeTitle = p.getString("title_" + scId, null);
+        }
+        if (opencodeTitle == null) opencodeTitle = OpencodeAgent.newSessionTitle(scId, "builder");
+        saveSession();
+    }
+
+    private volatile String opencodeTitle;
+
+    private android.content.SharedPreferences sessions() {
+        return app.getSharedPreferences("ai_builder_opencode", Context.MODE_PRIVATE);
+    }
+
+    private void saveSession() {
+        sessions().edit()
+                .putString("idea_" + scId, idea == null ? "" : idea.trim())
+                .putString("session_" + scId, opencodeSession)
+                .putString("title_" + scId, opencodeTitle)
+                .apply();
     }
 
     // ------------------------------------------------------------------ public API (main thread)
@@ -487,6 +509,13 @@ public final class AiBuilder {
     private String runRoundOpencode(String task, AgentWorkspace workspace) {
         AiClient settings = AgentEngine.opencodeSettings(app);
         String model = AgentEngine.opencodeModel(app, settings);
+        if (opencodeSession == null) {
+            String found = OpencodeAgent.findSession(app, shell, workspace, opencodeTitle);
+            if (found != null) {
+                opencodeSession = found;
+                saveSession();
+            }
+        }
         String prompt = opencodePrompt(task, opencodeSession == null);
         int checks = 0;
         for (int attempt = 0; attempt < 8 && !stopped; attempt++) {
@@ -524,11 +553,19 @@ public final class AiBuilder {
                         }
 
                         @Override
+                        public void onSession(String sessionId) {
+                            if (!sessionId.equals(opencodeSession)) {
+                                opencodeSession = sessionId;
+                                saveSession();
+                            }
+                        }
+
+                        @Override
                         public void onReconnect(String cause, int attempt, int max, int waitSec) {
                             add(NOTE, String.format(Locale.US, "🔄 Connection to the AI dropped, reconnecting in %d s (%d/%d)…",
                                     waitSec, attempt, max));
                         }
-                    }, () -> stopped);
+                    }, () -> stopped, opencodeSession == null ? opencodeTitle : null);
             if (stopped) return null;
             if (r.notInstalled) {
                 add(ERROR, "opencode isn't installed (AI Agent → Engine → opencode → Install in Terminal).");
@@ -536,10 +573,15 @@ public final class AiBuilder {
             }
             if (r.sessionMissing && opencodeSession != null) {
                 opencodeSession = null;
+                opencodeTitle = OpencodeAgent.newSessionTitle(scId, "builder");
+                saveSession();
                 prompt = opencodePrompt(task, true);
                 continue;
             }
-            if (r.sessionId != null) opencodeSession = r.sessionId;
+            if (r.sessionId != null && !r.sessionId.equals(opencodeSession)) {
+                opencodeSession = r.sessionId;
+                saveSession();
+            }
             if (r.exitCode != 0 || r.timedOut || r.networkError || (r.text.toString().trim().isEmpty() && r.errors.length() > 0)) {
                 String cause = r.cause();
                 add(ERROR, "opencode failed: " + (cause.length() > 1500 ? "…" + cause.substring(cause.length() - 1500) : cause));

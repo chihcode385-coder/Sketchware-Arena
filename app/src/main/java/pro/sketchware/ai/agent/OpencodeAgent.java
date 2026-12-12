@@ -58,6 +58,69 @@ public final class OpencodeAgent {
          */
         default void onReconnect(String cause, int attempt, int max, int waitSec) {
         }
+
+        /** opencode reported the id of its session (reader thread): save it right away, it may crash later. */
+        default void onSession(String sessionId) {
+        }
+    }
+
+    /**
+     * A new session title for one chat ("Sketchware &lt;project&gt; &lt;tag&gt; #&lt;random&gt;"): opencode sessions
+     * get it, so the chat's session can be found again ({@link #findSession}) when opencode hung or crashed
+     * before it said its id.
+     */
+    public static String newSessionTitle(String scId, String tag) {
+        String random = Long.toString(Math.abs(new java.util.Random().nextLong()) % 2176782336L, 36);
+        return "Sketchware " + scId + " " + tag + " #" + random;
+    }
+
+    private static final String LIST_SCRIPT = """
+            #!/bin/bash
+            OC=""
+            for c in "$(command -v opencode 2>/dev/null)" /root/.opencode/bin/opencode /usr/local/bin/opencode /root/.local/bin/opencode; do
+              if [ -n "$c" ] && [ -x "$c" ]; then OC="$c"; break; fi
+            done
+            [ -z "$OC" ] && exit 127
+            export OPENCODE_DISABLE_AUTOUPDATE=1
+            exec "$OC" session list --format json -n 100 </dev/null 2>/dev/null
+            """;
+
+    /**
+     * The newest opencode session of the workspace with this title (see {@link #newSessionTitle}), or null.
+     * Blocking (a short opencode call in Ubuntu).
+     */
+    @Nullable
+    public static String findSession(Context context, AgentShell shell, AgentWorkspace workspace, @Nullable String title) {
+        if (title == null || title.isEmpty()) return null;
+        try {
+            File d = dir(context);
+            if (!d.isDirectory() && !d.mkdirs()) return null;
+            Files.write(new File(d, "list.sh").toPath(), LIST_SCRIPT.getBytes(StandardCharsets.UTF_8));
+            AgentShell.Result r = shell.run("bash " + DIR_IN_UBUNTU + "/list.sh", workspace.dir, workspace.binds(), 60, null);
+            String out = r.output == null ? "" : r.output;
+            int start = out.indexOf('[');
+            int end = out.lastIndexOf(']');
+            if (start < 0 || end <= start) return null;
+            org.json.JSONArray list = new org.json.JSONArray(out.substring(start, end + 1));
+            String best = null;
+            long bestTime = Long.MIN_VALUE;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject s = list.optJSONObject(i);
+                if (s == null || !title.equals(s.optString("title", "").trim())) continue;
+                String id = s.optString("id", "");
+                if (id.isEmpty()) continue;
+                long time = s.optLong("updated", s.optLong("updatedAt", 0));
+                JSONObject t = s.optJSONObject("time");
+                if (t != null) time = Math.max(time, t.optLong("updated", t.optLong("created", 0)));
+                if (best == null || time > bestTime) { // the list is newest first: equal times keep the first
+                    best = id;
+                    bestTime = time;
+                }
+            }
+            return best;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Stop check of the caller (the user pressed Stop). */
@@ -97,12 +160,27 @@ public final class OpencodeAgent {
     public static Result runWithReconnect(Context context, AgentShell shell, AgentWorkspace workspace, String prompt,
                                           @Nullable String session, @Nullable AiClient settings, @Nullable String model,
                                           long timeoutSec, Listener listener, StopCheck stop) {
+        return runWithReconnect(context, shell, workspace, prompt, session, settings, model, timeoutSec, listener, stop, null);
+    }
+
+    /** @param title title of a new session ({@link #newSessionTitle}), to find it again after a crash */
+    public static Result runWithReconnect(Context context, AgentShell shell, AgentWorkspace workspace, String prompt,
+                                          @Nullable String session, @Nullable AiClient settings, @Nullable String model,
+                                          long timeoutSec, Listener listener, StopCheck stop, @Nullable String title) {
         StringBuilder earlierText = new StringBuilder();
         String currentPrompt = prompt;
         String currentSession = session;
         Result r = null;
         for (int attempt = 0; ; attempt++) {
-            r = run(context, shell, workspace, currentPrompt, currentSession, settings, model, timeoutSec, listener);
+            r = run(context, shell, workspace, currentPrompt, currentSession, settings, model, timeoutSec, listener, title);
+            if (r.sessionId == null && currentSession == null && title != null && !r.notInstalled && !stop.stopped()) {
+                // opencode hung / crashed before it said its session: find it by its title
+                String found = findSession(context, shell, workspace, title);
+                if (found != null) {
+                    r.sessionId = found;
+                    listener.onSession(found);
+                }
+            }
             if (earlierText.length() > 0) {
                 String now = r.text.toString();
                 r.text.setLength(0);
@@ -380,6 +458,9 @@ public final class OpencodeAgent {
             fi
             [ -n "$SKW_OC_MODEL" ] && ARGS+=(-m "$SKW_OC_MODEL")
             [ -n "$SKW_OC_SESSION" ] && ARGS+=(--session "$SKW_OC_SESSION")
+            if [ -z "$SKW_OC_SESSION" ] && [ -n "$SKW_OC_TITLE" ] && printf '%s' "$HELP" | grep -q -- '--title'; then
+              ARGS+=(--title "$SKW_OC_TITLE")
+            fi
             PROMPT="$(cat "$D/prompt.md")"
             exec "$OC" "${ARGS[@]}" "$PROMPT" </dev/null
             """;
@@ -393,6 +474,12 @@ public final class OpencodeAgent {
     public static Result run(Context context, AgentShell shell, AgentWorkspace workspace, String prompt,
                              @Nullable String session, @Nullable AiClient settings, @Nullable String model,
                              long timeoutSec, Listener listener) {
+        return run(context, shell, workspace, prompt, session, settings, model, timeoutSec, listener, null);
+    }
+
+    public static Result run(Context context, AgentShell shell, AgentWorkspace workspace, String prompt,
+                             @Nullable String session, @Nullable AiClient settings, @Nullable String model,
+                             long timeoutSec, Listener listener, @Nullable String title) {
         Result result = new Result();
         File d = dir(context);
         try {
@@ -422,6 +509,7 @@ public final class OpencodeAgent {
             }
             export(env, "SKW_OC_MODEL", model);
             export(env, "SKW_OC_SESSION", session);
+            export(env, "SKW_OC_TITLE", title);
             File envFile = new File(d, "env");
             Files.write(envFile.toPath(), env.toString().getBytes(StandardCharsets.UTF_8));
             //noinspection ResultOfMethodCallIgnored
@@ -554,7 +642,10 @@ public final class OpencodeAgent {
         String sid = event.optString("sessionID", "");
         JSONObject part = event.optJSONObject("part");
         if (sid.isEmpty() && part != null) sid = part.optString("sessionID", "");
-        if (!sid.isEmpty()) result.sessionId = sid;
+        if (!sid.isEmpty() && !sid.equals(result.sessionId)) {
+            result.sessionId = sid;
+            listener.onSession(sid);
+        }
         switch (event.optString("type")) {
             case "text" -> {
                 String text = part == null ? "" : part.optString("text", "");

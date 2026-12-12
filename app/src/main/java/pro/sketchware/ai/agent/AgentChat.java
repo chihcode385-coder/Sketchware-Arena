@@ -32,6 +32,8 @@ public final class AgentChat {
     private final List<JSONObject> entries = new ArrayList<>();
     /** The opencode session of this chat (opencode engine): the next task continues it so opencode remembers. */
     public volatile String opencodeSession;
+    /** Title of this chat's opencode sessions, to find the session again if opencode crashed before saying its id. */
+    public volatile String opencodeTitle;
 
     private AgentChat(String scId) {
         this.scId = scId;
@@ -77,6 +79,8 @@ public final class AgentChat {
             if (e != null) for (int i = 0; i < e.length(); i++) chat.entries.add(e.getJSONObject(i));
             String session = json.optString("opencode_session", "");
             chat.opencodeSession = session.isEmpty() ? null : session;
+            String title = json.optString("opencode_title", "");
+            chat.opencodeTitle = title.isEmpty() ? null : title;
         } catch (Exception ignored) {
             // unreadable: start a new chat
         }
@@ -115,6 +119,7 @@ public final class AgentChat {
         tasks.clear();
         entries.clear();
         opencodeSession = null;
+        opencodeTitle = null;
         //noinspection ResultOfMethodCallIgnored
         file(scId).delete();
     }
@@ -139,6 +144,8 @@ public final class AgentChat {
             json.put("entries", e);
             String session = opencodeSession;
             if (session != null) json.put("opencode_session", session);
+            String title = opencodeTitle;
+            if (title != null) json.put("opencode_title", title);
             File f = file(scId);
             File dir = f.getParentFile();
             if (dir != null) //noinspection ResultOfMethodCallIgnored

@@ -1033,6 +1033,14 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         post(() -> addNote(getString(R.string.ai_opencode_engine_note, shownModel), false));
         AgentChat c = chat;
         String session = c != null ? c.opencodeSession : null;
+        if (c != null && session == null && c.opencodeTitle != null) {
+            // the last run hung / crashed before opencode said its session: continue that session, not a new chat
+            session = OpencodeAgent.findSession(getApplicationContext(), shell, workspace, c.opencodeTitle);
+            if (session != null) c.opencodeSession = session;
+        }
+        if (c != null && session == null && c.opencodeTitle == null) {
+            c.opencodeTitle = OpencodeAgent.newSessionTitle(scId, "agent");
+        }
         addUser(messages, "NEW TASK (done by the opencode engine):\n" + task);
         saveChat();
         String body = task;
@@ -1060,7 +1068,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             if (r.sessionMissing && session != null) {
                 // the session was deleted (e.g. opencode reinstalled): a new one with the full instructions
                 session = null;
-                if (c != null) c.opencodeSession = null;
+                if (c != null) {
+                    c.opencodeSession = null;
+                    c.opencodeTitle = OpencodeAgent.newSessionTitle(scId, "agent");
+                }
                 post(() -> addNote(getString(R.string.ai_opencode_session_reset), false));
                 continue;
             }
@@ -1157,7 +1168,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         log("opencode prompt", prompt);
         OpencodeView view = new OpencodeView(round);
         OpencodeAgent.Result r = OpencodeAgent.runWithReconnect(getApplicationContext(), shell, workspace, prompt, session,
-                settings, model, OPENCODE_TIMEOUT, view, () -> stopped);
+                settings, model, OPENCODE_TIMEOUT, view, () -> stopped, session == null && chat != null ? chat.opencodeTitle : null);
         view.endTurn();
         if (r.version != null) log("opencode", "version " + r.version + ", exit " + r.exitCode);
         String raw = r.raw.toString().trim();
@@ -1236,6 +1247,15 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         public void onError(String message) {
             endTurn();
             post(() -> addNote("⚠ opencode: " + message, true));
+        }
+
+        @Override
+        public void onSession(String sessionId) {
+            AgentChat c = chat;
+            if (c != null && !sessionId.equals(c.opencodeSession)) {
+                c.opencodeSession = sessionId; // saved now: the app or opencode may be killed before the run ends
+                c.save();
+            }
         }
 
         @Override
