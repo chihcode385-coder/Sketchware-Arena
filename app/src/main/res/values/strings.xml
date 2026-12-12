@@ -2254,4 +2254,133 @@ ACTION_VIEW
     <string name="ai_block_regenerate">Regenerate</string>
     <string name="ai_block_folder_title">Which folder should the block go into?</string>
     <string name="ai_block_saved">Block %1$s saved in %2$s</string>
+    <string name="offline_ai_title">Offline AI</string>
+    <string name="offline_ai_setup">Set up Offline AI</string>
+    <string name="offline_ai_info">Runs a small AI model on this phone with llama.cpp: no internet, no API key, nothing leaves the phone. Download the engine (~90 MB) and one model, then tap Use. Small models are slower and less smart than online AIs: best for short code help.</string>
+    <string name="offline_ai_models">Models</string>
+    <string name="offline_ai_model_coder_small">Code, fast · recommended</string>
+    <string name="offline_ai_model_coder_big">Code, smarter · needs 6 GB RAM+</string>
+    <string name="offline_ai_model_best">Best answers · slow, needs 8 GB RAM</string>
+    <string name="offline_ai_model_chat">Chat and code · thinking model</string>
+    <string name="offline_ai_model_fast">General · fast</string>
+    <string name="offline_ai_model_tiny">Tiny code model · very fast</string>
+    <string name="offline_ai_status">Engine: %1$s · Server: %2$s\n%3$s</string>
+    <string name="offline_ai_engine_ready">installed</string>
+    <string name="offline_ai_engine_missing">not installed</string>
+    <string name="offline_ai_running">running</string>
+    <string name="offline_ai_stopped">stopped</string>
+    <string name="offline_ai_used">Used by the AI: %s</string>
+    <string name="offline_ai_not_used">Not selected as the AI yet</string>
+    <string name="offline_ai_engine_update">Update engine</string>
+    <string name="offline_ai_engine_download">Download engine</string>
+    <string name="offline_ai_stop">Stop</string>
+    <string name="offline_ai_start">Start</string>
+    <string name="offline_ai_use">Use</string>
+    <string name="offline_ai_delete">Delete</string>
+    <string name="offline_ai_delete_confirm">Delete this model from the phone?</string>
+    <string name="offline_ai_download">Download</string>
+    <string name="offline_ai_now_used">Offline AI is now the AI provider</string>
+    <string name="offline_ai_loading">Loading the model…</string>
+    <string name="ai_rules_title">AI rules of the project</string>
+    <string name="ai_rules_info">Rules the AI follows in every conversation about this project (like AGENTS.md): style, language, libraries, things to avoid…</string>
+    <string name="ai_rules_hint">e.g. Answer in Arabic. Use Material 3 views. Never delete my blocks.</string>
+    <string name="ai_rules_clear">Clear</string>
+    <string name="ai_voice_input">Voice input</string>
+    <string name="ai_voice_permission">Allow the microphone, then tap the mic again</string>
+    <string name="ai_voice_unavailable">Speech recognition isn\'t available on this phone. Install or enable the Google app (speech services).</string>
+    <string name="ai_voice_speak_now">Speak now…</string>
+    <string name="ai_voice_done">Done</string>
+    <string name="ai_voice_nothing">Didn\'t hear anything</string>
+    <string name="ai_voice_error">Speech recognition error (%d)</string>
+    <string name="ai_prompts_title">Prompt library</string>
+    <string name="ai_prompts_manage">Manage</string>
+    <string name="ai_prompts_save_current">Save current</string>
+    <string name="ai_prompts_empty">No saved prompts yet. Write a request and tap Save current.</string>
+    <string name="ai_prompts_add">New prompt</string>
+    <string name="ai_prompts_edit">Edit prompt</string>
+    <string name="ai_prompts_name">Name</string>
+    <string name="ai_prompts_text">Prompt</string>
+    <string name="ai_prompts_saved">Prompt saved</string>
+    <string name="ai_prompts_delete">Delete</string>
+    <string name="ai_fallback_title">Fallback provider</string>
+    <string name="ai_fallback_button">If it fails, use: %s</string>
+    <string name="ai_fallback_none">none</string>
+    <string name="ai_fallback_hint">Set up a key for another provider first, then choose it here</string>
+    <string name="ai_code_menu">AI</string>
+    <string name="ai_code_auto_suggest">AI suggestions while typing</string>
+    <string name="ai_code_suggestion">AI suggestion</string>
+    <string name="ai_code_accept">Insert</string>
+    <string name="ai_code_completing">The AI is completing the code…</string>
+    <string name="ai_code_no_suggestion">The AI has no suggestion here</string>
+    <string name="ai_code_title_selection">AI on the selected code</string>
+    <string name="ai_code_title_file">AI on this file</string>
+    <string name="ai_code_explain">Explain</string>
+    <string name="ai_code_bugs">Find bugs</string>
+    <string name="ai_code_improve">Improve</string>
+    <string name="ai_code_comment">Add comments</string>
+    <string name="ai_code_to_kotlin">Convert to Kotlin</string>
+    <string name="ai_code_to_java">Convert to Java</string>
+    <string name="ai_code_write">Write code from a description</string>
+    <string name="ai_code_write_hint">What should the code do?</string>
+    <string name="ai_code_complete">Complete at the cursor</string>
+    <string name="ai_code_convert_only">Conversion works for Java and Kotlin files</string>
+    <string name="ai_code_result">AI result</string>
+    <string name="ai_code_replace">Replace</string>
+    <string name="ai_code_insert">Insert</string>
+    <string name="ai_code_applied">Applied (Undo brings the old code back)</string>
+    <string name="ai_code_save_as_file">Save as new file</string>
+    <string name="ai_code_saved_as">Saved as %s</string>
+    <string name="ai_code_file_exists">%s already exists</string>
+    <string name="ai_layout_image_title">AI layout from a picture</string>
+    <string name="ai_image_read_failed">Couldn\'t read the picture</string>
+    <string name="ai_drawable_title">AI image</string>
+    <string name="ai_drawable_hint">Describe the image (e.g. a red heart icon, flat style)</string>
+    <string name="ai_drawable_use">Add to images</string>
+    <string name="ai_drawable_name">Image name</string>
+    <string name="ai_drawable_name_invalid">Use lowercase letters, numbers and _ (starting with a letter)</string>
+    <string name="ai_drawable_name_taken">An image with this name exists</string>
+    <string name="ai_blocks_menu">AI blocks</string>
+    <string name="ai_blocks_title">Blocks from a description</string>
+    <string name="ai_blocks_hint">What should this event do? e.g. if the edittext is empty show a toast, else open the second screen</string>
+    <string name="ai_blocks_explain">Explain these blocks</string>
+    <string name="ai_blocks_mistakes">Find mistakes in the blocks</string>
+    <string name="ai_blocks_added">AI blocks added: connect them where you want</string>
+    <string name="ai_blocks_empty">The AI\'s code couldn\'t be turned into blocks:</string>
+    <string name="ai_blocks_failed">Couldn\'t convert the code to blocks: %s</string>
+    <string name="ai_blocks_none">This event has no blocks yet</string>
+    <string name="ai_crash_title">AI crash analysis</string>
+    <string name="ai_crash_fix">Fix</string>
+    <string name="ai_crash_fix_agent">Fix it with the AI agent</string>
+    <string name="ai_crash_open_block">Open the block</string>
+    <string name="ai_crash_no_log">No crash in the log yet: run the app until it crashes</string>
+    <string name="ai_docs_title">AI project texts</string>
+    <string name="ai_docs_subtitle">Written by the AI from your project</string>
+    <string name="ai_docs_play">Google Play description</string>
+    <string name="ai_docs_play_desc">Title, short and full description</string>
+    <string name="ai_docs_privacy">Privacy policy</string>
+    <string name="ai_docs_privacy_desc">Based on the services the app uses</string>
+    <string name="ai_docs_readme">README</string>
+    <string name="ai_docs_readme_desc">For GitHub</string>
+    <string name="ai_docs_save">Save</string>
+    <string name="ai_docs_saved">Saved in %s</string>
+    <string name="ai_fix_no_log_building">No saved error: building first to get it…</string>
+    <string name="strings_translate_many">Translate to many languages</string>
+    <string name="strings_translate_many_start">Translate and save</string>
+    <string name="strings_translate_many_done">Saved %1$d languages: %2$s</string>
+    <string name="strings_translate_many_failed">Failed:</string>
+    <string-array name="ai_rules_examples">
+        <item>Answer in Arabic</item>
+        <item>Use Material 3 views</item>
+        <item>Keep my blocks, don\'t delete them</item>
+        <item>Use Kotlin</item>
+        <item>Comment the code</item>
+        <item>Support dark mode</item>
+        <item>No extra libraries</item>
+    </string-array>
+    <string-array name="ai_prompt_examples">
+        <item>Dark mode|Add a dark mode to this screen that follows the phone setting</item>
+        <item>Validate inputs|Check that all the input fields are filled before continuing and show a clear message</item>
+        <item>Loading|Show a loading indicator while the data is loading</item>
+        <item>Make it nicer|Improve the design: spacing, colors, rounded cards, Material 3 style</item>
+    </string-array>
 </resources>

@@ -63,6 +63,8 @@ import pro.sketchware.utility.UI;
 public class AiAgentActivity extends BaseAppCompatActivity {
 
     public static final String EXTRA_FIX = "fix";
+    /** Sketchware Arena: a task to start right away (e.g. "fix this crash" from the crash analysis). */
+    public static final String EXTRA_TASK = "task";
     /** Result extra: the edited Sketchware data was written into the project, the editor must reload it. */
     public static final String RESULT_APPLIED = "applied";
     /** Result extra: build again with Sketchware (AI Fix). */
@@ -165,9 +167,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             finish();
             return;
         }
+        pro.sketchware.ai.AiRules.setCurrent(scId);
         client = agentClient();
         shell = new AgentShell(this);
-        if (!fixMode) chat = AgentChat.load(scId);
+        // Sketchware Arena: AI Fix keeps its own chat too (it used to be lost after every attempt)
+        chat = fixMode ? AgentChat.load(scId, "fix") : AgentChat.load(scId);
         buildUi();
         restoreChat();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -188,16 +192,19 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 }
             }
         });
+        String startTask = fixMode || savedInstanceState != null ? null : getIntent().getStringExtra(EXTRA_TASK);
         if (client == null) {
             AiAssistant.showSettings(this, () -> {
                 client = agentClient();
                 if (fixMode && client != null) startFix();
                 if (autoBuild && client != null) startBuildLoop();
+                if (startTask != null && client != null) startAgent(startTask, true);
             });
             return;
         }
         if (fixMode) startFix();
         if (autoBuild) startBuildLoop();
+        if (startTask != null && !autoBuild) startAgent(startTask, true);
     }
 
     /** The AI client of the agent (Manus stops as soon as its message holds the next step, see AiClient#answerReady). */
@@ -261,7 +268,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     openTerminal();
                     return true;
                 });
-        if (!fixMode) toolbar.getMenu().add(R.string.ai_agent_clear_chat).setOnMenuItemClickListener(item -> {
+        toolbar.getMenu().add(R.string.ai_agent_clear_chat).setOnMenuItemClickListener(item -> {
             if (running) {
                 SketchwareUtil.toast(getString(R.string.ai_agent_clear_chat_running));
                 return true;
@@ -346,6 +353,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         replyRow.setVisibility(View.GONE);
         TextInputLayout replyLayout = field(getString(R.string.ai_agent_reply_hint));
         replyInput = (TextInputEditText) replyLayout.getEditText();
+        pro.sketchware.ai.VoiceInput.attach(this, replyLayout);
         replyRow.addView(replyLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         MaterialButton send = new MaterialButton(this);
         send.setText(R.string.ai_explain_send);
@@ -492,6 +500,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         taskInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         if (chat == null || chat.isEmpty()) taskInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_task", ""));
         setupBox.addView(taskLayout);
+        pro.sketchware.ai.VoiceInput.attach(this, taskLayout);
+        pro.sketchware.ai.AiPrompts.attach(this, taskLayout);
 
         autoRunSwitch = new MaterialSwitch(this);
         autoRunSwitch.setText(R.string.ai_agent_auto_run);
@@ -604,8 +614,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private void startFix() {
         String log = new CompileErrorSaver(scId).getLogsFromFile();
         if (log == null || log.trim().isEmpty()) {
-            SketchwareUtil.toast(getString(R.string.compile_log_no_compile_logs_found));
-            leave();
+            // Sketchware Arena: no saved error: build once to get it, AI Fix goes on with the new log
+            SketchwareUtil.toast(getString(R.string.ai_fix_no_log_building));
+            finishedOk = true;
+            setResult(RESULT_OK, new Intent().putExtra(RESULT_REBUILD, true));
+            finish();
             return;
         }
         mode = AgentWorkspace.Mode.SKETCHWARE;
@@ -631,9 +644,29 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             for (String s : previous) sb.append("- ").append(s).append('\n');
         }
         appendErrors(sb, log);
-        String tail = log.length() > 6000 ? "…\n" + log.substring(log.length() - 6000) : log;
-        sb.append("\nBuild log (end):\n```\n").append(tail).append("\n```\n");
+        sb.append("\nBuild log:\n```\n").append(errorPart(log)).append("\n```\n");
         return sb.toString();
+    }
+
+    /**
+     * Sketchware Arena: the part of the log with the errors. Only the end used to be sent: with long Gradle / R8
+     * logs the actual compiler errors (often at the start) never reached the AI.
+     */
+    static String errorPart(String log) {
+        if (log.length() <= 9000) return log;
+        String[] lines = log.split("\n");
+        StringBuilder errors = new StringBuilder();
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                "(?i)(error|exception|failed|cannot find symbol|unresolved|not found|e: |\\.java:\\d+|\\.kt:\\d+|\\.xml:\\d+|caused by|what went wrong)");
+        for (int i = 0; i < lines.length && errors.length() < 7000; i++) {
+            if (p.matcher(lines[i]).find()) {
+                for (int j = Math.max(0, i - 1); j <= Math.min(lines.length - 1, i + 3); j++) errors.append(lines[j]).append('\n');
+                i += 3;
+            }
+        }
+        String tail = log.substring(log.length() - 3500);
+        return (errors.length() > 0 ? "[error lines]\n" + errors + "\n[…]\n" : log.substring(0, 2500) + "\n[…]\n")
+                + "[end of the log]\n" + tail;
     }
 
     /** The errors of a build log and where they come from in the project (blocks, events, layouts, files). */
@@ -1152,6 +1185,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             if (!sketchware) sb.append("\nREADME of the workspace:\n").append(workspace.readme()).append('\n');
             String earlier = chat != null ? chat.taskSummary() : "";
             if (!earlier.isEmpty()) sb.append("\nEarlier tasks of this chat:\n").append(earlier);
+            String rules = pro.sketchware.ai.AiRules.read(scId);
+            if (!rules.trim().isEmpty()) sb.append("\nProject rules from the user (always follow them):\n").append(rules.trim()).append('\n');
             sb.append("\nTask:\n");
         } else if (newTask) {
             sb.append(sketchware ? "NEW TASK. The workspace was prepared again from the current project: your earlier edits are only "

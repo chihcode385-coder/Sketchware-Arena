@@ -564,4 +564,133 @@
     <string name="ai_block_regenerate">اعملها تاني</string>
     <string name="ai_block_folder_title">تحب البلوكة تتحط في أنهي فولدر؟</string>
     <string name="ai_block_saved">البلوكة %1$s اتحفظت في %2$s</string>
+    <string name="offline_ai_title">ذكاء اصطناعي أوفلاين</string>
+    <string name="offline_ai_setup">جهّز الذكاء الأوفلاين</string>
+    <string name="offline_ai_info">بيشغّل موديل ذكاء صغير على الموبايل نفسه بـ llama.cpp: من غير نت ولا مفتاح API، ومفيش حاجة بتطلع برا الموبايل. نزّل المحرك (حوالي 90 ميجا) وموديل واحد وبعدين دوس استخدم. الموديلات الصغيرة أبطأ وأقل ذكاء من الأونلاين: أحسن حاجة للمساعدة السريعة في الكود.</string>
+    <string name="offline_ai_models">الموديلات</string>
+    <string name="offline_ai_model_coder_small">كود، سريع · ننصح بيه</string>
+    <string name="offline_ai_model_coder_big">كود، أذكى · محتاج رام 6 جيجا+</string>
+    <string name="offline_ai_model_best">أحسن إجابات · بطيء، محتاج رام 8 جيجا</string>
+    <string name="offline_ai_model_chat">دردشة وكود · بيفكر</string>
+    <string name="offline_ai_model_fast">عام · سريع</string>
+    <string name="offline_ai_model_tiny">موديل كود صغير جدًا · سريع جدًا</string>
+    <string name="offline_ai_status">المحرك: %1$s · السيرفر: %2$s\n%3$s</string>
+    <string name="offline_ai_engine_ready">متسطّب</string>
+    <string name="offline_ai_engine_missing">مش متسطّب</string>
+    <string name="offline_ai_running">شغال</string>
+    <string name="offline_ai_stopped">واقف</string>
+    <string name="offline_ai_used">المستخدم في الذكاء: %s</string>
+    <string name="offline_ai_not_used">لسه مش متختار كذكاء اصطناعي</string>
+    <string name="offline_ai_engine_update">حدّث المحرك</string>
+    <string name="offline_ai_engine_download">نزّل المحرك</string>
+    <string name="offline_ai_stop">وقّف</string>
+    <string name="offline_ai_start">شغّل</string>
+    <string name="offline_ai_use">استخدم</string>
+    <string name="offline_ai_delete">امسح</string>
+    <string name="offline_ai_delete_confirm">تمسح الموديل ده من الموبايل؟</string>
+    <string name="offline_ai_download">نزّل</string>
+    <string name="offline_ai_now_used">الذكاء الأوفلاين بقى هو مزوّد الذكاء دلوقتي</string>
+    <string name="offline_ai_loading">بيحمّل الموديل…</string>
+    <string name="ai_rules_title">قواعد الذكاء للمشروع</string>
+    <string name="ai_rules_info">قواعد الذكاء بيمشي عليها في كل محادثة عن المشروع ده (زي AGENTS.md): الستايل، اللغة، المكتبات، حاجات يتجنبها…</string>
+    <string name="ai_rules_hint">مثلًا: رد بالعربي. استخدم فيوهات Material 3. متمسحش البلوكات بتاعتي أبدًا.</string>
+    <string name="ai_rules_clear">امسح</string>
+    <string name="ai_voice_input">كتابة بالصوت</string>
+    <string name="ai_voice_permission">اسمح بالمايك وبعدين دوس على المايك تاني</string>
+    <string name="ai_voice_unavailable">التعرف على الكلام مش متاح على الموبايل ده. نزّل أو فعّل تطبيق Google (خدمات الكلام).</string>
+    <string name="ai_voice_speak_now">اتكلم دلوقتي…</string>
+    <string name="ai_voice_done">خلصت</string>
+    <string name="ai_voice_nothing">مسمعتش حاجة</string>
+    <string name="ai_voice_error">خطأ في التعرف على الكلام (%d)</string>
+    <string name="ai_prompts_title">مكتبة الطلبات</string>
+    <string name="ai_prompts_manage">إدارة</string>
+    <string name="ai_prompts_save_current">احفظ الحالي</string>
+    <string name="ai_prompts_empty">مفيش طلبات محفوظة لسه. اكتب طلب ودوس احفظ الحالي.</string>
+    <string name="ai_prompts_add">طلب جديد</string>
+    <string name="ai_prompts_edit">عدّل الطلب</string>
+    <string name="ai_prompts_name">الاسم</string>
+    <string name="ai_prompts_text">الطلب</string>
+    <string name="ai_prompts_saved">الطلب اتحفظ</string>
+    <string name="ai_prompts_delete">امسح</string>
+    <string name="ai_fallback_title">مزوّد احتياطي</string>
+    <string name="ai_fallback_button">لو فشل، استخدم: %s</string>
+    <string name="ai_fallback_none">ولا حاجة</string>
+    <string name="ai_fallback_hint">حط مفتاح لمزوّد تاني الأول، وبعدين اختاره هنا</string>
+    <string name="ai_code_menu">الذكاء</string>
+    <string name="ai_code_auto_suggest">اقتراحات الذكاء وانت بتكتب</string>
+    <string name="ai_code_suggestion">اقتراح الذكاء</string>
+    <string name="ai_code_accept">حطه</string>
+    <string name="ai_code_completing">الذكاء بيكمّل الكود…</string>
+    <string name="ai_code_no_suggestion">الذكاء مالوش اقتراح هنا</string>
+    <string name="ai_code_title_selection">الذكاء على الكود المتحدد</string>
+    <string name="ai_code_title_file">الذكاء على الملف ده</string>
+    <string name="ai_code_explain">اشرح</string>
+    <string name="ai_code_bugs">دوّر على الأخطاء</string>
+    <string name="ai_code_improve">حسّن</string>
+    <string name="ai_code_comment">ضيف تعليقات</string>
+    <string name="ai_code_to_kotlin">حوّل لـ Kotlin</string>
+    <string name="ai_code_to_java">حوّل لـ Java</string>
+    <string name="ai_code_write">اكتب كود من وصف</string>
+    <string name="ai_code_write_hint">الكود المفروض يعمل إيه؟</string>
+    <string name="ai_code_complete">كمّل عند المؤشر</string>
+    <string name="ai_code_convert_only">التحويل شغال لملفات Java و Kotlin بس</string>
+    <string name="ai_code_result">نتيجة الذكاء</string>
+    <string name="ai_code_replace">استبدل</string>
+    <string name="ai_code_insert">حطه</string>
+    <string name="ai_code_applied">اتطبق (تراجع بيرجّع الكود القديم)</string>
+    <string name="ai_code_save_as_file">احفظ كملف جديد</string>
+    <string name="ai_code_saved_as">اتحفظ باسم %s</string>
+    <string name="ai_code_file_exists">%s موجود قبل كده</string>
+    <string name="ai_layout_image_title">تصميم بالذكاء من صورة</string>
+    <string name="ai_image_read_failed">مقدرتش أقرا الصورة</string>
+    <string name="ai_drawable_title">صورة بالذكاء</string>
+    <string name="ai_drawable_hint">اوصف الصورة (مثلًا: أيقونة قلب أحمر، ستايل فلات)</string>
+    <string name="ai_drawable_use">ضيفها للصور</string>
+    <string name="ai_drawable_name">اسم الصورة</string>
+    <string name="ai_drawable_name_invalid">استخدم حروف إنجليزي صغيرة وأرقام و _ (وتبدأ بحرف)</string>
+    <string name="ai_drawable_name_taken">فيه صورة بالاسم ده</string>
+    <string name="ai_blocks_menu">بلوكات بالذكاء</string>
+    <string name="ai_blocks_title">بلوكات من وصف</string>
+    <string name="ai_blocks_hint">الحدث ده المفروض يعمل إيه؟ مثلًا: لو الـ edittext فاضي اعرض توست، غير كده افتح الشاشة التانية</string>
+    <string name="ai_blocks_explain">اشرح البلوكات دي</string>
+    <string name="ai_blocks_mistakes">دوّر على الغلط في البلوكات</string>
+    <string name="ai_blocks_added">بلوكات الذكاء اتضافت: وصّلها في المكان اللي انت عايزه</string>
+    <string name="ai_blocks_empty">كود الذكاء مقدرش يتحول لبلوكات:</string>
+    <string name="ai_blocks_failed">مقدرتش أحول الكود لبلوكات: %s</string>
+    <string name="ai_blocks_none">الحدث ده مفيهوش بلوكات لسه</string>
+    <string name="ai_crash_title">تحليل الكراش بالذكاء</string>
+    <string name="ai_crash_fix">صلّح</string>
+    <string name="ai_crash_fix_agent">صلّحه بوكيل الذكاء</string>
+    <string name="ai_crash_open_block">افتح البلوكة</string>
+    <string name="ai_crash_no_log">مفيش كراش في اللوج لسه: شغّل التطبيق لحد ما يقفل</string>
+    <string name="ai_docs_title">نصوص المشروع بالذكاء</string>
+    <string name="ai_docs_subtitle">الذكاء بيكتبها من مشروعك</string>
+    <string name="ai_docs_play">وصف جوجل بلاي</string>
+    <string name="ai_docs_play_desc">العنوان والوصف القصير والكامل</string>
+    <string name="ai_docs_privacy">سياسة الخصوصية</string>
+    <string name="ai_docs_privacy_desc">على حسب الخدمات اللي التطبيق بيستخدمها</string>
+    <string name="ai_docs_readme">README</string>
+    <string name="ai_docs_readme_desc">لـ GitHub</string>
+    <string name="ai_docs_save">احفظ</string>
+    <string name="ai_docs_saved">اتحفظ في %s</string>
+    <string name="ai_fix_no_log_building">مفيش خطأ محفوظ: ببني الأول عشان أجيبه…</string>
+    <string name="strings_translate_many">ترجم لكذا لغة</string>
+    <string name="strings_translate_many_start">ترجم واحفظ</string>
+    <string name="strings_translate_many_done">اتحفظت %1$d لغات: %2$s</string>
+    <string name="strings_translate_many_failed">فشل:</string>
+    <string-array name="ai_rules_examples">
+        <item>رد بالعربي</item>
+        <item>استخدم فيوهات Material 3</item>
+        <item>حافظ على بلوكاتي ومتمسحهاش</item>
+        <item>استخدم Kotlin</item>
+        <item>علّق على الكود</item>
+        <item>ادعم الوضع الليلي</item>
+        <item>من غير مكتبات زيادة</item>
+    </string-array>
+    <string-array name="ai_prompt_examples">
+        <item>الوضع الليلي|ضيف وضع ليلي للشاشة دي يمشي مع إعداد الموبايل</item>
+        <item>تحقق من المدخلات|اتأكد إن كل الخانات متملية قبل ما تكمل واعرض رسالة واضحة</item>
+        <item>تحميل|اعرض علامة تحميل وانت بتحمّل البيانات</item>
+        <item>حلّيها|حسّن التصميم: المسافات والألوان وكروت مدورة بستايل Material 3</item>
+    </string-array>
 </resources>

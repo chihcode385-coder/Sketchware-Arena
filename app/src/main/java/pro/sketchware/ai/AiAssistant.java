@@ -143,8 +143,27 @@ public final class AiAssistant {
     /** The configured client, or null if no API key has been set up yet. */
     @Nullable
     public static AiClient client(Context context) {
+        OfflineAi.init(context);
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String selection = prefs.getString("provider", AiClient.Provider.OPENAI.name());
+        AiClient c = clientFor(prefs, selection);
+        if (c == null) return null;
+        // Sketchware Arena: the project's AI rules in every request, and the fallback provider
+        c.systemExtra = AiRules.systemText(AiRules.current());
+        String fallback = prefs.getString("fallback", "");
+        if (!fallback.isEmpty() && !fallback.equals(selection)) {
+            AiClient fb = clientFor(prefs, fallback);
+            if (fb != null) {
+                fb.systemExtra = c.systemExtra;
+                c.fallback = fb;
+            }
+        }
+        return c;
+    }
+
+    /** The client of a provider / custom AI id (without fallback), or null when it has no key. */
+    @Nullable
+    private static AiClient clientFor(SharedPreferences prefs, String selection) {
         if (selection.startsWith(CUSTOM_PREFIX)) {
             CustomAi ai = findCustomAi(prefs, selection);
             if (ai == null || ai.url == null || ai.url.trim().isEmpty()) return null;
@@ -153,7 +172,7 @@ public final class AiAssistant {
         }
         AiClient.Provider provider = providerOf(selection);
         String key = prefs.getString("key_" + provider.name(), "");
-        if (key.isEmpty() && provider != AiClient.Provider.CUSTOM) return null;
+        if (key.isEmpty() && provider != AiClient.Provider.CUSTOM && provider != AiClient.Provider.OFFLINE) return null;
         return new AiClient(provider, prefs.getString("base_" + provider.name(), provider.defaultBaseUrl),
                 prefs.getString("model_" + provider.name(), provider.defaultModel), key);
     }
@@ -184,6 +203,11 @@ public final class AiAssistant {
         MaterialButton copilotLogin = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
         copilotLogin.setText(R.string.ai_copilot_login);
         box.addView(copilotLogin);
+        // Sketchware Arena: Offline AI: download the engine / a model and start it
+        MaterialButton offlineSetup = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        offlineSetup.setText(R.string.offline_ai_setup);
+        offlineSetup.setIconResource(R.drawable.ic_mtrl_downloading);
+        box.addView(offlineSetup);
         TextInputLayout modelLayout = field(activity, activity.getString(R.string.ai_settings_model));
         TextInputEditText model = (TextInputEditText) modelLayout.getEditText();
         box.addView(modelLayout);
@@ -200,6 +224,25 @@ public final class AiAssistant {
         privacy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         privacy.setPadding(0, dp(activity, 6), 0, 0);
         box.addView(privacy);
+        // Sketchware Arena: the provider used when this one fails (no credit, rate limit, no internet…)
+        MaterialButton fallbackButton = new MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        fallbackButton.setAllCaps(false);
+        Runnable fillFallback = () -> {
+            String fb = prefs.getString("fallback", "");
+            fallbackButton.setText(activity.getString(R.string.ai_fallback_button, fb.isEmpty()
+                    ? activity.getString(R.string.ai_fallback_none) : selectionLabel(prefs, fb)));
+        };
+        fillFallback.run();
+        fallbackButton.setOnClickListener(v -> pickFallback(activity, prefs, selected[0], fillFallback));
+        box.addView(fallbackButton);
+        // Sketchware Arena: the project's AI rules (when a project is open)
+        if (AiRules.current() != null) {
+            MaterialButton rulesButton = new MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            rulesButton.setAllCaps(false);
+            rulesButton.setText(R.string.ai_rules_title);
+            rulesButton.setOnClickListener(v -> AiRules.edit(activity, AiRules.current()));
+            box.addView(rulesButton);
+        }
 
         Runnable fill = () -> {
             CustomAi custom = findCustomAi(prefs, selected[0]);
@@ -222,8 +265,15 @@ public final class AiAssistant {
             status.setText("");
             copilotLogin.setVisibility(custom == null && providerOf(selected[0]) == AiClient.Provider.COPILOT
                     ? View.VISIBLE : View.GONE);
+            boolean offline = custom == null && providerOf(selected[0]) == AiClient.Provider.OFFLINE;
+            offlineSetup.setVisibility(offline ? View.VISIBLE : View.GONE);
+            keyLayout.setVisibility(offline ? View.GONE : View.VISIBLE);
         };
         fill.run();
+        offlineSetup.setOnClickListener(v -> OfflineAi.showSheet(activity, () -> {
+            model.setText(prefs.getString("model_OFFLINE", OfflineAi.DEFAULT_MODEL));
+            key.setText("local");
+        }));
         copilotLogin.setOnClickListener(v -> copilotDeviceLogin(activity, token -> {
             key.setText(token);
             if (text(model).isEmpty()) model.setText(AiClient.Provider.COPILOT.defaultModel);
@@ -298,6 +348,7 @@ public final class AiAssistant {
         };
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (text(key).isEmpty() && providerOf(selected[0]) == AiClient.Provider.OFFLINE) key.setText("local");
                 if (text(key).isEmpty() && providerOf(selected[0]) != AiClient.Provider.CUSTOM) {
                     keyLayout.setError(activity.getString(R.string.ai_settings_key_needed));
                     return;
@@ -323,6 +374,50 @@ public final class AiAssistant {
             });
         });
         dialog.show();
+    }
+
+    /** Name of a provider / custom AI id. */
+    private static String selectionLabel(SharedPreferences prefs, String id) {
+        CustomAi custom = findCustomAi(prefs, id);
+        if (custom != null) return custom.label();
+        try {
+            return AiClient.Provider.valueOf(id).label;
+        } catch (Exception e) {
+            return id;
+        }
+    }
+
+    /** Sketchware Arena: picks the fallback provider among the configured ones (with a key). */
+    private static void pickFallback(Activity activity, SharedPreferences prefs, String current, Runnable onPicked) {
+        List<String> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        ids.add("");
+        labels.add(activity.getString(R.string.ai_fallback_none));
+        for (AiClient.Provider p : AiClient.Provider.values()) {
+            if (p.name().equals(current) || p == AiClient.Provider.CUSTOM) continue;
+            boolean ready = p == AiClient.Provider.OFFLINE ? OfflineAi.engineInstalled()
+                    : !prefs.getString("key_" + p.name(), "").isEmpty();
+            if (!ready) continue;
+            ids.add(p.name());
+            labels.add(p.label + " · " + prefs.getString("model_" + p.name(), p.defaultModel));
+        }
+        for (CustomAi ai : customAis(prefs)) {
+            if (ai.selectionId().equals(current)) continue;
+            ids.add(ai.selectionId());
+            labels.add(ai.label());
+        }
+        int checked = Math.max(0, ids.indexOf(prefs.getString("fallback", "")));
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.ai_fallback_title)
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
+                    prefs.edit().putString("fallback", ids.get(which)).apply();
+                    d.dismiss();
+                    onPicked.run();
+                })
+                .setMessage(null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+        if (ids.size() == 1) SketchwareUtil.toast(activity.getString(R.string.ai_fallback_hint));
     }
 
     /**
@@ -600,19 +695,45 @@ public final class AiAssistant {
     }
 
     private static void openExplainSheet(Activity activity, String title, String log, @Nullable String context) {
+        String trimmed = log.length() > 14000 ? log.substring(0, 4000) + "\n…\n" + log.substring(log.length() - 10000) : log;
+        String system = String.format(Locale.US, EXPLAIN_SYSTEM, language());
+        chatSheet(activity, activity.getString(R.string.ai_explain_title, title), system,
+                AiClient.Message.user((context != null ? context + "\n\n" : "") + title + ":\n```\n" + trimmed + "\n```"), null, null);
+    }
+
+    /** Sketchware Arena: an extra button of {@link #chatSheet}: gets the AI's last answer (as written, Markdown). */
+    public interface SheetAction {
+        void run(String lastAnswer);
+    }
+
+    /** Opens {@link #chatSheet} once an AI is configured. */
+    public static void chat(Activity activity, String heading, String system, AiClient.Message first,
+                            @Nullable String actionLabel, @Nullable SheetAction action) {
+        ensureConfigured(activity, () -> chatSheet(activity, heading, system, first, actionLabel, action));
+    }
+
+    /** The user's language for answers ("Arabic", "English"…). */
+    public static String userLanguage() {
+        return language();
+    }
+
+    /**
+     * A chat in a bottom sheet: the answer to {@code first} streams in, then the user can ask follow-up questions.
+     * {@code actionLabel}/{@code action}: an extra button (e.g. save, apply).
+     */
+    public static void chatSheet(Activity activity, String headingText, String system, AiClient.Message first,
+                                 @Nullable String actionLabel, @Nullable SheetAction action) {
         AiClient client = client(activity);
         if (client == null) return;
-        String trimmed = log.length() > 14000 ? log.substring(0, 4000) + "\n…\n" + log.substring(log.length() - 10000) : log;
         List<AiClient.Message> conversation = new ArrayList<>();
-        conversation.add(AiClient.Message.user((context != null ? context + "\n\n" : "") + title + ":\n```\n" + trimmed + "\n```"));
-        String system = String.format(Locale.US, EXPLAIN_SYSTEM, language());
+        conversation.add(first);
 
         BottomSheetDialog sheet = new BottomSheetDialog(activity);
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(activity, 20), dp(activity, 16), dp(activity, 20), dp(activity, 16));
         TextView heading = new TextView(activity);
-        heading.setText(activity.getString(R.string.ai_explain_title, title));
+        heading.setText(headingText);
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(heading);
@@ -631,6 +752,7 @@ public final class AiAssistant {
         askRow.setGravity(Gravity.CENTER_VERTICAL);
         TextInputLayout askLayout = field(activity, activity.getString(R.string.ai_explain_follow_up));
         TextInputEditText ask = (TextInputEditText) askLayout.getEditText();
+        VoiceInput.attach(activity, askLayout);
         ask.setImeOptions(EditorInfo.IME_ACTION_SEND);
         askRow.addView(askLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         MaterialButton send = new MaterialButton(activity);
@@ -647,11 +769,18 @@ public final class AiAssistant {
         settings.setText(R.string.ai_settings_title);
         actions.addView(copy);
         actions.addView(settings);
+        MaterialButton extra = null;
+        if (actionLabel != null && action != null) {
+            extra = new MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            extra.setText(actionLabel);
+            actions.addView(extra, 0);
+        }
         box.addView(actions);
         sheet.setContentView(box);
         sheet.show();
 
         StringBuilder transcript = new StringBuilder();
+        String[] lastAnswer = {""};
         Runnable[] run = new Runnable[1];
         run[0] = () -> {
             progress.setVisibility(View.VISIBLE);
@@ -681,7 +810,10 @@ public final class AiAssistant {
                     if (!sheet.isShowing()) return;
                     progress.setVisibility(View.GONE);
                     send.setEnabled(true);
-                    if (finalOk) conversation.add(AiClient.Message.assistant(finalReply));
+                    if (finalOk) {
+                        conversation.add(AiClient.Message.assistant(finalReply));
+                        lastAnswer[0] = AiClient.stripThinking(finalReply).trim();
+                    }
                     else if (conversation.size() > 1) conversation.remove(conversation.size() - 1);
                     if (transcript.length() > 0) transcript.append("\n\n");
                     transcript.append(plain(finalReply));
@@ -713,6 +845,10 @@ public final class AiAssistant {
             SketchwareUtil.toast(activity.getString(R.string.ai_copied));
         });
         settings.setOnClickListener(v -> showSettings(activity, null));
+        if (extra != null) extra.setOnClickListener(v -> {
+            if (lastAnswer[0].isEmpty()) return;
+            action.run(lastAnswer[0]);
+        });
         run[0].run();
     }
 
@@ -761,6 +897,60 @@ public final class AiAssistant {
                         onXml.accept(xml);
                     });
                 }));
+    }
+
+    /**
+     * Sketchware Arena: a layout from a picture (screenshot, design, drawing): a vision model writes the XML,
+     * the layout importer turns it into Sketchware views.
+     */
+    /** Sketchware Arena: a picked picture, scaled to ≤ 1280 px, as {mime, base64} for a vision request; null on error. */
+    @Nullable
+    public static String[] imageForAi(Context context, android.net.Uri uri) {
+        try {
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (java.io.InputStream in = context.getContentResolver().openInputStream(uri)) {
+                android.graphics.BitmapFactory.decodeStream(in, null, bounds);
+            }
+            int sample = 1;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1280) sample *= 2;
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            android.graphics.Bitmap bitmap;
+            try (java.io.InputStream in = context.getContentResolver().openInputStream(uri)) {
+                bitmap = android.graphics.BitmapFactory.decodeStream(in, null, opts);
+            }
+            if (bitmap == null) return null;
+            int max = Math.max(bitmap.getWidth(), bitmap.getHeight());
+            if (max > 1280) {
+                float f = 1280f / max;
+                bitmap = android.graphics.Bitmap.createScaledBitmap(bitmap, Math.round(bitmap.getWidth() * f),
+                        Math.round(bitmap.getHeight() * f), true);
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out);
+            return new String[]{"image/jpeg", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void generateLayoutFromImage(Activity activity, String mime, String base64, @Nullable List<String> drawables,
+                                               Consumer<String> onXml) {
+        ensureConfigured(activity, () -> {
+            StringBuilder user = new StringBuilder("Recreate the screen in this picture as an Android layout, as close "
+                    + "as possible (structure, order, sizes, colors, texts, spacing). Use the texts you can read in it.");
+            if (drawables != null && !drawables.isEmpty()) user.append("\n\nImages available: ").append(String.join(", ", drawables));
+            runWithProgress(activity, activity.getString(R.string.ai_generating), LAYOUT_SYSTEM,
+                    AiClient.Message.userWithImage(user.toString(), mime, base64), "xml", answer -> {
+                        String xml = AiClient.extractCode(answer, "xml");
+                        if (!xml.trim().startsWith("<")) {
+                            showText(activity, activity.getString(R.string.ai_layout_image_title), answer);
+                            return;
+                        }
+                        onXml.accept(xml);
+                    });
+        });
     }
 
     // ------------------------------------------------------------------ generate logic
@@ -828,7 +1018,7 @@ public final class AiAssistant {
 
     // ------------------------------------------------------------------ helpers
 
-    private static void promptDialog(Activity activity, String title, String hint, Consumer<String> onPrompt) {
+    public static void promptDialog(Activity activity, String title, String hint, Consumer<String> onPrompt) {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(activity, 20), dp(activity, 8), dp(activity, 20), 0);
@@ -840,6 +1030,8 @@ public final class AiAssistant {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         input.setText(prefs.getString("last_prompt_" + title.hashCode(), ""));
         box.addView(layout);
+        VoiceInput.attach(activity, layout);
+        AiPrompts.attach(activity, layout);
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(title)
                 .setView(box)
@@ -871,6 +1063,17 @@ public final class AiAssistant {
     /** @param language code block language of the expected answer: cut-off answers are continued automatically */
     private static void runWithProgress(Activity activity, String message, String system, String user, @Nullable String language,
                                         Consumer<String> onAnswer) {
+        runWithProgress(activity, message, system, AiClient.Message.user(user), language, onAnswer);
+    }
+
+    /** Sketchware Arena: public access for the AI tools (code tools, translation, AI Block…). */
+    public static void run(Activity activity, String message, String system, AiClient.Message first, @Nullable String language,
+                           Consumer<String> onAnswer) {
+        ensureConfigured(activity, () -> runWithProgress(activity, message, system, first, language, onAnswer));
+    }
+
+    private static void runWithProgress(Activity activity, String message, String system, AiClient.Message first,
+                                        @Nullable String language, Consumer<String> onAnswer) {
         AiClient client = client(activity);
         if (client == null) return;
         AtomicBoolean cancelled = new AtomicBoolean();
@@ -967,7 +1170,7 @@ public final class AiAssistant {
             String answer = null;
             String error = null;
             try {
-                answer = client.askStreamComplete(system, user, language, new AiClient.StreamListener() {
+                answer = client.askStreamComplete(system, first, language, new AiClient.StreamListener() {
                     @Override
                     public void onDelta(String piece) {
                         synchronized (text) {
@@ -1044,7 +1247,7 @@ public final class AiAssistant {
         }, "ai-assistant").start();
     }
 
-    private static void showText(Activity activity, String title, String text) {
+    public static void showText(Activity activity, String title, String text) {
         TextView view = new TextView(activity);
         view.setText(plain(text));
         view.setTextIsSelectable(true);

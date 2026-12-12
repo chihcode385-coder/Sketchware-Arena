@@ -110,6 +110,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     public static SharedPreferences pref;
     public static int languageId;
     private String beforeContent = "";
+    // Sketchware Arena: AI suggestions while typing + AI on the selected code
+    private pro.sketchware.ai.AiCodeTools aiTools;
     private CodeEditorHsBinding binding;
     private boolean fromAndroidManifest;
     private String scId;
@@ -443,6 +445,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         } else {
             applyEditorTheme(false, hsce.getInt("act_theme", 1));
         }
+        aiTools = pro.sketchware.ai.AiCodeTools.attach(this, binding.editor,
+                pro.sketchware.ai.AiCodeTools.languageOf(title), completionFile);
         loadToolbar();
         setupSymbolBar();
         CodeAssistCompletion.attach(binding.editor);
@@ -535,6 +539,9 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             toolbarMenu.add(Menu.NONE, 9, Menu.NONE, R.string.code_editor_select_theme);
             toolbarMenu.add(Menu.NONE, 10, Menu.NONE, R.string.common_word_auto_complete).setCheckable(true).setChecked(local_pref.getBoolean("act_ac", true));
             toolbarMenu.add(Menu.NONE, 11, Menu.NONE, R.string.msg_auto_complete_symbol_pair).setCheckable(true).setChecked(local_pref.getBoolean("act_acsp", true));
+            // Sketchware Arena: AI
+            toolbarMenu.add(Menu.NONE, 12, Menu.NONE, R.string.ai_code_menu).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_ai)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            toolbarMenu.add(Menu.NONE, 13, Menu.NONE, R.string.ai_code_auto_suggest).setCheckable(true).setChecked(aiTools != null && aiTools.isAutoSuggest());
 
             binding.toolbar.setOnMenuItemClickListener(item -> {
                 switch (item.getItemId()) {
@@ -668,6 +675,15 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                         toLayoutPreview();
                         break;
 
+                    case 12: // AI on the code
+                        if (aiTools != null) aiTools.showActions();
+                        break;
+
+                    case 13: // AI suggestions while typing
+                        item.setChecked(!item.isChecked());
+                        if (aiTools != null) aiTools.setAutoSuggest(item.isChecked());
+                        break;
+
                     default:
                         return false;
                 }
@@ -679,6 +695,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     @Override
     public void onStop() {
         super.onStop();
+        if (aiTools != null) aiTools.dismiss();
 
         float scaledDensity = getResources().getDisplayMetrics().scaledDensity;
         pref.edit().putInt("act_ts", (int) (binding.editor.getTextSizePx() / scaledDensity)).apply();

@@ -35,12 +35,21 @@ public final class AgentChat {
     /** Title of this chat's opencode sessions, to find the session again if opencode crashed before saying its id. */
     public volatile String opencodeTitle;
 
-    private AgentChat(String scId) {
+    /** File name: the project id, plus "_" + a kind for other chats of the project (e.g. "fix" for AI Fix). */
+    private final String fileId;
+
+    private AgentChat(String scId, String fileId) {
         this.scId = scId;
+        this.fileId = fileId;
     }
 
     public static File file(String scId) {
         return new File(SketchwarePaths.getRoot(), "agent/chats/" + scId + ".json");
+    }
+
+    /** Another chat of the project (e.g. "fix"), saved next to the main one. */
+    public static AgentChat load(String scId, String kind) {
+        return loadFile(scId, scId + "_" + kind);
     }
 
     /**
@@ -60,8 +69,12 @@ public final class AgentChat {
     }
 
     public static AgentChat load(String scId) {
-        AgentChat chat = new AgentChat(scId);
-        File f = file(scId);
+        return loadFile(scId, scId);
+    }
+
+    private static AgentChat loadFile(String scId, String fileId) {
+        AgentChat chat = new AgentChat(scId, fileId);
+        File f = file(fileId);
         if (!f.isFile()) return chat;
         try {
             JSONObject json = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
@@ -121,7 +134,7 @@ public final class AgentChat {
         opencodeSession = null;
         opencodeTitle = null;
         //noinspection ResultOfMethodCallIgnored
-        file(scId).delete();
+        file(fileId).delete();
     }
 
     /** Writes the chat (any thread; the file is replaced atomically). */
@@ -146,7 +159,7 @@ public final class AgentChat {
             if (session != null) json.put("opencode_session", session);
             String title = opencodeTitle;
             if (title != null) json.put("opencode_title", title);
-            File f = file(scId);
+            File f = file(fileId);
             File dir = f.getParentFile();
             if (dir != null) //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();

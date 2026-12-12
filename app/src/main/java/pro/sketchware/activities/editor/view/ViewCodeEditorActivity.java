@@ -241,6 +241,7 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         menu.add(Menu.NONE, 5, Menu.NONE, R.string.common_word_layout_preview);
         menu.add(Menu.NONE, 6, Menu.NONE, R.string.layout_import_title);
         menu.add(Menu.NONE, 7, Menu.NONE, R.string.ai_layout_title);
+        menu.add(Menu.NONE, 8, Menu.NONE, R.string.ai_layout_image_title);
         return true;
     }
 
@@ -281,10 +282,37 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
                         new java.util.ArrayList<>(projectDrawables()), xml -> importLayout(xml, null));
                 return true;
             }
+            case 8 -> {
+                /* Sketchware Arena: a screenshot / design picture → the AI writes the XML → Sketchware views */
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.setType("image/*");
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                try {
+                    startActivityForResult(Intent.createChooser(pick, getString(R.string.ai_layout_image_title)), REQUEST_AI_IMAGE);
+                } catch (Exception e) {
+                    SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                }
+                return true;
+            }
             default -> {
                 return super.onOptionsItemSelected(item);
             }
         }
+    }
+
+    private static final int REQUEST_AI_IMAGE = 7301;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_AI_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        String[] image = pro.sketchware.ai.AiAssistant.imageForAi(this, data.getData());
+        if (image == null) {
+            SketchwareUtil.toastError(getString(R.string.ai_image_read_failed));
+            return;
+        }
+        pro.sketchware.ai.AiAssistant.generateLayoutFromImage(this, image[0], image[1],
+                new java.util.ArrayList<>(projectDrawables()), xml -> importLayout(xml, null));
     }
 
     private void toAppCompat() {

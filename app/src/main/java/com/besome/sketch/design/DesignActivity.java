@@ -413,7 +413,24 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      * @param error The error, to be later displayed as text in {@link CompileLogActivity}
      */
     private void saveCompileLog(String error) {
-        new CompileErrorSaver(sc_id).writeLogsToFile(error);
+        saveCompileLog(error, false);
+    }
+
+    /**
+     * Sketchware Arena: never saves an empty log (AI Fix then had nothing to read): a missing message becomes a
+     * note, and Gradle builds add the Gradle build log, where the real compiler errors are.
+     */
+    private void saveCompileLog(String error, boolean withGradleLog) {
+        StringBuilder text = new StringBuilder(error == null || error.trim().isEmpty() || error.equals("null")
+                ? "The build failed without an error message." : error);
+        if (withGradleLog) {
+            String gradle = GradleBuildLog.getLog();
+            if (gradle != null && !gradle.trim().isEmpty() && !text.toString().contains(gradle.trim())) {
+                if (gradle.length() > 60000) gradle = "…\n" + gradle.substring(gradle.length() - 60000);
+                text.append("\n\n----- Gradle build log -----\n").append(gradle);
+            }
+        }
+        new CompileErrorSaver(sc_id).writeLogsToFile(text.toString());
     }
 
     private void showCompileErrorSnackbar() {
@@ -1191,6 +1208,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             pro.sketchware.ai.AiAssistant.showSettings(this, null);
             return true;
         });
+        // Sketchware Arena: the project's AI rules (read in every AI conversation) and AI-written project texts
+        bottomMenu.add(Menu.NONE, 30, Menu.NONE, R.string.ai_rules_title).setOnMenuItemClickListener(item -> {
+            pro.sketchware.ai.AiRules.edit(this, sc_id);
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 31, Menu.NONE, R.string.ai_docs_title).setOnMenuItemClickListener(item -> {
+            saveProjectThen(() -> pro.sketchware.ai.AiProjectDocs.show(this, sc_id));
+            return true;
+        });
         bottomMenu.add(Menu.NONE, 22, Menu.NONE, R.string.refactor_title).setOnMenuItemClickListener(item -> {
             pro.sketchware.refactor.BlockRefactorActivity.open(this, sc_id,
                     projectFile == null ? null : projectFile.getJavaName(), REQUEST_BLOCK_REFACTOR);
@@ -1392,6 +1418,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             finish();
             return;
         }
+        pro.sketchware.ai.AiRules.setCurrent(sc_id);
 
         long freeMegabytes = DeviceUtils.c();
         if (freeMegabytes < 100L && freeMegabytes > 0L) {
@@ -2907,8 +2934,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         dialog.setMessage(Helper.getResString(R.string.design_missing_file_message, e.getMissingFile().getAbsolutePath()));
                     }
                     dialog.setPositiveButton(R.string.common_word_dismiss, null);
-                    if (!activity.isFinishing() && !activity.isDestroyed()) dialog.show();
+                    if (!aiFixCheck && !activity.isFinishing() && !activity.isDestroyed()) dialog.show();
                 });
+                // Sketchware Arena: AI Fix used to wait forever here (no log, no next attempt)
+                activity.saveCompileLog((e.isMissingDirectory() ? "Missing directory: " : "Missing file: ")
+                        + e.getMissingFile().getAbsolutePath() + "\n" + Log.getStackTraceString(e), gradleMode);
+                if (aiFixCheck) activity.runOnUiThread(() -> activity.onBuildFailed(true));
             } catch (GitHubActionsBuild.BuildFailedException e) {
                 isBuildFinished = true;
                 if (!activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
@@ -2925,7 +2956,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 if (gradleMode) {
                     GradleBuildLog.finish(GradleBuildLog.State.FAILED, zy.getMessage());
                 }
-                activity.saveCompileLog(zy.getMessage());
+                activity.saveCompileLog(zy.getMessage(), gradleMode);
                 activity.runOnUiThread(() -> activity.onBuildFailed(aiFixCheck));
             } catch (Throwable tr) {
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
@@ -2934,7 +2965,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 if (gradleMode) {
                     GradleBuildLog.finish(GradleBuildLog.State.FAILED, Log.getStackTraceString(tr));
                 }
-                activity.saveCompileLog(Log.getStackTraceString(tr));
+                activity.saveCompileLog(Log.getStackTraceString(tr), gradleMode);
                 activity.runOnUiThread(() -> activity.onBuildFailed(aiFixCheck));
             } finally {
                 activity.runOnUiThread(this::onPostExecute);

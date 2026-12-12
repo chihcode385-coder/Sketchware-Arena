@@ -60,6 +60,7 @@ public class LogReaderActivity extends BaseAppCompatActivity {
     private ArrayList<String> pkgFilterList = new ArrayList<>();
 
     private ActivityLogcatreaderBinding binding;
+    private static final int MENU_AI_CRASH = 0x5A13;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -82,6 +83,8 @@ public class LogReaderActivity extends BaseAppCompatActivity {
         binding.logsRecyclerView.setAdapter(new Adapter(new ArrayList<>()));
         binding.topAppBar.getMenu().findItem(R.id.action_remote_capture).setVisible(remoteMode);
         binding.topAppBar.getMenu().findItem(R.id.action_auto_scroll).setChecked(autoScroll);
+        binding.topAppBar.getMenu().add(android.view.Menu.NONE, MENU_AI_CRASH, android.view.Menu.NONE, R.string.ai_crash_title)
+                .setIcon(R.drawable.ic_mtrl_ai).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM);
 
         if (!remoteMode) {
             IntentFilter intentFilter = new IntentFilter("pro.sketchware.ACTION_NEW_DEBUG_LOG");
@@ -108,6 +111,8 @@ public class LogReaderActivity extends BaseAppCompatActivity {
                 showFilterDialog();
             } else if (id == R.id.action_export) {
                 exportLogcat(mainList);
+            } else if (id == MENU_AI_CRASH) {
+                analyzeCrash(-1);
             } else if (id == R.id.action_remote_capture && remoteMode) {
                 if (remoteManager.isBusy()) {
                     SketchwareUtil.toast(getString(R.string.remote_debug_busy));
@@ -309,6 +314,32 @@ public class LogReaderActivity extends BaseAppCompatActivity {
         }
     }
 
+    /** Sketchware Arena: the log around {@code position} (or the end) → AI crash analysis. */
+    private void analyzeCrash(int position) {
+        ArrayList<HashMap<String, Object>> all = new ArrayList<>(mainList);
+        if (all.isEmpty()) {
+            SketchwareUtil.toast(getString(R.string.ai_crash_no_log));
+            return;
+        }
+        int end = position >= 0 ? Math.min(all.size(), position + 60) : all.size();
+        int start = Math.max(0, end - 220);
+        StringBuilder sb = new StringBuilder();
+        for (int i = start; i < end; i++) {
+            HashMap<String, Object> log = all.get(i);
+            String type = safeGet(log, "type");
+            if (log.containsKey("culturedLog") && !(type.equals("E") || type.equals("F") || type.equals("A") || type.equals("W"))) continue;
+            sb.append(log.containsKey("culturedLog") ? type + "/" + safeGet(log, "header") + ": " + safeGet(log, "body")
+                    : safeGet(log, "logRaw")).append('\n');
+        }
+        if (sb.length() == 0) {
+            SketchwareUtil.toast(getString(R.string.ai_crash_no_log));
+            return;
+        }
+        String scId = getIntent().getStringExtra("sc_id");
+        if (scId == null) scId = pro.sketchware.ai.AiCrash.projectOfPackage(requestedPackage);
+        pro.sketchware.ai.AiCrash.analyze(this, scId, sb.toString());
+    }
+
     private class Adapter extends RecyclerView.Adapter<Adapter.ViewHolder> {
         private final ArrayList<HashMap<String, Object>> data;
 
@@ -399,8 +430,18 @@ public class LogReaderActivity extends BaseAppCompatActivity {
                 binding.getRoot().setClickable(false);
             }
             binding.getRoot().setOnLongClickListener(v -> {
-                SketchwareUtil.toast(Helper.getResString(R.string.log_reader_copied_to_clipboard));
-                ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("clipboard", safeGet(item, "logRaw")));
+                // Sketchware Arena: copy, or the AI analyses the crash around this line
+                String[] options = {getString(R.string.logcat_copy), getString(R.string.ai_crash_title)};
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(LogReaderActivity.this)
+                        .setItems(options, (d, which) -> {
+                            if (which == 0) {
+                                SketchwareUtil.toast(Helper.getResString(R.string.log_reader_copied_to_clipboard));
+                                ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("clipboard", safeGet(item, "logRaw")));
+                            } else {
+                                analyzeCrash(mainList.indexOf(item));
+                            }
+                        })
+                        .show();
                 return true;
             });
         }

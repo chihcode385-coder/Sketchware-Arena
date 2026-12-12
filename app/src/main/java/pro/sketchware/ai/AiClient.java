@@ -37,7 +37,9 @@ public final class AiClient {
         COPILOT("GitHub Copilot", CopilotAuth.DEFAULT_API, "gpt-4.1"),
         /** Manus agent (API v2, tasks): the "model" is the agent profile (standard, lite, max, ...). */
         MANUS("Manus", "https://api.manus.ai", "standard"),
-        CUSTOM("Custom (OpenAI-compatible)", "http://192.168.1.10:11434/v1", "llama3.1");
+        CUSTOM("Custom (OpenAI-compatible)", "http://192.168.1.10:11434/v1", "llama3.1"),
+        /** Sketchware Arena: a model running on this phone without internet (llama.cpp server, see {@link OfflineAi}). */
+        OFFLINE("Offline AI (on this phone)", OfflineAi.BASE_URL, OfflineAi.DEFAULT_MODEL);
 
         public final String label;
         public final String defaultBaseUrl;
@@ -57,10 +59,28 @@ public final class AiClient {
     public static final class Message {
         public final String role;
         public final String content;
+        /** Optional image sent with the message (base64 without the data: prefix), e.g. a screenshot. */
+        public final String imageBase64;
+        public final String imageMime;
 
         public Message(String role, String content) {
+            this(role, content, null, null);
+        }
+
+        public Message(String role, String content, String imageMime, String imageBase64) {
             this.role = role;
             this.content = content;
+            this.imageMime = imageMime;
+            this.imageBase64 = imageBase64;
+        }
+
+        public boolean hasImage() {
+            return imageBase64 != null && !imageBase64.isEmpty();
+        }
+
+        /** A user message with an image (vision models). */
+        public static Message userWithImage(String content, String mime, String base64) {
+            return new Message("user", content, mime == null ? "image/jpeg" : mime, base64);
         }
 
         public static Message user(String content) {
@@ -88,6 +108,13 @@ public final class AiClient {
     public double temperature = 0.2;
     public int maxTokens = 4096;
     public int timeoutMs = 120000;
+    /** Sketchware Arena: appended to every system prompt (the project's AI rules, see {@link AiRules}). */
+    public volatile String systemExtra;
+    /** Sketchware Arena: used when this provider fails (no credit, rate limit, down, no internet). */
+    public volatile AiClient fallback;
+    /** The fallback that answered the last request (null: this provider answered). */
+    public volatile AiClient answeredBy;
+    private volatile AiClient activeFallback;
 
     public AiClient() {
     }
@@ -121,8 +148,62 @@ public final class AiClient {
         return model == null || model.trim().isEmpty() ? provider.defaultModel : model.trim();
     }
 
+    /** The system prompt with the project's rules. */
+    private String withExtra(String system) {
+        String extra = systemExtra;
+        if (extra == null || extra.trim().isEmpty()) return system;
+        return (system == null || system.isEmpty() ? "" : system + "\n\n") + extra.trim();
+    }
+
+    /** Whether {@code e} is a failure of the provider (not of the request) that the fallback can work around. */
+    private AiClient fallbackFor(IOException e) {
+        AiClient fb = fallback;
+        if (fb == null || cancelled) return null;
+        if (e instanceof AiException ae) {
+            int c = ae.code;
+            if (c == 401 || c == 402 || c == 403 || c == 404 || c == 408 || c == 409 || c == 429 || c >= 500) return fb;
+            String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            return m.contains("quota") || m.contains("credit") || m.contains("rate limit") || m.contains("insufficient")
+                    || m.contains("billing") || m.contains("overloaded") ? fb : null;
+        }
+        if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.UnknownHostException
+                || e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException
+                || e instanceof javax.net.ssl.SSLException) return fb;
+        String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        return m.contains("quota") || m.contains("credit") || m.contains("rate limit") || m.contains("insufficient")
+                || m.contains("failed to connect") || m.contains("unable to resolve") || m.contains("timeout")
+                || m.contains("offline ai") ? fb : null;
+    }
+
+    private void prepareFallback(AiClient fb) {
+        if (fb.systemExtra == null) fb.systemExtra = systemExtra;
+        if (fb.answerReady == null) fb.answerReady = answerReady;
+        fb.maxTokens = maxTokens;
+        fb.temperature = temperature;
+        activeFallback = fb;
+    }
+
     /** Sends the conversation and returns the assistant's answer. */
     public String chat(String system, List<Message> messages) throws IOException {
+        answeredBy = null;
+        try {
+            return chatOnce(withExtra(system), messages);
+        } catch (IOException e) {
+            AiClient fb = fallbackFor(e);
+            if (fb == null) throw e;
+            prepareFallback(fb);
+            try {
+                String answer = fb.chat(system, messages);
+                answeredBy = fb;
+                return answer;
+            } finally {
+                activeFallback = null;
+            }
+        }
+    }
+
+    private String chatOnce(String system, List<Message> messages) throws IOException {
+        if (provider == Provider.OFFLINE) OfflineAi.ensureRunning(modelName());
         try {
             return switch (provider) {
                 case GEMINI -> gemini(system, messages);
@@ -265,6 +346,8 @@ public final class AiClient {
     /** Aborts the request in progress (any thread). */
     public void cancel() {
         cancelled = true;
+        AiClient fb = activeFallback;
+        if (fb != null) fb.cancel();
         HttpURLConnection c = activeConnection;
         if (c != null) {
             new Thread(() -> {
@@ -286,6 +369,48 @@ public final class AiClient {
      */
     public String chatStream(String system, List<Message> messages, StreamListener listener) throws IOException {
         cancelled = false;
+        answeredBy = null;
+        boolean[] got = {false};
+        StreamListener wrapped = new StreamListener() {
+            @Override
+            public void onDelta(String text) {
+                got[0] = true;
+                listener.onDelta(text);
+            }
+
+            @Override
+            public void onStatus(String status) {
+                listener.onStatus(status);
+            }
+
+            @Override
+            public void onThinking(String text) {
+                listener.onThinking(text);
+            }
+        };
+        try {
+            return chatStreamOnce(withExtra(system), messages, wrapped);
+        } catch (IOException e) {
+            if (got[0]) throw e;
+            AiClient fb = fallbackFor(e);
+            if (fb == null) throw e;
+            prepareFallback(fb);
+            listener.onStatus("fallback");
+            try {
+                String answer = fb.chatStream(system, messages, listener);
+                answeredBy = fb;
+                return answer;
+            } finally {
+                activeFallback = null;
+            }
+        }
+    }
+
+    private String chatStreamOnce(String system, List<Message> messages, StreamListener listener) throws IOException {
+        if (provider == Provider.OFFLINE) {
+            listener.onStatus("connecting");
+            OfflineAi.ensureRunning(modelName());
+        }
         try {
             return switch (provider) {
                 case GEMINI -> geminiStream(system, messages, listener);
@@ -297,11 +422,11 @@ public final class AiClient {
             String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
             if (!cancelled && provider == Provider.GEMINI && e.code == 400 && m.contains("think") && !noGeminiThoughts) {
                 noGeminiThoughts = true; // this model can't send its thoughts
-                return chatStream(system, messages, listener);
+                return chatStreamOnce(system, messages, listener);
             }
             if (!cancelled && (e.code == 400 || e.code == 404 || e.code == 422 || e.code == 501) && m.contains("stream")) {
                 listener.onStatus("waiting");
-                String answer = chat(system, messages);
+                String answer = chatOnce(system, messages);
                 listener.onDelta(answer);
                 return answer;
             }
@@ -317,6 +442,60 @@ public final class AiClient {
         return chatStream(system, messages, listener);
     }
 
+    // ------------------------------------------------------------------ images (vision models)
+
+    private static boolean hasImage(List<Message> messages) {
+        for (Message m : messages) if (m.hasImage()) return true;
+        return false;
+    }
+
+    private static String dataUri(Message m) {
+        return "data:" + (m.imageMime == null ? "image/jpeg" : m.imageMime) + ";base64," + m.imageBase64;
+    }
+
+    /** OpenAI chat content: the text, or text + image_url parts. */
+    private static Object openAiContent(Message m) throws JSONException {
+        if (!m.hasImage()) return m.content;
+        return new JSONArray()
+                .put(new JSONObject().put("type", "text").put("text", m.content))
+                .put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", dataUri(m))));
+    }
+
+    private static JSONArray geminiParts(Message m) throws JSONException {
+        JSONArray parts = new JSONArray();
+        if (m.hasImage()) {
+            parts.put(new JSONObject().put("inline_data", new JSONObject()
+                    .put("mime_type", m.imageMime == null ? "image/jpeg" : m.imageMime).put("data", m.imageBase64)));
+        }
+        parts.put(new JSONObject().put("text", m.content));
+        return parts;
+    }
+
+    private static Object anthropicContent(Message m) throws JSONException {
+        if (!m.hasImage()) return m.content;
+        return new JSONArray()
+                .put(new JSONObject().put("type", "image").put("source", new JSONObject().put("type", "base64")
+                        .put("media_type", m.imageMime == null ? "image/jpeg" : m.imageMime).put("data", m.imageBase64)))
+                .put(new JSONObject().put("type", "text").put("text", m.content));
+    }
+
+    private static Object responsesContent(Message m) throws JSONException {
+        if (!m.hasImage() || m.role.equals("assistant")) return m.content;
+        return new JSONArray()
+                .put(new JSONObject().put("type", "input_text").put("text", m.content))
+                .put(new JSONObject().put("type", "input_image").put("image_url", dataUri(m)));
+    }
+
+    /** Headers for a request with these messages (Copilot needs a header to accept images). */
+    private String[] openAiHeaders(List<Message> messages) throws IOException {
+        String[] h = openAiHeaders();
+        if (provider != Provider.COPILOT || !hasImage(messages)) return h;
+        String[] withVision = java.util.Arrays.copyOf(h, h.length + 2);
+        withVision[h.length] = "Copilot-Vision-Request";
+        withVision[h.length + 1] = "true";
+        return withVision;
+    }
+
     /** Copilot models that only have the Responses API (GPT-5 and later, Grok, …). */
     private boolean copilotResponses() {
         return provider == Provider.COPILOT && CopilotAuth.usesResponses(modelName());
@@ -325,7 +504,7 @@ public final class AiClient {
     private JSONObject responsesBody(String system, List<Message> messages, boolean stream) throws JSONException {
         JSONArray input = new JSONArray();
         for (Message m : messages) {
-            input.put(new JSONObject().put("role", m.role.equals("assistant") ? "assistant" : "user").put("content", m.content));
+            input.put(new JSONObject().put("role", m.role.equals("assistant") ? "assistant" : "user").put("content", responsesContent(m)));
         }
         JSONObject body = new JSONObject().put("model", modelName()).put("input", input).put("stream", stream);
         if (system != null) body.put("instructions", system);
@@ -358,7 +537,7 @@ public final class AiClient {
     private String responses(String system, List<Message> messages) throws IOException, JSONException {
         CopilotAuth.enableIfNeeded(apiKey, modelName());
         JSONObject response = new JSONObject(post(base() + "/responses", responsesBody(system, messages, false).toString(),
-                openAiHeaders()));
+                openAiHeaders(messages)));
         return stripThinking(parseResponses(response));
     }
 
@@ -396,7 +575,7 @@ public final class AiClient {
                 default -> {
                 }
             }
-        }, full -> splitter.feed(parseResponses(new JSONObject(full))), openAiHeaders());
+        }, full -> splitter.feed(parseResponses(new JSONObject(full))), openAiHeaders(messages));
         splitter.finish();
         return stripThinking(answer.toString());
     }
@@ -406,11 +585,11 @@ public final class AiClient {
         if (provider == Provider.COPILOT) CopilotAuth.enableIfNeeded(apiKey, modelName());
         JSONArray array = new JSONArray();
         if (system != null) array.put(new JSONObject().put("role", "system").put("content", system));
-        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
+        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", openAiContent(m)));
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array).put("temperature", temperature).put("stream", true);
         if (maxTokens > 0) body.put("max_tokens", maxTokens);
         if (provider == Provider.OPENROUTER) body.put("include_reasoning", true);
-        String[] headers = openAiHeaders();
+        String[] headers = openAiHeaders(messages);
         StringBuilder answer = new StringBuilder();
         ThinkSplitter splitter = new ThinkSplitter(listener, answer);
         stream(base() + "/chat/completions", body.toString(), listener, data -> {
@@ -453,7 +632,7 @@ public final class AiClient {
         for (Message m : messages) {
             contents.put(new JSONObject()
                     .put("role", m.role.equals("assistant") ? "model" : "user")
-                    .put("parts", new JSONArray().put(new JSONObject().put("text", m.content))));
+                    .put("parts", geminiParts(m)));
         }
         JSONObject body = new JSONObject().put("contents", contents)
                 .put("generationConfig", new JSONObject().put("temperature", temperature).put("maxOutputTokens", maxTokens));
@@ -500,7 +679,7 @@ public final class AiClient {
 
     private String anthropicStream(String system, List<Message> messages, StreamListener listener) throws IOException, JSONException {
         JSONArray array = new JSONArray();
-        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
+        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", anthropicContent(m)));
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array)
                 .put("max_tokens", maxTokens > 0 ? maxTokens : 4096).put("temperature", temperature).put("stream", true);
         if (system != null) body.put("system", system);
@@ -633,10 +812,10 @@ public final class AiClient {
         if (provider == Provider.COPILOT) CopilotAuth.enableIfNeeded(apiKey, modelName());
         JSONArray array = new JSONArray();
         if (system != null) array.put(new JSONObject().put("role", "system").put("content", system));
-        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
+        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", openAiContent(m)));
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array).put("temperature", temperature);
         if (maxTokens > 0) body.put("max_tokens", maxTokens);
-        String[] headers = openAiHeaders();
+        String[] headers = openAiHeaders(messages);
         JSONObject response = new JSONObject(post(base() + "/chat/completions", body.toString(), headers));
         return stripThinking(parseOpenAi(response));
     }
@@ -646,7 +825,7 @@ public final class AiClient {
         for (Message m : messages) {
             contents.put(new JSONObject()
                     .put("role", m.role.equals("assistant") ? "model" : "user")
-                    .put("parts", new JSONArray().put(new JSONObject().put("text", m.content))));
+                    .put("parts", geminiParts(m)));
         }
         JSONObject body = new JSONObject().put("contents", contents)
                 .put("generationConfig", new JSONObject().put("temperature", temperature).put("maxOutputTokens", maxTokens));
@@ -673,7 +852,7 @@ public final class AiClient {
 
     private String anthropic(String system, List<Message> messages) throws IOException, JSONException {
         JSONArray array = new JSONArray();
-        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", m.content));
+        for (Message m : messages) array.put(new JSONObject().put("role", m.role).put("content", anthropicContent(m)));
         JSONObject body = new JSONObject().put("model", modelName()).put("messages", array)
                 .put("max_tokens", maxTokens > 0 ? maxTokens : 4096).put("temperature", temperature);
         if (system != null) body.put("system", system);
@@ -692,6 +871,7 @@ public final class AiClient {
     public List<String> listModels() throws IOException {
         List<String> models = new ArrayList<>();
         if (provider == Provider.MANUS) return new ArrayList<>(MANUS_PROFILES);
+        if (provider == Provider.OFFLINE) return OfflineAi.downloadedModels();
         if (provider == Provider.COPILOT) {
             models.addAll(CopilotAuth.models(apiKey));
             Collections.sort(models);
@@ -1040,10 +1220,16 @@ public final class AiClient {
      */
     public String askStreamComplete(String system, String prompt, @androidx.annotation.Nullable String language,
                                     StreamListener listener) throws IOException {
+        return askStreamComplete(system, Message.user(prompt), language, listener);
+    }
+
+    /** Like {@link #askStreamComplete(String, String, String, StreamListener)} with a message that may hold an image. */
+    public String askStreamComplete(String system, Message first, @androidx.annotation.Nullable String language,
+                                    StreamListener listener) throws IOException {
         int wanted = Math.max(maxTokens, 8192);
         maxTokens = wanted;
         List<Message> messages = new ArrayList<>();
-        messages.add(Message.user(prompt));
+        messages.add(first);
         String answer;
         try {
             answer = chatStream(system, messages, listener);

@@ -193,8 +193,20 @@ public final class AiImageGenerator {
 
     /** The bottom sheet: description + "AI Image settings" beside it, Generate, a preview and "Use this icon". */
     public static void showCreateSheet(Activity activity, Consumer<Bitmap> onIcon) {
+        showCreateSheet(activity, false, onIcon);
+    }
+
+    /** @param drawable an image for the project's drawables (512 px, transparent background) instead of a launcher icon */
+    public static void showCreateSheet(Activity activity, boolean drawable, Consumer<Bitmap> onIcon) {
         BottomSheetDialog sheet = new BottomSheetDialog(activity);
         BottomSheetAiIconBinding binding = BottomSheetAiIconBinding.inflate(LayoutInflater.from(activity));
+        if (drawable) {
+            binding.description.setHint(R.string.ai_drawable_hint);
+            binding.useIcon.setText(R.string.ai_drawable_use);
+            android.view.ViewGroup parent = (android.view.ViewGroup) binding.providerInfo.getParent();
+            int i = parent.indexOfChild(binding.providerInfo);
+            if (i > 0 && parent.getChildAt(i - 1) instanceof android.widget.TextView t) t.setText(R.string.ai_drawable_title);
+        }
         sheet.setContentView(binding.getRoot());
         sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         sheet.getBehavior().setSkipCollapsed(true);
@@ -237,7 +249,8 @@ public final class AiImageGenerator {
                 Bitmap bitmap = null;
                 String error = null;
                 try {
-                    bitmap = generator.generate(iconPrompt(description));
+                    bitmap = drawable ? generator.generate(drawablePrompt(description), 512)
+                            : generator.generate(iconPrompt(description));
                 } catch (Exception e) {
                     error = e.getMessage() == null ? e.toString() : e.getMessage();
                 }
@@ -268,6 +281,12 @@ public final class AiImageGenerator {
         sheet.show();
     }
 
+    /** The description as an in-app image request (icon / illustration on a transparent background). */
+    static String drawablePrompt(String description) {
+        return "An image for use inside a mobile app: " + description + ". Square 1:1, centered subject, clean modern "
+                + "style, plain transparent or pure white background, no text unless asked, no frame, no mockup.";
+    }
+
     /** The description as a launcher-icon request. */
     static String iconPrompt(String description) {
         return "An app launcher icon: " + description + ". Square 1:1 image, one simple centered subject that fills"
@@ -279,17 +298,23 @@ public final class AiImageGenerator {
 
     @NonNull
     public Bitmap generate(String prompt) throws Exception {
+        return generate(prompt, ICON_SIZE);
+    }
+
+    /** The image as a {@code size}×{@code size} bitmap (center square). */
+    @NonNull
+    public Bitmap generate(String prompt, int size) throws Exception {
         byte[] image = switch (provider) {
             case GEMINI -> gemini(prompt);
             case OPENAI, CUSTOM -> openAi(prompt);
         };
         Bitmap bitmap = BitmapFactory.decodeByteArray(image, 0, image.length);
         if (bitmap == null) throw new Exception("the response isn't an image");
-        if (bitmap.getWidth() != ICON_SIZE || bitmap.getHeight() != ICON_SIZE) {
+        if (bitmap.getWidth() != size || bitmap.getHeight() != size) {
             // center square, scaled to the size the Icon Creator works with
             int side = Math.min(bitmap.getWidth(), bitmap.getHeight());
             Bitmap square = Bitmap.createBitmap(bitmap, (bitmap.getWidth() - side) / 2, (bitmap.getHeight() - side) / 2, side, side);
-            Bitmap scaled = Bitmap.createScaledBitmap(square, ICON_SIZE, ICON_SIZE, true);
+            Bitmap scaled = Bitmap.createScaledBitmap(square, size, size, true);
             if (square != bitmap) square.recycle();
             if (scaled != bitmap) bitmap.recycle();
             bitmap = scaled;

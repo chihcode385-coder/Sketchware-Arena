@@ -102,9 +102,14 @@ public class StringsTranslateActivity extends BaseAppCompatActivity {
         String projectScId = getIntent().getStringExtra(EXTRA_SC_ID);
         boolean insideProject = projectScId != null && !projectScId.isEmpty();
         if (!insideProject) menu.add(Menu.NONE, 2, Menu.NONE, R.string.strings_translate_pick_file);
+        menu.add(Menu.NONE, 3, Menu.NONE, R.string.strings_translate_many).setIcon(R.drawable.ic_mtrl_translate)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         binding.toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 askSave();
+                return true;
+            } else if (item.getItemId() == 3) {
+                pickManyLanguages();
                 return true;
             } else if (item.getItemId() == 2) {
                 pickFile();
@@ -333,6 +338,99 @@ public class StringsTranslateActivity extends BaseAppCompatActivity {
                 if (finalResult.failed > 0) {
                     SketchwareUtil.toast(getString(R.string.strings_translate_some_failed, finalResult.failed));
                 }
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ Sketchware Arena: many languages at once
+
+    /** Picks the languages (remembered), then translates every string into each one and saves values-xx/strings.xml. */
+    private void pickManyLanguages() {
+        if (translating || items.isEmpty() || sourceFile == null) return;
+        String[] codes = TranslationLanguages.CODES;
+        String[] names = new String[codes.length];
+        boolean[] checked = new boolean[codes.length];
+        java.util.Set<String> saved = getSharedPreferences("strings_translate", MODE_PRIVATE)
+                .getStringSet("many_languages", new java.util.HashSet<>(java.util.Arrays.asList("ar", "fr", "es", "de", "tr")));
+        for (int i = 0; i < codes.length; i++) {
+            names[i] = TranslationLanguages.displayName(this, codes[i]);
+            checked[i] = saved.contains(codes[i]);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.strings_translate_many)
+                .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton(R.string.strings_translate_many_start, (d, w) -> {
+                    List<String> picked = new ArrayList<>();
+                    for (int i = 0; i < codes.length; i++) if (checked[i]) picked.add(codes[i]);
+                    getSharedPreferences("strings_translate", MODE_PRIVATE).edit()
+                            .putStringSet("many_languages", new java.util.HashSet<>(picked)).apply();
+                    if (!picked.isEmpty()) translateMany(picked);
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private void translateMany(List<String> languages) {
+        translating = true;
+        binding.fab.setEnabled(false);
+        binding.progress.setVisibility(View.VISIBLE);
+        binding.progress.setIndeterminate(false);
+        binding.progress.setMax(items.size() * languages.size());
+        List<String> names = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        for (Item item : items) {
+            names.add(item.name);
+            texts.add(item.original);
+        }
+        File valuesDir = sourceFile.getParentFile();
+        File resDir = valuesDir == null ? null : valuesDir.getParentFile();
+        String from = fromCode;
+        executor.execute(() -> {
+            List<String> done = new ArrayList<>();
+            List<String> failed = new ArrayList<>();
+            for (int l = 0; l < languages.size() && !isFinishing(); l++) {
+                String to = languages.get(l);
+                int base = l * texts.size();
+                try {
+                    GoogleTranslator.Result result = new GoogleTranslator(from, to).translate(texts, (n, total) -> {
+                        runOnUiThread(() -> binding.progress.setProgressCompat(base + n, true));
+                        return !isFinishing();
+                    });
+                    LinkedHashMap<String, String> values = new LinkedHashMap<>();
+                    for (int i = 0; i < names.size(); i++) {
+                        String t = i < result.translations.length ? result.translations[i] : null;
+                        values.put(names.get(i), t == null ? texts.get(i) : t);
+                    }
+                    File target = new File(resDir, "values-" + androidQualifier(to) + File.separator + "strings.xml");
+                    LinkedHashMap<String, String> merged = new LinkedHashMap<>();
+                    if (target.isFile()) {
+                        try {
+                            merged.putAll(StringsXml.read(target).strings);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    merged.putAll(values);
+                    //noinspection ResultOfMethodCallIgnored
+                    target.getParentFile().mkdirs();
+                    StringsXml.write(target, merged, TranslationLanguages.toLocaleTag(to), null, null);
+                    done.add(TranslationLanguages.displayName(this, to));
+                } catch (Exception e) {
+                    failed.add(TranslationLanguages.displayName(this, to) + ": " + e.getMessage());
+                }
+            }
+            runOnUiThread(() -> {
+                translating = false;
+                binding.fab.setEnabled(true);
+                binding.progress.setVisibility(View.GONE);
+                if (isFinishing() || isDestroyed()) return;
+                StringBuilder msg = new StringBuilder(getString(R.string.strings_translate_many_done, done.size(), String.join(", ", done)));
+                if (!failed.isEmpty()) msg.append("\n\n").append(getString(R.string.strings_translate_many_failed)).append('\n')
+                        .append(String.join("\n", failed));
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.strings_translate_many)
+                        .setMessage(msg.toString())
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
             });
         });
     }

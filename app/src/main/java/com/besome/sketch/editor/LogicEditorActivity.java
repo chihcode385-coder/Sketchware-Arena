@@ -2076,7 +2076,79 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         getMenuInflater().inflate(R.menu.logic_menu, menu);
         menu.findItem(R.id.menu_logic_redo).setEnabled(M != null && bC.d(scId).g(s()));
         menu.findItem(R.id.menu_logic_undo).setEnabled(M != null && bC.d(scId).h(s()));
+        // Sketchware Arena: AI for the blocks of this event
+        menu.add(Menu.NONE, MENU_AI_BLOCKS, Menu.NONE, R.string.ai_blocks_menu)
+                .setIcon(R.drawable.ic_mtrl_ai)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         return true;
+    }
+
+    private static final int MENU_AI_BLOCKS = 0x5A12;
+
+    /** Sketchware Arena: the event's title as shown in the toolbar ("button1 onClick"…). */
+    private String aiEventTitle() {
+        if (eventName.equals("moreBlock")) return "More Block " + id;
+        return (id == null || id.isEmpty() ? "" : id + " ") + eventName;
+    }
+
+    /** Sketchware Arena: write blocks from a description / explain the blocks / find the mistakes. */
+    private void showAiBlocksMenu() {
+        String[] items = {getString(R.string.ai_blocks_title), getString(R.string.ai_blocks_explain), getString(R.string.ai_blocks_mistakes)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_blocks_menu)
+                .setItems(items, (d, which) -> {
+                    String code;
+                    try {
+                        code = generatedCode();
+                    } catch (Throwable e) {
+                        code = "";
+                    }
+                    if (which == 0) {
+                        pro.sketchware.ai.AiLogicBlocks.blocksFromDescription(this, scId, M, aiEventTitle(), code, this::insertAiBlocks);
+                    } else {
+                        pro.sketchware.ai.AiLogicBlocks.explain(this, scId, M, aiEventTitle(), code, which == 2);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Sketchware Arena: drops converted blocks into the editor (like a Block collection), with undo. */
+    private void insertAiBlocks(ArrayList<BlockBean> blocks) {
+        ArrayList<BlockBean> shifted = new ArrayList<>();
+        for (BlockBean b : blocks) {
+            BlockBean clone = b.clone();
+            int bid;
+            try {
+                bid = Integer.parseInt(clone.id);
+            } catch (Exception e) {
+                continue;
+            }
+            clone.id = String.valueOf(bid + 99000000);
+            if (clone.nextBlock > 0) clone.nextBlock += 99000000;
+            if (clone.subStack1 > 0) clone.subStack1 += 99000000;
+            if (clone.subStack2 > 0) clone.subStack2 += 99000000;
+            for (int i = 0; i < clone.parameters.size(); i++) {
+                String parameter = clone.parameters.get(i);
+                if (parameter != null && parameter.length() > 1 && parameter.charAt(0) == '@') {
+                    try {
+                        clone.parameters.set(i, "@" + (Integer.parseInt(parameter.substring(1)) + 99000000));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            shifted.add(clone);
+        }
+        if (shifted.isEmpty()) return;
+        int[] editorLocation = new int[2];
+        viewLogicEditor.getLocationOnScreen(editorLocation);
+        int x = editorLocation[0] + (int) wB.a(this, 24.0f);
+        int y = editorLocation[1] + (int) wB.a(this, 64.0f);
+        ArrayList<BlockBean> added = a(shifted, x, y, true);
+        int[] paneLocation = new int[2];
+        o.getLocationOnScreen(paneLocation);
+        bC.d(scId).a(s(), added, x - paneLocation[0], y - paneLocation[1], null, null);
+        C();
     }
 
     @Override
@@ -2092,6 +2164,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             undo();
         } else if (itemId == R.id.menu_logic_showsource) {
             showSourceCode();
+        } else if (itemId == MENU_AI_BLOCKS) {
+            showAiBlocksMenu();
         }
 
         return super.onOptionsItemSelected(menuItem);
@@ -2565,6 +2639,17 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     public void showSourceCode() {
+        boolean isKotlinProject = ProjectLanguage.isKotlin(scId);
+        String code = generatedCode();
+        var intent = new Intent(this, CodeViewerActivity.class);
+        intent.putExtra("code", code);
+        intent.putExtra("sc_id", scId);
+        intent.putExtra("scheme", isKotlinProject ? CodeViewerActivity.SCHEME_KOTLIN : CodeViewerActivity.SCHEME_JAVA);
+        startActivity(intent);
+    }
+
+    /** The code of the blocks in this editor (Kotlin for Kotlin projects). */
+    private String generatedCode() {
         yq yq = new yq(this, scId);
         yq.a(jC.c(scId), jC.b(scId), jC.a(scId));
 
@@ -2582,12 +2667,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             code = code.replaceAll("\\$className", M.getActivityName())
                     .replaceAll("\\$context", isFragment ? "getContext()" : M.getActivityName() + ".this");
         }
-
-        var intent = new Intent(this, CodeViewerActivity.class);
-        intent.putExtra("code", code);
-        intent.putExtra("sc_id", scId);
-        intent.putExtra("scheme", isKotlinProject ? CodeViewerActivity.SCHEME_KOTLIN : CodeViewerActivity.SCHEME_JAVA);
-        startActivity(intent);
+        return code;
     }
 
     public void t() {

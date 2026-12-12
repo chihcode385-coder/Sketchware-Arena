@@ -339,6 +339,10 @@ public class ProjectImagesFragment extends qA {
         super.onCreateOptionsMenu(menu, inflater);
         inflater.inflate(R.menu.manage_image_menu, menu);
         menu.findItem(R.id.menu_image_delete).setVisible(!isSelecting);
+        // Sketchware Arena: an image from a description (AI)
+        menu.add(Menu.NONE, MENU_AI_IMAGE, Menu.NONE, R.string.ai_drawable_title)
+                .setIcon(R.drawable.ic_mtrl_ai)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
     }
 
     @Override
@@ -396,6 +400,8 @@ public class ProjectImagesFragment extends qA {
             a(!isSelecting);
         } else if (id == R.id.menu_image_import) {
             openImportIconActivity();
+        } else if (id == MENU_AI_IMAGE) {
+            pro.sketchware.ai.AiImageGenerator.showCreateSheet(requireActivity(), true, this::addAiImage);
         }
         return super.onOptionsItemSelected(item);
     }
@@ -473,6 +479,60 @@ public class ProjectImagesFragment extends qA {
         unselectAll();
         actionButtonContainer.setVisibility(this.isSelecting ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
+    }
+
+    private static final int MENU_AI_IMAGE = 0x5A11;
+
+    /** Sketchware Arena: asks a resource name for the AI image and adds it like an imported icon (saved on Save). */
+    private void addAiImage(android.graphics.Bitmap bitmap) {
+        if (!isAdded()) return;
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (ProjectResourceBean image : images) taken.add(image.resName);
+        String suggested = "ai_image";
+        for (int n = 1; taken.contains(suggested); n++) suggested = "ai_image_" + n;
+        com.google.android.material.textfield.TextInputLayout layout = new com.google.android.material.textfield.TextInputLayout(requireContext());
+        layout.setHint(getString(R.string.ai_drawable_name));
+        com.google.android.material.textfield.TextInputEditText input = new com.google.android.material.textfield.TextInputEditText(layout.getContext());
+        input.setSingleLine(true);
+        input.setText(suggested);
+        layout.addView(input);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(requireContext());
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(layout);
+        androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.ai_drawable_title)
+                .setView(box)
+                .setPositiveButton(R.string.common_word_save, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = input.getText() == null ? "" : input.getText().toString().trim();
+            if (!name.matches("[a-z][a-z0-9_]*")) {
+                layout.setError(getString(R.string.ai_drawable_name_invalid));
+                return;
+            }
+            if (taken.contains(name)) {
+                layout.setError(getString(R.string.ai_drawable_name_taken));
+                return;
+            }
+            try {
+                File temp = new File(requireContext().getCacheDir(), "ai_image_" + System.currentTimeMillis() + ".png");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(temp)) {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+                }
+                ProjectResourceBean image = new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, name, temp.getAbsolutePath());
+                image.savedPos = 2;
+                image.isNew = true;
+                addImage(image);
+                ((ManageImageActivity) requireActivity()).l().refreshData();
+                dialog.dismiss();
+                bB.a(requireActivity(), getString(R.string.design_manager_message_add_complete), bB.TOAST_NORMAL).show();
+            } catch (Exception e) {
+                layout.setError(String.valueOf(e.getMessage()));
+            }
+        }));
+        dialog.show();
     }
 
     private void addImage(ProjectResourceBean projectResourceBean) {
