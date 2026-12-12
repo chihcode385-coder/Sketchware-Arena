@@ -200,6 +200,11 @@ jobs:
           SDK="$ANDROID_HOME" bash -c 'uname() { echo aarch64; }; source /tmp/fix_ndk_strip.sh; fix_ndk_strip'
           flutter build apk --debug --target-platform android-arm64
           unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep '\.so$'
+          # the fallback of the Terminal build: Gradle directly, English JVM locale, no daemon (as on a phone in Arabic)
+          export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
+          export GRADLE_OPTS="$JAVA_OPTS"
+          (cd android && chmod +x gradlew && LANG=ar_EG.UTF-8 ./gradlew --no-daemon assembleDebug -Ptarget-platform=android-arm64)
+          ls -la build/app/outputs/flutter-apk/
 
   # ---------------------------------------------------------------- emulator test
   # Installs the debug APK on an Android emulator, opens the main screen and the new

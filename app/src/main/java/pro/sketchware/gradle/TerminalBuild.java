@@ -259,14 +259,18 @@ public final class TerminalBuild {
                 # older projects: the last line had no newline, so appended keys were glued to it ("trueandroid.…")
                 sed -i -E 's/^(.+[^[:space:]])(android\\.aapt2FromMavenOverride=|org\\.gradle\\.jvmargs=)/\\1\\n\\2/' "$GP"
                 if [ -n "$(tail -c1 "$GP")" ]; then echo >> "$GP"; fi
-                sed -i '/^android.aapt2FromMavenOverride/d;/^org.gradle.jvmargs/d' "$GP"
+                sed -i '/^android.aapt2FromMavenOverride/d;/^org.gradle.jvmargs/d;/^org.gradle.daemon/d' "$GP"
                 if [ -x "$SDK/sketchware/aapt2" ]; then echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$GP"; fi
-                echo "org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8" >> "$GP"
+                # Gradle in English (an Arabic/Persian locale of the phone breaks the build) and without a daemon
+                export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
+                export GRADLE_OPTS="$JAVA_OPTS"
+                echo "org.gradle.jvmargs=$JAVA_OPTS" >> "$GP"
+                echo "org.gradle.daemon=false" >> "$GP"
 
                 step "Building with Gradle (verbose: --info --stacktrace; the first build downloads the dependencies and takes a while)"
                 cd "$WORK" || fail "cd failed"
                 step "Gradle task: $TASK"
-                "${GRADLE_CMD[@]}" "$TASK" "${INIT_ARGS[@]}" --console=plain --info --stacktrace || fail "Gradle build failed (see the log above)"
+                "${GRADLE_CMD[@]}" --no-daemon "$TASK" "${INIT_ARGS[@]}" --console=plain --info --stacktrace || fail "Gradle build failed (see the log above)"
 
                 APK=$(find "$WORK/$MODULE/build/outputs/apk" -name '*.apk' -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
                 [ -f "$APK" ] || APK=$(find "$WORK" -path '*/build/outputs/apk/*' -name '*.apk' -not -path '*/.gradle/*' -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)

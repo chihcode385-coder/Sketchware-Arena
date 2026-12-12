@@ -1100,6 +1100,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             runAsEmulator();
             return true;
         });
+        bottomMenu.add(Menu.NONE, 29, Menu.NONE, R.string.wasmdroid_menu).setOnMenuItemClickListener(item -> {
+            runOnWasmdroid();
+            return true;
+        });
         bottomMenu.add(Menu.NONE, 18, Menu.NONE, R.string.cloud_emulator_menu).setOnMenuItemClickListener(item -> {
             runOnCloudEmulator();
             return true;
@@ -1874,6 +1878,58 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 runOnUiThread(() -> SketchwareUtil.toastError(String.valueOf(e.getMessage())));
             }
         }, "flutter-reload-on-save").start();
+    }
+
+    /**
+     * Sketchware Arena: wasmdroid, Android 17 in Chrome, served by {@code node local/run.mjs} in the Ubuntu terminal
+     * (offline after the first run). The built APK is copied to Download/Sketchware Arena for the page's picker.
+     */
+    private void runOnWasmdroid() {
+        String apkPath = q == null ? null : q.finalToInstallApkPath;
+        String appName = q == null ? null : q.applicationName;
+        new Thread(() -> {
+            java.io.File apk = pro.sketchware.wasmdroid.Wasmdroid.exportApk(apkPath, appName);
+            boolean running = pro.sketchware.wasmdroid.Wasmdroid.isRunning();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                SketchwareUtil.toast(apk != null ? getString(R.string.wasmdroid_apk_ready, apk.getName())
+                        : getString(R.string.wasmdroid_no_apk));
+                if (running) {
+                    pro.sketchware.wasmdroid.Wasmdroid.openPage(getApplicationContext());
+                    return;
+                }
+                try {
+                    pro.sketchware.wasmdroid.Wasmdroid.launchServer(this);
+                } catch (Exception e) {
+                    SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                    return;
+                }
+                SketchwareUtil.toast(getString(R.string.wasmdroid_starting));
+                waitForWasmdroid();
+            });
+        }, "wasmdroid").start();
+    }
+
+    /** Opens the page once the server answers (the first run downloads ~1.3 GB: waits up to 90 minutes). */
+    private void waitForWasmdroid() {
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            long end = System.currentTimeMillis() + 90L * 60L * 1000L;
+            while (System.currentTimeMillis() < end) {
+                if (pro.sketchware.wasmdroid.Wasmdroid.isRunning()) {
+                    handler.post(() -> {
+                        SketchwareUtil.toast(app.getString(R.string.wasmdroid_ready));
+                        pro.sketchware.wasmdroid.Wasmdroid.openPage(app);
+                    });
+                    return;
+                }
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "wasmdroid-wait").start();
     }
 
     /** Release / Debug of one build system, opened with a long press on it in the build sheet. */

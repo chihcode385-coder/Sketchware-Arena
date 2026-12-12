@@ -249,10 +249,10 @@ public class MainActivity extends BasePermissionAppCompatActivity {
         binding.tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
-                int id = tab.getId();
-                if (id == R.id.item_projects) {
+                // the TabItems of main.xml have no ids (Tab.getId() is always NO_ID): the position tells the tab
+                if (tab.getPosition() == 0) {
                     navigateToProjectsFragment();
-                } else if (id == R.id.item_sketchub) {
+                } else if (tab.getPosition() == 1) {
                     navigateToSketchubFragment();
                 }
             }
@@ -276,6 +276,8 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             } else if (current instanceof ProjectsStoreFragment) {
                 activeFragment = projectsFragment;
                 navigateToSketchubFragment();
+                TabLayout.Tab storeTab = binding.tabs.getTabAt(1);
+                if (storeTab != null && !storeTab.isSelected()) storeTab.select();
             }
 
             return;

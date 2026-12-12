@@ -177,15 +177,19 @@ public final class FlutterBuild {
             rsync -a --delete "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
               --exclude '/.flutter-plugins*' --exclude '/.metadata' "$SRC/" "$WORK/" || fail "rsync failed"
             cd "$WORK" || fail "cd failed"
+            # Gradle in English (an Arabic/Persian locale of the phone breaks the build) and without a daemon
+            export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
+            export GRADLE_OPTS="$JAVA_OPTS"
             bash sketchware/configure_android.sh --no-ndk || fail "flutter create failed"
             echo "sdk.dir=$SDK" > android/local.properties
             echo "flutter.sdk=$FLUTTER" >> android/local.properties
             P=android/gradle.properties
             touch "$P"
-            sed -i '/^org.gradle.jvmargs/d;/^android.aapt2FromMavenOverride/d;/^kotlin.compiler.execution.strategy/d' "$P"
+            sed -i '/^org.gradle.jvmargs/d;/^android.aapt2FromMavenOverride/d;/^kotlin.compiler.execution.strategy/d;/^org.gradle.daemon/d' "$P"
             if [ -n "$(tail -c1 "$P")" ]; then echo >> "$P"; fi
             {
-              echo "org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8"
+              echo "org.gradle.jvmargs=$JAVA_OPTS"
+              echo "org.gradle.daemon=false"
               echo "kotlin.compiler.execution.strategy=in-process"
               [ -x "$SDK/sketchware/aapt2" ] && echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2"
             } >> "$P"
@@ -228,18 +232,24 @@ public final class FlutterBuild {
             }
             fix_ndk_strip
 
+            # Gradle directly, as in a manual build: cd android && ./gradlew --no-daemon assembleDebug
+            gradle_build() {
+              step "Building with Gradle directly: ./gradlew --no-daemon assembleDebug"
+              chmod +x android/gradlew 2>/dev/null
+              (cd android && ./gradlew --no-daemon assembleDebug -Ptarget-platform=android-arm64)
+            }
             step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
             if ! flutter build apk -v --debug --target-platform android-arm64; then
               # the first build can download the NDK during the build: fix its strip tool and build again
-              if fix_ndk_strip; then
-                step "Building the APK again (the NDK's strip tool was replaced)"
+              fix_ndk_strip && step "The NDK's strip tool was replaced"
+              if ! gradle_build; then
+                fix_ndk_strip
                 flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
-              else
-                fail "Flutter build failed (see the log above)"
               fi
             fi
 
             APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/*.apk 2>/dev/null | head -1)
+            [ -f "$APK" ] || APK=$(ls -t "$WORK"/build/app/outputs/apk/debug/*.apk "$WORK"/android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
             [ -f "$APK" ] || fail "No APK was produced"
             cp -f "$APK" "$OUT" || fail "Can't copy the APK to $OUT"
             ok "APK ready: $OUT"
