@@ -299,4 +299,23 @@
     <string name="pm_trash_restoring">جاري الاسترجاع…</string>
     <string name="pm_view_grid">عرض شبكي</string>
     <string name="pm_view_list">عرض قائمة</string>
+    <!-- Sketchub search -->
+    <string name="store_search_title">البحث في Sketchub</string>
+    <string name="store_search_hint">ابحث في مشاريع Sketchub</string>
+    <string name="store_search_category">التصنيف</string>
+    <string name="store_search_all_categories">كل التصنيفات</string>
+    <string name="store_search_all_types">كل الأنواع</string>
+    <string name="store_search_recent">عمليات البحث الأخيرة</string>
+    <string name="store_search_clear_recent">مسح</string>
+    <string name="store_search_retry">إعادة المحاولة</string>
+    <string name="store_search_loading">جاري البحث…</string>
+    <string name="store_search_failed">مقدرناش نوصل لـ Sketchub. اتأكد من الإنترنت.</string>
+    <string name="store_search_type_to_search">اكتب عشان تدور على المشاريع</string>
+    <string name="store_search_nothing">مفيش مشاريع لـ ”%1$s“</string>
+    <string name="store_search_nothing_filters">مفيش مشاريع بالفلاتر دي</string>
+    <string name="store_search_latest">أحدث المشاريع</string>
+    <string name="store_search_filtered">%1$s مشروع</string>
+    <string name="store_search_results">%1$s نتيجة لـ ”%2$s“</string>
+    <string name="store_search_results_more">نتايج ”%1$s“ (حوالي %2$s)</string>
+    <string name="store_search_results_website">%1$s نتيجة لـ ”%2$s“ (موقع Sketchub)</string>
 </resources>

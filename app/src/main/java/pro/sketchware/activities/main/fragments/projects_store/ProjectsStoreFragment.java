@@ -52,6 +52,7 @@ public class ProjectsStoreFragment extends Fragment {
 
         setupRecyclerView(binding.editorsChoiceProjectsRecyclerView);
         fetchData();
+        setupSearch(view);
 
         UI.addSystemWindowInsetToPadding(binding.textEditorsChoice, true, false, true, false);
         UI.addSystemWindowInsetToPadding(binding.editorsChoiceProjectsRecyclerView, true, false, true, false);
@@ -65,7 +66,60 @@ public class ProjectsStoreFragment extends Fragment {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        if (getActivity() != null) requireActivity().removeMenuProvider(searchMenu);
         binding = null; // avoid memory leaks
+    }
+
+    // ---- Sketchware Arena: search
+
+    /** The toolbar's search button while the Sketchub tab is shown. */
+    private final androidx.core.view.MenuProvider searchMenu = new androidx.core.view.MenuProvider() {
+        @Override
+        public void onCreateMenu(@NonNull android.view.Menu menu, @NonNull android.view.MenuInflater menuInflater) {
+            menuInflater.inflate(R.menu.projects_store_menu, menu);
+        }
+
+        @Override
+        public boolean onMenuItemSelected(@NonNull android.view.MenuItem menuItem) {
+            if (menuItem.getItemId() == R.id.store_search && isAdded()) {
+                SketchubSearchActivity.start(requireContext(), null, null);
+                return true;
+            }
+            return false;
+        }
+    };
+
+    private static final String[] CATEGORIES = {"Tools", "UI & UX", "Games", "Social", "Communication", "Education",
+            "Example & Tutorial", "Productivity", "Entertainment", "Music & Audio", "Photographic", "Videography",
+            "Business", "Books & Reference", "Multi-Device", "Other"};
+
+    private void setupSearch(View view) {
+        View bar = view.findViewById(R.id.store_search_bar);
+        if (bar != null) bar.setOnClickListener(v -> SketchubSearchActivity.start(requireContext(), null, null));
+        View chips = view.findViewById(R.id.store_categories);
+        if (chips instanceof com.google.android.material.chip.ChipGroup) {
+            com.google.android.material.chip.ChipGroup group = (com.google.android.material.chip.ChipGroup) chips;
+            group.removeAllViews();
+            for (String category : CATEGORIES) {
+                com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(requireContext());
+                chip.setText(category);
+                chip.setOnClickListener(v -> SketchubSearchActivity.start(requireContext(), null, category));
+                group.addView(chip);
+            }
+        }
+        View bars = view.findViewById(R.id.store_search_bar);
+        if (bars != null) UI.addSystemWindowInsetToMargin(bars, true, false, true, false);
+        View scroll = view.findViewById(R.id.store_categories_scroll);
+        if (scroll != null) UI.addSystemWindowInsetToPadding(scroll, true, false, true, false);
+        if (!isHidden()) requireActivity().addMenuProvider(searchMenu, getViewLifecycleOwner());
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (getActivity() == null || getView() == null) return;
+        requireActivity().removeMenuProvider(searchMenu);
+        if (!hidden) requireActivity().addMenuProvider(searchMenu, getViewLifecycleOwner());
     }
 
     private void setupRecyclerView(RecyclerView recyclerView) {

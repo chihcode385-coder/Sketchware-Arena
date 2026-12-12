@@ -60,6 +60,11 @@ public final class SketchubWeb {
         return sections;
     }
 
+    /** The website's search (web.sketchub.in/search?q=): its first 20 results. */
+    public static List<ProjectModel.Project> search(String query) throws IOException {
+        return cards(get(BASE + "/search?q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8")));
+    }
+
     private static List<ProjectModel.Project> cards(String html) {
         List<ProjectModel.Project> projects = new ArrayList<>();
         Matcher card = CARD.matcher(html);

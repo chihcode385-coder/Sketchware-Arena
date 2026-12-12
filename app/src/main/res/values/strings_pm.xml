@@ -299,4 +299,23 @@
     <string name="pm_trash_restoring">Restoring…</string>
     <string name="pm_view_grid">Grid view</string>
     <string name="pm_view_list">List view</string>
+    <!-- Sketchub search -->
+    <string name="store_search_title">Search Sketchub</string>
+    <string name="store_search_hint">Search Sketchub projects</string>
+    <string name="store_search_category">Category</string>
+    <string name="store_search_all_categories">All categories</string>
+    <string name="store_search_all_types">All types</string>
+    <string name="store_search_recent">Recent searches</string>
+    <string name="store_search_clear_recent">Clear</string>
+    <string name="store_search_retry">Retry</string>
+    <string name="store_search_loading">Searching…</string>
+    <string name="store_search_failed">Couldn\'t reach Sketchub. Check the internet connection.</string>
+    <string name="store_search_type_to_search">Type to search the projects</string>
+    <string name="store_search_nothing">No projects found for “%1$s”</string>
+    <string name="store_search_nothing_filters">No projects with these filters</string>
+    <string name="store_search_latest">Latest projects</string>
+    <string name="store_search_filtered">%1$s projects</string>
+    <string name="store_search_results">%1$s results for “%2$s”</string>
+    <string name="store_search_results_more">Results for “%1$s” (about %2$s)</string>
+    <string name="store_search_results_website">%1$s results for “%2$s” (Sketchub website)</string>
 </resources>
