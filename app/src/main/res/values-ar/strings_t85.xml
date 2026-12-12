@@ -2,4 +2,8 @@
 <resources>
     <string name="ai_block_chat_log_folder_created">اتعمل فولدر %1$s</string>
     <string name="ai_block_chat_log_moved">%1$s اتنقلت لـ %2$s</string>
+    <string name="ai_block_chat_log_fixing_n">بتتبعت الأخطاء للذكاء الاصطناعي (تصليح %1$d، لحد ما تشتغل)…</string>
+    <string name="ai_block_chat_log_gave_up_calls">الذكاء الاصطناعي ما ردّش %1$d مرات ورا بعض، فوقفت. ابعت رسالة عشان تكمل.</string>
+    <string name="ai_block_chat_stopping_fix">هيقف بعد الخطوة دي، وآخر نسخة هتتحفظ…</string>
+    <string name="ai_block_chat_log_fix_stopped">التصليح وقف، وآخر نسخة اتحفظت</string>
 </resources>

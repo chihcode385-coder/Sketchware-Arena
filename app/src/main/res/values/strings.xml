@@ -2225,7 +2225,7 @@ ACTION_VIEW
     <string name="block_library_hint">Maven libraries, one per line, e.g. com.squareup.okhttp3:okhttp:4.12.0</string>
     <string name="block_library_hint_dart">pub.dev packages, one per line, e.g. http: ^1.2.0</string>
     <string name="block_files_title">Block files</string>
-    <string name="block_files_hint_java">Java / Kotlin files (.java, .kt) the block needs, e.g. a helper class or the code of a library. When a project uses the block they are copied into its Java/Kotlin manager.</string>
+    <string name="block_files_hint_java">Java / Kotlin files (.java, .kt) the block needs, e.g. a helper class or the code of a library, and XML files: resources with their folder (xml/service_config.xml, layout/item.xml go to the Resource manager) and AndroidManifest.xml with the elements to add (service, receiver, provider, uses-permission), merged into the project\'s manifest. When a project uses the block they are copied into it.</string>
     <string name="block_files_hint_dart">Dart files (.dart) the block needs. When a Flutter project uses the block they are copied into its Dart manager.</string>
     <string name="block_files_add">Add file</string>
     <string name="block_files_import">Import file</string>

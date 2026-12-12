@@ -130,10 +130,32 @@ public final class BlockTester {
         List<File> sources = new ArrayList<>();
         List<File> kotlinSources = new ArrayList<>();
         Set<String> oldPackages = BlockAttachments.filePackages(block);
+        StringBuilder xmlErrors = new StringBuilder();
+        LinkedHashMap<String, Set<String>> resources = new LinkedHashMap<>();
         try {
             for (Map.Entry<String, String> f : BlockAttachments.files(block).entrySet()) {
                 String name = f.getKey();
                 String lower = name.toLowerCase(Locale.ROOT);
+                if (BlockAttachments.isXml(name)) {
+                    // XML: must be well-formed; resources get an R field, the manifest part is merged in builds
+                    boolean manifest = name.equals(BlockAttachments.MANIFEST_FILE);
+                    String error = checkXml(f.getValue(), manifest);
+                    if (error != null) {
+                        xmlErrors.append("ERROR in ").append(name).append(" (XML)\n").append(error).append("\n----------\n");
+                    }
+                    out.log((error == null ? "📄 " : "❌ ") + name + (manifest
+                            ? " – merged into AndroidManifest.xml when a project is built"
+                            : " – res/" + name) + (error == null ? "" : ": " + error));
+                    if (!manifest) {
+                        int slash = name.indexOf('/');
+                        String dir = slash < 0 ? "xml" : name.substring(0, slash);
+                        int dash = dir.indexOf('-');
+                        if (dash > 0) dir = dir.substring(0, dash);
+                        String res = name.substring(slash + 1, name.length() - 4);
+                        if (!dir.equals("values")) resources.computeIfAbsent(dir, k -> new LinkedHashSet<>()).add(res);
+                    }
+                    continue;
+                }
                 boolean kt = lower.endsWith(".kt");
                 if (!lower.endsWith(".java") && !(kt && kotlin)) {
                     out.log("⚠ " + name + (kt ? " is a Kotlin file of a Java block, not tested" : " isn't a source file, not tested"));
@@ -153,7 +175,7 @@ public final class BlockTester {
                 return new Result(false, false, String.valueOf(e.getMessage()), "");
             }
             File rFile = new File(src, "R.java");
-            Files.write(rFile.toPath(), R_STUB.getBytes(StandardCharsets.UTF_8));
+            Files.write(rFile.toPath(), rStub(resources).getBytes(StandardCharsets.UTF_8));
             sources.add(rFile);
             File screenFile = new File(src, TEST_CLASS + (kotlin ? ".kt" : ".java"));
             Files.write(screenFile.toPath(), screen.getBytes(StandardCharsets.UTF_8));
@@ -178,6 +200,7 @@ public final class BlockTester {
                 errors = compile(sources, classes, kotlin ? classes.getAbsolutePath() + ":" + classpath : classpath.toString(), root);
             }
             deleteRecursively(classes);
+            if (xmlErrors.length() > 0) errors = (xmlErrors + errors).trim();
             if (errors.isEmpty()) {
                 out.log("✅ The block compiles");
                 return new Result(true, false, "", screen);
@@ -187,6 +210,50 @@ public final class BlockTester {
             return new Result(false, false, errors, screen);
         } catch (Throwable t) {
             return new Result(false, true, "The test couldn't run: " + t, "");
+        }
+    }
+
+    /** The R class of the dummy project, with the resources of the block's XML files. */
+    private static String rStub(Map<String, Set<String>> resources) {
+        if (resources.isEmpty()) return R_STUB;
+        StringBuilder sb = new StringBuilder(R_STUB.substring(0, R_STUB.lastIndexOf('}')));
+        int id = 0x7f100000;
+        for (Map.Entry<String, Set<String>> e : resources.entrySet()) {
+            String cls = e.getKey();
+            String marker = "    public static final class " + cls + " {";
+            int at0 = sb.indexOf(marker);
+            String existing = at0 < 0 ? "" : sb.substring(at0, sb.indexOf("\n", at0));
+            StringBuilder fields = new StringBuilder();
+            for (String name : e.getValue()) {
+                if (existing.contains(" int " + name + " ")) continue;
+                fields.append(" public static final int ").append(name).append(" = 0x").append(Integer.toHexString(id++)).append(';');
+            }
+            int at = sb.indexOf(marker);
+            if (at >= 0) sb.insert(at + marker.length(), fields);
+            else sb.append(marker).append(fields).append(" }\n");
+        }
+        return sb.append("}\n").toString();
+    }
+
+    /** null if well-formed, otherwise the parser's error. A manifest part may be loose elements. */
+    @Nullable
+    static String checkXml(String xml, boolean manifestPart) {
+        String text = xml.trim();
+        if (text.isEmpty()) return "the file is empty";
+        if (manifestPart && !text.contains("<manifest")) {
+            text = "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" "
+                    + "xmlns:tools=\"http://schemas.android.com/tools\">" + text.replaceAll("(?s)<\\?xml.*?\\?>", "") + "</manifest>";
+        }
+        try {
+            org.xmlpull.v1.XmlPullParser parser = android.util.Xml.newPullParser();
+            parser.setInput(new java.io.StringReader(text));
+            int event;
+            do {
+                event = parser.next();
+            } while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT);
+            return null;
+        } catch (Exception e) {
+            return String.valueOf(e.getMessage());
         }
     }
 

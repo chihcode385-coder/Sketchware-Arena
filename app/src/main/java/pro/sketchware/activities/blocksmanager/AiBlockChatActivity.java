@@ -81,7 +81,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     public static final String KEY_AI_ID = "aiId";
 
     private static final String PREFS = "ai_block_chat";
-    private static final int MAX_FIXES = 3;
+    /** the AI fixes a failing block until it compiles (or the user taps Stop); failed AI calls in a row before giving up */
+    private static final int MAX_FAILED_CALLS = 3;
 
     /** One block of the chat. */
     private static final class ChatBlock {
@@ -227,6 +228,9 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private EditText input;
     private ImageButton send;
     private MaterialButton stop;
+    /** test-and-fix runs; Stop then ends the fixing but keeps (and saves) the last version */
+    private volatile boolean fixing;
+    private volatile boolean stopFix;
     private LinearProgressIndicator progress;
     private Chip folderChip;
     private ChipGroup languageChips;
@@ -402,6 +406,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         stop.setText(R.string.ai_block_chat_stop);
         stop.setVisibility(View.GONE);
         stop.setOnClickListener(v -> {
+            if (fixing) {
+                stopFix = true;
+                addNote(getString(R.string.ai_block_chat_stopping_fix));
+                return;
+            }
             turn++;
             setBusy(false);
             addNote(getString(R.string.ai_block_chat_stopped));
@@ -749,13 +758,34 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         }, "ai-block-chat").start();
     }
 
-    /** Tests the blocks in the dummy project; failing blocks go back to the AI (a few times). Worker thread. */
+    /**
+     * Tests the blocks in the dummy project; failing blocks go back to the AI until they compile (the user can stop
+     * it). Worker thread.
+     */
     private void testAndFix(AiClient client, List<ChatBlock> changed, AnswerView view, int myTurn) {
+        stopFix = false;
+        fixing = true;
+        try {
+            fixBlocks(client, changed, view, myTurn);
+        } finally {
+            fixing = false;
+            stopFix = false;
+        }
+    }
+
+    private void fixBlocks(AiClient client, List<ChatBlock> changed, AnswerView view, int myTurn) {
         for (ChatBlock b : changed) {
-            for (int attempt = 0; attempt <= MAX_FIXES; attempt++) {
+            int failedCalls = 0;
+            BlockTester.Result result = null;
+            for (int attempt = 0; ; attempt++) {
                 if (myTurn != turn) return;
+                if (stopFix) {
+                    view.log("⏹ " + getString(R.string.ai_block_chat_log_fix_stopped));
+                    return;
+                }
                 view.log("🧪 " + getString(R.string.ai_block_chat_log_testing, b.name()));
-                BlockTester.Result result = BlockTester.test(this, b.block, line -> view.log("   " + line));
+                BlockTester.Result previous = result;
+                result = BlockTester.test(this, b.block, line -> view.log("   " + line));
                 if (result.skipped) {
                     b.test = "skipped";
                     b.testMessage = result.errors;
@@ -770,13 +800,28 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 b.test = "errors";
                 b.testMessage = result.errors;
                 view.log(indent(shortErrors(result.errors)));
-                if (attempt == MAX_FIXES) {
-                    view.log("⚠ " + getString(R.string.ai_block_chat_log_gave_up, MAX_FIXES));
-                    break;
+                HashMap<String, Object> fixed = null;
+                while (fixed == null) {
+                    if (myTurn != turn) return;
+                    if (stopFix) {
+                        view.log("⏹ " + getString(R.string.ai_block_chat_log_fix_stopped));
+                        return;
+                    }
+                    view.log("🔧 " + getString(R.string.ai_block_chat_log_fixing_n, attempt + 1));
+                    fixed = askFix(client, b, result, previous, attempt, view);
+                    if (fixed != null) break;
+                    if (++failedCalls >= MAX_FAILED_CALLS) {
+                        view.log("⚠ " + getString(R.string.ai_block_chat_log_gave_up_calls, failedCalls));
+                        break;
+                    }
+                    try {
+                        Thread.sleep(2000L * failedCalls);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
                 }
-                view.log("🔧 " + getString(R.string.ai_block_chat_log_fixing, attempt + 1, MAX_FIXES));
-                HashMap<String, Object> fixed = askFix(client, b, result, view);
                 if (fixed == null) break;
+                failedCalls = 0;
                 if (b.savedName != null) fixed.put("name", b.savedName);
                 else fixed.put("name", b.block.get("name"));
                 b.block = fixed;
@@ -785,7 +830,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     }
 
     @Nullable
-    private HashMap<String, Object> askFix(AiClient client, ChatBlock b, BlockTester.Result result, AnswerView view) {
+    private HashMap<String, Object> askFix(AiClient client, ChatBlock b, BlockTester.Result result,
+                                           @Nullable BlockTester.Result previous, int attempt, AnswerView view) {
         boolean kotlin = BlockLanguages.KOTLIN.equals(BlockLanguages.of(b.block));
         String prompt = "The block \"" + b.name() + "\" doesn't compile in the test project ("
                 + (kotlin ? "a Kotlin Activity compiled with kotlinc 2.2, the compiler of Kotlin project builds"
@@ -794,7 +840,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 + "\"blocks\": [the fixed block]}.\n\nThe block now:\n" + blockJson(b.block).toString()
                 + "\n\nCompiler errors:\n" + result.errors
                 + (result.source.isEmpty() ? "" : "\n\nThe test screen the block was put in (generated, don't copy it):\n```"
-                + (kotlin ? "kotlin" : "java") + "\n" + result.source + "\n```");
+                + (kotlin ? "kotlin" : "java") + "\n" + result.source + "\n```")
+                + (attempt == 0 ? "" : "\n\nThis is fix number " + (attempt + 1) + ": the earlier fixes didn't work"
+                + (previous != null && previous.errors.equals(result.errors) ? " (the errors are the same as before)" : "")
+                + ". Read the errors carefully and try a different approach if needed (other API, simpler code, "
+                + "a helper file, the right imports).");
         try {
             String answer = client.chat(SYSTEM, java.util.Collections.singletonList(AiClient.Message.user(prompt)));
             Parsed parsed = parse(answer, BlockLanguages.of(b.block));
@@ -998,7 +1048,14 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             - files: only when the block needs a helper class or a small library: complete source files (.java / .kt \
             for Java/Kotlin blocks, .dart for Dart). Don't write a package line and never use com.yourapp or \
             com.example: the app puts the files in the project's own package (the Activity's package), so the code \
-            uses the classes without imports. [] if none.
+            uses the classes without imports. Java/Kotlin blocks can also bring XML files: resources named with \
+            their res folder ("xml/accessibility_service_config.xml", "xml/file_paths.xml", "layout/item_row.xml"; \
+            names lowercase) – they go to the project's res and are used as R.xml.accessibility_service_config – \
+            and ONE file named exactly "AndroidManifest.xml" with only the elements to add (no <manifest> or \
+            <application> needed), e.g. <uses-permission …/>, <service android:name=".MyService" …>…</service>, \
+            <receiver>, <provider>; it is merged into the project's manifest (permissions/queries into <manifest>, \
+            components into <application>; class names relative to the project's package, e.g. ".MyService"). \
+            Use them for services, receivers, providers and other components the block's classes need. [] if none.
             - dependencies: libraries, one per line: Maven coordinates (group:artifact:version) for Java/Kotlin, \
             pub.dev packages ("http: ^1.2.0") for Dart. "" if the Android / Flutter SDK is enough.
             - color: a fitting block color.

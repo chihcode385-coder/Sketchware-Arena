@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,7 +36,9 @@ import pro.sketchware.utility.SketchwarePaths;
  * In block.json a block can have
  * <ul>
  *     <li>{@code "files": [{"name": "Helper.java", "content": "…"}, …]} – Java / Kotlin files (.java, .kt) or Dart
- *     files (.dart) the block's code needs, e.g. a helper class or the code of a small library;</li>
+ *     files (.dart) the block's code needs, e.g. a helper class or the code of a small library; XML resources
+ *     ({@code "xml/config.xml"}, {@code "layout/item.xml"} → {@code files/resource/}) and an
+ *     {@code AndroidManifest.xml} part (services, receivers, permissions…) merged into the generated manifest;</li>
  *     <li>{@code "dependencies": "…"} – the libraries, one per line: Maven coordinates
  *     ({@code com.squareup.okhttp3:okhttp:4.12.0}, also as {@code implementation '…'}) for Java / Kotlin, pub.dev
  *     packages ({@code http: ^1.2.0}) for Flutter.</li>
@@ -104,21 +107,57 @@ public final class BlockAttachments {
         else block.put(KEY_DEPENDENCIES, deps);
     }
 
-    /** A file name without folders ("a/b/C.java" → "C.java"), "" if unusable. */
+    /** The name of the manifest part a block can bring (merged into the project's AndroidManifest.xml). */
+    public static final String MANIFEST_FILE = "AndroidManifest.xml";
+    private static final Pattern RES_DIR = Pattern.compile(
+            "(xml|layout|values|drawable|menu|raw|anim|animator|color|font|mipmap|navigation|transition)(-[a-z0-9_+-]+)?");
+    /** manifest elements that go into {@code <manifest>} (all others go into {@code <application>}) */
+    private static final Set<String> MANIFEST_LEVEL = new HashSet<>(java.util.Arrays.asList("uses-permission",
+            "uses-permission-sdk-23", "uses-feature", "permission", "permission-group", "permission-tree", "queries",
+            "supports-screens", "uses-configuration", "uses-sdk", "compatible-screens", "supports-gl-texture"));
+
+    /**
+     * A file name without folders ("a/b/C.java" → "C.java"), "" if unusable. XML files keep their resource folder
+     * ("xml/config.xml", "layout/item.xml"; "config.xml" → "xml/config.xml"), {@value #MANIFEST_FILE} stays as is.
+     */
     @NonNull
     public static String safeName(@Nullable String name) {
         if (name == null) return "";
         String n = name.trim().replace('\\', '/');
+        while (n.startsWith("/")) n = n.substring(1);
+        if (n.toLowerCase(Locale.ROOT).endsWith(".xml")) return safeXmlName(n);
         int slash = n.lastIndexOf('/');
         if (slash >= 0) n = n.substring(slash + 1);
         if (n.equals(".") || n.equals("..")) return "";
         return n;
     }
 
+    private static String safeXmlName(String n) {
+        String[] parts = n.split("/");
+        String file = parts[parts.length - 1];
+        if (file.equalsIgnoreCase(MANIFEST_FILE)) return MANIFEST_FILE;
+        String base = file.substring(0, file.length() - 4).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
+        if (base.isEmpty()) return "";
+        if (!Character.isLetter(base.charAt(0))) base = "x" + base;
+        String dir = "xml";
+        for (int i = parts.length - 2; i >= 0; i--) {
+            String p = parts[i].toLowerCase(Locale.ROOT);
+            if (RES_DIR.matcher(p).matches()) {
+                dir = p;
+                break;
+            }
+        }
+        return dir + "/" + base + ".xml";
+    }
+
+    public static boolean isXml(@NonNull String fileName) {
+        return fileName.toLowerCase(Locale.ROOT).endsWith(".xml");
+    }
+
     /** The file extensions a block of this language can bring. */
     @NonNull
     public static String[] extensions(@NonNull String language) {
-        return BlockLanguages.DART.equals(language) ? new String[]{".dart"} : new String[]{".java", ".kt"};
+        return BlockLanguages.DART.equals(language) ? new String[]{".dart"} : new String[]{".java", ".kt", ".xml"};
     }
 
     public static boolean fitsLanguage(@NonNull String fileName, @NonNull String language) {
@@ -161,6 +200,7 @@ public final class BlockAttachments {
             boolean stateChanged = false;
             LinkedHashSet<String> mavenLines = new LinkedHashSet<>();
             LinkedHashSet<String> pubLines = new LinkedHashSet<>();
+            StringBuilder manifestParts = new StringBuilder();
             for (HashMap<String, Object> block : blocks) {
                 Object name = block.get("name");
                 if (name == null || !used.contains(name.toString())) continue;
@@ -173,6 +213,15 @@ public final class BlockAttachments {
                     if (dart) {
                         if (!lower.endsWith(".dart")) continue;
                         target = new File(FlutterExtras.dartDir(scId), fileName);
+                    } else if (fileName.equals(MANIFEST_FILE)) {
+                        // merged into the generated AndroidManifest.xml (services, receivers, permissions, …)
+                        manifestParts.append("<!-- block ").append(name).append(" -->\n").append(unwrapManifest(content).trim()).append('\n');
+                        continue;
+                    } else if (lower.endsWith(".xml")) {
+                        // resources (res/xml/…, res/layout/…): the project's Resource manager
+                        String safe = safeName(fileName);
+                        if (safe.isEmpty() || safe.equals(MANIFEST_FILE)) continue;
+                        target = new File(data, "files/resource/" + safe);
                     } else {
                         if (!lower.endsWith(".java") && !lower.endsWith(".kt")) continue;
                         // Sketchware Arena: the files always go into the project's own package (never the
@@ -225,6 +274,23 @@ public final class BlockAttachments {
                     if (dep.isEmpty() || dep.startsWith("//") || dep.startsWith("#")) continue;
                     if (dart) pubLines.add(dep);
                     else mavenLines.add(dep);
+                }
+            }
+            if (!dart) {
+                File manifestFile = blockManifestFile(scId);
+                String wanted = manifestParts.toString();
+                String current = manifestFile.isFile() ? new String(Files.readAllBytes(manifestFile.toPath()), StandardCharsets.UTF_8) : "";
+                if (!wanted.equals(current)) {
+                    if (wanted.isEmpty()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        manifestFile.delete();
+                    } else {
+                        File dir = manifestFile.getParentFile();
+                        if (dir != null && !dir.isDirectory()) //noinspection ResultOfMethodCallIgnored
+                            dir.mkdirs();
+                        Files.write(manifestFile.toPath(), wanted.getBytes(StandardCharsets.UTF_8));
+                        line(report, logger, "📄 AndroidManifest.xml: the parts of the blocks are merged");
+                    }
                 }
             }
             if (dart && !pubLines.isEmpty()) {
@@ -293,6 +359,163 @@ public final class BlockAttachments {
     private static void line(StringBuilder report, @Nullable Logger logger, String message) {
         report.append(message).append('\n');
         if (logger != null) logger.log(message);
+    }
+
+    // ------------------------------------------------------------------ AndroidManifest.xml parts
+
+    /** The manifest parts of the blocks the project uses (written by {@link #apply}). */
+    @NonNull
+    public static File blockManifestFile(@NonNull String scId) {
+        return new File(SketchwarePaths.getRoot(), "data/" + scId + "/Injection/androidmanifest/block_manifest.xml");
+    }
+
+    /**
+     * Merges the manifest parts of the project's blocks into the generated manifest: permissions, features and
+     * queries into {@code <manifest>}, services, receivers, providers, activities and meta-data into
+     * {@code <application>}. Elements whose {@code android:name} the manifest already has are skipped.
+     */
+    @NonNull
+    public static String mergeManifest(@NonNull String manifest, @Nullable String scId) {
+        if (scId == null) return manifest;
+        try {
+            File file = blockManifestFile(scId);
+            if (!file.isFile()) return manifest;
+            String parts = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            StringBuilder top = new StringBuilder();
+            StringBuilder app = new StringBuilder();
+            Set<String> added = new HashSet<>();
+            for (String element : topLevelElements(unwrapManifest(parts))) {
+                String tag = tagName(element);
+                if (tag.equals("application")) {
+                    for (String child : topLevelElements(innerXml(element))) {
+                        addManifestElement(manifest, child, tagName(child), top, app, added);
+                    }
+                } else {
+                    addManifestElement(manifest, element, tag, top, app, added);
+                }
+            }
+            String result = manifest;
+            if (top.length() > 0) {
+                int start = result.indexOf("<manifest");
+                int end = start < 0 ? -1 : tagEnd(result, start);
+                if (end > 0) result = result.substring(0, end + 1) + "\n" + top + result.substring(end + 1);
+            }
+            if (app.length() > 0) {
+                int close = result.lastIndexOf("</application>");
+                if (close > 0) result = result.substring(0, close) + app + result.substring(close);
+            }
+            return result;
+        } catch (Throwable t) {
+            return manifest;
+        }
+    }
+
+    private static void addManifestElement(String manifest, String element, String tag, StringBuilder top,
+                                           StringBuilder app, Set<String> added) {
+        if (tag.isEmpty() || tag.equals("manifest")) return;
+        // tools:… attributes need a namespace the generated manifest doesn't declare
+        String clean = element.replaceAll("\\s+tools:[A-Za-z_]+\\s*=\\s*\"[^\"]*\"", "");
+        Matcher m = Pattern.compile("android:name\\s*=\\s*\"([^\"]+)\"").matcher(clean);
+        if (m.find()) {
+            String name = m.group(1);
+            if (!added.add(tag + "|" + name)) return;
+            if (Pattern.compile("<" + Pattern.quote(tag) + "\\b[^>]*android:name\\s*=\\s*\"" + Pattern.quote(name) + "\"")
+                    .matcher(manifest).find()) return;
+        }
+        (MANIFEST_LEVEL.contains(tag) ? top : app).append("        ").append(clean.trim()).append('\n');
+    }
+
+    /** Without the XML declaration, comments and a {@code <manifest>} wrapper. */
+    private static String unwrapManifest(String xml) {
+        String text = xml.replaceAll("(?s)<\\?.*?\\?>", "").replaceAll("(?s)<!--.*?-->", "");
+        int start = text.indexOf("<manifest");
+        if (start >= 0) {
+            int end = tagEnd(text, start);
+            int close = text.lastIndexOf("</manifest>");
+            if (end > 0 && close > end) return text.substring(end + 1, close);
+        }
+        return text;
+    }
+
+    private static String innerXml(String element) {
+        int end = tagEnd(element, 0);
+        if (end < 0 || element.charAt(end - 1) == '/') return "";
+        int close = element.lastIndexOf("</");
+        return close > end ? element.substring(end + 1, close) : "";
+    }
+
+    private static String tagName(String element) {
+        Matcher m = Pattern.compile("^<([A-Za-z][\\w:.-]*)").matcher(element);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** The index of the {@code >} that ends the tag starting at {@code start} (quotes respected), -1 if none. */
+    private static int tagEnd(String text, int start) {
+        char quote = 0;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '>') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The top-level elements of an XML fragment (comments removed before). */
+    private static List<String> topLevelElements(String xml) {
+        List<String> out = new ArrayList<>();
+        int i = 0;
+        int n = xml.length();
+        while (i < n) {
+            int open = xml.indexOf('<', i);
+            if (open < 0) break;
+            if (xml.startsWith("<!--", open)) {
+                int c = xml.indexOf("-->", open);
+                i = c < 0 ? n : c + 3;
+                continue;
+            }
+            if (xml.startsWith("</", open) || xml.startsWith("<?", open) || xml.startsWith("<!", open)) {
+                int e = tagEnd(xml, open);
+                i = e < 0 ? n : e + 1;
+                continue;
+            }
+            int end = tagEnd(xml, open);
+            if (end < 0) break;
+            if (xml.charAt(end - 1) == '/') {
+                out.add(xml.substring(open, end + 1));
+                i = end + 1;
+                continue;
+            }
+            int depth = 1;
+            int j = end + 1;
+            while (depth > 0 && j < n) {
+                int t = xml.indexOf('<', j);
+                if (t < 0) {
+                    j = n;
+                    break;
+                }
+                if (xml.startsWith("<!--", t)) {
+                    int c = xml.indexOf("-->", t);
+                    j = c < 0 ? n : c + 3;
+                    continue;
+                }
+                int te = tagEnd(xml, t);
+                if (te < 0) {
+                    j = n;
+                    break;
+                }
+                if (xml.startsWith("</", t)) depth--;
+                else if (!xml.startsWith("<?", t) && !xml.startsWith("<!", t) && xml.charAt(te - 1) != '/') depth++;
+                j = te + 1;
+            }
+            if (depth == 0) out.add(xml.substring(open, j));
+            i = j;
+        }
+        return out;
     }
 
     /** The opcodes of all blocks of the project's logic. */

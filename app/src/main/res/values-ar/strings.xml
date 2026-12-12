@@ -535,7 +535,7 @@
     <string name="block_library_hint">مكتبات Maven، كل واحدة في سطر، مثلاً com.squareup.okhttp3:okhttp:4.12.0</string>
     <string name="block_library_hint_dart">باكدجات pub.dev، كل واحدة في سطر، مثلاً http: ^1.2.0</string>
     <string name="block_files_title">ملفات البلوكة</string>
-    <string name="block_files_hint_java">ملفات Java / Kotlin (‎.java و ‎.kt) اللي البلوكة محتاجاها، زي كلاس مساعد أو كود مكتبة. لما مشروع يستخدم البلوكة بتتنسخ في مدير Java/Kotlin بتاعه.</string>
+    <string name="block_files_hint_java">ملفات Java / Kotlin (‎.java و ‎.kt) اللي البلوكة محتاجاها، زي كلاس مساعد أو كود مكتبة، وكمان ملفات XML: موارد بالفولدر بتاعها (xml/service_config.xml و layout/item.xml بتروح لمدير الموارد) وملف AndroidManifest.xml فيه العناصر اللي تتضاف (service و receiver و provider و uses-permission) وبيتدمج في مانيفست المشروع. لما مشروع يستخدم البلوكة بتتنسخ فيه.</string>
     <string name="block_files_hint_dart">ملفات Dart (‎.dart) اللي البلوكة محتاجاها. لما مشروع Flutter يستخدم البلوكة بتتنسخ في مدير Dart بتاعه.</string>
     <string name="block_files_add">ضيف ملف</string>
     <string name="block_files_import">استورد ملف</string>

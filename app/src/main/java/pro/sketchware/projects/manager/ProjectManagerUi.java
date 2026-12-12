@@ -156,6 +156,7 @@ public final class ProjectManagerUi {
                 rb.setId(4001 + i);
                 rb.setText(tags.get(i).name);
                 rb.setTextColor(tags.get(i).color);
+                rb.setButtonTintList(ColorStateList.valueOf(tags.get(i).color));
                 rb.setChecked(tags.get(i).id.equals(FILTER.tagId));
                 tagGroup.addView(rb);
             }
@@ -238,7 +239,7 @@ public final class ProjectManagerUi {
             Chip c = chip(activity, tag.name, 0, tag.id.equals(FILTER.tagId));
             c.setChipIconResource(R.drawable.ic_mtrl_label);
             c.setChipIconVisible(true);
-            c.setChipIconTint(ColorStateList.valueOf(tag.color));
+            colorTagChip(c, tag.color);
             c.setOnClickListener(v -> {
                 FILTER.tagId = tag.id.equals(FILTER.tagId) ? null : tag.id;
                 fragment.refreshProjectsList();
@@ -283,6 +284,21 @@ public final class ProjectManagerUi {
         }
     }
 
+    /** The chip in the tag's color: light tint, the color when it is the active filter. */
+    static void colorTagChip(Chip c, int color) {
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        int solid = color | 0xFF000000;
+        int light = (color & 0x00FFFFFF) | 0x2E000000;
+        boolean dark = androidx.core.graphics.ColorUtils.calculateLuminance(solid) < 0.5;
+        int onSolid = dark ? 0xFFFFFFFF : 0xFF1C1B1F;
+        int text = androidx.core.graphics.ColorUtils.blendARGB(solid, 0xFF000000, dark ? 0f : 0.35f);
+        c.setChipBackgroundColor(new ColorStateList(states, new int[]{solid, light}));
+        c.setTextColor(new ColorStateList(states, new int[]{onSolid, text}));
+        c.setChipIconTint(new ColorStateList(states, new int[]{onSolid, solid}));
+        c.setChipStrokeColor(ColorStateList.valueOf(solid));
+        c.setChipStrokeWidth(c.getResources().getDisplayMetrics().density);
+    }
+
     private static Chip chip(Activity activity, String text, int icon, boolean checked) {
         Chip c = new Chip(activity);
         c.setText(text);
@@ -322,7 +338,7 @@ public final class ProjectManagerUi {
         }
         icon.setClipToOutline(true);
         icon.setBackground(PmUi.pill(0x00000000, PmUi.dp(activity, 10)));
-        box.addView(icon, new LinearLayout.LayoutParams(PmUi.dp(activity, 40), PmUi.dp(activity, 40)));
+        box.addView(icon, new LinearLayout.LayoutParams(PmUi.dp(activity, 48), PmUi.dp(activity, 48)));
         LinearLayout texts = new LinearLayout(activity);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView name = PmUi.text(activity, MapUtils.c(project, "my_ws_name"), 14, true);
@@ -369,7 +385,8 @@ public final class ProjectManagerUi {
     /** In grid mode the project's cover (last emulator screenshot) replaces the icon. Returns true if shown. */
     public static boolean bindCover(Activity activity, ImageView view, String scId) {
         File cover = cover(scId);
-        int pad = cover == null ? PmUi.dp(activity, 28) : 0;
+        // no cover: the project's icon, big (it was a small icon with a wide empty margin)
+        int pad = cover == null ? PmUi.dp(activity, 8) : 0;
         view.setPadding(pad, pad, pad, pad);
         view.setScaleType(cover == null ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         if (cover == null || activity.isFinishing() || activity.isDestroyed()) return false;

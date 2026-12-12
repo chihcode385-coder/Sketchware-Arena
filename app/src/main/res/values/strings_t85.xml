@@ -2,4 +2,8 @@
 <resources>
     <string name="ai_block_chat_log_folder_created">Created the folder %1$s</string>
     <string name="ai_block_chat_log_moved">%1$s moved to %2$s</string>
+    <string name="ai_block_chat_log_fixing_n">Sending the errors to the AI (fix %1$d, until it compiles)…</string>
+    <string name="ai_block_chat_log_gave_up_calls">The AI didn\'t answer %1$d times in a row, stopped. Send a message to continue.</string>
+    <string name="ai_block_chat_stopping_fix">Stopping after this step, the last version is kept…</string>
+    <string name="ai_block_chat_log_fix_stopped">Fixing stopped, the last version is kept</string>
 </resources>

@@ -688,7 +688,10 @@ public class Ix {
         a.addChildNode(applicationTag);
         // Needed, as crashing on my SM-A526B with Android 12 / One UI 4.1 / firmware build A526BFXXS1CVD1 otherwise
         //noinspection RegExpRedundantEscape
-        return AndroidManifestInjector.mHolder(a.toCode(), c.sc_id).replaceAll("\\$\\{applicationId\\}", packageName);
+        // Sketchware Arena: the AndroidManifest.xml parts of the project's custom blocks (services, receivers, permissions)
+        String manifest = pro.sketchware.activities.blocksmanager.BlockAttachments.mergeManifest(
+                AndroidManifestInjector.mHolder(a.toCode(), c.sc_id), c.sc_id);
+        return manifest.replaceAll("\\$\\{applicationId\\}", packageName);
     }
 
     private void writeJava(XmlBuilder applicationTag, String activityName, ArrayList<HashMap<String, Object>> activityAttrs) {
