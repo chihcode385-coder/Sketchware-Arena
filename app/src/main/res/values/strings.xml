@@ -2237,7 +2237,7 @@ ACTION_VIEW
     <string name="block_files_bad_name">The file must end with %1$s</string>
     <string name="block_files_name_exists">The block already has a file with this name</string>
     <string name="ai_block_title">AI Block</string>
-    <string name="ai_block_option_desc">Describe the block, the AI writes it, then you pick its folder</string>
+    <string name="ai_block_option_desc">A chat with the AI: describe blocks and changes, it writes, tests and fixes them</string>
     <string name="ai_block_no_ai">Set up an AI first (AI Assistant settings: provider and key, or GitHub Copilot).</string>
     <string name="ai_block_message">Describe what the block should do. The AI writes its text, code, imports and the files and libraries it needs.</string>
     <string name="ai_block_description_hint">e.g. show a Snackbar with a text on a view</string>
@@ -2343,7 +2343,7 @@ ACTION_VIEW
     <string name="ai_blocks_title">Blocks from a description</string>
     <string name="ai_blocks_hint">What should this event do? e.g. if the edittext is empty show a toast, else open the second screen</string>
     <string name="ai_blocks_explain">Explain these blocks</string>
-    <string name="ai_blocks_mistakes">Find mistakes in the blocks</string>
+    <string name="ai_blocks_mistakes">Find and fix mistakes in the blocks</string>
     <string name="ai_blocks_added">AI blocks added: connect them where you want</string>
     <string name="ai_blocks_empty">The AI\'s code couldn\'t be turned into blocks:</string>
     <string name="ai_blocks_failed">Couldn\'t convert the code to blocks: %s</string>

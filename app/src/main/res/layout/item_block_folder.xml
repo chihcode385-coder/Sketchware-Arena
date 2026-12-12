@@ -60,7 +60,16 @@
                     tools:text="3 palettes · 1 folder" />
             </LinearLayout>
 
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/check"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="false"
+                android:focusable="false"
+                android:visibility="gone" />
+
             <ImageView
+                android:id="@+id/arrow"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:contentDescription="@null"

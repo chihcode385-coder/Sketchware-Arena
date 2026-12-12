@@ -89,6 +89,9 @@ public class BlocksManager extends BaseAppCompatActivity {
     private String currentFolderId = BlockFoldersStore.ROOT;
     private boolean selectionMode;
     private final Set<Map<String, Object>> selectedPalettes = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Sketchware Arena: selected folders (ids) and blocks of the folder (names: the block list is re-read often). */
+    private final Set<String> selectedFolders = new java.util.LinkedHashSet<>();
+    private final Set<String> selectedBlocks = new java.util.LinkedHashSet<>();
     private final ArrayList<Row> rows = new ArrayList<>();
     private PaletteAdapter paletteAdapter;
     private OnBackPressedCallback backCallback;
@@ -99,6 +102,8 @@ public class BlocksManager extends BaseAppCompatActivity {
         int paletteIndex;
         /** Sketchware Arena: the row of the blocks that are directly in the current folder (no palette). */
         boolean blocksRow;
+        /** Sketchware Arena: a block that is directly in the current folder (shown in the folder, not in a sub-folder). */
+        HashMap<String, Object> block;
 
         Row(BlockFoldersStore.Folder folder, int paletteIndex) {
             this.folder = folder;
@@ -108,6 +113,14 @@ public class BlocksManager extends BaseAppCompatActivity {
         /** Folders and the blocks row: everything that isn't a palette (can't be dragged, selected or deleted as one). */
         boolean isFolder() {
             return folder != null || blocksRow;
+        }
+
+        boolean isBlock() {
+            return block != null;
+        }
+
+        boolean isPalette() {
+            return !isFolder() && block == null;
         }
     }
 
@@ -173,7 +186,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                 Row from = rows.get(oldPos);
                 Row to = rows.get(newPos);
                 // Palettes can only be reordered among palettes (folders stay on top)
-                if (from.isFolder() || to.isFolder()) return false;
+                if (!from.isPalette() || !to.isPalette()) return false;
                 int fromIndex = from.paletteIndex;
                 int toIndex = to.paletteIndex;
 
@@ -222,7 +235,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                     if (isItInTrash(draggedView, binding.recycleBin)) {
                         int pos = viewHolder.getBindingAdapterPosition();
                         binding.recycleBinCard.setAlpha(0.5f);
-                        if (!isCurrentlyActive && pos != RecyclerView.NO_POSITION && pos < rows.size() && !rows.get(pos).isFolder() && !isDialogShowing) {
+                        if (!isCurrentlyActive && pos != RecyclerView.NO_POSITION && pos < rows.size() && rows.get(pos).isPalette() && !isDialogShowing) {
                             vibrator.vibrate(40L);
                             showMoveToBinDialog(pos);
                             isDialogShowing = true;
@@ -401,11 +414,19 @@ public class BlocksManager extends BaseAppCompatActivity {
 
     private void refreshCount() {
         if (selectionMode) {
-            binding.paletteCount.setText(getString(R.string.block_folders_selected_count, selectedPalettes.size()));
+            binding.paletteCount.setText(getString(R.string.block_folders_selected_count, selectedCount()));
         } else if (!BlockFoldersStore.isRoot(currentFolderId)) {
             int palettes = 0;
-            for (Row row : rows) if (!row.isFolder()) palettes++;
-            binding.paletteCount.setText(getString(R.string.block_folders_folder_summary, palettes, rows.size() - palettes));
+            int folderRows = 0;
+            int blockRows = 0;
+            for (Row row : rows) {
+                if (row.isPalette()) palettes++;
+                else if (row.isBlock()) blockRows++;
+                else folderRows++;
+            }
+            String summary = getString(R.string.block_folders_folder_summary, palettes, folderRows);
+            if (blockRows > 0) summary += " · " + getString(R.string.blocks_manager_blocks_count, (long) blockRows);
+            binding.paletteCount.setText(summary);
         } else if (pallet_listmap.isEmpty()) {
             binding.paletteCount.setText(R.string.common_word_no_palettes);
         } else {
@@ -413,7 +434,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         }
         if (getSupportActionBar() != null) {
             if (selectionMode) {
-                getSupportActionBar().setTitle(getString(R.string.block_folders_selected_count, selectedPalettes.size()));
+                getSupportActionBar().setTitle(getString(R.string.block_folders_selected_count, selectedCount()));
             } else {
                 getSupportActionBar().setTitle(R.string.common_word_block_manager);
             }
@@ -638,11 +659,6 @@ public class BlocksManager extends BaseAppCompatActivity {
             currentFolderId = BlockFoldersStore.ROOT;
         }
         rows.clear();
-        if (countDirectBlocksIn(currentFolderId) > 0) {
-            Row blocksRow = new Row(null, -1);
-            blocksRow.blocksRow = true;
-            rows.add(blocksRow);
-        }
         for (BlockFoldersStore.Folder folder : folders.getChildren(currentFolderId)) {
             rows.add(new Row(folder, -1));
         }
@@ -651,10 +667,25 @@ public class BlocksManager extends BaseAppCompatActivity {
                 rows.add(new Row(null, i));
             }
         }
-        // Forget selected palettes that don't exist anymore
+        // Sketchware Arena: the blocks of the folder are listed in it (they used to be behind a "Blocks" row that
+        // looked like a new sub-folder)
+        Set<String> blockNames = new java.util.HashSet<>();
+        if (all_blocks_list != null) {
+            for (HashMap<String, Object> block : all_blocks_list) {
+                if (BlockLanguages.isDirect(block) && currentFolderId.equals(BlockLanguages.folderOf(block, folders))) {
+                    Row row = new Row(null, -1);
+                    row.block = block;
+                    rows.add(row);
+                }
+                blockNames.add(String.valueOf(block.get("name")));
+            }
+        }
+        // Forget selected items that don't exist anymore
         Set<Map<String, Object>> existing = Collections.newSetFromMap(new IdentityHashMap<>());
         existing.addAll(pallet_listmap);
         selectedPalettes.retainAll(existing);
+        selectedBlocks.retainAll(blockNames);
+        selectedFolders.removeIf(id -> !folders.exists(id));
         if (paletteAdapter != null) paletteAdapter.notifyDataSetChanged();
         refreshCount();
     }
@@ -714,13 +745,11 @@ public class BlocksManager extends BaseAppCompatActivity {
         startActivity(intent);
     }
 
-    /** Sketchware Arena: the AI writes a block, then the user picks its folder. */
+    /** Sketchware Arena: the AI Block chat; its blocks are saved in the current folder. */
     private void createAiBlock() {
-        new pro.sketchware.activities.blocksmanager.AiBlockDialog(this, blocks_dir, folders, currentFolderId, folderId -> {
-            readSettings();
-            refreshList();
-            if (!folderId.equals(currentFolderId)) openFolder(folderId);
-        }).show();
+        String content = FileUtil.isExistFile(blocks_dir) ? FileUtil.readFile(blocks_dir) : "";
+        if (content.trim().isEmpty()) FileUtil.writeFile(blocks_dir, "[]");
+        pro.sketchware.activities.blocksmanager.AiBlockChatActivity.start(this, blocks_dir, currentFolderId, null, null);
     }
 
     private void saveBlocks() {
@@ -1008,7 +1037,11 @@ public class BlocksManager extends BaseAppCompatActivity {
 
     private void setSelectionMode(boolean enabled) {
         selectionMode = enabled;
-        if (!enabled) selectedPalettes.clear();
+        if (!enabled) {
+            selectedPalettes.clear();
+            selectedFolders.clear();
+            selectedBlocks.clear();
+        }
         if (enabled) {
             binding.fab.hide();
         } else {
@@ -1027,46 +1060,261 @@ public class BlocksManager extends BaseAppCompatActivity {
         if (enabled) SketchwareUtil.toast(getString(R.string.block_folders_selection_hint));
     }
 
-    private void toggleSelected(Map<String, Object> palette, int adapterPosition) {
-        if (!selectedPalettes.remove(palette)) selectedPalettes.add(palette);
+    private int selectedCount() {
+        return selectedPalettes.size() + selectedFolders.size() + selectedBlocks.size();
+    }
+
+    private boolean isSelected(Row row) {
+        if (row.folder != null) return selectedFolders.contains(row.folder.id);
+        if (row.block != null) return selectedBlocks.contains(String.valueOf(row.block.get("name")));
+        if (row.isPalette()) return selectedPalettes.contains(pallet_listmap.get(row.paletteIndex));
+        return false;
+    }
+
+    private void setSelected(Row row, boolean selected) {
+        if (row.folder != null) {
+            if (selected) selectedFolders.add(row.folder.id);
+            else selectedFolders.remove(row.folder.id);
+        } else if (row.block != null) {
+            String name = String.valueOf(row.block.get("name"));
+            if (selected) selectedBlocks.add(name);
+            else selectedBlocks.remove(name);
+        } else if (row.isPalette()) {
+            HashMap<String, Object> palette = pallet_listmap.get(row.paletteIndex);
+            if (selected) selectedPalettes.add(palette);
+            else selectedPalettes.remove(palette);
+        }
+    }
+
+    private void toggleRow(int adapterPosition) {
+        if (adapterPosition < 0 || adapterPosition >= rows.size()) return;
+        Row row = rows.get(adapterPosition);
+        setSelected(row, !isSelected(row));
         paletteAdapter.notifyItemChanged(adapterPosition);
         refreshCount();
+    }
+
+    /** Long press on an item: selection mode with this item selected. */
+    private void startSelection(int adapterPosition) {
+        if (!selectionMode) setSelectionMode(true);
+        if (adapterPosition >= 0 && adapterPosition < rows.size() && !isSelected(rows.get(adapterPosition))) toggleRow(adapterPosition);
     }
 
     private void selectAllInFolder() {
         boolean allSelected = true;
         for (Row row : rows) {
-            if (!row.isFolder() && !selectedPalettes.contains(pallet_listmap.get(row.paletteIndex))) {
+            if (!row.blocksRow && !isSelected(row)) {
                 allSelected = false;
                 break;
             }
         }
         for (Row row : rows) {
-            if (row.isFolder()) continue;
-            if (allSelected) {
-                selectedPalettes.remove(pallet_listmap.get(row.paletteIndex));
-            } else {
-                selectedPalettes.add(pallet_listmap.get(row.paletteIndex));
-            }
+            if (!row.blocksRow) setSelected(row, !allSelected);
         }
         paletteAdapter.notifyDataSetChanged();
         refreshCount();
     }
 
     private void showSelectionOptions() {
-        if (selectedPalettes.isEmpty()) {
+        if (selectedCount() == 0) {
             SketchwareUtil.toast(getString(R.string.block_folders_nothing_selected));
             return;
         }
-        List<Map<String, Object>> selected = new ArrayList<>();
-        for (HashMap<String, Object> palette : pallet_listmap) {
-            if (selectedPalettes.contains(palette)) selected.add(palette);
-        }
         new OptionsBottomSheet(this)
-                .setTitle(getString(R.string.block_folders_selected_count, selected.size()))
-                .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_move_selected, R.string.block_folders_move_selected_desc, () -> showMovePalettesSheet(selected))
-                .addOption(R.drawable.ic_mtrl_delete, R.string.block_folders_delete_selected, R.string.block_folders_delete_selected_desc, () ->
-                        confirmDeletePalettes(selected, getString(R.string.block_folders_delete_selected)))
+                .setTitle(getString(R.string.block_folders_selected_count, selectedCount()))
+                .setSubtitle(selectionSummary())
+                .addOption(R.drawable.ic_mtrl_drive_file_move, R.string.block_folders_move_selected, R.string.block_folders_move_selected_desc, this::showMoveSelectionSheet)
+                .addOption(R.drawable.ic_mtrl_delete, R.string.block_folders_delete_selected, R.string.block_folders_delete_selected_desc, this::confirmDeleteSelection)
+                .show();
+    }
+
+    private String selectionSummary() {
+        return getString(R.string.block_multi_summary, selectedFolders.size(), selectedPalettes.size(), selectedBlocks.size());
+    }
+
+    private List<HashMap<String, Object>> selectedBlockMaps() {
+        List<HashMap<String, Object>> list = new ArrayList<>();
+        if (all_blocks_list == null) return list;
+        for (HashMap<String, Object> block : all_blocks_list) {
+            if (BlockLanguages.isDirect(block) && selectedBlocks.contains(String.valueOf(block.get("name")))) list.add(block);
+        }
+        return list;
+    }
+
+    /** Moves the selected folders, palettes and blocks to one folder. */
+    private void showMoveSelectionSheet() {
+        Set<String> excluded = new java.util.HashSet<>();
+        for (String id : selectedFolders) {
+            if (folders.exists(id)) excluded.addAll(folders.getSubtree(id));
+        }
+        new MoveToBlockFolderSheet(this, folders, getString(R.string.block_folders_move_selected), selectionSummary(),
+                "*multiple*", excluded.isEmpty() ? null : excluded,
+                (parent, onCreated) -> showFolderNameDialog(null, parent, onCreated),
+                target -> {
+                    int moved = 0;
+                    int failed = 0;
+                    for (String id : new ArrayList<>(selectedFolders)) {
+                        BlockFoldersStore.Folder folder = folders.get(id);
+                        if (folder == null) continue;
+                        String parent = folder.parentId == null ? BlockFoldersStore.ROOT : folder.parentId;
+                        if (parent.equals(BlockFoldersStore.isRoot(target) ? BlockFoldersStore.ROOT : target)) {
+                            moved++;
+                            continue;
+                        }
+                        if (folders.nameExists(target, folder.name, folder.id) || !folders.move(folder.id, target)) {
+                            failed++;
+                        } else {
+                            moved++;
+                        }
+                    }
+                    for (Map<String, Object> palette : selectedPalettes) {
+                        BlockFoldersStore.setPaletteFolder(palette, target);
+                        moved++;
+                    }
+                    List<HashMap<String, Object>> blocks = selectedBlockMaps();
+                    for (HashMap<String, Object> block : blocks) {
+                        BlockLanguages.setFolder(block, target);
+                        moved++;
+                    }
+                    if (!selectedPalettes.isEmpty()) savePalettes();
+                    if (!blocks.isEmpty()) {
+                        saveBlocks();
+                        BlockLoader.refresh();
+                    }
+                    setSelectionMode(false);
+                    rebuildRows();
+                    SketchwareUtil.toast(getString(R.string.block_folders_moved, moved,
+                            BlockFoldersStore.isRoot(target) ? getString(R.string.block_folders_root) : buildFolderPath(target)));
+                    if (failed > 0) SketchwareUtil.toastError(getString(R.string.block_multi_move_failed, failed));
+                }).show();
+    }
+
+    /** Deletes the selected folders (with their contents), palettes and blocks. */
+    private void confirmDeleteSelection() {
+        Set<String> subtree = new java.util.HashSet<>();
+        for (String id : selectedFolders) {
+            if (folders.exists(id)) subtree.addAll(folders.getSubtree(id));
+        }
+        Set<Map<String, Object>> palettes = Collections.newSetFromMap(new IdentityHashMap<>());
+        palettes.addAll(selectedPalettes);
+        for (HashMap<String, Object> palette : pallet_listmap) {
+            if (subtree.contains(folders.getPaletteFolder(palette))) palettes.add(palette);
+        }
+        List<HashMap<String, Object>> blocks = selectedBlockMaps();
+        if (all_blocks_list != null) {
+            for (HashMap<String, Object> block : all_blocks_list) {
+                if (BlockLanguages.isDirect(block) && subtree.contains(BlockLanguages.folderOf(block, folders)) && !blocks.contains(block)) {
+                    blocks.add(block);
+                }
+            }
+        }
+        int paletteBlocks = 0;
+        for (Map<String, Object> palette : palettes) {
+            int index = indexOfIdentity(palette);
+            if (index >= 0) paletteBlocks += (int) getN(index + 9);
+        }
+        String message = getString(R.string.block_multi_delete_message, selectedFolders.size(), palettes.size(),
+                blocks.size() + paletteBlocks);
+        new MaterialAlertDialogBuilder(this)
+                .setIcon(R.drawable.ic_mtrl_delete)
+                .setTitle(getString(R.string.block_folders_delete_selected) + " (" + selectedCount() + ")")
+                .setMessage(message)
+                .setPositiveButton(R.string.block_move_to_bin, (d, w) -> deleteSelection(selectedFolders, palettes, blocks, true))
+                .setNeutralButton(R.string.blocks_manager_delete_permanently, (d, w) -> deleteSelection(selectedFolders, palettes, blocks, false))
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private void deleteSelection(Set<String> folderIds, Set<Map<String, Object>> palettes, List<HashMap<String, Object>> blocks, boolean toRecycleBin) {
+        List<String> ids = new ArrayList<>(folderIds);
+        if (!blocks.isEmpty()) {
+            if (toRecycleBin) {
+                for (HashMap<String, Object> block : blocks) {
+                    block.put("palette", "-1");
+                    BlockLanguages.setFolder(block, BlockFoldersStore.ROOT);
+                }
+            } else {
+                Set<Map<String, Object>> remove = Collections.newSetFromMap(new IdentityHashMap<>());
+                remove.addAll(blocks);
+                all_blocks_list.removeIf(remove::contains);
+            }
+            saveBlocks();
+        }
+        for (String id : ids) {
+            if (folders.exists(id)) folders.delete(id, false, pallet_listmap);
+        }
+        List<Integer> indexes = new ArrayList<>();
+        for (Map<String, Object> palette : palettes) {
+            int index = indexOfIdentity(palette);
+            if (index >= 0) indexes.add(index);
+        }
+        if (indexes.isEmpty()) {
+            setSelectionMode(false);
+            readSettings();
+            refreshList();
+            BlockLoader.refresh();
+            SketchwareUtil.toast(getString(R.string.block_folders_deleted, ids.size() + blocks.size()));
+        } else {
+            deletePalettes(indexes, toRecycleBin);
+            BlockLoader.refresh();
+        }
+    }
+
+    // ------------------------------------------------------------------ Sketchware Arena: blocks in folders
+
+    private int indexOfBlock(Map<String, Object> block) {
+        String name = String.valueOf(block.get("name"));
+        for (int i = 0; i < all_blocks_list.size(); i++) {
+            if (all_blocks_list.get(i) == block) return i;
+        }
+        for (int i = 0; i < all_blocks_list.size(); i++) {
+            if (name.equals(String.valueOf(all_blocks_list.get(i).get("name")))) return i;
+        }
+        return -1;
+    }
+
+    private void editBlock(Map<String, Object> block) {
+        int index = indexOfBlock(block);
+        if (index < 0) return;
+        Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
+        intent.putExtra("mode", "edit");
+        intent.putExtra("color", String.valueOf(block.get("color")));
+        intent.putExtra("path", blocks_dir);
+        intent.putExtra("pos", String.valueOf(index));
+        startActivity(intent);
+    }
+
+    private void showBlockOptions(HashMap<String, Object> block, int adapterPosition) {
+        String name = String.valueOf(block.get("name"));
+        new OptionsBottomSheet(this)
+                .setTitle(name)
+                .setSubtitle(String.valueOf(block.get("spec")))
+                .addOption(R.drawable.ic_mtrl_edit, getString(R.string.common_word_edit), null, () -> editBlock(block))
+                .addOption(R.drawable.ic_mtrl_ai, getString(R.string.block_ai_modify), getString(R.string.block_ai_modify_desc),
+                        () -> pro.sketchware.activities.blocksmanager.BlockAiActions.modify(this, blocks_dir, block))
+                .addOption(R.drawable.ic_mtrl_bug_report, getString(R.string.block_ai_report), getString(R.string.block_ai_report_desc),
+                        () -> pro.sketchware.activities.blocksmanager.BlockAiActions.fixError(this, blocks_dir, block))
+                .addOption(R.drawable.ic_mtrl_science, getString(R.string.block_ai_test), getString(R.string.block_ai_test_desc),
+                        () -> pro.sketchware.activities.blocksmanager.BlockAiActions.test(this, blocks_dir, block))
+                .addOption(R.drawable.ic_mtrl_drive_file_move, getString(R.string.block_folder_move_block), null, () -> {
+                    selectedBlocks.clear();
+                    selectedFolders.clear();
+                    selectedPalettes.clear();
+                    selectedBlocks.add(name);
+                    showMoveSelectionSheet();
+                })
+                .addOption(R.drawable.ic_mtrl_checklist, getString(R.string.block_multi_select), getString(R.string.block_multi_select_desc),
+                        () -> startSelection(adapterPosition))
+                .addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), null, () -> new MaterialAlertDialogBuilder(this)
+                        .setIcon(R.drawable.ic_mtrl_delete)
+                        .setTitle(R.string.blocks_manager_delete_block_title)
+                        .setMessage(R.string.blocks_manager_delete_block_message)
+                        .setPositiveButton(R.string.common_word_recycle_bin, (d, w) ->
+                                deleteSelection(Collections.emptySet(), Collections.emptySet(), new ArrayList<>(Collections.singletonList(block)), true))
+                        .setNeutralButton(R.string.blocks_manager_delete_permanently, (d, w) ->
+                                deleteSelection(Collections.emptySet(), Collections.emptySet(), new ArrayList<>(Collections.singletonList(block)), false))
+                        .setNegativeButton(R.string.common_word_cancel, null)
+                        .show())
                 .show();
     }
 
@@ -1111,14 +1359,64 @@ public class BlocksManager extends BaseAppCompatActivity {
             if (holder instanceof FolderHolder folderHolder) {
                 BlockFoldersStore.Folder folder = row.folder;
                 folderHolder.binding.title.setText(folder.name);
-                folderHolder.binding.sub.setText(getString(R.string.block_folders_folder_summary, countPalettesIn(folder.id), folders.getChildren(folder.id).size()));
+                String sub = getString(R.string.block_folders_folder_summary, countPalettesIn(folder.id), folders.getChildren(folder.id).size());
+                int direct = countDirectBlocksIn(folder.id);
+                if (direct > 0) sub += " · " + getString(R.string.blocks_manager_blocks_count, (long) direct);
+                folderHolder.binding.sub.setText(sub);
                 folderHolder.binding.backgroundCard.setAlpha(1f);
-                folderHolder.binding.backgroundCard.setOnClickListener(v -> openFolder(folder.id));
-                folderHolder.binding.backgroundCard.setOnLongClickListener(v -> {
+                folderHolder.binding.check.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+                folderHolder.binding.check.setChecked(selectedFolders.contains(folder.id));
+                folderHolder.binding.arrow.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
+                folderHolder.binding.backgroundCard.setOnClickListener(v -> {
                     if (selectionMode) {
+                        toggleRow(holder.getBindingAdapterPosition());
+                    } else {
+                        openFolder(folder.id);
+                    }
+                });
+                folderHolder.binding.backgroundCard.setOnLongClickListener(v -> {
+                    int pos = holder.getBindingAdapterPosition();
+                    if (selectionMode) {
+                        if (pos >= 0 && pos < rows.size() && !isSelected(rows.get(pos))) toggleRow(pos);
                         showSelectionOptions();
                     } else {
                         showFolderOptions(folder);
+                    }
+                    return true;
+                });
+                return;
+            }
+
+            if (row.isBlock()) {
+                PaletteHolder blockHolder = (PaletteHolder) holder;
+                HashMap<String, Object> block = row.block;
+                blockHolder.binding.title.setText(String.valueOf(block.get("name")));
+                String spec = String.valueOf(block.get("spec"));
+                String language = BlockLanguages.of(block);
+                blockHolder.binding.sub.setText((BlockLanguages.JAVA.equals(language) ? "" : getString(BlockLanguages.title(language)) + " · ") + spec);
+                try {
+                    blockHolder.binding.color.setBackgroundColor(PropertiesUtil.parseColor(String.valueOf(block.get("color"))));
+                } catch (Exception e) {
+                    blockHolder.binding.color.setBackgroundColor(Color.parseColor(BlockLanguages.DEFAULT_COLOR));
+                }
+                blockHolder.binding.check.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+                blockHolder.binding.check.setChecked(isSelected(row));
+                blockHolder.binding.dragHandler.setVisibility(View.GONE);
+                blockHolder.binding.dragHandler.setOnTouchListener(null);
+                blockHolder.binding.backgroundCard.setOnClickListener(v -> {
+                    if (selectionMode) {
+                        toggleRow(holder.getBindingAdapterPosition());
+                    } else {
+                        editBlock(block);
+                    }
+                });
+                blockHolder.binding.backgroundCard.setOnLongClickListener(v -> {
+                    int pos = holder.getBindingAdapterPosition();
+                    if (selectionMode) {
+                        if (pos >= 0 && pos < rows.size() && !isSelected(rows.get(pos))) toggleRow(pos);
+                        showSelectionOptions();
+                    } else {
+                        showBlockOptions(block, pos);
                     }
                     return true;
                 });
@@ -1145,7 +1443,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                 int pos = holder.getBindingAdapterPosition();
                 if (pos < 0 || pos >= rows.size()) return true;
                 if (selectionMode) {
-                    if (!selectedPalettes.contains(palette)) toggleSelected(palette, pos);
+                    if (!isSelected(rows.get(pos))) toggleRow(pos);
                     showSelectionOptions();
                 } else {
                     showPaletteOptions(rows.get(pos).paletteIndex);
@@ -1164,7 +1462,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                 int pos = holder.getBindingAdapterPosition();
                 if (pos < 0 || pos >= rows.size()) return;
                 if (selectionMode) {
-                    toggleSelected(pallet_listmap.get(rows.get(pos).paletteIndex), pos);
+                    toggleRow(pos);
                     return;
                 }
                 Intent intent = new Intent(getApplicationContext(), BlocksManagerDetailsActivity.class);

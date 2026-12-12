@@ -1492,14 +1492,9 @@ public class KotlinBlockGenerator {
             for (HashMap<String, Object> block : extraBlockData) {
                 Object name = block.get("name");
                 if (name != null && name.toString().equals(opcode)) {
-                    Object blockImports = block.get("imports");
-                    if (blockImports != null) {
-                        for (String anImport : blockImports.toString().split("\n")) {
-                            String value = anImport.trim();
-                            if (value.startsWith("import ")) value = value.substring(7).trim();
-                            if (value.endsWith(";")) value = value.substring(0, value.length() - 1).trim();
-                            if (!value.isEmpty() && !value.startsWith("static ")) imports.add(value);
-                        }
+                    // Sketchware Arena: cleaned, without the imports of the block's own files (project package)
+                    for (String value : pro.sketchware.activities.blocksmanager.BlockAttachments.cleanImports(block, false)) {
+                        if (!imports.contains(value)) imports.add(value);
                     }
                     break;
                 }

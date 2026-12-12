@@ -790,6 +790,11 @@ public class Jx {
     }
 
     private void addImport(String classToImport) {
+        if (classToImport == null) return;
+        classToImport = classToImport.trim();
+        if (classToImport.startsWith("import ")) classToImport = classToImport.substring(7).trim();
+        while (classToImport.endsWith(";")) classToImport = classToImport.substring(0, classToImport.length() - 1).trim();
+        if (classToImport.isEmpty()) return;
         if (!imports.contains(classToImport)) {
             imports.add(classToImport);
         }
@@ -1045,8 +1050,8 @@ public class Jx {
                     default:
                         var block = getExtraBlockByName(blockBean.opCode);
                         if (block != null && block.containsKey("imports")) {
-                            var imports = block.get("imports").toString().split("\n");
-                            for (String importCode : imports) {
+                            // Sketchware Arena: "import x.Y;" lines are cleaned (they made "import import x.Y;;")
+                            for (String importCode : pro.sketchware.activities.blocksmanager.BlockAttachments.cleanImports(block, true)) {
                                 addImport(importCode);
                             }
                         }

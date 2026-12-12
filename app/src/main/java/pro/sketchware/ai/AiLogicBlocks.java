@@ -161,6 +161,11 @@ public final class AiLogicBlocks {
 
     private static void convert(Activity activity, String scId, ProjectFileBean screen, String body,
                                 Consumer<ArrayList<BlockBean>> onBlocks) {
+        convert(activity, scId, screen, body, onBlocks, true);
+    }
+
+    private static void convert(Activity activity, String scId, ProjectFileBean screen, String body,
+                                Consumer<ArrayList<BlockBean>> onBlocks, boolean added) {
         String activityName = screen.getActivityName();
         String pkg = "com.my.newproject";
         try {
@@ -204,7 +209,7 @@ public final class AiLogicBlocks {
         }
         List<String> notes = new ArrayList<>(result.warnings);
         onBlocks.accept(blocks);
-        SketchwareUtil.toast(Helper.getResString(R.string.ai_blocks_added) + (notes.isEmpty() ? ""
+        SketchwareUtil.toast(Helper.getResString(added ? R.string.ai_blocks_added : R.string.ai_blocks_fixed) + (notes.isEmpty() ? ""
                 : " (" + notes.size() + " ⚠)"));
     }
 
@@ -227,6 +232,52 @@ public final class AiLogicBlocks {
                 + "\nCode generated from the blocks:\n```java\n" + clip(code) + "\n```";
         AiAssistant.chat(activity, activity.getString(mistakes ? R.string.ai_blocks_mistakes : R.string.ai_blocks_explain),
                 system, AiClient.Message.user(user), null, null);
+    }
+
+    /**
+     * Sketchware Arena: finds the mistakes in the event's blocks and FIXES them: the AI explains what was wrong and
+     * writes the fixed event, which is converted to blocks that replace the event's blocks (with undo).
+     *
+     * @param onFixedBlocks gets the fixed blocks (main thread)
+     */
+    public static void fixMistakes(Activity activity, String scId, ProjectFileBean screen, String eventTitle, String code,
+                                   Consumer<ArrayList<BlockBean>> onFixedBlocks) {
+        if (code.trim().isEmpty()) {
+            SketchwareUtil.toast(activity.getString(R.string.ai_blocks_none));
+            return;
+        }
+        String lang = AiAssistant.userLanguage();
+        String system = "You fix the blocks of ONE event of a Sketchware Pro screen (Android, Java). You get the Java "
+                + "code generated from the blocks. Find the mistakes (crashes, wrong logic, missing checks, wrong order, "
+                + "things that won't work in Android) and fix them. Answer in this format:\n"
+                + "1) A short list of the mistakes and what you changed, in " + lang + ", talking about blocks.\n"
+                + "2) The COMPLETE fixed body of the event in one ```java block: only plain Java statements (no class, no "
+                + "method signature, no imports, no fields), because it is converted back to Sketchware blocks. Keep "
+                + "everything that was right. Use the screen's views by id, its variables and lists by name, "
+                + "SketchwareUtil.showMessage(getApplicationContext(), \"text\") for toasts; avoid lambdas, anonymous "
+                + "classes and streams.\n"
+                + "If there are no mistakes, say so and don't write a code block.";
+        String user = "Screen: " + screen.getActivityName() + "\nEvent: " + eventTitle + "\n" + screenInfo(scId, screen)
+                + "\nCode generated from the blocks:\n```java\n" + clip(code) + "\n```";
+        AiAssistant.run(activity, activity.getString(R.string.ai_blocks_fixing), system, AiClient.Message.user(user), "java", answer -> {
+            String body = AiClient.extractCode(answer, "java");
+            String explanation = answer.replaceAll("(?s)```[a-zA-Z]*\\n.*?```", "").trim();
+            if (body.trim().isEmpty()) {
+                AiAssistant.showText(activity, activity.getString(R.string.ai_blocks_mistakes),
+                        explanation.isEmpty() ? activity.getString(R.string.ai_blocks_fix_none) : explanation);
+                return;
+            }
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+                    .setTitle(R.string.ai_blocks_fix_title)
+                    .setMessage(explanation.isEmpty() ? activity.getString(R.string.ai_blocks_fix_ready) : explanation)
+                    .setPositiveButton(R.string.ai_blocks_fix_apply, (d, w) -> convert(activity, scId, screen, body, blocks -> {
+                        onFixedBlocks.accept(blocks);
+                    }, false))
+                    .setNeutralButton(R.string.ai_blocks_fix_show_code, (d, w) ->
+                            AiAssistant.showText(activity, activity.getString(R.string.ai_blocks_fix_title), body))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        });
     }
 
     private static String clip(String code) {

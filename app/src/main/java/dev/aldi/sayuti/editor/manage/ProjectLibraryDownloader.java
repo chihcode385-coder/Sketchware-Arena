@@ -398,6 +398,25 @@ public final class ProjectLibraryDownloader {
         return added;
     }
 
+    /**
+     * Sketchware Arena: downloads libraries (with their dependencies) into {@code libs/local_libs} without enabling
+     * them in a project (used to test custom blocks). Already downloaded libraries are reused.
+     *
+     * @return the names of the local libraries (folders of {@code libs/local_libs})
+     */
+    public static List<String> downloadOnly(List<Coordinate> coordinates, Logger logger) {
+        List<String> names = new ArrayList<>();
+        if (coordinates.isEmpty()) return names;
+        try {
+            BuiltInLibraries.maybeExtractAndroidJar();
+            BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
+        } catch (Throwable ignored) {
+        }
+        BuildSettings buildSettings = new BuildSettings("block_test");
+        for (Coordinate c : coordinates) names.addAll(download(c, buildSettings, 21, logger));
+        return names;
+    }
+
     /** One library with its dependencies: the names of the downloaded local libraries (empty on failure). */
     private static List<String> download(Coordinate c, BuildSettings buildSettings, int minSdk, Logger logger) {
         logger.log("Downloading library " + c + " ...");

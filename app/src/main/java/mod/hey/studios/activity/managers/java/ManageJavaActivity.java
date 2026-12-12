@@ -105,6 +105,8 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
 
     private final ArrayList<String> currentTree = new ArrayList<>();
     private pro.sketchware.utility.PhoneImporter phoneImporter;
+    /** Sketchware Arena: multi-selection (long press) with move and delete */
+    private pro.sketchware.utility.ManagerFileTools.Selection selection;
     ManageFileBinding binding;
     private String current_path;
     private FilePathUtil fpu;
@@ -177,6 +179,10 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (selection.isActive()) {
+                    selection.clear();
+                    return;
+                }
                 if (Objects.equals(Uri.parse(current_path).getPath(), Uri.parse(rootPath()).getPath())) {
                     finish();
                 } else {
@@ -191,6 +197,30 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
 
     private void setupUI() {
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
+        selection = new pro.sketchware.utility.ManagerFileTools.Selection(this, binding.topAppBar,
+                new pro.sketchware.utility.ManagerFileTools.Selection.Actions() {
+                    @Override
+                    public List<String> allPaths() {
+                        return new ArrayList<>(currentTree);
+                    }
+
+                    @Override
+                    public void move(List<File> files) {
+                        moveFiles(files);
+                    }
+
+                    @Override
+                    public void delete(List<File> files) {
+                        deleteFiles(files);
+                    }
+
+                    @Override
+                    public void changed() {
+                        if (filesAdapter != null) filesAdapter.notifyDataSetChanged();
+                        if (selection.isActive()) binding.showOptionsButton.hide();
+                        else binding.showOptionsButton.show();
+                    }
+                });
         binding.topAppBar.setTitle(flutter ? R.string.flutter_dart_manager_title : R.string.text_title_menu_java);
         if (flutter) binding.topAppBar.setSubtitle("lib/");
         binding.optionsLayout.setVisibility(View.GONE);
@@ -448,6 +478,120 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         }).setNegativeButton(R.string.common_word_cancel, null).create().show();
     }
 
+    // ------------------------------------------------------------------ Sketchware Arena: move / delete / select
+
+    private File javaRoot() {
+        return new File(Uri.parse(rootPath()).getPath());
+    }
+
+    /** "package x.y" of a source file, or null. */
+    private static String declaredPackage(String content) {
+        Matcher m = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)").matcher(content);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String classNameOf(File file) {
+        return FileUtil.getFileNameNoExtension(file.getAbsolutePath());
+    }
+
+    /** Full class name (package.Class) of a Java/Kotlin file. */
+    private static String fullNameOf(File file) {
+        String pkg = declaredPackage(FileUtil.readFile(file.getAbsolutePath()));
+        return pkg == null ? classNameOf(file) : pkg + "." + classNameOf(file);
+    }
+
+    private static boolean isSource(File file) {
+        String n = file.getName();
+        return n.endsWith(".java") || n.endsWith(".kt");
+    }
+
+    private void saveManifestLists() {
+        FileUtil.writeFile(fpu.getManifestJava(sc_id), new Gson().toJson(frc.listJavaManifest));
+        FileUtil.writeFile(fpu.getManifestService(sc_id), new Gson().toJson(frc.listServiceManifest));
+    }
+
+    private void moveFiles(List<File> files) {
+        // full names before the move, to update the manifest entries
+        java.util.Map<String, String> oldNames = new java.util.HashMap<>();
+        if (!flutter) for (File item : files) {
+            for (File f : pro.sketchware.utility.ManagerFileTools.filesIn(item)) {
+                if (isSource(f)) oldNames.put(f.getAbsolutePath(), fullNameOf(f));
+            }
+        }
+        pro.sketchware.utility.ManagerFileTools.pickFolder(this, javaRoot(), new File(current_path), files,
+                getString(R.string.manager_move_title, files.size()), target -> {
+                    int[] manifestChanges = new int[1];
+                    List<String> errors = pro.sketchware.utility.ManagerFileTools.move(files, target, (from, to) -> {
+                        if (flutter) return;
+                        String fromRoot = from.getAbsolutePath();
+                        for (File moved : pro.sketchware.utility.ManagerFileTools.filesIn(to)) {
+                            if (!isSource(moved)) continue;
+                            String oldPath = fromRoot + moved.getAbsolutePath().substring(to.getAbsolutePath().length());
+                            String oldName = oldNames.get(oldPath);
+                            // the package follows the folder (as when files are imported)
+                            String content = FileUtil.readFile(moved.getAbsolutePath());
+                            String newPackage = packageOfDirectory(moved.getParent());
+                            if (declaredPackage(content) != null && newPackage != null) {
+                                content = content.replaceFirst("(?m)^(\\s*)package\\s+[\\w.]+\\s*;?",
+                                        "$1package " + newPackage + (moved.getName().endsWith(".java") ? ";" : ""));
+                                FileUtil.writeFile(moved.getAbsolutePath(), content);
+                            }
+                            String newName = fullNameOf(moved);
+                            if (oldName != null && !oldName.equals(newName)) {
+                                int i = frc.getJavaManifestList().indexOf(oldName);
+                                if (i >= 0) {
+                                    frc.getJavaManifestList().set(i, newName);
+                                    manifestChanges[0]++;
+                                }
+                                int j = frc.getServiceManifestList().indexOf(oldName);
+                                if (j >= 0) {
+                                    frc.getServiceManifestList().set(j, newName);
+                                    manifestChanges[0]++;
+                                }
+                            }
+                        }
+                    });
+                    if (manifestChanges[0] > 0) saveManifestLists();
+                    selection.clear();
+                    refresh();
+                    SketchwareUtil.toast(getString(R.string.manager_moved, files.size() - errors.size())
+                            + (flutter ? "" : "\n" + getString(R.string.manager_java_package_updated)));
+                    if (!errors.isEmpty()) SketchwareUtil.toastError(String.join("\n", errors));
+                });
+    }
+
+    private void deleteFiles(List<File> files) {
+        List<String> inManifest = new ArrayList<>();
+        if (!flutter) for (File item : files) {
+            for (File f : pro.sketchware.utility.ManagerFileTools.filesIn(item)) {
+                if (!isSource(f)) continue;
+                String name = fullNameOf(f);
+                if (frc.getJavaManifestList().contains(name) || frc.getServiceManifestList().contains(name)) inManifest.add(name);
+            }
+        }
+        pro.sketchware.utility.ManagerFileTools.confirmDelete(this, files,
+                inManifest.isEmpty() ? null : getString(R.string.manage_java_delete_removes_from_manifest), () -> {
+                    if (!inManifest.isEmpty()) {
+                        frc.getJavaManifestList().removeAll(inManifest);
+                        frc.getServiceManifestList().removeAll(inManifest);
+                        saveManifestLists();
+                    }
+                    for (File f : files) FileUtil.deleteFile(f.getAbsolutePath());
+                    selection.clear();
+                    refresh();
+                    SketchwareUtil.toast(Helper.getResString(R.string.common_word_deleted_successfully));
+                });
+    }
+
+    private void showSelectionSheet() {
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(getString(R.string.manager_selected_count, selection.count()))
+                .setSubtitle(selection.summary())
+                .addOption(R.drawable.ic_mtrl_drive_file_move, getString(R.string.manager_move), null, () -> moveFiles(selection.files()))
+                .addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), null, () -> deleteFiles(selection.files()))
+                .show();
+    }
+
     private void refresh() {
         if (!FileUtil.isExistFile(rootPath())) {
             FileUtil.makeDir(rootPath());
@@ -464,6 +608,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         filesAdapter = new FilesAdapter(currentTree);
 
         binding.filesListRecyclerView.setAdapter(filesAdapter);
+        if (selection != null) selection.prune();
 
         binding.noContentLayout.setVisibility(currentTree.isEmpty() ? View.VISIBLE : View.GONE);
     }
@@ -488,8 +633,15 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             String fileName = getFileName(position);
 
             holder.binding.title.setText(fileName);
+            String path = getItem(position);
+            selection.bind(binding.getRoot(), path);
+            binding.more.setVisibility(selection.isActive() ? View.GONE : View.VISIBLE);
 
             binding.getRoot().setOnClickListener(view -> {
+                if (selection.isActive()) {
+                    selection.toggle(path);
+                    return;
+                }
                 if (isFolder(position)) {
                     current_path = filesAdapter.getItem(position);
                     refresh();
@@ -498,7 +650,12 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
                 goEditFile(position);
             });
             binding.getRoot().setOnLongClickListener(view -> {
-                itemContextMenu(view, position, Gravity.CENTER);
+                if (selection.isActive()) {
+                    if (!selection.contains(path)) selection.toggle(path);
+                    showSelectionSheet();
+                } else {
+                    showItemSheet(position);
+                }
                 return true;
             });
 
@@ -580,6 +737,68 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             intent.putExtra("sc_id", sc_id);
 
             startActivity(intent);
+        }
+
+        /** Sketchware Arena: long press: the actions of one file or folder in a bottom sheet. */
+        private void showItemSheet(int position) {
+            String path = getItem(position);
+            File file = new File(path);
+            boolean folder = isFolder(position);
+            pro.sketchware.utility.OptionsBottomSheet sheet = new pro.sketchware.utility.OptionsBottomSheet(ManageJavaActivity.this)
+                    .setTitle(file.getName())
+                    .setSubtitle(folder ? packageOfDirectory(path) : getFullName(position));
+            if (!folder) {
+                sheet.addOption(R.drawable.ic_mtrl_edit, getString(R.string.common_word_edit), null, () -> goEditFile(position));
+            } else {
+                sheet.addOption(R.drawable.ic_mtrl_folder, getString(R.string.manager_open_folder), null, () -> {
+                    current_path = path;
+                    refresh();
+                });
+            }
+            sheet.addOption(R.drawable.ic_mtrl_drive_file_move, getString(R.string.manager_move),
+                    getString(flutter ? R.string.manager_move_desc : R.string.manager_move_java_desc),
+                    () -> moveFiles(java.util.Collections.singletonList(file)));
+            if (!folder && !flutter && isSource(file)) {
+                String fullName = getFullName(position);
+                String simple = getFileNameWoExt(position);
+                boolean activity = frc.getJavaManifestList().contains(fullName);
+                boolean service = frc.getServiceManifestList().contains(fullName);
+                if (activity) {
+                    sheet.addOption(R.drawable.ic_mtrl_android, getString(R.string.manage_java_remove_activity_from_manifest), null, () -> {
+                        frc.getJavaManifestList().remove(fullName);
+                        saveManifestLists();
+                        SketchwareUtil.toast(Helper.getResString(R.string.manage_java_removed_activity_from_manifest, simple));
+                    });
+                } else {
+                    sheet.addOption(R.drawable.ic_mtrl_android, getString(R.string.manage_java_add_as_activity_to_manifest),
+                            getString(R.string.manager_add_activity_desc), () -> {
+                                frc.getServiceManifestList().remove(fullName);
+                                frc.getJavaManifestList().add(fullName);
+                                saveManifestLists();
+                                SketchwareUtil.toast(Helper.getResString(R.string.manage_java_added_as_activity_to_manifest, simple));
+                            });
+                }
+                if (service) {
+                    sheet.addOption(R.drawable.ic_mtrl_build, getString(R.string.manage_java_remove_service_from_manifest), null, () -> {
+                        frc.getServiceManifestList().remove(fullName);
+                        saveManifestLists();
+                        SketchwareUtil.toast(Helper.getResString(R.string.manage_java_removed_service_from_manifest, simple));
+                    });
+                } else {
+                    sheet.addOption(R.drawable.ic_mtrl_build, getString(R.string.manage_java_add_as_service_to_manifest),
+                            getString(R.string.manager_add_service_desc), () -> {
+                                frc.getJavaManifestList().remove(fullName);
+                                frc.getServiceManifestList().add(fullName);
+                                saveManifestLists();
+                                SketchwareUtil.toast(Helper.getResString(R.string.manage_java_added_as_service_to_manifest, simple));
+                            });
+                }
+            }
+            sheet.addOption(R.drawable.ic_mtrl_edit, getString(R.string.assets_manager_rename), null, () -> showRenameDialog(position))
+                    .addOption(R.drawable.ic_mtrl_checklist, getString(R.string.manager_select), getString(R.string.manager_select_desc),
+                            () -> selection.start(path, Helper.getBackPressedClickListener(ManageJavaActivity.this)))
+                    .addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), null, () -> showDeleteDialog(position))
+                    .show();
         }
 
         private void itemContextMenu(View v, int position, int gravity) {

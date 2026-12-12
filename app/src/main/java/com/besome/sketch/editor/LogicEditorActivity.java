@@ -2105,12 +2105,91 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                     }
                     if (which == 0) {
                         pro.sketchware.ai.AiLogicBlocks.blocksFromDescription(this, scId, M, aiEventTitle(), code, this::insertAiBlocks);
+                    } else if (which == 2) {
+                        pro.sketchware.ai.AiLogicBlocks.fixMistakes(this, scId, M, aiEventTitle(), code, this::replaceEventBlocks);
                     } else {
                         pro.sketchware.ai.AiLogicBlocks.explain(this, scId, M, aiEventTitle(), code, which == 2);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Sketchware Arena: the AI's fixed blocks replace the blocks of the event (the chain under the event block);
+     * both steps can be undone.
+     */
+    private void replaceEventBlocks(ArrayList<BlockBean> blocks) {
+        Rs root = o.getRoot();
+        ArrayList<BlockBean> shifted = shiftAiBlocks(blocks);
+        if (root == null || shifted.isEmpty()) {
+            insertAiBlocks(blocks);
+            return;
+        }
+        int[] paneLocation = new int[2];
+        o.getLocationOnScreen(paneLocation);
+        if (root.ha != -1) {
+            Rs first = o.a(root.ha);
+            if (first != null) {
+                BlockBean before = root.getBean().clone();
+                ArrayList<BlockBean> removed = new ArrayList<>();
+                for (Rs child : first.getAllChildren()) removed.add(child.getBean().clone());
+                int fx = (int) first.getX();
+                int fy = (int) first.getY();
+                b(first);
+                root.ha = -1;
+                root.p().k();
+                BlockBean after = root.getBean().clone();
+                after.nextBlock = -1;
+                bC.d(scId).b(s(), removed, fx, fy, before, after);
+            }
+        }
+        int x = paneLocation[0] + (int) root.getX();
+        int y = paneLocation[1] + (int) (root.getY() + root.getHeight());
+        ArrayList<BlockBean> added = a(shifted, x, y, true);
+        if (!added.isEmpty()) {
+            BlockBean before = root.getBean().clone();
+            BlockBean after = before.clone();
+            try {
+                after.nextBlock = Integer.parseInt(added.get(0).id);
+                a(after, true);
+                root.p().k();
+                o.b();
+            } catch (Exception ignored) {
+                // the blocks stay next to the event block
+            }
+            bC.d(scId).a(s(), added, x - paneLocation[0], y - paneLocation[1], before, root.getBean().clone());
+        }
+        C();
+    }
+
+    /** Ids from 99000000: {@link #a(ArrayList, int, int, boolean)} gives them free ids of the editor. */
+    private ArrayList<BlockBean> shiftAiBlocks(ArrayList<BlockBean> blocks) {
+        ArrayList<BlockBean> shifted = new ArrayList<>();
+        for (BlockBean b : blocks) {
+            BlockBean clone = b.clone();
+            int bid;
+            try {
+                bid = Integer.parseInt(clone.id);
+            } catch (Exception e) {
+                continue;
+            }
+            clone.id = String.valueOf(bid + 99000000);
+            if (clone.nextBlock > 0) clone.nextBlock += 99000000;
+            if (clone.subStack1 > 0) clone.subStack1 += 99000000;
+            if (clone.subStack2 > 0) clone.subStack2 += 99000000;
+            for (int i = 0; i < clone.parameters.size(); i++) {
+                String parameter = clone.parameters.get(i);
+                if (parameter != null && parameter.length() > 1 && parameter.charAt(0) == '@') {
+                    try {
+                        clone.parameters.set(i, "@" + (Integer.parseInt(parameter.substring(1)) + 99000000));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            shifted.add(clone);
+        }
+        return shifted;
     }
 
     /** Sketchware Arena: drops converted blocks into the editor (like a Block collection), with undo. */

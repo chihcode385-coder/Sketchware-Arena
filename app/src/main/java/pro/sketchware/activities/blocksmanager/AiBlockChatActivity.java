@@ -1,0 +1,1121 @@
+package pro.sketchware.activities.blocksmanager;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.widget.NestedScrollView;
+
+import com.besome.sketch.lib.base.BaseAppCompatActivity;
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import mod.hey.studios.editor.manage.block.v2.BlockLoader;
+import mod.hey.studios.util.Helper;
+import pro.sketchware.R;
+import pro.sketchware.ai.AiAssistant;
+import pro.sketchware.ai.AiClient;
+import pro.sketchware.utility.FileUtil;
+import pro.sketchware.utility.GsonUtils;
+import pro.sketchware.utility.PropertiesUtil;
+
+/**
+ * Sketchware Arena: the AI Block chat.
+ * <p>
+ * The user describes a block, the AI writes it; every following message changes the blocks of the chat (the same
+ * block is updated, a new one is only made for something new). Every answer is tested in a dummy project
+ * ({@link BlockTester}); when it doesn't compile, the errors go back to the AI, which fixes the block (a few
+ * times). The generation log of each answer is shown. The blocks are saved in the Block Manager (the folder of the
+ * chat) and updated in place, so projects that use them keep working.
+ * <p>
+ * It also opens for an existing block (modify it, or fix an error the user pastes).
+ */
+public class AiBlockChatActivity extends BaseAppCompatActivity {
+
+    public static final String EXTRA_BLOCKS_PATH = "blocks_path";
+    public static final String EXTRA_FOLDER = "folder";
+    public static final String EXTRA_BLOCK_NAME = "block_name";
+    public static final String EXTRA_MESSAGE = "message";
+    public static final String EXTRA_LANGUAGE = "language";
+    /** key of a block in block.json that links it to the chat that made it */
+    public static final String KEY_AI_ID = "aiId";
+
+    private static final String PREFS = "ai_block_chat";
+    private static final int MAX_FIXES = 3;
+
+    /** One block of the chat. */
+    private static final class ChatBlock {
+        final String key;
+        HashMap<String, Object> block;
+        /** name in block.json when saved (it never changes: projects use the block by its name) */
+        @Nullable
+        String savedName;
+        /** null = not tested, "ok", "skipped", "errors" */
+        @Nullable
+        String test;
+        String testMessage = "";
+
+        ChatBlock(String key, HashMap<String, Object> block) {
+            this.key = key;
+            this.block = block;
+        }
+
+        String name() {
+            return savedName != null ? savedName : String.valueOf(block.get("name"));
+        }
+    }
+
+    /** The views of one answer of the AI. */
+    private final class AnswerView {
+        final LinearLayout root;
+        final TextView reply;
+        final TextView logTitle;
+        final TextView log;
+        final LinearLayout cards;
+        final TextView live;
+        final StringBuilder logText = new StringBuilder();
+        final StringBuilder streamed = new StringBuilder();
+        boolean livePending;
+        volatile boolean streamEnded;
+
+        AnswerView() {
+            root = new LinearLayout(AiBlockChatActivity.this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            reply = new TextView(AiBlockChatActivity.this);
+            reply.setTextIsSelectable(true);
+            reply.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            reply.setVisibility(View.GONE);
+            root.addView(reply);
+            logTitle = new TextView(AiBlockChatActivity.this);
+            logTitle.setText(getString(R.string.ai_block_chat_log) + " ▾");
+            logTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            logTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            logTitle.setPadding(0, dp(6), 0, dp(2));
+            logTitle.setAlpha(0.8f);
+            root.addView(logTitle);
+            log = new TextView(AiBlockChatActivity.this);
+            log.setTypeface(Typeface.MONOSPACE);
+            log.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            log.setTextIsSelectable(true);
+            log.setPadding(dp(10), dp(8), dp(10), dp(8));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            bg.setColor(attr(com.google.android.material.R.attr.colorSurfaceContainerHighest));
+            log.setBackground(bg);
+            root.addView(log, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            logTitle.setOnClickListener(v -> {
+                boolean show = log.getVisibility() != View.VISIBLE;
+                log.setVisibility(show ? View.VISIBLE : View.GONE);
+                logTitle.setText(getString(R.string.ai_block_chat_log) + (show ? " ▾" : " ▸"));
+            });
+            live = new TextView(AiBlockChatActivity.this);
+            live.setTypeface(Typeface.MONOSPACE);
+            live.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            live.setAlpha(0.6f);
+            live.setMaxLines(8);
+            live.setPadding(dp(10), dp(4), dp(10), 0);
+            live.setVisibility(View.GONE);
+            root.addView(live);
+            cards = new LinearLayout(AiBlockChatActivity.this);
+            cards.setOrientation(LinearLayout.VERTICAL);
+            root.addView(cards);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(12), dp(6), dp(48), dp(6));
+            messages.addView(root, lp);
+        }
+
+        /** Thread-safe. */
+        void log(String line) {
+            handler.post(() -> {
+                if (logText.length() > 0) logText.append('\n');
+                logText.append(line);
+                log.setText(logText);
+                scrollDown();
+            });
+        }
+
+        /** The answer as it arrives (thread-safe): the last lines, under the log. */
+        void stream(String delta) {
+            synchronized (streamed) {
+                streamed.append(delta);
+                if (livePending) return;
+                livePending = true;
+            }
+            handler.postDelayed(() -> {
+                String text;
+                synchronized (streamed) {
+                    livePending = false;
+                    int from = Math.max(0, streamed.length() - 600);
+                    text = streamed.substring(from);
+                }
+                if (streamEnded) return;
+                live.setVisibility(View.VISIBLE);
+                live.setText(getString(R.string.ai_block_chat_log_receiving, streamed.length()) + "\n" + text);
+                scrollDown();
+            }, 150);
+        }
+
+        void endStream() {
+            streamEnded = true;
+            handler.post(() -> live.setVisibility(View.GONE));
+        }
+
+        void collapseLog() {
+            log.setVisibility(View.GONE);
+            logTitle.setText(getString(R.string.ai_block_chat_log) + " ▸");
+        }
+    }
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final LinkedHashMap<String, ChatBlock> blocks = new LinkedHashMap<>();
+    /** the conversation for the AI: user messages and short summaries of the answers */
+    private final List<AiClient.Message> history = new ArrayList<>();
+
+    private String blocksPath;
+    @Nullable
+    private BlockFoldersStore folders;
+    private String folderId = BlockFoldersStore.ROOT;
+    private String language = BlockLanguages.JAVA;
+    private SharedPreferences prefs;
+
+    private MaterialToolbar toolbar;
+    private NestedScrollView scroll;
+    private LinearLayout messages;
+    private EditText input;
+    private ImageButton send;
+    private MaterialButton stop;
+    private LinearProgressIndicator progress;
+    private Chip folderChip;
+    private ChipGroup languageChips;
+    private boolean busy;
+    private volatile int turn;
+
+    public static void start(@NonNull Context context, @NonNull String blocksPath, @Nullable String folder,
+                             @Nullable String blockName, @Nullable String message) {
+        Intent intent = new Intent(context, AiBlockChatActivity.class);
+        intent.putExtra(EXTRA_BLOCKS_PATH, blocksPath);
+        if (folder != null) intent.putExtra(EXTRA_FOLDER, folder);
+        if (blockName != null) intent.putExtra(EXTRA_BLOCK_NAME, blockName);
+        if (message != null) intent.putExtra(EXTRA_MESSAGE, message);
+        context.startActivity(intent);
+    }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        blocksPath = getIntent().getStringExtra(EXTRA_BLOCKS_PATH);
+        if (blocksPath == null) blocksPath = dev.aldi.sayuti.block.ExtraBlockFile.EXTRA_BLOCKS_DATA_FILE.getAbsolutePath();
+        try {
+            folders = new BlockFoldersStore(BlockLanguages.paletteFilePath());
+        } catch (Exception e) {
+            folders = null;
+        }
+        String folder = getIntent().getStringExtra(EXTRA_FOLDER);
+        folderId = folder != null && folders != null && folders.exists(folder) ? folder : BlockFoldersStore.ROOT;
+        String startLanguage = getIntent().getStringExtra(EXTRA_LANGUAGE);
+        language = startLanguage == null ? prefs.getString("language", BlockLanguages.JAVA) : BlockLanguages.normalize(startLanguage);
+        setContentView(buildUi());
+
+        String blockName = getIntent().getStringExtra(EXTRA_BLOCK_NAME);
+        if (blockName != null) seed(blockName);
+        updateFolderChip();
+        updateLanguageChips();
+        updateSubtitle();
+
+        if (AiAssistant.client(this) == null) {
+            addNote(getString(R.string.ai_block_no_ai));
+            AiAssistant.showSettings(this, this::updateSubtitle);
+        }
+        if (blocks.isEmpty()) {
+            addNote(getString(R.string.ai_block_chat_welcome));
+        } else {
+            addNote(getString(R.string.ai_block_chat_editing, blockName));
+            AnswerView view = new AnswerView();
+            view.logTitle.setVisibility(View.GONE);
+            view.log.setVisibility(View.GONE);
+            for (ChatBlock b : blocks.values()) addCard(view, b);
+        }
+        String message = getIntent().getStringExtra(EXTRA_MESSAGE);
+        if (message != null && !message.trim().isEmpty() && AiAssistant.client(this) != null) {
+            handler.postDelayed(() -> send(message.trim()), 300);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        turn++;
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    private int attr(int attr) {
+        TypedValue tv = new TypedValue();
+        getTheme().resolveAttribute(attr, tv, true);
+        return tv.resourceId != 0 ? getColor(tv.resourceId) : tv.data;
+    }
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(attr(com.google.android.material.R.attr.colorSurface));
+
+        toolbar = new MaterialToolbar(this);
+        toolbar.setTitle(R.string.ai_block_title);
+        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+        if (toolbar.getNavigationIcon() != null) {
+            toolbar.getNavigationIcon().mutate().setTint(attr(com.google.android.material.R.attr.colorOnSurface));
+        }
+        toolbar.setNavigationOnClickListener(v -> finish());
+        Menu menu = toolbar.getMenu();
+        MenuItem autoTest = menu.add(Menu.NONE, 1, Menu.NONE, R.string.ai_block_chat_auto_test);
+        autoTest.setCheckable(true);
+        autoTest.setChecked(prefs.getBoolean("auto_test", true));
+        menu.add(Menu.NONE, 2, Menu.NONE, R.string.ai_block_chat_new);
+        menu.add(Menu.NONE, 3, Menu.NONE, R.string.ai_settings_title);
+        toolbar.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1 -> {
+                    item.setChecked(!item.isChecked());
+                    prefs.edit().putBoolean("auto_test", item.isChecked()).apply();
+                }
+                case 2 -> newChat();
+                case 3 -> AiAssistant.showSettings(this, this::updateSubtitle);
+                default -> {
+                    return false;
+                }
+            }
+            return true;
+        });
+        root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // folder + language of new blocks
+        HorizontalScrollView optionsScroll = new HorizontalScrollView(this);
+        optionsScroll.setHorizontalScrollBarEnabled(false);
+        optionsScroll.setPadding(dp(12), 0, dp(12), 0);
+        optionsScroll.setClipToPadding(false);
+        LinearLayout optionsRow = new LinearLayout(this);
+        optionsRow.setGravity(Gravity.CENTER_VERTICAL);
+        folderChip = new Chip(this);
+        folderChip.setChipIconResource(R.drawable.ic_mtrl_folder);
+        folderChip.setChipIconVisible(true);
+        folderChip.setOnClickListener(v -> pickFolder());
+        optionsRow.addView(folderChip);
+        languageChips = new ChipGroup(this);
+        languageChips.setSingleSelection(true);
+        languageChips.setSelectionRequired(true);
+        for (String l : BlockLanguages.ALL) {
+            Chip chip = new Chip(this);
+            chip.setText(BlockLanguages.title(l));
+            chip.setTag(l);
+            chip.setCheckable(true);
+            chip.setOnClickListener(v -> {
+                language = l;
+                prefs.edit().putString("language", l).apply();
+                updateLanguageChips();
+            });
+            languageChips.addView(chip);
+        }
+        LinearLayout.LayoutParams lcp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lcp.setMarginStart(dp(8));
+        optionsRow.addView(languageChips, lcp);
+        optionsScroll.addView(optionsRow);
+        root.addView(optionsScroll);
+
+        progress = new LinearProgressIndicator(this);
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.INVISIBLE);
+        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        scroll = new NestedScrollView(this);
+        messages = new LinearLayout(this);
+        messages.setOrientation(LinearLayout.VERTICAL);
+        messages.setPadding(0, dp(4), 0, dp(12));
+        scroll.addView(messages, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // input
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), dp(6), dp(8), dp(10));
+        input = new EditText(this);
+        input.setHint(R.string.ai_block_chat_hint);
+        input.setMinLines(1);
+        input.setMaxLines(6);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        GradientDrawable inputBg = new GradientDrawable();
+        inputBg.setCornerRadius(dp(22));
+        inputBg.setColor(attr(com.google.android.material.R.attr.colorSurfaceContainerHigh));
+        input.setBackground(inputBg);
+        input.setPadding(dp(16), dp(10), dp(16), dp(10));
+        bar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        stop = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        stop.setText(R.string.ai_block_chat_stop);
+        stop.setVisibility(View.GONE);
+        stop.setOnClickListener(v -> {
+            turn++;
+            setBusy(false);
+            addNote(getString(R.string.ai_block_chat_stopped));
+        });
+        bar.addView(stop);
+        send = new ImageButton(this);
+        send.setImageResource(R.drawable.ic_mtrl_send);
+        send.setImageTintList(ColorStateList.valueOf(attr(androidx.appcompat.R.attr.colorPrimary)));
+        send.setBackgroundColor(Color.TRANSPARENT);
+        send.setPadding(dp(12), dp(12), dp(12), dp(12));
+        send.setContentDescription(getString(R.string.ai_block_chat_send));
+        send.setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty() || busy) return;
+            input.setText("");
+            send(text);
+        });
+        bar.addView(send);
+        root.addView(bar);
+        return root;
+    }
+
+    private void updateSubtitle() {
+        AiClient client = AiAssistant.client(this);
+        toolbar.setSubtitle(client == null ? getString(R.string.ai_block_no_ai_short) : client.provider.label + " · " + client.model);
+    }
+
+    private void updateFolderChip() {
+        String where = BlockFoldersStore.isRoot(folderId) || folders == null ? getString(R.string.block_folders_root)
+                : TextUtils.join(" / ", folders.getPathNames(folderId));
+        folderChip.setText(getString(R.string.ai_block_chat_folder, where));
+    }
+
+    private void updateLanguageChips() {
+        for (int i = 0; i < languageChips.getChildCount(); i++) {
+            View c = languageChips.getChildAt(i);
+            if (c instanceof Chip chip) chip.setChecked(language.equals(chip.getTag()));
+        }
+    }
+
+    private void pickFolder() {
+        if (folders == null) return;
+        new MoveToBlockFolderSheet(this, folders, getString(R.string.ai_block_folder_title), getString(R.string.ai_block_chat_folder_desc),
+                folderId, null, null, target -> {
+            folderId = BlockFoldersStore.isRoot(target) ? BlockFoldersStore.ROOT : target;
+            updateFolderChip();
+        }).show();
+    }
+
+    private void newChat() {
+        if (busy) return;
+        turn++;
+        blocks.clear();
+        history.clear();
+        messages.removeAllViews();
+        addNote(getString(R.string.ai_block_chat_welcome));
+    }
+
+    private void scrollDown() {
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void addNote(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setAlpha(0.75f);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(24), dp(10), dp(24), dp(10));
+        messages.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scrollDown();
+    }
+
+    private void addUserBubble(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextIsSelectable(true);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        t.setTextColor(attr(com.google.android.material.R.attr.colorOnPrimaryContainer));
+        t.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(attr(com.google.android.material.R.attr.colorPrimaryContainer));
+        t.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.END;
+        lp.setMargins(dp(56), dp(8), dp(12), dp(4));
+        messages.addView(t, lp);
+        scrollDown();
+    }
+
+    private void setBusy(boolean value) {
+        busy = value;
+        progress.setVisibility(value ? View.VISIBLE : View.INVISIBLE);
+        stop.setVisibility(value ? View.VISIBLE : View.GONE);
+        send.setEnabled(!value);
+        send.setAlpha(value ? 0.4f : 1f);
+    }
+
+    /** The card of a block: preview, name, test state, code, edit, test. */
+    private void addCard(AnswerView view, ChatBlock b) {
+        MaterialCardView card = new MaterialCardView(this, null, com.google.android.material.R.attr.materialCardViewOutlinedStyle);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(10), dp(12), dp(6));
+        try {
+            String type = String.valueOf(b.block.get("type"));
+            a.a.a.Rs preview = new a.a.a.Rs(this, -1, String.valueOf(b.block.get("spec")), type, b.name());
+            String color = String.valueOf(b.block.get("color"));
+            preview.e = PropertiesUtil.isHexColor(color) ? PropertiesUtil.parseColor(color) : Color.parseColor(BlockLanguages.DEFAULT_COLOR);
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.addView(preview);
+            hs.setPadding(0, 0, 0, dp(6));
+            box.addView(hs);
+        } catch (Throwable ignored) {
+            // the preview is optional
+        }
+        TextView title = new TextView(this);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setText(getString(R.string.ai_block_name_type, b.name(), typeName(String.valueOf(b.block.get("type"))))
+                + " · " + getString(BlockLanguages.title(BlockLanguages.of(b.block))));
+        box.addView(title);
+        TextView state = new TextView(this);
+        state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        state.setPadding(0, dp(2), 0, 0);
+        String saved = b.savedName == null ? getString(R.string.ai_block_chat_not_saved) : getString(R.string.ai_block_chat_saved_short);
+        String test;
+        if ("ok".equals(b.test)) test = getString(R.string.ai_block_chat_test_ok);
+        else if ("errors".equals(b.test)) test = getString(R.string.ai_block_chat_test_errors);
+        else if ("skipped".equals(b.test)) test = getString(R.string.ai_block_chat_test_skipped);
+        else test = getString(R.string.ai_block_chat_test_none);
+        state.setText(test + " · " + saved);
+        box.addView(state);
+        LinearLayout buttons = new LinearLayout(this);
+        MaterialButton code = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        code.setText(R.string.ai_block_chat_code);
+        code.setOnClickListener(v -> showCode(b));
+        buttons.addView(code);
+        MaterialButton testButton = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        testButton.setText(R.string.ai_block_chat_test);
+        testButton.setOnClickListener(v -> {
+            if (busy) return;
+            retest(b);
+        });
+        buttons.addView(testButton);
+        if (b.savedName != null) {
+            MaterialButton edit = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+            edit.setText(R.string.common_word_edit);
+            edit.setOnClickListener(v -> openEditor(b));
+            buttons.addView(edit);
+        }
+        box.addView(buttons);
+        if ("errors".equals(b.test) && !b.testMessage.isEmpty()) {
+            TextView err = new TextView(this);
+            err.setTypeface(Typeface.MONOSPACE);
+            err.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            err.setTextIsSelectable(true);
+            err.setText(b.testMessage.length() > 1500 ? b.testMessage.substring(0, 1500) + "…" : b.testMessage);
+            box.addView(err);
+        }
+        card.addView(box);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        view.cards.addView(card, lp);
+        scrollDown();
+    }
+
+    private static String typeName(String type) {
+        return switch (type) {
+            case "c" -> "c (1 area)";
+            case "e" -> "e (2 areas)";
+            case "s" -> "s (String)";
+            case "d" -> "d (number)";
+            case "b" -> "b (boolean)";
+            case "f" -> "f (final)";
+            case "h" -> "h (event)";
+            default -> "regular";
+        };
+    }
+
+    private void showCode(ChatBlock b) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("spec: ").append(b.block.get("spec")).append("\n\n");
+        sb.append(getString(R.string.msg_block_embedded_code)).append(":\n").append(b.block.get("code")).append("\n");
+        Object imports = b.block.get("imports");
+        if (imports != null && !imports.toString().trim().isEmpty()) {
+            sb.append("\n").append(getString(R.string.msg_block_import_e_g_android)).append(":\n").append(imports).append("\n");
+        }
+        for (Map.Entry<String, String> f : BlockAttachments.files(b.block).entrySet()) {
+            sb.append("\n📄 ").append(f.getKey()).append(":\n").append(f.getValue()).append("\n");
+        }
+        String deps = BlockAttachments.dependencies(b.block);
+        if (!deps.isEmpty()) sb.append("\n").append(getString(R.string.block_library_title)).append(":\n").append(deps).append("\n");
+        TextView t = new TextView(this);
+        t.setText(sb.toString().trim());
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(20), dp(8), dp(20), dp(8));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.addView(t);
+        NestedScrollView vs = new NestedScrollView(this);
+        vs.addView(hs);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(b.name())
+                .setView(vs)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private void openEditor(ChatBlock b) {
+        ArrayList<HashMap<String, Object>> all = readBlocks();
+        for (int i = 0; i < all.size(); i++) {
+            if (b.savedName != null && b.savedName.equals(String.valueOf(all.get(i).get("name")))) {
+                Intent intent = new Intent(this, mod.hilal.saif.activities.tools.BlocksManagerCreatorActivity.class);
+                intent.putExtra("mode", "edit");
+                intent.putExtra("color", String.valueOf(all.get(i).get("color")));
+                intent.putExtra("path", blocksPath);
+                intent.putExtra("pos", String.valueOf(i));
+                startActivity(intent);
+                return;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ chat
+
+    private void send(String text) {
+        AiClient client = AiAssistant.client(this);
+        if (client == null) {
+            AiAssistant.showSettings(this, this::updateSubtitle);
+            return;
+        }
+        client.maxTokens = Math.max(client.maxTokens, 8192);
+        addUserBubble(text);
+        AnswerView view = new AnswerView();
+        setBusy(true);
+        int myTurn = ++turn;
+        boolean autoTest = prefs.getBoolean("auto_test", true);
+        String newLanguage = language;
+        List<AiClient.Message> conversation = new ArrayList<>(history);
+        conversation.add(AiClient.Message.user(requestText(text, newLanguage)));
+        view.log("📨 " + getString(R.string.ai_block_chat_log_sending, client.provider.label + " · " + client.model));
+        new Thread(() -> {
+            String answer;
+            boolean[] thinking = {false};
+            try {
+                answer = client.chatStream(SYSTEM, conversation, new AiClient.StreamListener() {
+                    @Override
+                    public void onDelta(String delta) {
+                        if (myTurn == turn) view.stream(delta);
+                    }
+
+                    @Override
+                    public void onStatus(String status) {
+                        if (myTurn == turn) view.log("… " + status);
+                    }
+
+                    @Override
+                    public void onThinking(String delta) {
+                        if (!thinking[0] && myTurn == turn) {
+                            thinking[0] = true;
+                            view.log("💭 " + getString(R.string.ai_block_chat_log_thinking));
+                        }
+                    }
+                });
+                view.endStream();
+            } catch (Exception e) {
+                view.endStream();
+                String message = String.valueOf(e.getMessage());
+                view.log("❌ " + message);
+                handler.post(() -> {
+                    if (myTurn != turn) return;
+                    setBusy(false);
+                    view.reply.setVisibility(View.VISIBLE);
+                    view.reply.setText(getString(R.string.ai_block_failed) + ": " + message);
+                });
+                return;
+            }
+            if (myTurn != turn) return;
+            view.log("✔ " + getString(R.string.ai_block_chat_log_answer, answer.length()));
+            Parsed parsed;
+            try {
+                parsed = parse(answer, newLanguage);
+            } catch (Exception e) {
+                view.log("❌ " + getString(R.string.ai_block_bad_answer, e.getMessage()));
+                handler.post(() -> {
+                    if (myTurn != turn) return;
+                    setBusy(false);
+                    view.reply.setVisibility(View.VISIBLE);
+                    view.reply.setText(answer.length() > 3000 ? answer.substring(0, 3000) + "…" : answer);
+                });
+                return;
+            }
+            List<ChatBlock> changed = new ArrayList<>();
+            synchronized (blocks) {
+                for (HashMap<String, Object> block : parsed.blocks) {
+                    ChatBlock target = findByName(String.valueOf(block.get("name")));
+                    if (target == null) target = findByName(String.valueOf(block.get("_replaces")));
+                    block.remove("_replaces");
+                    if (target == null) {
+                        target = new ChatBlock(UUID.randomUUID().toString().substring(0, 12), block);
+                        blocks.put(target.key, target);
+                        view.log("➕ " + getString(R.string.ai_block_chat_log_new, block.get("name")));
+                    } else {
+                        if (target.savedName != null) block.put("name", target.savedName);
+                        target.block = block;
+                        view.log("✏ " + getString(R.string.ai_block_chat_log_changed, target.name()));
+                    }
+                    target.test = null;
+                    target.testMessage = "";
+                    if (!changed.contains(target)) changed.add(target);
+                }
+            }
+            if (autoTest) testAndFix(client, changed, view, myTurn);
+            if (myTurn != turn) return;
+            handler.post(() -> {
+                if (myTurn != turn || isFinishing()) return;
+                if (!changed.isEmpty()) {
+                    save(changed, view);
+                }
+                history.add(AiClient.Message.user(text));
+                StringBuilder summary = new StringBuilder(parsed.reply);
+                if (!changed.isEmpty()) {
+                    summary.append("\n[blocks: ");
+                    for (int i = 0; i < changed.size(); i++) summary.append(i == 0 ? "" : ", ").append(changed.get(i).name());
+                    summary.append("]");
+                }
+                history.add(AiClient.Message.assistant(summary.toString()));
+                while (history.size() > 16) history.remove(0);
+                if (!parsed.reply.isEmpty()) {
+                    view.reply.setVisibility(View.VISIBLE);
+                    view.reply.setText(parsed.reply);
+                }
+                boolean errors = false;
+                for (ChatBlock b : changed) {
+                    addCard(view, b);
+                    if ("errors".equals(b.test)) errors = true;
+                }
+                if (!errors) view.collapseLog();
+                setBusy(false);
+            });
+        }, "ai-block-chat").start();
+    }
+
+    /** Tests the blocks in the dummy project; failing blocks go back to the AI (a few times). Worker thread. */
+    private void testAndFix(AiClient client, List<ChatBlock> changed, AnswerView view, int myTurn) {
+        for (ChatBlock b : changed) {
+            for (int attempt = 0; attempt <= MAX_FIXES; attempt++) {
+                if (myTurn != turn) return;
+                view.log("🧪 " + getString(R.string.ai_block_chat_log_testing, b.name()));
+                BlockTester.Result result = BlockTester.test(this, b.block, line -> view.log("   " + line));
+                if (result.skipped) {
+                    b.test = "skipped";
+                    b.testMessage = result.errors;
+                    view.log("⚠ " + result.errors);
+                    break;
+                }
+                if (result.ok) {
+                    b.test = "ok";
+                    b.testMessage = "";
+                    break;
+                }
+                b.test = "errors";
+                b.testMessage = result.errors;
+                view.log(indent(shortErrors(result.errors)));
+                if (attempt == MAX_FIXES) {
+                    view.log("⚠ " + getString(R.string.ai_block_chat_log_gave_up, MAX_FIXES));
+                    break;
+                }
+                view.log("🔧 " + getString(R.string.ai_block_chat_log_fixing, attempt + 1, MAX_FIXES));
+                HashMap<String, Object> fixed = askFix(client, b, result, view);
+                if (fixed == null) break;
+                if (b.savedName != null) fixed.put("name", b.savedName);
+                else fixed.put("name", b.block.get("name"));
+                b.block = fixed;
+            }
+        }
+    }
+
+    @Nullable
+    private HashMap<String, Object> askFix(AiClient client, ChatBlock b, BlockTester.Result result, AnswerView view) {
+        String prompt = "The block \"" + b.name() + "\" doesn't compile in the test project (Java 7, the same compiler "
+                + "and libraries as a real build). Fix it and return it (same name) in the JSON format: {\"reply\": \"…\", "
+                + "\"blocks\": [the fixed block]}.\n\nThe block now:\n" + blockJson(b.block).toString()
+                + "\n\nCompiler errors:\n" + result.errors
+                + (result.source.isEmpty() ? "" : "\n\nThe test screen the block was put in (generated, don't copy it):\n```java\n"
+                + result.source + "\n```");
+        try {
+            String answer = client.chat(SYSTEM, java.util.Collections.singletonList(AiClient.Message.user(prompt)));
+            Parsed parsed = parse(answer, BlockLanguages.of(b.block));
+            if (parsed.blocks.isEmpty()) {
+                view.log("❌ " + getString(R.string.ai_block_chat_log_no_fix));
+                return null;
+            }
+            HashMap<String, Object> fixed = parsed.blocks.get(0);
+            for (HashMap<String, Object> candidate : parsed.blocks) {
+                if (b.name().equals(String.valueOf(candidate.get("name")))) fixed = candidate;
+            }
+            fixed.remove("_replaces");
+            if (!parsed.reply.isEmpty()) view.log("   💬 " + parsed.reply);
+            return fixed;
+        } catch (Exception e) {
+            view.log("❌ " + e.getMessage());
+            return null;
+        }
+    }
+
+    private void retest(ChatBlock b) {
+        AiClient client = AiAssistant.client(this);
+        AnswerView view = new AnswerView();
+        setBusy(true);
+        int myTurn = ++turn;
+        new Thread(() -> {
+            if (client != null) {
+                testAndFix(client, java.util.Collections.singletonList(b), view, myTurn);
+            } else {
+                BlockTester.Result r = BlockTester.test(this, b.block, line -> view.log(line));
+                b.test = r.skipped ? "skipped" : r.ok ? "ok" : "errors";
+                b.testMessage = r.errors;
+            }
+            handler.post(() -> {
+                if (myTurn != turn || isFinishing()) return;
+                save(java.util.Collections.singletonList(b), view);
+                addCard(view, b);
+                setBusy(false);
+            });
+        }, "ai-block-test").start();
+    }
+
+    private static String indent(String text) {
+        return "   " + text.replace("\n", "\n   ");
+    }
+
+    private static String shortErrors(String errors) {
+        return errors.length() > 1200 ? errors.substring(0, 1200) + "…" : errors;
+    }
+
+    @Nullable
+    private ChatBlock findByName(@Nullable String name) {
+        if (name == null || name.isEmpty() || name.equals("null")) return null;
+        for (ChatBlock b : blocks.values()) {
+            if (name.equals(b.name()) || name.equals(String.valueOf(b.block.get("name")))) return b;
+        }
+        return null;
+    }
+
+    private String requestText(String message, String newLanguage) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Language of NEW blocks: ").append(languageName(newLanguage)).append('\n');
+        synchronized (blocks) {
+            if (blocks.isEmpty()) {
+                sb.append("The chat has no blocks yet.\n");
+            } else {
+                JSONArray array = new JSONArray();
+                for (ChatBlock b : blocks.values()) array.put(blockJson(b.block));
+                sb.append("The blocks of this chat now (change these, keep their names):\n").append(array).append('\n');
+            }
+        }
+        sb.append("\nThe user's message:\n").append(message);
+        return sb.toString();
+    }
+
+    private static String languageName(String language) {
+        return switch (language) {
+            case BlockLanguages.KOTLIN -> "Kotlin (the code of the block is Kotlin)";
+            case BlockLanguages.DART -> "Dart for Flutter projects (the code runs inside the State class of the page: "
+                    + "setState, context and the controllers of the page's widgets are available)";
+            default -> "Java";
+        };
+    }
+
+    private static JSONObject blockJson(Map<String, Object> block) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("name", block.get("name"));
+            o.put("type", block.get("type"));
+            o.put("spec", block.get("spec"));
+            if (block.get("spec2") != null) o.put("spec2", block.get("spec2"));
+            o.put("color", block.get("color"));
+            o.put("language", BlockLanguages.of(block));
+            o.put("imports", block.get("imports") == null ? "" : block.get("imports"));
+            o.put("code", block.get("code"));
+            JSONArray files = new JSONArray();
+            for (Map.Entry<String, String> f : BlockAttachments.files(block).entrySet()) {
+                files.put(new JSONObject().put("name", f.getKey()).put("content", f.getValue()));
+            }
+            o.put("files", files);
+            o.put("dependencies", BlockAttachments.dependencies(block));
+        } catch (Exception ignored) {
+        }
+        return o;
+    }
+
+    // ------------------------------------------------------------------ the AI's answer
+
+    private static final String SYSTEM = """
+            You create and change custom blocks for Sketchware Pro (a block-based Android app builder) in a chat with \
+            the user. Reply with ONE JSON object only, no markdown fences, no text around it:
+            {"reply": "...", "blocks": [{"name": "...", "type": "...", "spec": "...", "spec2": "", "color": "#RRGGBB", \
+            "language": "java", "imports": "", "code": "...", "files": [{"name": "...", "content": "..."}], \
+            "dependencies": ""}]}
+            The chat:
+            - "reply": a short message to the user, in the language of the user's message (what you made or changed).
+            - "blocks": ONLY the blocks you create or change in this answer, each one complete. [] when nothing \
+            changes (e.g. the user asks a question).
+            - To change a block of the chat return it with the SAME "name" – never rename it and never make a new \
+            block for a change of an existing one. Make a new block only for a new, different function the user asks \
+            for. If a block the user talks about doesn't exist yet, create it.
+            The block:
+            - name: the block's unique id, camelCase letters and digits only, e.g. "showSnackbarText".
+            - type: " " = regular statement block, "c" = statement block with one inner block area, "e" = two inner \
+            areas (if/else-like, spec2 is the label of the second area), "s" = reporter returning a String, "d" = \
+            reporter returning a number (double), "b" = boolean condition, "f" = final statement (nothing can follow it).
+            - spec: the text shown on the block, in the language of the user, with parameters: %s = text input, %d = \
+            number input, %b = boolean input, %m.view %m.textview %m.edittext %m.imageview %m.listview = a view of the \
+            screen, %m.varMap = a Map variable, %m.listStr / %m.listInt / %m.listMap = list variables, %m.intent, \
+            %m.activity, %m.color, %m.drawable. Example: "show snackbar %s on %m.view".
+            - code: passed to String.format with the parameters in the order of the spec: use %s (or %1$s, %2$s, …) for \
+            every parameter; after the parameters come the code of the first and of the second inner area ("c"/"e" \
+            blocks), e.g. "if (%1$s) {\\n%2$s\\n}". A literal percent sign must be %%. Text parameters arrive as quoted \
+            literals or expressions, numbers as numbers, views as their variable names (e.g. textview1). Reporters \
+            (s/d/b) are expressions without a trailing semicolon; statements end with ";". The code runs inside the \
+            Activity (this / getApplicationContext() are available).
+            - Java code must compile in a Java 7 project: no lambdas, no method references, no streams, no var; use \
+            anonymous classes. The Activity only imports androidx.appcompat.app.AppCompatActivity, android.os.Bundle, \
+            android.view.View, java.util.ArrayList, java.util.HashMap and the classes of the views of the parameters: \
+            put EVERY other class the code uses in "imports".
+            - imports: one class per line, without "import" and without ";" (Java/Kotlin: "android.widget.Toast"; \
+            Dart: "package:http/http.dart"), "" if none.
+            - files: only when the block needs a helper class or a small library: complete source files (.java / .kt \
+            for Java/Kotlin blocks, .dart for Dart). Don't write a package line and never use com.yourapp or \
+            com.example: the app puts the files in the project's own package (the Activity's package), so the code \
+            uses the classes without imports. [] if none.
+            - dependencies: libraries, one per line: Maven coordinates (group:artifact:version) for Java/Kotlin, \
+            pub.dev packages ("http: ^1.2.0") for Dart. "" if the Android / Flutter SDK is enough.
+            - color: a fitting block color.
+            Every block is compiled in a test project; when it fails you get the compiler errors and must fix it.
+            """;
+
+    private static final class Parsed {
+        String reply = "";
+        final List<HashMap<String, Object>> blocks = new ArrayList<>();
+    }
+
+    /** The AI's JSON → the reply and blocks of block.json (direct blocks, palette -2). */
+    static Parsed parse(String answer, String defaultLanguage) throws Exception {
+        String text = answer.trim();
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        if (start < 0 || end <= start) throw new Exception("no JSON object");
+        JSONObject json = new JSONObject(text.substring(start, end + 1));
+        Parsed parsed = new Parsed();
+        parsed.reply = json.optString("reply", json.optString("summary", "")).trim();
+        JSONArray array = json.optJSONArray("blocks");
+        if (array == null && json.has("spec")) {
+            array = new JSONArray().put(json); // an answer with one block only
+        }
+        if (array != null) for (int i = 0; i < array.length(); i++) {
+            JSONObject o = array.optJSONObject(i);
+            if (o != null) parsed.blocks.add(parseBlock(o, defaultLanguage));
+        }
+        return parsed;
+    }
+
+    static HashMap<String, Object> parseBlock(JSONObject json, String defaultLanguage) throws Exception {
+        String name = json.optString("name", "").replaceAll("[^A-Za-z0-9_]", "");
+        if (name.isEmpty()) name = "aiBlock";
+        if (!Character.isLetter(name.charAt(0))) name = "b" + name;
+        String type = json.optString("type", " ");
+        if (type.equals("regular") || type.trim().isEmpty()) type = " ";
+        if (!java.util.Arrays.asList(" ", "c", "e", "s", "d", "b", "f").contains(type)) type = type.trim();
+        String spec = json.optString("spec", "").trim();
+        if (spec.isEmpty()) throw new Exception("the block " + name + " has no spec");
+        String code = json.optString("code", "");
+        if (code.trim().isEmpty()) throw new Exception("the block " + name + " has no code");
+        String color = json.optString("color", BlockLanguages.DEFAULT_COLOR).trim();
+        if (!PropertiesUtil.isHexColor(color)) color = BlockLanguages.DEFAULT_COLOR;
+        String language = BlockLanguages.normalize(json.optString("language", defaultLanguage));
+        HashMap<String, Object> block = new HashMap<>();
+        block.put("name", name);
+        block.put("type", type);
+        block.put("typeName", "");
+        block.put("spec", spec);
+        if (type.equals("e")) block.put("spec2", json.optString("spec2", "else"));
+        block.put("color", color);
+        // one class per line, no "import" / ";" (they made "import import x.Y;;" in the generated code)
+        StringBuilder imports = new StringBuilder();
+        Object rawImports = json.opt("imports");
+        String importText;
+        if (rawImports instanceof JSONArray list) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < list.length(); i++) sb.append(list.optString(i)).append('\n');
+            importText = sb.toString();
+        } else {
+            importText = rawImports == null || JSONObject.NULL.equals(rawImports) ? "" : rawImports.toString();
+        }
+        Set<String> seen = new HashSet<>();
+        for (String line : importText.split("[\\n;]")) {
+            String v = line.trim();
+            if (v.startsWith("import ")) v = v.substring(7).trim();
+            if (v.isEmpty() || !seen.add(v)) continue;
+            if (imports.length() > 0) imports.append('\n');
+            imports.append(v);
+        }
+        if (imports.length() > 0) block.put("imports", imports.toString());
+        block.put("code", code);
+        block.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
+        block.put(BlockLanguages.KEY_LANGUAGE, language);
+        LinkedHashMap<String, String> files = new LinkedHashMap<>();
+        JSONArray array = json.optJSONArray("files");
+        if (array != null) for (int i = 0; i < array.length(); i++) {
+            JSONObject f = array.optJSONObject(i);
+            if (f == null) continue;
+            String fileName = BlockAttachments.safeName(f.optString("name", ""));
+            if (!fileName.isEmpty() && BlockAttachments.fitsLanguage(fileName, language)) files.put(fileName, f.optString("content", ""));
+        }
+        Object deps = json.opt("dependencies");
+        String dependencies;
+        if (deps instanceof JSONArray list) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < list.length(); i++) sb.append(list.optString(i)).append('\n');
+            dependencies = sb.toString().trim();
+        } else {
+            dependencies = deps == null || JSONObject.NULL.equals(deps) ? "" : deps.toString().trim();
+        }
+        BlockAttachments.put(block, files, dependencies);
+        String replaces = json.optString("replaces", "").trim();
+        if (!replaces.isEmpty()) block.put("_replaces", replaces);
+        return block;
+    }
+
+    // ------------------------------------------------------------------ block.json
+
+    private ArrayList<HashMap<String, Object>> readBlocks() {
+        try {
+            String content = FileUtil.isExistFile(blocksPath) ? FileUtil.readFile(blocksPath) : "";
+            if (content == null || content.trim().isEmpty()) return new ArrayList<>();
+            ArrayList<HashMap<String, Object>> list = GsonUtils.getGson().fromJson(content, Helper.TYPE_MAP_LIST);
+            return list == null ? new ArrayList<>() : list;
+        } catch (Exception e) {
+            return new ArrayList<>();
+        }
+    }
+
+    /** An existing block opened in the chat (modify / fix). */
+    private void seed(String name) {
+        for (HashMap<String, Object> block : readBlocks()) {
+            if (!name.equals(String.valueOf(block.get("name")))) continue;
+            HashMap<String, Object> copy = new HashMap<>(block);
+            Object aiId = block.get(KEY_AI_ID);
+            ChatBlock b = new ChatBlock(aiId == null ? UUID.randomUUID().toString().substring(0, 12) : aiId.toString(), copy);
+            b.savedName = name;
+            blocks.put(b.key, b);
+            language = BlockLanguages.of(block);
+            if (BlockLanguages.isDirect(block) && folders != null) folderId = BlockLanguages.folderOf(block, folders);
+            return;
+        }
+    }
+
+    /** Fields the chat changes; name, palette and folder of saved blocks stay. */
+    private static final String[] CONTENT_KEYS = {"type", "typeName", "spec", "spec2", "color", "imports", "code",
+            BlockAttachments.KEY_FILES, BlockAttachments.KEY_DEPENDENCIES, BlockLanguages.KEY_LANGUAGE};
+
+    /** Saves new blocks in the chat's folder and updates the saved ones in place. Main thread. */
+    private void save(List<ChatBlock> changed, AnswerView view) {
+        try {
+            ArrayList<HashMap<String, Object>> all = readBlocks();
+            Set<String> names = new HashSet<>();
+            for (Map<String, Object> b : all) if (b.get("name") != null) names.add(b.get("name").toString());
+            try {
+                for (Map<String, Object> b : dev.aldi.sayuti.block.ExtraBlockFile.getExtraBlockData()) {
+                    if (b.get("name") != null) names.add(b.get("name").toString());
+                }
+            } catch (Throwable ignored) {
+            }
+            String folder = folders != null && !BlockFoldersStore.isRoot(folderId) && folders.exists(folderId) ? folderId : BlockFoldersStore.ROOT;
+            for (ChatBlock b : changed) {
+                HashMap<String, Object> existing = null;
+                if (b.savedName != null) {
+                    for (HashMap<String, Object> candidate : all) {
+                        if (b.savedName.equals(String.valueOf(candidate.get("name")))) {
+                            existing = candidate;
+                            break;
+                        }
+                    }
+                }
+                if (existing != null) {
+                    for (String key : CONTENT_KEYS) {
+                        Object value = b.block.get(key);
+                        if (value == null) existing.remove(key);
+                        else existing.put(key, value);
+                    }
+                    existing.put(KEY_AI_ID, b.key);
+                    view.log("💾 " + getString(R.string.ai_block_chat_log_updated, b.savedName));
+                } else {
+                    String name = String.valueOf(b.block.get("name"));
+                    String unique = name;
+                    for (int i = 2; names.contains(unique); i++) unique = name + i;
+                    names.add(unique);
+                    HashMap<String, Object> block = new HashMap<>(b.block);
+                    block.put("name", unique);
+                    block.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
+                    block.put(KEY_AI_ID, b.key);
+                    BlockLanguages.setFolder(block, folder);
+                    all.add(block);
+                    b.savedName = unique;
+                    b.block.put("name", unique);
+                    String where = BlockFoldersStore.isRoot(folder) || folders == null ? getString(R.string.block_folders_root)
+                            : TextUtils.join(" / ", folders.getPathNames(folder));
+                    view.log("💾 " + getString(R.string.ai_block_saved, unique, where));
+                }
+            }
+            FileUtil.writeFile(blocksPath, GsonUtils.getGson().toJson(all));
+            BlockLoader.refresh();
+        } catch (Exception e) {
+            view.log("❌ " + String.format(Locale.ROOT, "%s", e.getMessage()));
+        }
+    }
+}

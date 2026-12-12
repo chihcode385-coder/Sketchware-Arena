@@ -58,6 +58,8 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
 
     private ManageFileBinding binding;
     private pro.sketchware.utility.PhoneImporter phoneImporter;
+    /** Sketchware Arena: multi-selection (long press) with move and delete */
+    private pro.sketchware.utility.ManagerFileTools.Selection selection;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -82,6 +84,10 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (selection.isActive()) {
+                    selection.clear();
+                    return;
+                }
                 if (Objects.equals(
                         Uri.parse(current_path).getPath(),
                         Uri.parse(fpu.getPathAssets(sc_id)).getPath()
@@ -99,6 +105,30 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
 
     private void setupUI() {
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
+        selection = new pro.sketchware.utility.ManagerFileTools.Selection(this, binding.topAppBar,
+                new pro.sketchware.utility.ManagerFileTools.Selection.Actions() {
+                    @Override
+                    public List<String> allPaths() {
+                        return new ArrayList<>(currentTree);
+                    }
+
+                    @Override
+                    public void move(List<File> files) {
+                        moveFiles(files);
+                    }
+
+                    @Override
+                    public void delete(List<File> files) {
+                        deleteFiles(files);
+                    }
+
+                    @Override
+                    public void changed() {
+                        if (assetsAdapter != null) assetsAdapter.notifyDataSetChanged();
+                        if (selection.isActive()) binding.showOptionsButton.hide();
+                        else binding.showOptionsButton.show();
+                    }
+                });
         binding.optionsLayout.setVisibility(View.GONE);
         binding.showOptionsButton.setOnClickListener(view -> showAddSheet());
         binding.closeButton.setOnClickListener(view -> hideShowOptionsButton(true));
@@ -265,6 +295,57 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
                 .show();
     }
 
+    // ------------------------------------------------------------------ Sketchware Arena: move / delete / select
+
+    private File assetsRoot() {
+        return new File(Uri.parse(fpu.getPathAssets(sc_id)).getPath());
+    }
+
+    private void moveFiles(List<File> files) {
+        pro.sketchware.utility.ManagerFileTools.pickFolder(this, assetsRoot(), new File(current_path), files,
+                getString(R.string.manager_move_title, files.size()), target -> {
+                    List<String> errors = pro.sketchware.utility.ManagerFileTools.move(files, target, null);
+                    selection.clear();
+                    refresh();
+                    SketchwareUtil.toast(getString(R.string.manager_moved, files.size() - errors.size()));
+                    if (!errors.isEmpty()) SketchwareUtil.toastError(String.join("\n", errors));
+                });
+    }
+
+    private void deleteFiles(List<File> files) {
+        pro.sketchware.utility.ManagerFileTools.confirmDelete(this, files, null, () -> {
+            for (File f : files) FileUtil.deleteFile(f.getAbsolutePath());
+            selection.clear();
+            refresh();
+            SketchwareUtil.toast(Helper.getResString(R.string.common_word_deleted_successfully));
+        });
+    }
+
+    /** Long press: the actions of one file or folder in a bottom sheet. */
+    private void showItemSheet(int position) {
+        String path = assetsAdapter.getItem(position);
+        File file = new File(path);
+        boolean folder = assetsAdapter.isFolder(position);
+        pro.sketchware.utility.OptionsBottomSheet sheet = new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(file.getName())
+                .setSubtitle("assets/" + pro.sketchware.utility.ManagerFileTools.relativePath(assetsRoot(), file));
+        if (!folder) {
+            sheet.addOption(R.drawable.ic_mtrl_edit, getString(R.string.common_word_edit), null, () -> assetsAdapter.goEditFile(position));
+        } else {
+            sheet.addOption(R.drawable.ic_mtrl_folder, getString(R.string.manager_open_folder), null, () -> {
+                current_path = path;
+                refresh();
+            });
+        }
+        sheet.addOption(R.drawable.ic_mtrl_drive_file_move, getString(R.string.manager_move), getString(R.string.manager_move_desc),
+                        () -> moveFiles(java.util.Collections.singletonList(file)))
+                .addOption(R.drawable.ic_mtrl_edit, getString(R.string.assets_manager_rename), null, () -> showRenameDialog(position))
+                .addOption(R.drawable.ic_mtrl_checklist, getString(R.string.manager_select), getString(R.string.manager_select_desc),
+                        () -> selection.start(path, Helper.getBackPressedClickListener(this)))
+                .addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), null, () -> showDeleteDialog(position))
+                .show();
+    }
+
     private void refresh() {
         if (!FileUtil.isExistFile(fpu.getPathAssets(sc_id))) {
             FileUtil.makeDir(fpu.getPathAssets(sc_id));
@@ -276,6 +357,7 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
 
         assetsAdapter = new AssetsAdapter();
         binding.filesListRecyclerView.setAdapter(assetsAdapter);
+        if (selection != null) selection.prune();
         if (currentTree.isEmpty()) {
             binding.noContentLayout.setVisibility(View.VISIBLE);
         } else {
@@ -308,7 +390,13 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
             var binding = holder.binding;
 
             binding.title.setText(getFileName(position));
+            selection.bind(binding.getRoot(), item);
+            binding.more.setVisibility(selection.isActive() ? View.GONE : View.VISIBLE);
             binding.getRoot().setOnClickListener(view -> {
+                if (selection.isActive()) {
+                    selection.toggle(item);
+                    return;
+                }
                 if (isFolder(position)) {
                     current_path = getItem(position);
                     refresh();
@@ -318,8 +406,18 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
             });
 
             binding.getRoot().setOnLongClickListener(view -> {
-                holder.binding.more.performClick();
-                return false;
+                if (selection.isActive()) {
+                    if (!selection.contains(item)) selection.toggle(item);
+                    new pro.sketchware.utility.OptionsBottomSheet(ManageAssetsActivity.this)
+                            .setTitle(getString(R.string.manager_selected_count, selection.count()))
+                            .setSubtitle(selection.summary())
+                            .addOption(R.drawable.ic_mtrl_drive_file_move, getString(R.string.manager_move), null, () -> moveFiles(selection.files()))
+                            .addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), null, () -> deleteFiles(selection.files()))
+                            .show();
+                } else {
+                    showItemSheet(position);
+                }
+                return true;
             });
             if (isFolder(position)) {
                 holder.binding.icon.setImageResource(R.drawable.ic_mtrl_folder);

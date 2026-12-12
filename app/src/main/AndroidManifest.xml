@@ -252,6 +252,10 @@
             android:name="mod.hilal.saif.activities.tools.BlocksManagerDetailsActivity"
             android:configChanges="orientation|screenSize" />
         <activity
+            android:name="pro.sketchware.activities.blocksmanager.AiBlockChatActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="mod.hilal.saif.activities.tools.ConfigActivity"
             android:configChanges="orientation|screenSize" />
         <activity

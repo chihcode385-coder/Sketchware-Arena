@@ -168,17 +168,40 @@ public final class BlockAttachments {
                 for (Map.Entry<String, String> f : files(block).entrySet()) {
                     String fileName = f.getKey();
                     String lower = fileName.toLowerCase(Locale.ROOT);
+                    String content = f.getValue();
                     File target;
                     if (dart) {
                         if (!lower.endsWith(".dart")) continue;
                         target = new File(FlutterExtras.dartDir(scId), fileName);
                     } else {
                         if (!lower.endsWith(".java") && !lower.endsWith(".kt")) continue;
-                        String pkg = packageOf(f.getValue(), scId);
+                        // Sketchware Arena: the files always go into the project's own package (never the
+                        // "com.yourapp" an AI or another user wrote), so the activity uses them without imports
+                        String pkg = projectPackage(scId);
+                        String declared = declaredPackage(f.getValue());
+                        content = withPackage(f.getValue(), pkg, lower.endsWith(".kt"), filePackages(block));
                         target = new File(data, "files/java/" + (pkg.isEmpty() ? "" : pkg.replace('.', '/') + "/") + fileName);
+                        if (!declared.isEmpty() && !declared.equals(pkg)) {
+                            // remove the copy an older version wrote into the declared package (if the user didn't change it)
+                            File legacy = new File(data, "files/java/" + declared.replace('.', '/') + "/" + fileName);
+                            String legacyKey = "file." + relative(data, legacy);
+                            if (legacy.isFile() && state.getProperty(legacyKey) != null && state.getProperty(legacyKey).equals(
+                                    hash(new String(Files.readAllBytes(legacy.toPath()), StandardCharsets.UTF_8)))) {
+                                //noinspection ResultOfMethodCallIgnored
+                                legacy.delete();
+                                state.remove(legacyKey);
+                                stateChanged = true;
+                                File dir = legacy.getParentFile();
+                                while (dir != null && !dir.equals(new File(data, "files/java")) && dir.isDirectory()) {
+                                    String[] left = dir.list();
+                                    if (left == null || left.length > 0 || !dir.delete()) break;
+                                    dir = dir.getParentFile();
+                                }
+                            }
+                        }
                     }
                     String key = "file." + relative(data, target);
-                    String wanted = hash(f.getValue());
+                    String wanted = hash(content);
                     String current = target.isFile() ? hash(new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8)) : null;
                     if (wanted.equals(current)) {
                         if (!wanted.equals(state.getProperty(key))) {
@@ -192,7 +215,7 @@ public final class BlockAttachments {
                     if (current != null && !current.equals(lastWritten)) continue;
                     File dir = target.getParentFile();
                     if (dir != null && !dir.isDirectory() && !dir.mkdirs()) continue;
-                    Files.write(target.toPath(), f.getValue().getBytes(StandardCharsets.UTF_8));
+                    Files.write(target.toPath(), content.getBytes(StandardCharsets.UTF_8));
                     state.setProperty(key, wanted);
                     stateChanged = true;
                     line(report, logger, "📄 " + name + " → " + relative(data, target));
@@ -293,18 +316,100 @@ public final class BlockAttachments {
         return used;
     }
 
-    /** The package of a Java / Kotlin file, else the project's package. */
+    /** The package of the project (my_sc_pkg_name), "" if unknown. */
     @NonNull
-    private static String packageOf(String source, String scId) {
-        Matcher m = PACKAGE.matcher(source == null ? "" : source);
-        if (m.find()) return m.group(1);
+    public static String projectPackage(@Nullable String scId) {
+        if (scId == null) return "";
         try {
             HashMap<String, Object> meta = a.a.a.lC.b(scId);
             Object pkg = meta == null ? null : meta.get("my_sc_pkg_name");
-            return pkg == null ? "" : pkg.toString();
+            return pkg == null ? "" : pkg.toString().trim();
         } catch (Throwable e) {
             return "";
         }
+    }
+
+    /** The package line of a Java / Kotlin source, "" if it has none. */
+    @NonNull
+    public static String declaredPackage(@Nullable String source) {
+        Matcher m = PACKAGE.matcher(source == null ? "" : source);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** The packages the block's Java / Kotlin files declare (e.g. the "com.yourapp" of an AI). */
+    @NonNull
+    public static Set<String> filePackages(@Nullable Map<String, Object> block) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Map.Entry<String, String> f : files(block).entrySet()) {
+            String pkg = declaredPackage(f.getValue());
+            if (!pkg.isEmpty()) out.add(pkg);
+        }
+        return out;
+    }
+
+    /** Class names of the block's files ("Helper.java" → "Helper"). */
+    @NonNull
+    public static Set<String> fileClasses(@Nullable Map<String, Object> block) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String name : files(block).keySet()) {
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) out.add(name.substring(0, dot));
+        }
+        return out;
+    }
+
+    /**
+     * The source with {@code pkg} as its package (the package line is replaced or added) and imports of the old
+     * packages of the block's files moved to {@code pkg}.
+     */
+    @NonNull
+    public static String withPackage(@NonNull String source, @NonNull String pkg, boolean kotlin, @NonNull Set<String> oldPackages) {
+        String text = source;
+        for (String old : oldPackages) {
+            if (old.equals(pkg)) continue;
+            text = text.replaceAll("(?m)^(\\s*import\\s+)" + Pattern.quote(old) + "\\.", "$1" + Matcher.quoteReplacement(pkg) + ".");
+        }
+        if (pkg.isEmpty()) return text;
+        String line = "package " + pkg + (kotlin ? "" : ";");
+        Matcher m = PACKAGE.matcher(text);
+        if (m.find()) {
+            return text.substring(0, m.start()) + line + text.substring(m.end()).replaceFirst("^\\s*;", "");
+        }
+        return line + "\n\n" + text;
+    }
+
+    /**
+     * The imports of a block, cleaned: one class per entry without "import " and ";" (the AI and users write both
+     * forms), without duplicates, and without imports of the block's own files – they are copied into the project's
+     * package, the same package as the activities.
+     *
+     * @param allowStatic keep {@code static …} imports (Java only)
+     */
+    @NonNull
+    public static List<String> cleanImports(@Nullable Map<String, Object> block, boolean allowStatic) {
+        List<String> out = new ArrayList<>();
+        Object value = block == null ? null : block.get("imports");
+        if (value == null) return out;
+        Set<String> packages = filePackages(block);
+        Set<String> classes = fileClasses(block);
+        for (String raw : value.toString().split("[\\n;]")) {
+            String v = raw.trim();
+            if (v.startsWith("import ")) v = v.substring(7).trim();
+            if (v.endsWith(";")) v = v.substring(0, v.length() - 1).trim();
+            v = v.replaceAll("\\s+", " ");
+            if (v.isEmpty() || v.startsWith("//") || v.startsWith("#")) continue;
+            boolean isStatic = v.startsWith("static ");
+            if (isStatic && !allowStatic) continue;
+            String name = isStatic ? v.substring(7).trim() : v;
+            if (!name.matches("[A-Za-z_][\\w]*(\\.[A-Za-z_\\*][\\w]*)*(\\.\\*)?")) continue;
+            int dot = name.lastIndexOf('.');
+            String owner = dot > 0 ? name.substring(0, dot) : "";
+            String simple = dot > 0 ? name.substring(dot + 1) : name;
+            if (!isStatic && (packages.contains(owner) || (classes.contains(simple) && !owner.startsWith("android.")
+                    && !owner.startsWith("java")))) continue;
+            if (!out.contains(v)) out.add(v);
+        }
+        return out;
     }
 
     private static String relative(File base, File file) {

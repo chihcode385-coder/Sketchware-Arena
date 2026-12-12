@@ -42,11 +42,13 @@ import dev.pranav.filepicker.FilePickerDialogFragment;
 import dev.pranav.filepicker.FilePickerOptions;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
+import pro.sketchware.activities.blocksmanager.BlockAiActions;
 import pro.sketchware.activities.blocksmanager.BlockFoldersStore;
 import pro.sketchware.activities.blocksmanager.BlockLanguages;
 import pro.sketchware.activities.blocksmanager.MoveToBlockFolderSheet;
 import pro.sketchware.databinding.ActivityBlocksManagerDetailsBinding;
 import pro.sketchware.utility.FileUtil;
+import pro.sketchware.utility.OptionsBottomSheet;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.SketchwarePaths;
 
@@ -391,47 +393,48 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
             popupMenu.show();
             return;
         }
-        PopupMenu popupMenu = new PopupMenu(this, view);
-        Menu menu = popupMenu.getMenu();
-        menu.add(R.string.blocks_manager_insert_above);
-        menu.add(R.string.common_word_delete);
-        menu.add(R.string.common_word_duplicate);
-        if (!isDirect()) menu.add(R.string.blocks_manager_move_to_palette);
-        menu.add(R.string.block_folder_move_block);
-        popupMenu.setOnMenuItemClickListener(item -> {
-            String itemTitle = item.getTitle().toString();
-            if (itemTitle.equals(getString(R.string.common_word_duplicate))) {
-                    _duplicateBlock(position);
-            } else if (itemTitle.equals(getString(R.string.blocks_manager_insert_above))) {
-                    Object paletteColor = paletteColorValue();
-                    if (paletteColor instanceof String) {
-                        Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
-                        intent.putExtra("mode", "insert");
-                        intent.putExtra("path", blocks_path);
-                        intent.putExtra("color", (String) paletteColor);
-                        intent.putExtra("pos", String.valueOf(position));
-                        startActivity(intent);
-                    } else {
-                        SketchwareUtil.toastError(getString(R.string.blocks_manager_invalid_palette_color, palette - 9));
-                    }
-            } else if (itemTitle.equals(getString(R.string.blocks_manager_move_to_palette))) {
-                    _changePallette(position);
-            } else if (itemTitle.equals(getString(R.string.block_folder_move_block))) {
-                    _moveToFolder(position);
-            } else if (itemTitle.equals(getString(R.string.common_word_delete))) {
-                    new MaterialAlertDialogBuilder(this)
-                            .setTitle(R.string.blocks_manager_delete_block_title)
-                            .setMessage(R.string.blocks_manager_delete_block_message)
-                            .setPositiveButton(R.string.common_word_recycle_bin, (dialog, which) -> _moveToRecycleBin(position))
-                            .setNegativeButton(R.string.common_word_cancel, null)
-                            .setNeutralButton(R.string.blocks_manager_delete_permanently, (dialog, which) -> _deleteBlock(position))
-                            .show();
+        HashMap<String, Object> block = all_blocks_list.get(position);
+        String blockName = String.valueOf(block.get("name"));
+        OptionsBottomSheet sheet = new OptionsBottomSheet(this)
+                .setTitle(blockName)
+                .setSubtitle(String.valueOf(block.get("spec")));
+        sheet.addOption(R.drawable.ic_mtrl_ai, getString(R.string.block_ai_modify), getString(R.string.block_ai_modify_desc),
+                () -> BlockAiActions.modify(this, blocks_path, block));
+        sheet.addOption(R.drawable.ic_mtrl_bug_report, getString(R.string.block_ai_report), getString(R.string.block_ai_report_desc),
+                () -> BlockAiActions.fixError(this, blocks_path, block));
+        sheet.addOption(R.drawable.ic_mtrl_science, getString(R.string.block_ai_test), getString(R.string.block_ai_test_desc),
+                () -> BlockAiActions.test(this, blocks_path, block));
+        sheet.addOption(R.drawable.ic_mtrl_add, getString(R.string.blocks_manager_insert_above), null, () -> {
+            Object paletteColor = paletteColorValue();
+            if (paletteColor instanceof String) {
+                Intent intent = new Intent(getApplicationContext(), BlocksManagerCreatorActivity.class);
+                intent.putExtra("mode", "insert");
+                intent.putExtra("path", blocks_path);
+                intent.putExtra("color", (String) paletteColor);
+                intent.putExtra("pos", String.valueOf(position));
+                if (isDirect()) {
+                    intent.putExtra("pallet", BlockLanguages.DIRECT_PALETTE_VALUE);
+                    intent.putExtra("folder", directFolder);
+                    intent.putExtra("language", BlockLanguages.of(block));
+                }
+                startActivity(intent);
             } else {
-                    return false;
+                SketchwareUtil.toastError(getString(R.string.blocks_manager_invalid_palette_color, palette - 9));
             }
-            return true;
         });
-        popupMenu.show();
+        sheet.addOption(R.drawable.ic_mtrl_checklist, getString(R.string.common_word_duplicate), null, () -> _duplicateBlock(position));
+        if (!isDirect()) {
+            sheet.addOption(R.drawable.ic_mtrl_palette, getString(R.string.blocks_manager_move_to_palette), null, () -> _changePallette(position));
+        }
+        sheet.addOption(R.drawable.ic_mtrl_drive_file_move, getString(R.string.block_folder_move_block), null, () -> _moveToFolder(position));
+        sheet.addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), null, () -> new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.blocks_manager_delete_block_title)
+                .setMessage(R.string.blocks_manager_delete_block_message)
+                .setPositiveButton(R.string.common_word_recycle_bin, (dialog, which) -> _moveToRecycleBin(position))
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .setNeutralButton(R.string.blocks_manager_delete_permanently, (dialog, which) -> _deleteBlock(position))
+                .show());
+        sheet.show();
     }
 
     private void _duplicateBlock(int position) {

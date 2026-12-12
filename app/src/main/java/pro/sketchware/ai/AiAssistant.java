@@ -304,11 +304,8 @@ public final class AiAssistant {
                             status.setText(R.string.ai_settings_no_models);
                             return;
                         }
-                        String[] items = models.toArray(new String[0]);
-                        new MaterialAlertDialogBuilder(activity)
-                                .setTitle(R.string.ai_settings_model)
-                                .setItems(items, (d, which) -> model.setText(items[which]))
-                                .show();
+                        // Sketchware Arena: green / red dot per model (a tiny test request each)
+                        ModelPicker.show(activity, probe, models, text(model), picked -> model.setText(picked));
                     });
                 } catch (Exception e) {
                     MAIN.post(() -> status.setText(e.getMessage()));

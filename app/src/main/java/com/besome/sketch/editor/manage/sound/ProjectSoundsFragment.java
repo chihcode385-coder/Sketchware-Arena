@@ -166,6 +166,40 @@ public class ProjectSoundsFragment extends qA {
                 .show();
     }
 
+    /** Sketchware Arena: long press on a sound: its actions in a bottom sheet (select starts the multi-selection). */
+    private void showSoundSheet(int position) {
+        ProjectResourceBean bean = sounds.get(position);
+        new pro.sketchware.utility.OptionsBottomSheet(requireContext())
+                .setTitle(bean.resName)
+                .addOption(R.drawable.ic_mtrl_edit, getString(R.string.common_word_edit), getString(R.string.manager_sound_edit_desc), () -> {
+                    adapter.lastSelectedSound = position;
+                    stopPlayback();
+                    editSound();
+                })
+                .addOption(R.drawable.ic_mtrl_checklist, getString(R.string.manager_select), getString(R.string.manager_select_sounds_desc), () -> {
+                    setSelecting(true);
+                    if (position < sounds.size()) {
+                        sounds.get(position).isSelected = true;
+                        adapter.notifyItemChanged(position);
+                    }
+                })
+                .addOption(R.drawable.ic_mtrl_delete, getString(R.string.common_word_delete), getString(R.string.manager_sound_delete_desc), () ->
+                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                                .setTitle(Helper.getResString(R.string.common_delete_item_title, bean.resName))
+                                .setMessage(R.string.manager_sound_delete_desc)
+                                .setPositiveButton(R.string.common_word_delete, (d, w) -> {
+                                    int index = sounds.indexOf(bean);
+                                    if (index < 0) return;
+                                    stopPlayback();
+                                    sounds.remove(index);
+                                    adapter.notifyDataSetChanged();
+                                    updateNoSoundsTextVisibility();
+                                })
+                                .setNegativeButton(R.string.common_word_cancel, null)
+                                .show())
+                .show();
+    }
+
     private void updateNoSoundsTextVisibility() {
         if (sounds.isEmpty()) {
             binding.tvGuide.setVisibility(View.VISIBLE);
@@ -529,10 +563,16 @@ public class ProjectSoundsFragment extends qA {
                 });
 
                 binding.layoutItem.setOnLongClickListener(v -> {
-                    setSelecting(true);
-                    lastSelectedSound = getLayoutPosition();
-                    binding.chkSelect.setChecked(!binding.chkSelect.isChecked());
-                    sounds.get(lastSelectedSound).isSelected = binding.chkSelect.isChecked();
+                    int position = getLayoutPosition();
+                    if (position < 0 || position >= sounds.size()) return true;
+                    lastSelectedSound = position;
+                    if (isSelecting) {
+                        binding.chkSelect.setChecked(!binding.chkSelect.isChecked());
+                        sounds.get(position).isSelected = binding.chkSelect.isChecked();
+                        notifyItemChanged(position);
+                    } else {
+                        showSoundSheet(position);
+                    }
                     return true;
                 });
             }

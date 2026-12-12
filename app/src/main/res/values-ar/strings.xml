@@ -547,7 +547,7 @@
     <string name="block_files_bad_name">الملف لازم ينتهي بـ %1$s</string>
     <string name="block_files_name_exists">البلوكة فيها ملف بنفس الاسم</string>
     <string name="ai_block_title">بلوكة بالذكاء الاصطناعي</string>
-    <string name="ai_block_option_desc">اوصف البلوكة، والـ AI يكتبها، وبعدين تختار هتتحط في أنهي فولدر</string>
+    <string name="ai_block_option_desc">شات مع الذكاء الاصطناعي: اوصف البلوكات والتعديلات، وهو يكتبها ويختبرها ويصلّحها</string>
     <string name="ai_block_no_ai">اظبط الـ AI الأول (إعدادات مساعد الـ AI: المزود والمفتاح، أو GitHub Copilot).</string>
     <string name="ai_block_message">اوصف البلوكة المفروض تعمل إيه. الـ AI هيكتب النص بتاعها والكود والـ imports والملفات والمكتبات اللي محتاجاها.</string>
     <string name="ai_block_description_hint">مثلاً: اعرض Snackbar فيه نص على view</string>
@@ -653,7 +653,7 @@
     <string name="ai_blocks_title">بلوكات من وصف</string>
     <string name="ai_blocks_hint">الحدث ده المفروض يعمل إيه؟ مثلًا: لو الـ edittext فاضي اعرض توست، غير كده افتح الشاشة التانية</string>
     <string name="ai_blocks_explain">اشرح البلوكات دي</string>
-    <string name="ai_blocks_mistakes">دوّر على الغلط في البلوكات</string>
+    <string name="ai_blocks_mistakes">دوّر على الغلط في البلوكات وصلّحه</string>
     <string name="ai_blocks_added">بلوكات الذكاء اتضافت: وصّلها في المكان اللي انت عايزه</string>
     <string name="ai_blocks_empty">كود الذكاء مقدرش يتحول لبلوكات:</string>
     <string name="ai_blocks_failed">مقدرتش أحول الكود لبلوكات: %s</string>
