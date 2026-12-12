@@ -127,7 +127,12 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
                 return true;
             }
         }
-        return false;
+        return pro.sketchware.projects.manager.ProjectManagerUi.matchesQuery(activity, projectMap, searchQuery);
+    }
+
+    @Override
+    public int getItemViewType(int position) {
+        return pro.sketchware.projects.manager.ProjectManagerUi.isGrid() ? 1 : 0;
     }
 
     @DrawableRes
@@ -145,7 +150,8 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
 
     @Override
     public void onBindViewHolder(@NonNull ProjectViewHolder holder, int position) {
-        holder.itemView.setBackgroundResource(getShapedBackgroundForList(shownProjects, position));
+        boolean grid = holder.getItemViewType() == 1;
+        holder.itemView.setBackgroundResource(grid ? R.drawable.project_item_shape_alone : getShapedBackgroundForList(shownProjects, position));
         HashMap<String, Object> projectMap = shownProjects.get(position);
         String scId = MapUtils.c(projectMap, "sc_id");
 
@@ -188,6 +194,10 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             }
             holder.binding.imgIcon.setImageResource(R.drawable.default_icon);
         }
+
+        // grid mode: the project's cover (last emulator screenshot) instead of the icon
+        if (grid) pro.sketchware.projects.manager.ProjectManagerUi.bindCover(activity, holder.binding.imgIcon, scId);
+        pro.sketchware.projects.manager.ProjectManagerUi.bindBadges(activity, holder.itemView, scId);
 
         if (isPinned(projectMap)) {
             holder.binding.imgPin.setVisibility(View.VISIBLE);
@@ -252,7 +262,10 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
     @NonNull
     @Override
     public ProjectViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        MyprojectsItemBinding binding = MyprojectsItemBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
+        // the grid layout has the same ids and view types as myprojects_item.xml
+        MyprojectsItemBinding binding = viewType == 1
+                ? MyprojectsItemBinding.bind(LayoutInflater.from(parent.getContext()).inflate(R.layout.myprojects_grid_item, parent, false))
+                : MyprojectsItemBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
         return new ProjectViewHolder(binding);
     }
 
@@ -262,7 +275,9 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
 
         String scId = MapUtils.c(projectMap, "sc_id");
         new Thread(() -> {
-            lC.a(activity, scId);
+            // Project Manager: kept in the trash for 30 days
+            pro.sketchware.projects.manager.ProjectTrash.moveToTrash(activity, scId);
+            pro.sketchware.projects.manager.ProjectShortcuts.disable(activity, scId);
             activity.runOnUiThread(() -> {
                 progressDialog.dismiss();
                 shownProjects.remove(position);
@@ -372,7 +387,8 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(activity);
             dialog.setIcon(R.drawable.icon_delete);
             dialog.setTitle(R.string.delete_project_dialog_title);
-            dialog.setMessage(Helper.getResString(R.string.delete_project_dialog_message).replace("%1$s", MapUtils.c(projectMap, "my_app_name")));
+            dialog.setMessage(Helper.getResString(R.string.delete_project_dialog_message).replace("%1$s", MapUtils.c(projectMap, "my_app_name"))
+                    + "\n\n" + activity.getString(R.string.pm_trash_delete_note));
             dialog.setPositiveButton(R.string.common_word_delete, (v1, which) -> {
                 deleteProject(projectMap, position);
                 v1.dismiss();
@@ -380,6 +396,9 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             dialog.setNegativeButton(R.string.common_word_cancel, null);
             dialog.show();
         });
+
+        pro.sketchware.projects.manager.ProjectManagerUi.addOptionRows(projectsFragment, binding.getRoot(), projectMap,
+                projectOptionsBSD::dismiss);
 
         if (isPinned(projectMap)) {
             binding.pinIcon.setImageResource(R.drawable.ic_mtrl_unpin);
@@ -453,12 +472,15 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
             sheet.dismiss();
             projectsFragment.showMoveProjectsDialog(projects, this::exitSelectionMode);
         });
+        pro.sketchware.projects.manager.ProjectManagerUi.addSelectionRows(projectsFragment, binding.getRoot(), projects,
+                sheet::dismiss, this::exitSelectionMode);
         binding.deleteItems.setOnClickListener(v -> {
             sheet.dismiss();
             new MaterialAlertDialogBuilder(activity)
                     .setIcon(R.drawable.icon_delete)
                     .setTitle(R.string.project_delete_items)
-                    .setMessage(activity.getString(R.string.project_delete_items_message, projects.size()))
+                    .setMessage(activity.getString(R.string.project_delete_items_message, projects.size())
+                            + "\n\n" + activity.getString(R.string.pm_trash_delete_note))
                     .setPositiveButton(R.string.common_word_delete, (d, which) -> deleteProjects(projects))
                     .setNegativeButton(R.string.common_word_cancel, null)
                     .show();
@@ -471,7 +493,8 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         progressDialog.show();
         new Thread(() -> {
             for (HashMap<String, Object> project : projects) {
-                lC.a(activity, MapUtils.c(project, "sc_id"));
+                pro.sketchware.projects.manager.ProjectTrash.moveToTrash(activity, MapUtils.c(project, "sc_id"));
+                pro.sketchware.projects.manager.ProjectShortcuts.disable(activity, MapUtils.c(project, "sc_id"));
             }
             activity.runOnUiThread(() -> {
                 progressDialog.dismiss();

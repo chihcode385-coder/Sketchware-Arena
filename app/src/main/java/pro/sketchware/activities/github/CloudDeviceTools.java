@@ -1358,6 +1358,14 @@ public final class CloudDeviceTools {
             try {
                 String name = "emulator-" + stamp() + ".png";
                 Uri uri = saveMedia(activity(), png, name, "image/png", Environment.DIRECTORY_PICTURES);
+                // Project Manager: the last screenshot is the project's cover in the grid view
+                String coverScId = host.scId();
+                if (coverScId != null && !coverScId.isEmpty()) {
+                    try {
+                        java.nio.file.Files.write(pro.sketchware.projects.manager.ProjectManagerUi.coverFile(coverScId).toPath(), png);
+                    } catch (Exception ignored) {
+                    }
+                }
                 Snackbar.make(activity().findViewById(android.R.id.content), s(R.string.emu_shot_saved, name), Snackbar.LENGTH_LONG)
                         .setAction(R.string.cloud_emulator_share, v -> share(uri, "image/png"))
                         .show();

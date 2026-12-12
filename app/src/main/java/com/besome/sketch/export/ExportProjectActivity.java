@@ -892,6 +892,14 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 dialog.setPositiveButton(R.string.common_word_ok, null);
                 dialog.show();
             }
+
+            // Project Manager: archive the APK / AAB in the release manager (+ auto-increment versionCode)
+            if (currentActivity != null) {
+                File built = buildingAppBundle
+                        ? new File(Environment.getExternalStorageDirectory(), "sketchware" + File.separator + "signed_aab" + File.separator + aabFilename)
+                        : new File(getCorrectResultFilename(project_metadata.releaseApkPath));
+                if (built.isFile()) pro.sketchware.projects.manager.ProjectReleases.onExported(currentActivity, currentActivity.sc_id, built);
+            }
         }
 
         /**

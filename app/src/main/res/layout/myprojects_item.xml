@@ -113,6 +113,16 @@
             android:textAppearance="?attr/textAppearanceLabelSmall"
             android:textStyle="bold"
             tools:text="Flutter" />
+
+        <!-- favorite / lock / tags / open TODOs (Project Manager) -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/pm_badges"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:visibility="gone"
+            app:chipSpacingHorizontal="4dp"
+            app:chipSpacingVertical="2dp" />
     </LinearLayout>
 
     <ImageView

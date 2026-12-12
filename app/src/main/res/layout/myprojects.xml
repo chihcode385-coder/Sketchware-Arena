@@ -98,6 +98,13 @@
                             app:srcCompat="@drawable/ic_mtrl_sort" />
                     </LinearLayout>
 
+                    <!-- filter chips + "Continue where you left off" (Project Manager), filled in code -->
+                    <LinearLayout
+                        android:id="@+id/manager_header"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
                     <FrameLayout
                         android:id="@+id/loading_container"
                         android:layout_width="match_parent"

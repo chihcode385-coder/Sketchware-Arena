@@ -145,6 +145,13 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
     }
 
     public void toDesignActivity(String sc_id) {
+        // Project Manager: a locked project asks for the fingerprint / password first
+        if (!isAdded()) return;
+        pro.sketchware.projects.manager.ProjectLock.runUnlocked(requireActivity(), sc_id, () -> openDesignActivity(sc_id));
+    }
+
+    private void openDesignActivity(String sc_id) {
+        if (!isAdded()) return;
         Intent intent = new Intent(requireContext(), DesignActivity.class);
         ProjectTracker.setScId(sc_id);
         intent.putExtra("sc_id", sc_id);
@@ -262,9 +269,11 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         foldersAdapter = new FoldersAdapter(this);
         // Sketchware Arena: folders and projects are one list. The folders had their own list above the projects,
         // so the projects list scrolled under the folders (its first project was cut off below them).
-        binding.myprojects.setAdapter(new androidx.recyclerview.widget.ConcatAdapter(
+        listAdapter = new androidx.recyclerview.widget.ConcatAdapter(
                 new androidx.recyclerview.widget.ConcatAdapter.Config.Builder().setIsolateViewTypes(true).build(),
-                foldersAdapter, projectsAdapter));
+                foldersAdapter, projectsAdapter);
+        binding.myprojects.setAdapter(listAdapter);
+        applyViewMode();
         binding.myprojects.setHasFixedSize(true);
         int foldersGap = (int) (12 * getResources().getDisplayMetrics().density);
         binding.myprojects.addItemDecoration(new androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
@@ -278,6 +287,21 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                         && projectsAdapter != null && projectsAdapter.getItemCount() > 0) {
                     outRect.bottom = foldersGap;
                 }
+                // grid mode: outer margins of the two project columns
+                if (holder instanceof ProjectsAdapter.ProjectViewHolder
+                        && view.getLayoutParams() instanceof androidx.recyclerview.widget.GridLayoutManager.LayoutParams) {
+                    int span = ((androidx.recyclerview.widget.GridLayoutManager.LayoutParams) view.getLayoutParams()).getSpanIndex();
+                    if (span == 0) outRect.left = foldersGap;
+                    else outRect.right = foldersGap;
+                }
+            }
+        });
+        // Project Manager: empty the trash of projects deleted 30+ days ago, keep the auto-backup scheduled
+        executorService.execute(() -> {
+            try {
+                pro.sketchware.projects.manager.ProjectTrash.purgeExpired();
+                pro.sketchware.projects.manager.AutoBackup.schedule(requireContext().getApplicationContext());
+            } catch (Exception ignored) {
             }
         });
         binding.foldersList.setVisibility(View.GONE);
@@ -314,6 +338,7 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                         @Override
                         public boolean onQueryTextChange(String s) {
                             projectsAdapter.filterData(s);
+                            bindManagerHeader();
                             if (foldersAdapter != null) foldersAdapter.filterData(s);
                             updateListsVisibility();
                             return false;
@@ -331,8 +356,13 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             }
 
             @Override
+            public void onPrepareMenu(@NonNull Menu menu) {
+                pro.sketchware.projects.manager.ProjectManagerUi.prepareMenu(menu);
+            }
+
+            @Override
             public boolean onMenuItemSelected(@NonNull MenuItem menuItem) {
-                return false;
+                return isAdded() && pro.sketchware.projects.manager.ProjectManagerUi.onMenuItem(ProjectsFragment.this, menuItem);
             }
         };
 
@@ -367,6 +397,42 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         updateBackCallback();
     }
 
+    private androidx.recyclerview.widget.ConcatAdapter listAdapter;
+    private List<HashMap<String, Object>> recentProjects = new ArrayList<>();
+
+    /** Project Manager: filter chips and the "Continue where you left off" row above the list. */
+    private void bindManagerHeader() {
+        if (binding == null || !isAdded()) return;
+        View header = binding.getRoot().findViewById(R.id.manager_header);
+        if (!(header instanceof android.widget.LinearLayout)) return;
+        boolean searching = projectsSearchView != null && projectsSearchView.getQuery().length() > 0;
+        boolean showRecent = ProjectFoldersManager.isRoot(currentFolderId) && !searching
+                && !pro.sketchware.projects.manager.ProjectManagerUi.FILTER.isActive()
+                && pro.sketchware.projects.manager.ProjectManagerUi.showRecent();
+        pro.sketchware.projects.manager.ProjectManagerUi.bindHeader(this, (android.widget.LinearLayout) header, recentProjects, showRecent);
+    }
+
+    /** Project Manager: list or grid (2 columns, folders full width). */
+    public void applyViewMode() {
+        if (binding == null || listAdapter == null) return;
+        if (pro.sketchware.projects.manager.ProjectManagerUi.isGrid()) {
+            androidx.recyclerview.widget.GridLayoutManager grid = new androidx.recyclerview.widget.GridLayoutManager(requireContext(), 2);
+            grid.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                @Override
+                public int getSpanSize(int position) {
+                    return foldersAdapter != null && position < foldersAdapter.getItemCount() ? 2 : 1;
+                }
+            });
+            binding.myprojects.setLayoutManager(grid);
+        } else {
+            binding.myprojects.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(requireContext()));
+        }
+        binding.myprojects.setAdapter(null);
+        binding.myprojects.getRecycledViewPool().clear();
+        binding.myprojects.setAdapter(listAdapter);
+        requireActivity().invalidateOptionsMenu();
+    }
+
     public void refreshProjectsList() {
         // Check if the fragment is still attached to the activity
         if (!isAdded()) return;
@@ -388,6 +454,7 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         }
 
         final int generation = ++refreshGeneration;
+        final android.content.Context activityContext = requireContext().getApplicationContext();
         final String folderId = currentFolderId;
         List<HashMap<String, Object>> oldProjectsSnapshot = new ArrayList<>(projectsList);
         executorService.execute(() -> {
@@ -401,15 +468,45 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             foldersManager.pruneProjects(existingIds);
 
             // Only keep the projects of the folder being browsed
+            // (Project Manager: a filter - favorites / tag / language / modified - looks in all the folders)
+            boolean filtering = pro.sketchware.projects.manager.ProjectManagerUi.FILTER.isActive();
             List<HashMap<String, Object>> loadedProjects = new ArrayList<>();
             for (HashMap<String, Object> project : allProjects) {
-                if (foldersManager.getProjectFolder(MapUtils.c(project, "sc_id")).equals(folderId)) {
+                if (filtering ? pro.sketchware.projects.manager.ProjectManagerUi.matchesFilter(project)
+                        : foldersManager.getProjectFolder(MapUtils.c(project, "sc_id")).equals(folderId)) {
                     loadedProjects.add(project);
                 }
             }
-            List<ProjectFoldersManager.Folder> loadedFolders = foldersManager.getChildFolders(folderId);
+            List<ProjectFoldersManager.Folder> loadedFolders = filtering ? new ArrayList<>() : foldersManager.getChildFolders(folderId);
 
             loadedProjects.sort(new ProjectComparator(preference.d("sortBy"),preference.a("pinnedProject", "-1")));
+            if (pro.sketchware.projects.manager.ProjectManagerUi.sortByActivity()) {
+                String pinned = preference.a("pinnedProject", "-1");
+                HashMap<String, Long> activity = new HashMap<>();
+                for (HashMap<String, Object> project : loadedProjects) {
+                    String id = MapUtils.c(project, "sc_id");
+                    activity.put(id, Math.max(pro.sketchware.projects.manager.ProjectMeta.lastActivity(id),
+                            pro.sketchware.projects.manager.ProjectFiles.lastModified(id)));
+                }
+                loadedProjects.sort((a, b) -> {
+                    String ia = MapUtils.c(a, "sc_id"), ib = MapUtils.c(b, "sc_id");
+                    if (ia.equals(pinned)) return -1;
+                    if (ib.equals(pinned)) return 1;
+                    return Long.compare(activity.get(ib), activity.get(ia));
+                });
+            }
+
+            // "Continue where you left off": the projects used last
+            List<HashMap<String, Object>> recent = new ArrayList<>();
+            for (String id : pro.sketchware.projects.manager.ProjectMeta.recentProjects(8)) {
+                for (HashMap<String, Object> project : allProjects) {
+                    if (id.equals(MapUtils.c(project, "sc_id"))) {
+                        recent.add(project);
+                        break;
+                    }
+                }
+            }
+            pro.sketchware.projects.manager.ProjectShortcuts.updateDynamic(activityContext);
 
             DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new ProjectDiffCallback(oldProjectsSnapshot, loadedProjects));
 
@@ -429,6 +526,8 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                         projectsAdapter.filterData(query);
                         foldersAdapter.setFolders(loadedFolders);
                         foldersAdapter.filterData(query);
+                        recentProjects = recent;
+                        bindManagerHeader();
                         updateListsVisibility();
                     }
                 });

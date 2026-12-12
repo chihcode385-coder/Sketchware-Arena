@@ -116,7 +116,7 @@ public final class GitHubProjectUploader {
         dialog.show();
     }
 
-    private static JSONObject upload(Activity activity, GitHubClient client, String scId, String projectName, String packageName,
+    public static JSONObject upload(Activity activity, GitHubClient client, String scId, String projectName, String packageName,
                                      String repoName, boolean isPrivate, boolean asAndroid,
                                      GitHubClient.Progress progress) throws Exception {
         Map<String, GitHubClient.Change> changes = new LinkedHashMap<>();

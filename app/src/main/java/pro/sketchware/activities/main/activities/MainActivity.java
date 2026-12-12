@@ -245,6 +245,9 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             }
         }
 
+        // Project Manager: a home-screen shortcut opens its project directly
+        if (savedInstanceState == null && hasStorageAccess) pro.sketchware.projects.manager.ProjectShortcuts.handle(this, getIntent());
+
         binding.tabs.setClipToOutline(true);
         binding.tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -377,6 +380,13 @@ public class MainActivity extends BasePermissionAppCompatActivity {
         if (isFirebaseInitialized(this)) {
             FirebaseMessaging.getInstance().subscribeToTopic("all");
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (isStoragePermissionGranted()) pro.sketchware.projects.manager.ProjectShortcuts.handle(this, intent);
     }
 
     @Override

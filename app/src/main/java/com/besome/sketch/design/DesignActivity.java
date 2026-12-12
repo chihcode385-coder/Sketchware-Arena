@@ -812,6 +812,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     /** A build failed (the log is saved): AI Fix continues, or the usual "Show compile log" snackbar. */
     private void onBuildFailed(boolean aiFixCheck) {
+        pro.sketchware.projects.manager.ProjectMeta.recordBuild(sc_id, false);
         if (isFinishing() || isDestroyed()) return;
         if (!aiFixCheck || !pro.sketchware.ai.agent.AiFixLoop.isActive(sc_id)) {
             showCompileErrorSnackbar();
@@ -845,6 +846,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     /** A build succeeded: ends AI Fix with a summary. */
     private void onBuildSucceeded(boolean aiFixCheck) {
+        pro.sketchware.projects.manager.ProjectMeta.recordBuild(sc_id, true);
         if (!aiFixCheck || !pro.sketchware.ai.agent.AiFixLoop.isActive(sc_id)) return;
         int attempts = pro.sketchware.ai.agent.AiFixLoop.attempt();
         String text = getString(R.string.ai_fix_success, attempts) + summaries();
@@ -1412,6 +1414,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        pro.sketchware.projects.manager.ProjectMeta.sessionEnd(sc_id);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         if (!isStoragePermissionGranted()) {
@@ -1419,6 +1427,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             return;
         }
         pro.sketchware.ai.AiRules.setCurrent(sc_id);
+        // Project Manager: "Continue where you left off" and the time spent in the stats
+        pro.sketchware.projects.manager.ProjectMeta.recordOpened(sc_id);
+        pro.sketchware.projects.manager.ProjectMeta.sessionStart(sc_id);
 
         long freeMegabytes = DeviceUtils.c();
         if (freeMegabytes < 100L && freeMegabytes > 0L) {

@@ -185,6 +185,14 @@
 
             </LinearLayout>
 
+            <!-- Project Manager rows (stats, notes, tags, lock, releases, share, sync, ...) filled in code -->
+            <LinearLayout
+                android:id="@+id/manager_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical" />
+
             <LinearLayout
                 android:id="@+id/project_backup"
                 android:layout_width="match_parent"

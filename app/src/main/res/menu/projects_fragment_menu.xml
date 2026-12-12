@@ -10,4 +10,88 @@
         app:showAsAction="always|collapseActionView"
         tools:ignore="AlwaysShowAction" />
 
+    <item
+        android:id="@+id/pm_menu_search_inside"
+        android:icon="@drawable/ic_mtrl_search"
+        android:orderInCategory="100"
+        android:title="@string/pm_search_inside"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_filters"
+        android:icon="@drawable/ic_mtrl_filter"
+        android:orderInCategory="101"
+        android:title="@string/pm_filters"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_view_mode"
+        android:icon="@drawable/ic_mtrl_grid"
+        android:orderInCategory="102"
+        android:title="@string/pm_view_grid"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_tags"
+        android:icon="@drawable/ic_mtrl_label"
+        android:orderInCategory="103"
+        android:title="@string/pm_tags_manage"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_templates"
+        android:icon="@drawable/ic_mtrl_category"
+        android:orderInCategory="104"
+        android:title="@string/pm_templates"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_storage"
+        android:icon="@drawable/ic_mtrl_clear_all"
+        android:orderInCategory="105"
+        android:title="@string/pm_storage"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_trash"
+        android:icon="@drawable/ic_mtrl_delete"
+        android:orderInCategory="106"
+        android:title="@string/pm_trash"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_auto_backup"
+        android:icon="@drawable/ic_mtrl_cloud_upload"
+        android:orderInCategory="107"
+        android:title="@string/pm_backup_title"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_download_github"
+        android:icon="@drawable/ic_mtrl_download"
+        android:orderInCategory="108"
+        android:title="@string/pm_sync_download"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_import_zip"
+        android:icon="@drawable/ic_mtrl_package"
+        android:orderInCategory="109"
+        android:title="@string/pm_import_zip"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_import_url"
+        android:icon="@drawable/ic_mtrl_link"
+        android:orderInCategory="110"
+        android:title="@string/pm_import_url"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/pm_menu_export_all"
+        android:icon="@drawable/ic_mtrl_export"
+        android:orderInCategory="111"
+        android:title="@string/pm_bulk_export_all"
+        app:showAsAction="never" />
+
 </menu>
