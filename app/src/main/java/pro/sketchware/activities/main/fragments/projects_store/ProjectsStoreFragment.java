@@ -42,7 +42,7 @@ public class ProjectsStoreFragment extends Fragment {
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         binding = FragmentProjectsStoreBinding.inflate(inflater, container, false);
-        sketchubAPI = new SketchubAPI(BuildConfig.SKETCHUB_API_KEY);
+        sketchubAPI = new SketchubAPI(pro.sketchware.activities.main.fragments.projects_store.api.SketchubAccount.effectiveApiKey(requireContext()));
         return binding.getRoot();
     }
 
