@@ -31,7 +31,8 @@ import pro.sketchware.utility.SketchwarePaths;
  * the block is used in it with sample values (text, number, view…), its files are put in the dummy project's
  * package, its libraries are downloaded, and everything is compiled with the same compiler (ECJ) and the same
  * libraries (android.jar, AndroidX, Material…) as a real build, for Java 7 like new projects. Errors come back
- * as text the AI (or the user) can fix. Kotlin and Dart blocks can't be compiled on the phone this way.
+ * as text the AI (or the user) can fix. Kotlin blocks are compiled with kotlinc (like Kotlin projects), Dart blocks
+ * can't be compiled on the phone.
  */
 public final class BlockTester {
 
@@ -79,11 +80,10 @@ public final class BlockTester {
     @NonNull
     public static Result test(@NonNull Context context, @NonNull Map<String, Object> block, @Nullable Log log) {
         String language = BlockLanguages.of(block);
-        if (!BlockLanguages.JAVA.equals(language)) {
-            return new Result(false, true, BlockLanguages.DART.equals(language)
-                    ? "Dart blocks need the Flutter SDK, they are tested when the Flutter project is built."
-                    : "Kotlin blocks need the Kotlin compiler of a project build, they are tested when the project is built.", "");
+        if (BlockLanguages.DART.equals(language)) {
+            return new Result(false, true, "Dart blocks need the Flutter SDK, they are tested when the Flutter project is built.", "");
         }
+        boolean kotlin = BlockLanguages.KOTLIN.equals(language);
         Log out = log == null ? line -> {
         } : log;
         try {
@@ -128,22 +128,26 @@ public final class BlockTester {
 
         // the block's files, in the dummy project's package
         List<File> sources = new ArrayList<>();
+        List<File> kotlinSources = new ArrayList<>();
         Set<String> oldPackages = BlockAttachments.filePackages(block);
         try {
             for (Map.Entry<String, String> f : BlockAttachments.files(block).entrySet()) {
                 String name = f.getKey();
-                if (!name.toLowerCase(Locale.ROOT).endsWith(".java")) {
-                    out.log("⚠ " + name + " isn't a Java file, not tested");
+                String lower = name.toLowerCase(Locale.ROOT);
+                boolean kt = lower.endsWith(".kt");
+                if (!lower.endsWith(".java") && !(kt && kotlin)) {
+                    out.log("⚠ " + name + (kt ? " is a Kotlin file of a Java block, not tested" : " isn't a source file, not tested"));
                     continue;
                 }
                 File file = new File(src, name);
-                Files.write(file.toPath(), BlockAttachments.withPackage(f.getValue(), TEST_PACKAGE, false, oldPackages)
+                Files.write(file.toPath(), BlockAttachments.withPackage(f.getValue(), TEST_PACKAGE, kt, oldPackages)
                         .getBytes(StandardCharsets.UTF_8));
-                sources.add(file);
+                if (kt) kotlinSources.add(file);
+                else sources.add(file);
             }
             String screen;
             try {
-                screen = screenSource(block);
+                screen = screenSource(block, kotlin);
             } catch (IllegalArgumentException e) {
                 out.log("❌ " + e.getMessage());
                 return new Result(false, false, String.valueOf(e.getMessage()), "");
@@ -151,11 +155,28 @@ public final class BlockTester {
             File rFile = new File(src, "R.java");
             Files.write(rFile.toPath(), R_STUB.getBytes(StandardCharsets.UTF_8));
             sources.add(rFile);
-            File screenFile = new File(src, TEST_CLASS + ".java");
+            File screenFile = new File(src, TEST_CLASS + (kotlin ? ".kt" : ".java"));
             Files.write(screenFile.toPath(), screen.getBytes(StandardCharsets.UTF_8));
-            sources.add(0, screenFile);
-            out.log("⚙ Compiling " + sources.size() + " file(s) of the dummy project…");
-            String errors = compile(sources, classes, classpath.toString(), root);
+            if (kotlin) kotlinSources.add(0, screenFile);
+            else sources.add(0, screenFile);
+            out.log("⚙ Compiling " + (sources.size() + kotlinSources.size()) + " file(s) of the dummy project"
+                    + (kotlin ? " (Kotlin with kotlinc, then Java with ECJ)…" : "…"));
+            String errors = "";
+            if (kotlin) {
+                out.log("⚙ kotlinc: " + kotlinSources.size() + " Kotlin file(s)…");
+                try {
+                    // like Kotlin project builds: kotlinc reads the Java sources too, then ECJ compiles them
+                    List<File> all = new ArrayList<>(kotlinSources);
+                    all.addAll(sources);
+                    errors = compileKotlin(all, classes, classpath.toString(), root);
+                } catch (Throwable t) {
+                    deleteRecursively(classes);
+                    return new Result(false, true, "The Kotlin compiler couldn't run: " + t, screen);
+                }
+            }
+            if (errors.isEmpty() && !sources.isEmpty()) {
+                errors = compile(sources, classes, kotlin ? classes.getAbsolutePath() + ":" + classpath : classpath.toString(), root);
+            }
             deleteRecursively(classes);
             if (errors.isEmpty()) {
                 out.log("✅ The block compiles");
@@ -169,9 +190,40 @@ public final class BlockTester {
         }
     }
 
-    /** The dummy screen: fields for what the parameters need, the block used once with sample values. */
+    /** A field of the dummy screen: its Java and Kotlin declarations. */
+    private static final class Field {
+        final String java;
+        final String kotlin;
+
+        Field(String java, String kotlin) {
+            this.java = java;
+            this.kotlin = kotlin;
+        }
+    }
+
+    private static String viewField(Map<String, Field> fields, Set<String> imports, String className, String id) {
+        imports.add(className);
+        String simple = className.substring(className.lastIndexOf('.') + 1);
+        fields.put(id, new Field("private " + simple + " " + id + ";", "private lateinit var " + id + ": " + simple));
+        return id;
+    }
+
+    private static String field(Map<String, Field> fields, String name, String java, String kotlin) {
+        fields.put(name, new Field(java, kotlin));
+        return name;
+    }
+
     @NonNull
     static String screenSource(@NonNull Map<String, Object> block) {
+        return screenSource(block, false);
+    }
+
+    /**
+     * The dummy screen: fields for what the parameters need, the block used once with sample values. Kotlin: a
+     * Kotlin Activity like the ones of Kotlin projects (numbers are Double, views are fields).
+     */
+    @NonNull
+    static String screenSource(@NonNull Map<String, Object> block, boolean kotlin) {
         String spec = String.valueOf(block.get("spec"));
         String type = String.valueOf(block.get("type") == null ? " " : block.get("type"));
         String code = String.valueOf(block.get("code") == null ? "" : block.get("code"));
@@ -181,96 +233,70 @@ public final class BlockTester {
         imports.add("android.view.View");
         imports.add("java.util.ArrayList");
         imports.add("java.util.HashMap");
-        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        LinkedHashMap<String, Field> fields = new LinkedHashMap<>();
         List<String> args = new ArrayList<>();
         Matcher m = PARAM.matcher(spec);
         while (m.find()) {
             String p = m.group(1);
             switch (p) {
                 case "s" -> args.add("\"Hello\"");
-                case "d" -> args.add("1");
+                case "d" -> args.add(kotlin ? "1.0" : "1");
                 case "b" -> args.add("true");
                 default -> {
-                    String menu = p.substring(2);
-                    String lower = menu.toLowerCase(Locale.ROOT);
+                    String lower = p.substring(2).toLowerCase(Locale.ROOT);
                     switch (lower) {
-                        case "textview" -> args.add(view(fields, imports, "android.widget.TextView", "textview1"));
-                        case "edittext" -> args.add(view(fields, imports, "android.widget.EditText", "edittext1"));
-                        case "imageview" -> args.add(view(fields, imports, "android.widget.ImageView", "imageview1"));
-                        case "listview" -> args.add(view(fields, imports, "android.widget.ListView", "listview1"));
-                        case "button" -> args.add(view(fields, imports, "android.widget.Button", "button1"));
-                        case "checkbox" -> args.add(view(fields, imports, "android.widget.CheckBox", "checkbox1"));
-                        case "switch" -> args.add(view(fields, imports, "android.widget.Switch", "switch1"));
-                        case "seekbar" -> args.add(view(fields, imports, "android.widget.SeekBar", "seekbar1"));
-                        case "progressbar" -> args.add(view(fields, imports, "android.widget.ProgressBar", "progressbar1"));
-                        case "webview" -> args.add(view(fields, imports, "android.webkit.WebView", "webview1"));
-                        case "spinner" -> args.add(view(fields, imports, "android.widget.Spinner", "spinner1"));
-                        case "recyclerview" -> args.add(view(fields, imports, "androidx.recyclerview.widget.RecyclerView", "recyclerview1"));
-                        case "linearlayout", "layout" -> args.add(view(fields, imports, "android.widget.LinearLayout", "linear1"));
-                        case "view" -> args.add(view(fields, imports, "android.widget.LinearLayout", "linear1"));
-                        case "varmap" -> {
-                            fields.put("map", "private HashMap<String, Object> map = new HashMap<>();");
-                            args.add("map");
-                        }
-                        case "liststr" -> {
-                            fields.put("listStr", "private ArrayList<String> listStr = new ArrayList<>();");
-                            args.add("listStr");
-                        }
-                        case "listint" -> {
-                            fields.put("listNum", "private ArrayList<Double> listNum = new ArrayList<>();");
-                            args.add("listNum");
-                        }
-                        case "listmap" -> {
-                            fields.put("listMap", "private ArrayList<HashMap<String, Object>> listMap = new ArrayList<>();");
-                            args.add("listMap");
-                        }
-                        case "list" -> {
-                            fields.put("listStr", "private ArrayList<String> listStr = new ArrayList<>();");
-                            args.add("listStr");
-                        }
+                        case "textview" -> args.add(viewField(fields, imports, "android.widget.TextView", "textview1"));
+                        case "edittext" -> args.add(viewField(fields, imports, "android.widget.EditText", "edittext1"));
+                        case "imageview" -> args.add(viewField(fields, imports, "android.widget.ImageView", "imageview1"));
+                        case "listview" -> args.add(viewField(fields, imports, "android.widget.ListView", "listview1"));
+                        case "button" -> args.add(viewField(fields, imports, "android.widget.Button", "button1"));
+                        case "checkbox" -> args.add(viewField(fields, imports, "android.widget.CheckBox", "checkbox1"));
+                        case "switch" -> args.add(viewField(fields, imports, "android.widget.Switch", "switch1"));
+                        case "seekbar" -> args.add(viewField(fields, imports, "android.widget.SeekBar", "seekbar1"));
+                        case "progressbar" -> args.add(viewField(fields, imports, "android.widget.ProgressBar", "progressbar1"));
+                        case "webview" -> args.add(viewField(fields, imports, "android.webkit.WebView", "webview1"));
+                        case "spinner" -> args.add(viewField(fields, imports, "android.widget.Spinner", "spinner1"));
+                        case "recyclerview" -> args.add(viewField(fields, imports, "androidx.recyclerview.widget.RecyclerView", "recyclerview1"));
+                        case "linearlayout", "layout", "view" -> args.add(viewField(fields, imports, "android.widget.LinearLayout", "linear1"));
+                        case "varmap" -> args.add(field(fields, "map", "private HashMap<String, Object> map = new HashMap<>();",
+                                "private var map: HashMap<String, Any> = HashMap()"));
+                        case "liststr", "list" -> args.add(field(fields, "listStr", "private ArrayList<String> listStr = new ArrayList<>();",
+                                "private var listStr: ArrayList<String> = ArrayList()"));
+                        case "listint" -> args.add(field(fields, "listNum", "private ArrayList<Double> listNum = new ArrayList<>();",
+                                "private var listNum: ArrayList<Double> = ArrayList()"));
+                        case "listmap" -> args.add(field(fields, "listMap", "private ArrayList<HashMap<String, Object>> listMap = new ArrayList<>();",
+                                "private var listMap: ArrayList<HashMap<String, Any>> = ArrayList()"));
                         case "intent" -> {
                             imports.add("android.content.Intent");
-                            fields.put("intent", "private Intent intent = new Intent();");
-                            args.add("intent");
+                            args.add(field(fields, "intent1", "private Intent intent1 = new Intent();", "private var intent1: Intent = Intent()"));
                         }
                         case "activity" -> args.add(TEST_CLASS);
-                        case "color" -> args.add("0xFF2196F3");
+                        case "color" -> args.add(kotlin ? "0xFF2196F3.toInt()" : "0xFF2196F3");
                         case "drawable", "resicon", "image" -> args.add("default_image");
                         case "calendar" -> {
                             imports.add("java.util.Calendar");
-                            fields.put("calendar", "private Calendar calendar = Calendar.getInstance();");
-                            args.add("calendar");
+                            args.add(field(fields, "calendar", "private Calendar calendar = Calendar.getInstance();",
+                                    "private var calendar: Calendar = Calendar.getInstance()"));
                         }
                         case "timer" -> {
                             imports.add("java.util.Timer");
-                            fields.put("timer", "private Timer timer = new Timer();");
-                            args.add("timer");
+                            args.add(field(fields, "timer", "private Timer timer = new Timer();", "private var timer: Timer = Timer()"));
                         }
                         case "file" -> {
                             imports.add("android.content.SharedPreferences");
-                            fields.put("sp", "private SharedPreferences sp;");
-                            args.add("sp");
+                            args.add(field(fields, "sp", "private SharedPreferences sp;", "private lateinit var sp: SharedPreferences"));
                         }
-                        case "varstr" -> {
-                            fields.put("text", "private String text = \"\";");
-                            args.add("text");
-                        }
-                        case "varint" -> {
-                            fields.put("number", "private double number = 0;");
-                            args.add("number");
-                        }
-                        case "varbool" -> {
-                            fields.put("flag", "private boolean flag = false;");
-                            args.add("flag");
-                        }
-                        default -> args.add(view(fields, imports, "android.widget.LinearLayout", "linear1"));
+                        case "varstr" -> args.add(field(fields, "text", "private String text = \"\";", "private var text: String = \"\""));
+                        case "varint" -> args.add(field(fields, "number", "private double number = 0;", "private var number: Double = 0.0"));
+                        case "varbool" -> args.add(field(fields, "flag", "private boolean flag = false;", "private var flag: Boolean = false"));
+                        default -> args.add(viewField(fields, imports, "android.widget.LinearLayout", "linear1"));
                     }
                 }
             }
         }
-        // the two inner areas (\"c\" / \"e\" blocks), always passed like the code generator does
-        args.add("android.util.Log.d(\"BlockTest\", \"inside 1\");");
-        args.add("android.util.Log.d(\"BlockTest\", \"inside 2\");");
+        // the two inner areas ("c" / "e" blocks), always passed like the code generator does
+        args.add(kotlin ? "android.util.Log.d(\"BlockTest\", \"inside 1\")" : "android.util.Log.d(\"BlockTest\", \"inside 1\");");
+        args.add(kotlin ? "android.util.Log.d(\"BlockTest\", \"inside 2\")" : "android.util.Log.d(\"BlockTest\", \"inside 2\");");
         String formatted;
         try {
             formatted = String.format(Locale.ROOT, code, args.toArray(new Object[0]));
@@ -279,12 +305,32 @@ public final class BlockTester {
                     + "). Use one %s (or %1$s, %2$s…) per parameter of the spec, then the inner areas; write a literal "
                     + "percent sign as %%.");
         }
-        for (String i : BlockAttachments.cleanImports(block, true)) imports.add(i);
+        for (String i : BlockAttachments.cleanImports(block, !kotlin)) imports.add(i);
         StringBuilder sb = new StringBuilder();
+        if (kotlin) {
+            sb.append("package ").append(TEST_PACKAGE).append("\n\n");
+            for (String i : imports) sb.append("import ").append(i).append('\n');
+            sb.append("\nclass ").append(TEST_CLASS).append(" : AppCompatActivity() {\n\n");
+            for (Field f : fields.values()) sb.append("    ").append(f.kotlin).append('\n');
+            sb.append("\n    override fun onCreate(savedInstanceState: Bundle?) {\n")
+                    .append("        super.onCreate(savedInstanceState)\n        initializeLogic()\n    }\n\n");
+            sb.append("    private fun initializeLogic() {\n");
+            switch (type) {
+                case "s" -> sb.append("        val _result: String = ").append(formatted).append('\n');
+                case "d" -> sb.append("        val _result: Double = (").append(formatted).append(").toDouble()\n");
+                case "b" -> sb.append("        val _result: Boolean = ").append(formatted).append('\n');
+                default -> sb.append("        ").append(formatted.replace("\n", "\n        ")).append('\n');
+            }
+            if (type.equals("s") || type.equals("d") || type.equals("b")) {
+                sb.append("        android.util.Log.d(\"BlockTest\", _result.toString())\n");
+            }
+            sb.append("    }\n}\n");
+            return sb.toString();
+        }
         sb.append("package ").append(TEST_PACKAGE).append(";\n\n");
         for (String i : imports) sb.append("import ").append(i).append(";\n");
         sb.append("\npublic class ").append(TEST_CLASS).append(" extends AppCompatActivity {\n\n");
-        for (String f : fields.values()) sb.append("    ").append(f).append('\n');
+        for (Field f : fields.values()) sb.append("    ").append(f.java).append('\n');
         sb.append("\n    @Override\n    protected void onCreate(Bundle _savedInstanceState) {\n")
                 .append("        super.onCreate(_savedInstanceState);\n        initializeLogic();\n    }\n\n");
         sb.append("    private void initializeLogic() {\n");
@@ -298,11 +344,36 @@ public final class BlockTester {
         return sb.toString();
     }
 
-    private static String view(Map<String, String> fields, Set<String> imports, String className, String id) {
-        imports.add(className);
-        String simple = className.substring(className.lastIndexOf('.') + 1);
-        fields.put(id, "private " + simple + " " + id + ";");
-        return id;
+    /**
+     * Compiles Kotlin sources with kotlinc (the compiler of Kotlin project builds) against the Java classes already
+     * compiled into {@code classes}. Returns "" or the errors.
+     */
+    private static String compileKotlin(List<File> sources, File classes, String classpath, File root) {
+        org.jetbrains.kotlin.cli.jvm.K2JVMCompiler compiler = new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler();
+        mod.hey.studios.compiler.kotlin.DiagnosticCollector collector = new mod.hey.studios.compiler.kotlin.DiagnosticCollector();
+        org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments args =
+                new org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments();
+        File kotlinHome = new File(root, "kotlin_home");
+        //noinspection ResultOfMethodCallIgnored
+        kotlinHome.mkdirs();
+        args.setCompileJava(false);
+        args.setIncludeRuntime(false);
+        args.setNoJdk(true);
+        args.setNoReflect(true);
+        args.setNoStdlib(true);
+        args.setKotlinHome(kotlinHome.getAbsolutePath());
+        args.setDestination(classes.getAbsolutePath());
+        args.setClasspath(classes.getAbsolutePath() + ":" + classpath);
+        List<String> paths = new ArrayList<>();
+        for (File f : sources) paths.add(f.getAbsolutePath());
+        args.setFreeArgs(paths);
+        compiler.exec(collector, org.jetbrains.kotlin.config.Services.EMPTY, args);
+        if (!collector.hasErrors()) return "";
+        String text = collector.getDiagnostics(false);
+        String prefix = new File(root, "src").getAbsolutePath() + "/";
+        text = text.replace(prefix + TEST_PACKAGE.replace('.', '/') + "/", "").replace(prefix, "");
+        if (text.length() > 5000) text = text.substring(0, 5000) + "…";
+        return text.trim();
     }
 
     private static String compile(List<File> sources, File classes, String classpath, File root) {
@@ -356,7 +427,7 @@ public final class BlockTester {
 
     private static int countErrors(String errors) {
         int count = 0;
-        Matcher m = Pattern.compile("ERROR in").matcher(errors);
+        Matcher m = Pattern.compile("ERROR( in|\\n|\\r)").matcher(errors);
         while (m.find()) count++;
         return Math.max(1, count);
     }

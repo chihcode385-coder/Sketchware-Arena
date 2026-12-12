@@ -94,6 +94,9 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         @Nullable
         String test;
         String testMessage = "";
+        /** folder path the AI asked for ("Network/HTTP"), applied when the block is saved */
+        @Nullable
+        String folderPath;
 
         ChatBlock(String key, HashMap<String, Object> block) {
             this.key = key;
@@ -699,6 +702,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     ChatBlock target = findByName(String.valueOf(block.get("name")));
                     if (target == null) target = findByName(String.valueOf(block.get("_replaces")));
                     block.remove("_replaces");
+                    Object folderPath = block.remove("_folder");
                     if (target == null) {
                         target = new ChatBlock(UUID.randomUUID().toString().substring(0, 12), block);
                         blocks.put(target.key, target);
@@ -710,6 +714,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     }
                     target.test = null;
                     target.testMessage = "";
+                    if (folderPath != null) target.folderPath = folderPath.toString();
                     if (!changed.contains(target)) changed.add(target);
                 }
             }
@@ -781,12 +786,15 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
 
     @Nullable
     private HashMap<String, Object> askFix(AiClient client, ChatBlock b, BlockTester.Result result, AnswerView view) {
-        String prompt = "The block \"" + b.name() + "\" doesn't compile in the test project (Java 7, the same compiler "
-                + "and libraries as a real build). Fix it and return it (same name) in the JSON format: {\"reply\": \"…\", "
+        boolean kotlin = BlockLanguages.KOTLIN.equals(BlockLanguages.of(b.block));
+        String prompt = "The block \"" + b.name() + "\" doesn't compile in the test project ("
+                + (kotlin ? "a Kotlin Activity compiled with kotlinc 2.2, the compiler of Kotlin project builds"
+                : "Java 7, the same compiler") + " and libraries as a real build). Fix it and return it (same name, same "
+                + "language) in the JSON format: {\"reply\": \"…\", "
                 + "\"blocks\": [the fixed block]}.\n\nThe block now:\n" + blockJson(b.block).toString()
                 + "\n\nCompiler errors:\n" + result.errors
-                + (result.source.isEmpty() ? "" : "\n\nThe test screen the block was put in (generated, don't copy it):\n```java\n"
-                + result.source + "\n```");
+                + (result.source.isEmpty() ? "" : "\n\nThe test screen the block was put in (generated, don't copy it):\n```"
+                + (kotlin ? "kotlin" : "java") + "\n" + result.source + "\n```");
         try {
             String answer = client.chat(SYSTEM, java.util.Collections.singletonList(AiClient.Message.user(prompt)));
             Parsed parsed = parse(answer, BlockLanguages.of(b.block));
@@ -799,6 +807,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 if (b.name().equals(String.valueOf(candidate.get("name")))) fixed = candidate;
             }
             fixed.remove("_replaces");
+            Object folderPath = fixed.remove("_folder");
+            if (folderPath != null) b.folderPath = folderPath.toString();
             if (!parsed.reply.isEmpty()) view.log("   💬 " + parsed.reply);
             return fixed;
         } catch (Exception e) {
@@ -849,17 +859,69 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private String requestText(String message, String newLanguage) {
         StringBuilder sb = new StringBuilder();
         sb.append("Language of NEW blocks: ").append(languageName(newLanguage)).append('\n');
+        if (folders != null) {
+            List<String> paths = new ArrayList<>();
+            collectFolderPaths(BlockFoldersStore.ROOT, "", paths);
+            sb.append("Block folders of the palette (paths from the root): ")
+                    .append(paths.isEmpty() ? "none yet" : TextUtils.join(", ", paths)).append('\n');
+            sb.append("New blocks go to: ").append(BlockFoldersStore.isRoot(folderId) || !folders.exists(folderId)
+                    ? "the root (\"My blocks\")" : TextUtils.join("/", folders.getPathNames(folderId)))
+                    .append(" (unless you set \"folder\")\n");
+        }
         synchronized (blocks) {
             if (blocks.isEmpty()) {
                 sb.append("The chat has no blocks yet.\n");
             } else {
                 JSONArray array = new JSONArray();
-                for (ChatBlock b : blocks.values()) array.put(blockJson(b.block));
+                for (ChatBlock b : blocks.values()) {
+                    JSONObject o = blockJson(b.block);
+                    if (b.savedName != null && folders != null && BlockLanguages.isDirect(b.block)) {
+                        String f = BlockLanguages.folderOf(b.block, folders);
+                        try {
+                            o.put("folder", BlockFoldersStore.isRoot(f) ? "" : TextUtils.join("/", folders.getPathNames(f)));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    array.put(o);
+                }
                 sb.append("The blocks of this chat now (change these, keep their names):\n").append(array).append('\n');
             }
         }
         sb.append("\nThe user's message:\n").append(message);
         return sb.toString();
+    }
+
+    private void collectFolderPaths(String parent, String prefix, List<String> out) {
+        if (out.size() > 200) return;
+        for (BlockFoldersStore.Folder f : folders.getChildren(parent)) {
+            String path = prefix.isEmpty() ? f.name : prefix + "/" + f.name;
+            out.add(path);
+            collectFolderPaths(f.id, path, out);
+        }
+    }
+
+    /** "Network/HTTP" → the id of that folder; missing folders are created (and logged). Main thread. */
+    private String resolveFolder(String path, AnswerView view) {
+        String parent = BlockFoldersStore.ROOT;
+        if (folders == null) return parent;
+        for (String part : path.split("/")) {
+            String name = part.trim();
+            if (name.isEmpty()) continue;
+            if (name.length() > 40) name = name.substring(0, 40).trim();
+            BlockFoldersStore.Folder found = null;
+            for (BlockFoldersStore.Folder f : folders.getChildren(parent)) {
+                if (f.name.equalsIgnoreCase(name)) {
+                    found = f;
+                    break;
+                }
+            }
+            if (found == null) {
+                found = folders.create(name, parent);
+                view.log("📁 " + getString(R.string.ai_block_chat_log_folder_created, TextUtils.join(" / ", folders.getPathNames(found.id))));
+            }
+            parent = found.id;
+        }
+        return parent;
     }
 
     private static String languageName(String language) {
@@ -900,7 +962,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             the user. Reply with ONE JSON object only, no markdown fences, no text around it:
             {"reply": "...", "blocks": [{"name": "...", "type": "...", "spec": "...", "spec2": "", "color": "#RRGGBB", \
             "language": "java", "imports": "", "code": "...", "files": [{"name": "...", "content": "..."}], \
-            "dependencies": ""}]}
+            "dependencies": "", "folder": ""}]}
             The chat:
             - "reply": a short message to the user, in the language of the user's message (what you made or changed).
             - "blocks": ONLY the blocks you create or change in this answer, each one complete. [] when nothing \
@@ -927,6 +989,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             anonymous classes. The Activity only imports androidx.appcompat.app.AppCompatActivity, android.os.Bundle, \
             android.view.View, java.util.ArrayList, java.util.HashMap and the classes of the views of the parameters: \
             put EVERY other class the code uses in "imports".
+            - Kotlin code (language "kotlin") must compile with kotlinc 2.2 inside a Kotlin Activity of a Kotlin \
+            project: statements without ";", Kotlin syntax only (val/var, lambdas are fine, no "new"), numbers \
+            arrive as Double, views as lateinit fields (textview1…), maps as HashMap<String, Any>, colors as Int; \
+            put the classes the code uses in "imports" too.
             - imports: one class per line, without "import" and without ";" (Java/Kotlin: "android.widget.Toast"; \
             Dart: "package:http/http.dart"), "" if none.
             - files: only when the block needs a helper class or a small library: complete source files (.java / .kt \
@@ -936,7 +1002,12 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             - dependencies: libraries, one per line: Maven coordinates (group:artifact:version) for Java/Kotlin, \
             pub.dev packages ("http: ^1.2.0") for Dart. "" if the Android / Flutter SDK is enough.
             - color: a fitting block color.
-            Every block is compiled in a test project; when it fails you get the compiler errors and must fix it.
+            - folder: the folder of the palette the block is put in, as a name or a path from the root (e.g. \
+            "Network" or "Network/HTTP"). Existing folders (listed in the message) are reused by name, missing ones \
+            are created. Set it when the user asks to put blocks in a folder, to make a folder or to organize the \
+            blocks; "" = don't change (new blocks go to the folder the user chose, saved blocks stay where they are).
+            Every block (Java or Kotlin) is compiled in a test project; when it fails you get the compiler errors and \
+            must fix it. Dart blocks can't be compiled on the phone, write them carefully.
             """;
 
     private static final class Parsed {
@@ -1028,6 +1099,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         BlockAttachments.put(block, files, dependencies);
         String replaces = json.optString("replaces", "").trim();
         if (!replaces.isEmpty()) block.put("_replaces", replaces);
+        String folder = json.optString("folder", "").trim();
+        if (!folder.isEmpty() && !folder.equals("null")) block.put("_folder", folder);
         return block;
     }
 
@@ -1063,7 +1136,15 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private static final String[] CONTENT_KEYS = {"type", "typeName", "spec", "spec2", "color", "imports", "code",
             BlockAttachments.KEY_FILES, BlockAttachments.KEY_DEPENDENCIES, BlockLanguages.KEY_LANGUAGE};
 
-    /** Saves new blocks in the chat's folder and updates the saved ones in place. Main thread. */
+    private String folderLabel(String id) {
+        return BlockFoldersStore.isRoot(id) || folders == null ? getString(R.string.block_folders_root)
+                : TextUtils.join(" / ", folders.getPathNames(id));
+    }
+
+    /**
+     * Saves new blocks in the chat's folder (or the folder the AI chose) and updates the saved ones in place.
+     * Main thread.
+     */
     private void save(List<ChatBlock> changed, AnswerView view) {
         try {
             ArrayList<HashMap<String, Object>> all = readBlocks();
@@ -1086,6 +1167,9 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                         }
                     }
                 }
+                String asked = b.folderPath;
+                b.folderPath = null;
+                String target = asked == null || folders == null ? folder : resolveFolder(asked, view);
                 if (existing != null) {
                     for (String key : CONTENT_KEYS) {
                         Object value = b.block.get(key);
@@ -1094,6 +1178,12 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     }
                     existing.put(KEY_AI_ID, b.key);
                     view.log("💾 " + getString(R.string.ai_block_chat_log_updated, b.savedName));
+                    if (asked != null && BlockLanguages.isDirect(existing)
+                            && !target.equals(BlockLanguages.folderOf(existing, folders))) {
+                        BlockLanguages.setFolder(existing, target);
+                        BlockLanguages.setFolder(b.block, target);
+                        view.log("📁 " + getString(R.string.ai_block_chat_log_moved, b.savedName, folderLabel(target)));
+                    }
                 } else {
                     String name = String.valueOf(b.block.get("name"));
                     String unique = name;
@@ -1103,13 +1193,12 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     block.put("name", unique);
                     block.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
                     block.put(KEY_AI_ID, b.key);
-                    BlockLanguages.setFolder(block, folder);
+                    BlockLanguages.setFolder(block, target);
+                    BlockLanguages.setFolder(b.block, target);
                     all.add(block);
                     b.savedName = unique;
                     b.block.put("name", unique);
-                    String where = BlockFoldersStore.isRoot(folder) || folders == null ? getString(R.string.block_folders_root)
-                            : TextUtils.join(" / ", folders.getPathNames(folder));
-                    view.log("💾 " + getString(R.string.ai_block_saved, unique, where));
+                    view.log("💾 " + getString(R.string.ai_block_saved, unique, folderLabel(target)));
                 }
             }
             FileUtil.writeFile(blocksPath, GsonUtils.getGson().toJson(all));

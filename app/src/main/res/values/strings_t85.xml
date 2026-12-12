@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_block_chat_log_folder_created">Created the folder %1$s</string>
+    <string name="ai_block_chat_log_moved">%1$s moved to %2$s</string>
+</resources>
