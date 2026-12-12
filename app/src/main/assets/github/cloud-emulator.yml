@@ -32,6 +32,10 @@ on:
         description: yes = run the recorded UI tests instead of a live session
         required: false
         default: ''
+      image:
+        description: System image (google_apis, google_apis_playstore or default)
+        required: false
+        default: 'google_apis'
 
 permissions:
   contents: read
@@ -46,6 +50,7 @@ jobs:
       LIVE_API: ${{ inputs.api }}
       LIVE_PACKAGE: ${{ inputs.package }}
       LIVE_MINUTES: ${{ inputs.minutes }}
+      LIVE_IMAGE: ${{ inputs.image }}
     steps:
       - name: Password
         run: |

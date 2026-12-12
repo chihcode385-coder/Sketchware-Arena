@@ -75,6 +75,12 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private static final int MENU_STOP = 6;
     private static final int MENU_RECORD = 7;
     private static final int MENU_TESTS = 8;
+    private static final int MENU_TOOLS = 9;
+    private static final int MENU_LOGCAT = 10;
+    private static final int MENU_PERF = 11;
+    private static final int MENU_SCREENSHOT = 12;
+    private static final int MENU_DEVICES = 13;
+    private static final String[] IMAGES = {"google_apis", "google_apis_playstore", "default"};
 
     /**
      * Hooks the page's WebSocket.send: the scrcpy control messages (touch, key, text, scroll) the page
@@ -123,6 +129,32 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private View recordPanel;
     @Nullable
     private TextView recordStatus;
+    /** A second emulator (another API level) next to the main one */
+    @Nullable
+    private static volatile CloudEmulator.Session second;
+    private boolean viewingSecond;
+    private volatile boolean secondCanceled;
+    @Nullable
+    private Snackbar secondSnackbar;
+    private CloudDeviceTools tools;
+    @Nullable
+    private android.widget.LinearLayout split;
+    @Nullable
+    private android.widget.LinearLayout dock;
+    @Nullable
+    private pro.sketchware.emulator.LogcatView logcatView;
+    @Nullable
+    private pro.sketchware.emulator.PerfGraphView perfView;
+    private final Handler perfHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService toolsExecutor = Executors.newCachedThreadPool();
+    @Nullable
+    private java.util.function.Consumer<Uri> pickCallback;
+    private final androidx.activity.result.ActivityResultLauncher<String> pickFile = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.GetContent(), uri -> {
+                java.util.function.Consumer<Uri> callback = pickCallback;
+                pickCallback = null;
+                if (uri != null && callback != null) callback.accept(uri);
+            });
 
     /** Starts a new session for a freshly built APK (or a Gradle project when {@code apk} is null). */
     public static void launch(Activity activity, String scId, @Nullable String projectName, @Nullable File apk,
@@ -181,6 +213,35 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         String name = intent.getStringExtra(EXTRA_NAME);
         binding.toolbar.setSubtitle(name != null ? name : packageName);
         binding.toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
+        tools = new CloudDeviceTools(new CloudDeviceTools.Host() {
+            @Override
+            public Activity activity() {
+                return CloudEmulatorActivity.this;
+            }
+
+            @Nullable
+            @Override
+            public CloudEmulator.Session target() {
+                return viewed();
+            }
+
+            @Override
+            public String packageName() {
+                return toolsPackage();
+            }
+
+            @Nullable
+            @Override
+            public String scId() {
+                return scId;
+            }
+
+            @Override
+            public void pickFile(java.util.function.Consumer<Uri> callback) {
+                pickCallback = callback;
+                pickFile.launch("*/*");
+            }
+        });
         buildMenu();
 
         WebView web = binding.web;
@@ -273,8 +334,12 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     @Override
     public void onDestroy() {
         canceled = true;
+        secondCanceled = true;
         handler.removeCallbacksAndMessages(null);
+        perfHandler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
+        toolsExecutor.shutdownNow();
+        if (tools != null) tools.destroy();
         if (binding != null) {
             binding.web.stopLoading();
             binding.web.destroy();
@@ -292,6 +357,13 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 .setIcon(R.drawable.ic_mtrl_record).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         menu.add(Menu.NONE, MENU_STOP, Menu.NONE, R.string.cloud_emulator_stop)
                 .setIcon(R.drawable.ic_mtrl_stop).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, MENU_TOOLS, Menu.NONE, R.string.emu_tools_title)
+                .setIcon(R.drawable.ic_mtrl_tune).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, MENU_LOGCAT, Menu.NONE, R.string.emu_logcat)
+                .setIcon(R.drawable.ic_mtrl_bug_report).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, MENU_PERF, Menu.NONE, R.string.emu_perf);
+        menu.add(Menu.NONE, MENU_SCREENSHOT, Menu.NONE, R.string.emu_tools_screenshot);
+        menu.add(Menu.NONE, MENU_DEVICES, Menu.NONE, R.string.emu_devices);
         menu.add(Menu.NONE, MENU_TESTS, Menu.NONE, R.string.tests_title);
         menu.add(Menu.NONE, MENU_SHARE, Menu.NONE, R.string.cloud_emulator_share);
         menu.add(Menu.NONE, MENU_RUN, Menu.NONE, R.string.cloud_emulator_open_run);
@@ -317,6 +389,11 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                     else stopRecording();
                 }
                 case MENU_TESTS -> openTests();
+                case MENU_TOOLS -> tools.showMenu();
+                case MENU_LOGCAT -> toggleLogcat();
+                case MENU_PERF -> togglePerf();
+                case MENU_SCREENSHOT -> tools.screenshot();
+                case MENU_DEVICES -> showDevices();
                 default -> {
                     return false;
                 }
@@ -358,6 +435,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         int savedMinutes = prefs().getInt("minutes", 30);
         for (int i = 0; i < MINUTES.length; i++) if (MINUTES[i] == savedMinutes) minutes.setSelection(i);
         dontAsk.setChecked(prefs().getBoolean("dont_ask", false));
+        android.widget.Spinner image = addImageSpinner((android.view.ViewGroup) view, ((android.view.ViewGroup) view).indexOfChild(dontAsk));
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.cloud_emulator_title)
@@ -367,6 +445,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                             .putString("api", API_LEVELS[api.getSelectedItemPosition()])
                             .putInt("minutes", MINUTES[minutes.getSelectedItemPosition()])
                             .putBoolean("dont_ask", dontAsk.isChecked())
+                            .putString("image", IMAGES[image.getSelectedItemPosition()])
                             .apply();
                     if (onStart != null) onStart.run();
                 });
@@ -391,7 +470,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
             try {
                 if (old != null) CloudEmulator.stop(getApplicationContext(), old);
                 CloudEmulator.Session session = CloudEmulator.start(getApplicationContext(), scId == null ? "app" : scId,
-                        apk, gradle, packageName, api, minutes, listener());
+                        apk, gradle, packageName, api, minutes, prefs().getString("image", IMAGES[0]), false, listener());
                 if (apk != null && apk.isFile()) session.installedApk = apkStamp(apk);
                 current = session;
                 runOnUiThread(() -> waitForLink(session));
@@ -565,7 +644,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     }
 
     private void showStream() {
-        CloudEmulator.Session session = current;
+        CloudEmulator.Session session = viewed();
         if (session == null || session.url == null || isFinishing()) return;
         binding.statusScroll.setVisibility(View.GONE);
         binding.progress.setVisibility(View.GONE);
@@ -628,6 +707,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         CloudEmulator.Session session = current;
         current = null;
         canceled = true;
+        stopSecond();
         if (session != null) {
             Context app = getApplicationContext();
             new Thread(() -> CloudEmulator.stop(app, session), "cloud-emulator-stop").start();
@@ -903,6 +983,329 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         File gradle = gradleDir == null ? null : new File(gradleDir);
         pro.sketchware.tests.RecordedTestsActivity.runWith(this, scId, packageName,
                 apk != null && apk.isFile() ? apk : null, gradle != null && gradle.isDirectory() ? gradle : null, null, false);
+    }
+
+    // ------------------------------------------------------------------ device tools (Sketchware Arena)
+
+    /** The session shown on the screen: the main one, or the second device. */
+    @Nullable
+    private CloudEmulator.Session viewed() {
+        CloudEmulator.Session s = second;
+        return viewingSecond && s != null ? s : current;
+    }
+
+    private String toolsPackage() {
+        if (packageName != null && !packageName.isEmpty()) return packageName;
+        CloudEmulator.Session s = viewed();
+        return s == null || s.packageName == null ? "" : s.packageName;
+    }
+
+    private android.widget.Spinner addImageSpinner(android.view.ViewGroup parent, int index) {
+        TextView label = new TextView(this);
+        label.setText(R.string.emu_image);
+        label.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
+        label.setPadding(0, dp(8), 0, 0);
+        android.widget.Spinner spinner = new android.widget.Spinner(this);
+        String[] labels = {getString(R.string.emu_image_google_apis), getString(R.string.emu_image_playstore), getString(R.string.emu_image_default)};
+        spinner.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        String saved = prefs().getString("image", IMAGES[0]);
+        for (int i = 0; i < IMAGES.length; i++) if (IMAGES[i].equals(saved)) spinner.setSelection(i);
+        int at = index < 0 ? parent.getChildCount() : index;
+        parent.addView(label, at);
+        parent.addView(spinner, at + 1, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        return spinner;
+    }
+
+    @Override
+    public void onConfigurationChanged(@androidx.annotation.NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (split != null) layoutDock();
+    }
+
+    /** Logcat / performance panels: under the screen in portrait, beside it in landscape. */
+    private void ensureDock() {
+        if (dock != null) return;
+        android.view.ViewGroup frame = (android.view.ViewGroup) binding.web.getParent();
+        android.view.ViewGroup root = (android.view.ViewGroup) frame.getParent();
+        int index = root.indexOfChild(frame);
+        root.removeView(frame);
+        split = new android.widget.LinearLayout(this);
+        root.addView(split, index, new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        split.addView(frame);
+        dock = new android.widget.LinearLayout(this);
+        dock.setOrientation(android.widget.LinearLayout.VERTICAL);
+        split.addView(dock);
+        layoutDock();
+    }
+
+    private void layoutDock() {
+        if (split == null || dock == null) return;
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int match = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+        int wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+        split.setOrientation(land ? android.widget.LinearLayout.HORIZONTAL : android.widget.LinearLayout.VERTICAL);
+        View frame = split.getChildAt(0);
+        frame.setLayoutParams(land ? new android.widget.LinearLayout.LayoutParams(0, match, 1f)
+                : new android.widget.LinearLayout.LayoutParams(match, 0, 1f));
+        boolean hasLog = logcatView != null;
+        android.widget.LinearLayout.LayoutParams lp;
+        if (land) lp = hasLog ? new android.widget.LinearLayout.LayoutParams(0, match, 1f) : new android.widget.LinearLayout.LayoutParams(dp(300), match);
+        else lp = hasLog ? new android.widget.LinearLayout.LayoutParams(match, 0, 0.8f) : new android.widget.LinearLayout.LayoutParams(match, wrap);
+        dock.setLayoutParams(lp);
+        dock.setVisibility(dock.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private void toggleLogcat() {
+        ensureDock();
+        if (logcatView != null) {
+            dock.removeView(logcatView);
+            logcatView = null;
+            layoutDock();
+            return;
+        }
+        pro.sketchware.emulator.LogcatView view = new pro.sketchware.emulator.LogcatView(this);
+        view.setSource(new pro.sketchware.emulator.LogcatView.Source() {
+            private long seq = -1;
+            @Nullable
+            private CloudEmulator.Session forSession;
+
+            @Override
+            public java.util.List<String> poll(boolean appOnly) throws Exception {
+                CloudEmulator.Session s = viewed();
+                java.util.List<String> out = new java.util.ArrayList<>();
+                if (s == null || s.url == null) return out;
+                if (s != forSession) {
+                    forSession = s;
+                    seq = -1;
+                }
+                java.util.Map<String, String> query = new java.util.HashMap<>();
+                query.put("after", String.valueOf(Math.max(0, seq)));
+                String pkg = toolsPackage();
+                if (appOnly && !pkg.isEmpty()) query.put("pkg", pkg);
+                JSONObject result = new CloudDevice(s).getJson("/logcat", query, 30);
+                org.json.JSONArray lines = result.optJSONArray("lines");
+                // the first call: only the newest lines
+                if (lines != null) {
+                    for (int i = seq < 0 ? Math.max(0, lines.length() - 800) : 0; i < lines.length(); i++) out.add(lines.optString(i));
+                }
+                seq = result.optLong("seq", seq);
+                return out;
+            }
+        });
+        view.setCrashListener(crash -> Snackbar.make(binding.getRoot(), R.string.emu_app_crashed, Snackbar.LENGTH_INDEFINITE)
+                .setAction(R.string.logcat_analyze, v -> pro.sketchware.ai.AiCrash.analyze(this, scId, crash))
+                .show());
+        view.setAnalyzeListener(log -> {
+            if (pro.sketchware.ai.AiCrash.looksLikeCrash(log)) pro.sketchware.ai.AiCrash.analyze(this, scId, log);
+            else pro.sketchware.ai.AiAssistant.explain(this, getString(R.string.emu_logcat), log, null);
+        });
+        view.setCloseListener(this::toggleLogcat);
+        logcatView = view;
+        dock.addView(view, new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        layoutDock();
+    }
+
+    private void togglePerf() {
+        ensureDock();
+        if (perfView != null) {
+            dock.removeView(perfView);
+            perfView = null;
+            perfHandler.removeCallbacksAndMessages(null);
+            layoutDock();
+            return;
+        }
+        pro.sketchware.emulator.PerfGraphView view = new pro.sketchware.emulator.PerfGraphView(this);
+        view.setMessage(getString(R.string.emu_perf_waiting));
+        view.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.emu_perf)
+                .setMessage(view.summary())
+                .setPositiveButton(R.string.common_word_close, null)
+                .setNeutralButton(R.string.logcat_analyze, (d, w) -> pro.sketchware.ai.AiAssistant.explain(this, getString(R.string.emu_perf),
+                        view.summary(), "Performance of the Android app " + toolsPackage() + " on the emulator (CPU %, RAM MB, FPS, janky frames %)."))
+                .setNegativeButton(R.string.emu_perf_hide, (d, w) -> togglePerf())
+                .show());
+        perfView = view;
+        dock.addView(view, 0, new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(120)));
+        layoutDock();
+        perfHandler.post(new Runnable() {
+            private boolean busy;
+
+            @Override
+            public void run() {
+                if (perfView != view || isFinishing()) return;
+                CloudEmulator.Session s = viewed();
+                String pkg = toolsPackage();
+                if (!busy && s != null && s.url != null && !pkg.isEmpty()) {
+                    busy = true;
+                    toolsExecutor.execute(() -> {
+                        try {
+                            JSONObject r = new CloudDevice(s).getJson("/perf", java.util.Collections.singletonMap("pkg", pkg), 30);
+                            runOnUiThread(() -> {
+                                if (!r.optBoolean("running")) view.setMessage(getString(R.string.emu_perf_not_running));
+                                else view.add(num(r, "cpu"), num(r, "mem_mb"), num(r, "fps"), num(r, "jank"), r.optInt("threads", -1));
+                            });
+                        } catch (Exception e) {
+                            String m = e.getMessage() == null ? e.toString() : e.getMessage();
+                            runOnUiThread(() -> view.setMessage(m));
+                        } finally {
+                            busy = false;
+                        }
+                    });
+                }
+                perfHandler.postDelayed(this, 2000);
+            }
+        });
+    }
+
+    private static float num(JSONObject json, String key) {
+        return json.has(key) ? (float) json.optDouble(key, Double.NaN) : Float.NaN;
+    }
+
+    // ------------------------------------------------------------------ second device
+
+    private void showDevices() {
+        CloudEmulator.Session main = current;
+        CloudEmulator.Session sec = second;
+        java.util.List<String> items = new java.util.ArrayList<>();
+        java.util.List<Runnable> actions = new java.util.ArrayList<>();
+        if (main != null) {
+            items.add((viewingSecond ? "" : "● ") + getString(R.string.emu_device_main, main.api, imageLabel(main.image)));
+            actions.add(() -> switchDevice(false));
+        }
+        if (sec != null) {
+            items.add((viewingSecond ? "● " : "") + getString(R.string.emu_device_second, sec.api, imageLabel(sec.image))
+                    + (sec.url == null ? " · " + getString(R.string.cloud_emulator_starting) : ""));
+            actions.add(() -> switchDevice(true));
+            items.add(getString(R.string.emu_device_stop_second));
+            actions.add(() -> {
+                stopSecond();
+                SketchwareUtil.toast(getString(R.string.cloud_emulator_stopped));
+            });
+        } else {
+            items.add(getString(R.string.emu_device_start_second));
+            actions.add(this::askSecondDevice);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.emu_devices)
+                .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .show();
+    }
+
+    private String imageLabel(@Nullable String image) {
+        if ("google_apis_playstore".equals(image)) return getString(R.string.emu_image_playstore);
+        if ("default".equals(image)) return getString(R.string.emu_image_default);
+        return getString(R.string.emu_image_google_apis);
+    }
+
+    private void switchDevice(boolean toSecond) {
+        CloudEmulator.Session sec = second;
+        if (toSecond && (sec == null || sec.url == null)) {
+            SketchwareUtil.toast(getString(R.string.cloud_emulator_not_ready));
+            return;
+        }
+        if (viewingSecond == toSecond) return;
+        viewingSecond = toSecond;
+        if (logcatView != null) {
+            toggleLogcat();
+            toggleLogcat();
+        }
+        showStream();
+        SketchwareUtil.toast(toSecond ? getString(R.string.emu_device_second, sec.api, imageLabel(sec.image))
+                : getString(R.string.emu_device_main, current == null ? 0 : current.api, imageLabel(current == null ? null : current.image)));
+    }
+
+    private void askSecondDevice() {
+        if (apkPath == null && gradleDir == null) {
+            SketchwareUtil.toast(getString(R.string.emu_second_needs_build));
+            return;
+        }
+        String[] apiLabels = new String[API_LEVELS.length];
+        for (int i = 0; i < API_LEVELS.length; i++) apiLabels[i] = "Android " + ANDROID_NAMES[i] + " (API " + API_LEVELS[i] + ")";
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.emu_device_start_second)
+                .setItems(apiLabels, (d, which) -> {
+                    int api = Integer.parseInt(API_LEVELS[which]);
+                    String[] images = {getString(R.string.emu_image_google_apis), getString(R.string.emu_image_playstore), getString(R.string.emu_image_default)};
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.emu_image)
+                            .setItems(images, (x, img) -> startSecond(api, IMAGES[img]))
+                            .show();
+                })
+                .show();
+    }
+
+    private void startSecond(int api, String image) {
+        File apk = apkPath == null ? null : new File(apkPath);
+        File gradle = gradleDir == null ? null : new File(gradleDir);
+        int minutes = prefs().getInt("minutes", 30);
+        secondCanceled = false;
+        secondSnackbar = Snackbar.make(binding.getRoot(), getString(R.string.emu_second_starting, api), Snackbar.LENGTH_INDEFINITE);
+        secondSnackbar.setAction(R.string.common_word_cancel, v -> secondCanceled = true);
+        secondSnackbar.show();
+        CloudEmulator.Listener listener = new CloudEmulator.Listener() {
+            @Override
+            public void onProgress(String message) {
+                runOnUiThread(() -> {
+                    if (secondSnackbar != null && !isFinishing()) secondSnackbar.setText("② API " + api + ": " + message);
+                });
+            }
+
+            @Override
+            public boolean isCanceled() {
+                return secondCanceled;
+            }
+        };
+        new Thread(() -> {
+            CloudEmulator.Session session = null;
+            try {
+                session = CloudEmulator.start(getApplicationContext(), scId == null ? "app" : scId, apk, gradle, packageName, api, minutes,
+                        image, true, listener);
+                if (apk != null && apk.isFile()) session.installedApk = apkStamp(apk);
+                second = session;
+                CloudEmulator.waitForLink(getApplicationContext(), session, listener);
+                CloudEmulator.Session ready = session;
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (secondSnackbar != null) secondSnackbar.dismiss();
+                    Snackbar.make(binding.getRoot(), getString(R.string.emu_second_ready, ready.api), Snackbar.LENGTH_LONG)
+                            .setAction(R.string.emu_device_show, v -> switchDevice(true))
+                            .show();
+                });
+            } catch (Exception e) {
+                if (session != null) {
+                    CloudEmulator.Session failed = session;
+                    if (second == failed) second = null;
+                    CloudEmulator.stop(getApplicationContext(), failed);
+                }
+                boolean canceledByUser = e instanceof CancellationException || secondCanceled;
+                String message = e.getMessage() == null ? e.toString() : e.getMessage();
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (secondSnackbar != null) secondSnackbar.dismiss();
+                    if (!canceledByUser) {
+                        new MaterialAlertDialogBuilder(this)
+                                .setTitle(R.string.cloud_emulator_failed)
+                                .setMessage(message)
+                                .setPositiveButton(R.string.common_word_ok, null)
+                                .show();
+                    }
+                });
+            }
+        }, "cloud-emulator-second").start();
+    }
+
+    private void stopSecond() {
+        CloudEmulator.Session sec = second;
+        second = null;
+        secondCanceled = true;
+        if (viewingSecond) {
+            viewingSecond = false;
+            if (!isFinishing() && current != null) showStream();
+        }
+        if (sec != null) {
+            Context app = getApplicationContext();
+            new Thread(() -> CloudEmulator.stop(app, sec), "cloud-emulator-stop-2").start();
+        }
     }
 
     private int dp(int value) {

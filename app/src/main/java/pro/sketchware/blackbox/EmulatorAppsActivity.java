@@ -59,6 +59,64 @@ public class EmulatorAppsActivity extends BaseAppCompatActivity {
                 pickApk.launch("application/vnd.android.package-archive");
             }
         });
+        // Sketchware Arena: logcat + crash capture of the guest apps
+        BlackBoxLogcat.get(this).start();
+        binding.toolbar.getMenu().add(android.view.Menu.NONE, 1, android.view.Menu.NONE, R.string.emulator_logcat)
+                .setIcon(R.drawable.ic_mtrl_bug_report).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() != 1) return false;
+            showLogcat();
+            return true;
+        });
+        if (savedInstanceState == null) handleCrashIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        handleCrashIntent(intent);
+    }
+
+    private void handleCrashIntent(@Nullable android.content.Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(BlackBoxLogcat.EXTRA_SHOW_CRASH, false)) return;
+        intent.removeExtra(BlackBoxLogcat.EXTRA_SHOW_CRASH);
+        String crash = BlackBoxLogcat.get(this).lastCrash();
+        if (crash == null) {
+            showLogcat();
+            return;
+        }
+        analyzeCrash(crash);
+    }
+
+    private void analyzeCrash(String crash) {
+        String pkg = BlackBoxLogcat.get(this).lastCrashPackage();
+        String scId = pkg == null ? null : pro.sketchware.ai.AiCrash.projectOfPackage(pkg);
+        pro.sketchware.ai.AiCrash.analyze(this, scId, crash);
+    }
+
+    private void showLogcat() {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        pro.sketchware.emulator.LogcatView view = new pro.sketchware.emulator.LogcatView(this);
+        view.setSource(BlackBoxLogcat.get(this).source());
+        view.setCrashListener(crash -> {
+            if (!sheet.isShowing()) return;
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.emulator_crash_dialog)
+                    .setMessage(BlackBoxLogcat.firstException(crash))
+                    .setPositiveButton(R.string.logcat_analyze, (d, w) -> analyzeCrash(crash))
+                    .setNegativeButton(R.string.common_word_close, null)
+                    .show();
+        });
+        view.setAnalyzeListener(log -> {
+            if (pro.sketchware.ai.AiCrash.looksLikeCrash(log)) analyzeCrash(log);
+            else pro.sketchware.ai.AiAssistant.explain(this, getString(R.string.emulator_logcat), log, null);
+        });
+        view.setCloseListener(sheet::dismiss);
+        int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.75f);
+        sheet.setContentView(view, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+        sheet.getBehavior().setPeekHeight(height);
+        sheet.getBehavior().setDraggable(false);
+        sheet.show();
     }
 
     @Override

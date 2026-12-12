@@ -62,7 +62,8 @@ public final class CloudTests {
         GitHubClient client = GitHubClient.get(context);
         String[] prepared = CloudEmulator.prepare(context, client, listener);
         String repo = prepared[0];
-        String branch = "test-" + GitHubActionsBuild.sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
+        // the API level keeps branches of parallel runs (several API levels at once) apart
+        String branch = "test-" + GitHubActionsBuild.sanitizeName(projectId) + "-a" + api + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
         client.createBranch(repo, branch, prepared[1]);
         long runId = -1;
         boolean finished = false;
@@ -135,7 +136,7 @@ public final class CloudTests {
                 if (url == null) Thread.sleep(2000);
             }
             if (url != null) {
-                File zip = new File(context.getCacheDir(), "cloud-test-report.zip");
+                File zip = new File(context.getCacheDir(), "cloud-test-report-" + api + "-" + System.nanoTime() + ".zip");
                 try {
                     client.downloadApiUrl(url, zip);
                     deleteRecursive(reportDir);

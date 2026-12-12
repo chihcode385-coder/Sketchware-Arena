@@ -60,6 +60,11 @@ public final class CloudEmulator {
         /** "size:lastModified" of the APK installed on the emulator (null: unknown / Gradle project) */
         public volatile String installedApk;
         public final int minutes;
+        /** Android API level and system image type (google_apis, google_apis_playstore, default) */
+        public volatile int api;
+        public volatile String image = "google_apis";
+        /** a second device shown next to the first one */
+        public volatile boolean secondary;
 
         Session(String repo, String branch, String password, String packageName, int minutes) {
             this.repo = repo;
@@ -96,19 +101,33 @@ public final class CloudEmulator {
      */
     public static Session start(Context context, String projectId, @Nullable File apk, @Nullable File gradleDir,
                                 String packageName, int api, int minutes, Listener listener) throws Exception {
+        return start(context, projectId, apk, gradleDir, packageName, api, minutes, "google_apis", false, listener);
+    }
+
+    /**
+     * @param image     system image type: google_apis, google_apis_playstore or default
+     * @param secondary a second device next to the running one (the other sessions keep running)
+     */
+    public static Session start(Context context, String projectId, @Nullable File apk, @Nullable File gradleDir,
+                                String packageName, int api, int minutes, String image, boolean secondary,
+                                Listener listener) throws Exception {
         GitHubClient client = GitHubClient.get(context);
         String[] prepared = prepare(context, client, listener);
         String repo = prepared[0];
         String baseSha = prepared[1];
 
-        /* Only one emulator at a time: stop older sessions and remove their branches */
-        stopOthers(client, repo, null);
+        /* Only one emulator at a time (plus a second device): stop older sessions and remove their branches */
+        if (!secondary) stopOthers(client, repo, null);
 
-        String branch = "run-" + GitHubActionsBuild.sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36);
+        String branch = "run-" + GitHubActionsBuild.sanitizeName(projectId) + "-" + Long.toString(System.currentTimeMillis() / 1000L, 36)
+                + (secondary ? "-b" : "");
         client.createBranch(repo, branch, baseSha);
         String password = randomPassword();
         Session session = new Session(repo, branch, password, packageName == null ? "" : packageName, minutes);
         session.projectId = projectId;
+        session.api = api;
+        session.image = image == null || image.isEmpty() ? "google_apis" : image;
+        session.secondary = secondary;
         try {
             Map<String, GitHubClient.Change> changes = new LinkedHashMap<>();
             String mode = addApp(changes, apk, gradleDir, listener);
@@ -122,7 +141,8 @@ public final class CloudEmulator {
                     .put("minutes", String.valueOf(minutes))
                     .put("mode", mode)
                     .put("package", session.packageName)
-                    .put("api", String.valueOf(api));
+                    .put("api", String.valueOf(api))
+                    .put("image", session.image);
             dispatch(client, repo, branch, inputs, listener);
             return session;
         } catch (Exception e) {
@@ -171,7 +191,16 @@ public final class CloudEmulator {
      * Checks the sign-in, creates the repository when needed and keeps the workflow and its scripts up
      * to date on the default branch. Returns {repo, sha of the default branch}.
      */
+    private static final Object PREPARE_LOCK = new Object();
+
+    /** Several sessions / test runs (different API levels) may start at once: one sync of the repository at a time. */
     static String[] prepare(Context context, GitHubClient client, Listener listener) throws Exception {
+        synchronized (PREPARE_LOCK) {
+            return prepareLocked(context, client, listener);
+        }
+    }
+
+    private static String[] prepareLocked(Context context, GitHubClient client, Listener listener) throws Exception {
         if (!client.isSignedIn()) {
             throw new IOException("Sign in to GitHub first: open the drawer → GitHub, then try again.");
         }

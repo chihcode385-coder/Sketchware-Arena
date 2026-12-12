@@ -2897,6 +2897,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     activity.onBuildSucceeded(aiFixCheck);
+                    if (applyMode == null && activity.cloudTestsToRun == null) {
+                        // Sketchware Arena: the recorded UI tests after every build (when enabled), on several API levels
+                        pro.sketchware.tests.MultiApiTests.runAfterBuild(activity, activity.sc_id, q.packageName,
+                                new File(q.finalToInstallApkPath));
+                    }
                     if (applyMode != null && fullApkInstall) {
                         activity.installBuiltApk(null);
                     } else if (applyMode != null) {

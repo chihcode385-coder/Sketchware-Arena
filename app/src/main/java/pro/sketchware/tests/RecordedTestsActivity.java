@@ -125,6 +125,15 @@ public class RecordedTestsActivity extends BaseAppCompatActivity {
         }
         binding.toolbar.setSubtitle(packageName);
         binding.toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
+        binding.toolbar.getMenu().add(android.view.Menu.NONE, 1, android.view.Menu.NONE, R.string.tests_settings)
+                .setIcon(R.drawable.ic_mtrl_tune).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        binding.toolbar.getMenu().add(android.view.Menu.NONE, 2, android.view.Menu.NONE, R.string.tests_multi_last);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) showTestSettings();
+            else if (item.getItemId() == 2) showLastMultiReport();
+            else return false;
+            return true;
+        });
         binding.run.setOnClickListener(v -> {
             if (running) confirmCancel(false);
             else onRunClicked();
@@ -538,7 +547,12 @@ public class RecordedTestsActivity extends BaseAppCompatActivity {
         binding.run.setIcon(null);
         showStatus(getString(R.string.tests_running, tests.size()), getString(R.string.cloud_emulator_starting), null);
         refresh();
-        int api = Integer.parseInt(getSharedPreferences("cloud_emulator", MODE_PRIVATE).getString("api", "30"));
+        int[] apis = MultiApiTests.apis(this);
+        if (apis.length > 1) {
+            startMultiRun(tests, apis);
+            return;
+        }
+        int api = apis[0];
         File apk = apkPath == null ? null : new File(apkPath);
         File gradle = gradleDir == null ? null : new File(gradleDir);
         File reportDir = RecordedTests.lastRunDir(scId);
@@ -567,7 +581,140 @@ public class RecordedTestsActivity extends BaseAppCompatActivity {
         });
     }
 
+    /** The same tests on several Android versions at once (one GitHub Actions run per API level). */
+    private void startMultiRun(List<File> tests, int[] apis) {
+        File apk = apkPath == null ? null : new File(apkPath);
+        File gradle = gradleDir == null ? null : new File(gradleDir);
+        java.util.Map<Integer, String> status = new java.util.TreeMap<>();
+        for (int api : apis) status.put(api, getString(R.string.cloud_emulator_starting));
+        executor.execute(() -> {
+            try {
+                List<MultiApiTests.Outcome> outcomes = MultiApiTests.run(getApplicationContext(), scId, apk, gradle, packageName, apis, tests,
+                        new MultiApiTests.Progress() {
+                            @Override
+                            public void onProgress(int api, String message) {
+                                String text;
+                                synchronized (status) {
+                                    status.put(api, message);
+                                    StringBuilder sb = new StringBuilder();
+                                    for (java.util.Map.Entry<Integer, String> e : status.entrySet()) {
+                                        sb.append("API ").append(e.getKey()).append(": ").append(e.getValue()).append('\n');
+                                    }
+                                    text = sb.toString().trim();
+                                }
+                                runOnUiThread(() -> {
+                                    if (!isFinishing()) binding.statusText.setText(text);
+                                });
+                            }
+
+                            @Override
+                            public boolean isCanceled() {
+                                return canceled;
+                            }
+                        });
+                runOnUiThread(() -> {
+                    finishRun(null, null, true);
+                    if (isFinishing() || isDestroyed()) return;
+                    if (canceled) return;
+                    showMultiReport(MultiApiTests.report(this, outcomes), outcomes);
+                });
+            } catch (InterruptedException e) {
+                runOnUiThread(() -> finishRun(null, null));
+            }
+        });
+    }
+
+    private void showMultiReport(String report, @Nullable List<MultiApiTests.Outcome> outcomes) {
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.tests_multi_title)
+                .setMessage(report)
+                .setPositiveButton(R.string.common_word_ok, null);
+        if (outcomes != null) {
+            List<String> urls = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            for (MultiApiTests.Outcome o : outcomes) {
+                if (o.runUrl != null && !o.runUrl.isEmpty()) {
+                    urls.add(o.runUrl);
+                    labels.add("API " + o.api);
+                }
+            }
+            if (!urls.isEmpty()) {
+                builder.setNeutralButton(R.string.tests_open_runs, (d, w) -> new MaterialAlertDialogBuilder(this)
+                        .setItems(labels.toArray(new String[0]), (x, which) -> {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(urls.get(which))));
+                            } catch (Exception ignored) {
+                            }
+                        })
+                        .show());
+            }
+        }
+        builder.show();
+    }
+
+    private void showLastMultiReport() {
+        File file = MultiApiTests.summaryFile(scId);
+        String text = file.isFile() ? readText(file) : "";
+        if (text.trim().isEmpty()) {
+            SketchwareUtil.toast(getString(R.string.tests_multi_none));
+            return;
+        }
+        showMultiReport(text, null);
+    }
+
+    private void showTestSettings() {
+        int[] available = MultiApiTests.AVAILABLE;
+        int[] chosen = MultiApiTests.apis(this);
+        String[] labels = new String[available.length];
+        boolean[] checked = new boolean[available.length];
+        for (int i = 0; i < available.length; i++) {
+            labels[i] = "API " + available[i];
+            for (int c : chosen) if (c == available[i]) checked[i] = true;
+        }
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(4), dp(20), 0);
+        android.widget.CheckBox auto = new android.widget.CheckBox(this);
+        auto.setText(R.string.tests_auto_run);
+        auto.setChecked(MultiApiTests.autoRun(this));
+        box.addView(auto);
+        android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText(R.string.tests_auto_run_hint);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        box.addView(hint);
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.ListView.CHOICE_MODE_MULTIPLE);
+        list.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, labels));
+        for (int i = 0; i < checked.length; i++) list.setItemChecked(i, checked[i]);
+        box.addView(list, new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.tests_settings)
+                .setMessage(R.string.tests_apis_hint)
+                .setView(box)
+                .setPositiveButton(R.string.common_word_save, (d, w) -> {
+                    List<Integer> apis = new ArrayList<>();
+                    android.util.SparseBooleanArray positions = list.getCheckedItemPositions();
+                    for (int i = 0; i < available.length; i++) if (positions.get(i)) apis.add(available[i]);
+                    if (apis.isEmpty()) apis.add(30);
+                    if (apis.size() > 5) {
+                        SketchwareUtil.toast(getString(R.string.tests_apis_max));
+                        apis = apis.subList(0, 5);
+                    }
+                    int[] result = new int[apis.size()];
+                    for (int i = 0; i < result.length; i++) result[i] = apis.get(i);
+                    MultiApiTests.setApis(this, result);
+                    MultiApiTests.setAutoRun(this, auto.isChecked());
+                    SketchwareUtil.toast(MultiApiTests.label(result));
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
     private void finishRun(@Nullable CloudTests.Result result, @Nullable Exception error) {
+        finishRun(result, error, false);
+    }
+
+    private void finishRun(@Nullable CloudTests.Result result, @Nullable Exception error, boolean multi) {
         if (isFinishing() || isDestroyed()) return;
         running = false;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -582,7 +729,7 @@ public class RecordedTestsActivity extends BaseAppCompatActivity {
             showStatus(getString(R.string.tests_run_failed), message, null);
         } else {
             loadLastResults();
-            SketchwareUtil.toast(getString(R.string.tests_canceled));
+            if (!multi || canceled) SketchwareUtil.toast(getString(R.string.tests_canceled));
         }
         refresh();
     }

@@ -8,14 +8,18 @@
 # The page sends scrcpy control messages (touch, key, text, scroll) on the same WebSocket.
 # Usage: SCREEN_PORT=8000 LIVE_API=34 python3 screen.py
 import asyncio
+import collections
 import io
 import json
 import os
 import random
 import shlex
+import shutil
 import socket
+import sqlite3
 import struct
 import sys
+import tempfile
 import time
 
 from aiohttp import WSMsgType, web
@@ -199,7 +203,7 @@ class Scrcpy:
         args = ["scid=%08x" % scid, "log_level=info", "tunnel_forward=true", "audio=false", "control=true",
                 "video_codec=h264", "max_size=%d" % MAX_SIZE, "video_bit_rate=%d" % BIT_RATE, "max_fps=%d" % MAX_FPS,
                 "video_codec_options=i-frame-interval:int=3", "send_device_meta=false",
-                "clipboard_autosync=false", "power_off_on_close=false"]
+                "clipboard_autosync=true", "power_off_on_close=false"]
         # no stay_awake: live.sh keeps the screen on (svc power stayon), and on Android 6.0 scrcpy's cleanup
         # thread crashed saving that setting, taking the server down
         cmd = "CLASSPATH=%s app_process / com.genymobile.scrcpy.Server %s %s" % (jar, SERVER_VERSION, " ".join(args))
@@ -239,11 +243,46 @@ class Scrcpy:
             pass
 
     async def drain_device_messages(self):
+        """Device messages: the clipboard (synced to the Sketchware app through /clipboard), clipboard acks, UHID."""
+        buf = b""
         try:
-            while await self.control[0].read(4096):
-                pass
+            while True:
+                chunk = await self.control[0].read(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                while buf:
+                    kind = buf[0]
+                    if kind == 0:  # clipboard: u32 length + UTF-8 text
+                        if len(buf) < 5:
+                            break
+                        n = struct.unpack(">I", buf[1:5])[0]
+                        if len(buf) < 5 + n:
+                            break
+                        text = buf[5:5 + n].decode("utf-8", "replace")
+                        buf = buf[5 + n:]
+                        if text != _clipboard["text"]:
+                            _clipboard["text"] = text
+                            _clipboard["seq"] += 1
+                    elif kind == 1:  # clipboard ack: u64 sequence
+                        if len(buf) < 9:
+                            break
+                        buf = buf[9:]
+                    elif kind == 2:  # UHID output: u16 id + u16 size + data
+                        if len(buf) < 5:
+                            break
+                        n = struct.unpack(">H", buf[3:5])[0]
+                        if len(buf) < 5 + n:
+                            break
+                        buf = buf[5 + n:]
+                    else:
+                        buf = b""
         except Exception:
             pass
+
+    async def set_clipboard(self, text):
+        data = text.encode("utf-8")[:200000]
+        await self.on_control(struct.pack(">BQBI", 9, 0, 0, len(data)) + data)
 
     async def on_control(self, data):
         if self.control is None:
@@ -517,6 +556,415 @@ async def open_app(request):
     return web.json_response({"ok": True, "installed": True})
 
 
+# ------------------------------------------------------------------ device tools (Sketchware Arena)
+# Used by the app's emulator tools (logcat, performance, files, app data, clipboard, screenshots, recording,
+# device controls). Everything is behind the same password gate (Caddy) as the screen.
+
+_clipboard = {"text": "", "seq": 0}
+_log_lines = collections.deque(maxlen=8000)
+_log_state = {"seq": 0}
+_pids = {}          # package -> {"seen": set of pids, "now": set, "at": time}
+_perf_prev = {}     # package -> previous sample
+_record = {"proc": None, "started": 0.0}
+_root = {"tried": False, "ok": False}
+RECORD_PATH = "/sdcard/arena-record.mp4"
+
+
+def json_error(text, status=200, **extra):
+    data = {"ok": False, "error": text}
+    data.update(extra)
+    return web.json_response(data, status=status)
+
+
+async def logcat_reader():
+    """Keeps the device log in memory (the app polls /logcat)."""
+    while True:
+        try:
+            args = ["logcat", "-v", "threadtime"]
+            if API >= 21:
+                args += ["-T", "300"]
+            proc = await asyncio.create_subprocess_exec("adb", *args, stdout=asyncio.subprocess.PIPE,
+                                                        stderr=asyncio.subprocess.STDOUT)
+            while True:
+                line = await proc.stdout.readline()
+                if not line:
+                    break
+                _log_state["seq"] += 1
+                _log_lines.append((_log_state["seq"], line.decode("utf-8", "replace").rstrip("\r\n")))
+        except Exception as e:  # noqa
+            log("logcat reader", repr(e))
+        await asyncio.sleep(2)
+
+
+async def pids_of(pkg, max_age=2.0):
+    """Current processes of a package and every pid it ever had (crash lines come from a pid that is gone)."""
+    entry = _pids.setdefault(pkg, {"seen": set(), "now": set(), "at": 0.0})
+    if time.time() - entry["at"] > max_age:
+        found = set()
+        code, out = await adb("shell", "pidof %s 2>/dev/null || ps 2>/dev/null | grep %s" % (pkg, pkg), timeout=10)
+        for line in out.decode(errors="replace").splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            if all(p.isdigit() for p in parts):  # pidof
+                found.update(parts)
+            elif len(parts) >= 9 and parts[-1] in (pkg,) or (len(parts) >= 2 and parts[-1].startswith(pkg + ":")):
+                if parts[1].isdigit():
+                    found.add(parts[1])
+        entry["now"] = found
+        entry["seen"].update(found)
+        entry["at"] = time.time()
+    return entry
+
+
+async def logcat_api(request):
+    """GET /logcat?after=<seq>&pkg=<package>: new log lines (only the app's when pkg is set)."""
+    try:
+        after = int(request.query.get("after", "0") or 0)
+    except ValueError:
+        after = 0
+    pkg = request.query.get("pkg", "")
+    lines = [(s, l) for (s, l) in list(_log_lines) if s > after]
+    if pkg and valid_package(pkg):
+        entry = await pids_of(pkg)
+        seen = entry["seen"]
+
+        def mine(line):
+            parts = line.split(None, 4)
+            return (len(parts) >= 3 and parts[2] in seen) or pkg in line
+        lines = [(s, l) for (s, l) in lines if mine(l)]
+    lines = lines[-2000:]
+    return web.json_response({"ok": True, "seq": _log_state["seq"], "lines": [l for _, l in lines]})
+
+
+async def crash_api(request):
+    """GET /crash?pkg=<package>: the crash log buffer (the app's crashes only when pkg is set)."""
+    pkg = request.query.get("pkg", "")
+    if API >= 21:
+        code, out = await adb("logcat", "-b", "crash", "-d", "-v", "threadtime", timeout=20)
+    else:
+        code, out = await adb("logcat", "-d", "-v", "threadtime", "-s", "AndroidRuntime:E", timeout=20)
+    text = out.decode("utf-8", "replace")
+    if pkg and valid_package(pkg):
+        # keep the blocks that belong to the app
+        blocks, cur = [], []
+        for line in text.splitlines():
+            if "FATAL EXCEPTION" in line and cur:
+                blocks.append(cur)
+                cur = []
+            cur.append(line)
+        if cur:
+            blocks.append(cur)
+        text = "\n".join("\n".join(b) for b in blocks if any(pkg in l for l in b))
+    return web.json_response({"ok": True, "text": text[-60000:]})
+
+
+async def perf_api(request):
+    """GET /perf?pkg=<package>: CPU (% of the whole device), memory (PSS, MB), frames per second, janky frames."""
+    pkg = request.query.get("pkg", "")
+    if not valid_package(pkg):
+        return json_error("invalid package", 400)
+    entry = await pids_of(pkg, max_age=0)
+    if not entry["now"]:
+        return web.json_response({"ok": True, "running": False})
+    pid = sorted(entry["now"], key=int)[0]
+    script = ("cat /proc/%s/stat; echo @@; head -1 /proc/stat; echo @@; dumpsys meminfo %s | grep -E 'TOTAL'; echo @@; "
+              "dumpsys gfxinfo %s | grep -E 'Total frames rendered|Janky frames'") % (pid, pkg, pkg)
+    code, out = await adb("shell", script, timeout=25)
+    parts = out.decode(errors="replace").split("@@")
+    result = {"ok": True, "running": True, "pid": pid}
+    now = time.time()
+    try:
+        stat = parts[0].strip()
+        fields = stat[stat.rindex(")") + 2:].split()
+        proc_jiffies = int(fields[11]) + int(fields[12])
+        result["threads"] = int(fields[17])
+        total = sum(int(x) for x in parts[1].split()[1:])
+    except (ValueError, IndexError):
+        proc_jiffies = total = None
+    mem = None
+    for line in parts[2].splitlines() if len(parts) > 2 else []:
+        nums = [w for w in line.replace(":", " ").split() if w.isdigit()]
+        if "TOTAL" in line and nums:
+            mem = int(nums[0]) / 1024.0
+            break
+    frames = janky = None
+    for line in parts[3].splitlines() if len(parts) > 3 else []:
+        nums = [w for w in line.replace(":", " ").replace("(", " ").split() if w.isdigit()]
+        if "Total frames" in line and nums:
+            frames = int(nums[0])
+        elif "Janky" in line and nums:
+            janky = int(nums[0])
+    prev = _perf_prev.get(pkg)
+    if prev and prev.get("pid") == pid:
+        if proc_jiffies is not None and prev.get("total") and total > prev["total"]:
+            result["cpu"] = round(100.0 * (proc_jiffies - prev["proc"]) / (total - prev["total"]), 1)
+        if frames is not None and prev.get("frames") is not None and now > prev["t"]:
+            df = max(0, frames - prev["frames"])
+            result["fps"] = round(df / (now - prev["t"]), 1)
+            if janky is not None and prev.get("janky") is not None and df > 0:
+                result["jank"] = round(100.0 * max(0, janky - prev["janky"]) / df, 1)
+    if mem is not None:
+        result["mem_mb"] = round(mem, 1)
+    _perf_prev[pkg] = {"pid": pid, "proc": proc_jiffies, "total": total, "frames": frames, "janky": janky, "t": now}
+    return web.json_response(result)
+
+
+async def adb_api(request):
+    """POST /adb  {"args": [...], "timeout": seconds}: runs adb on the emulator (shell commands, emu console…)."""
+    try:
+        body = await request.json()
+        args = [str(a) for a in body.get("args", [])]
+        timeout = min(900, max(5, int(body.get("timeout", 60))))
+    except Exception:
+        return json_error("bad request", 400)
+    if not args:
+        return json_error("no command", 400)
+    if args[0] == "root":
+        ok = await ensure_root(force=True)
+        return web.json_response({"ok": ok, "code": 0 if ok else 1, "output": "root" if ok else "adb root isn't allowed on this system image"})
+    code, out = await adb(*args, timeout=timeout)
+    text = out.decode("utf-8", "replace")
+    return web.json_response({"ok": code == 0, "code": code, "output": text[-400000:]})
+
+
+async def capture_png():
+    if API >= 21:
+        rc, data = await adb("exec-out", "screencap", "-p", timeout=25)
+    else:
+        rc, data = await adb("shell", "screencap", "-p", timeout=25)
+        if data.startswith(b"\x89PNG\r\r\n"):
+            data = data.replace(b"\r\n", b"\n")
+    return data if rc == 0 and data.startswith(b"\x89PNG") else None
+
+
+async def screenshot_api(request):
+    png = await capture_png()
+    if png is None:
+        return json_error("screencap failed", 500)
+    return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def record_api(request):
+    """POST /record?action=start|stop: screen recording with screenrecord (max 3 minutes); stop returns the MP4."""
+    action = request.query.get("action", "")
+    if action == "start":
+        old = _record.get("proc")
+        if old is not None and old.returncode is None:
+            await adb("shell", "pkill -INT screenrecord 2>/dev/null || killall -INT screenrecord 2>/dev/null", timeout=10)
+            await asyncio.sleep(1)
+        await adb("shell", "rm -f " + RECORD_PATH, timeout=10)
+        _record["proc"] = await asyncio.create_subprocess_exec(
+            "adb", "shell", "screenrecord", "--bit-rate", "6000000", "--time-limit", "180", RECORD_PATH,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        _record["started"] = time.time()
+        await asyncio.sleep(1.0)
+        if _record["proc"].returncode is not None:
+            out = (await _record["proc"].stdout.read()).decode(errors="replace")
+            return json_error("screenrecord didn't start: " + out[-300:])
+        return web.json_response({"ok": True})
+    if action == "stop":
+        proc = _record.get("proc")
+        if proc is not None and proc.returncode is None:
+            await adb("shell", "pkill -INT screenrecord 2>/dev/null || killall -INT screenrecord 2>/dev/null", timeout=10)
+            try:
+                await asyncio.wait_for(proc.wait(), 15)
+            except asyncio.TimeoutError:
+                proc.kill()
+        await asyncio.sleep(1.5)  # the MP4 is finished after screenrecord exits
+        _record["proc"] = None
+        local = os.path.join(tempfile.gettempdir(), "arena-record-%d.mp4" % int(time.time()))
+        code, out = await adb("pull", RECORD_PATH, local, timeout=120)
+        if code != 0 or not os.path.isfile(local):
+            return json_error("no recording: " + out.decode(errors="replace")[-300:])
+        with open(local, "rb") as f:
+            data = f.read()
+        os.remove(local)
+        return web.Response(body=data, content_type="video/mp4")
+    return json_error("action must be start or stop", 400)
+
+
+async def ensure_root(force=False):
+    """adb root (google_apis / default images): app data under /data/data becomes readable. Restarts adbd once."""
+    code, out = await adb("shell", "id -u", timeout=10)
+    if out.decode(errors="replace").strip() == "0":
+        _root["ok"] = True
+        return True
+    if _root["tried"] and not force:
+        return False
+    _root["tried"] = True
+    code, out = await adb("root", timeout=20)
+    await asyncio.sleep(2)
+    await adb("wait-for-device", timeout=60)
+    code, out = await adb("shell", "id -u", timeout=10)
+    _root["ok"] = out.decode(errors="replace").strip() == "0"
+    log("adb root:", _root["ok"])
+    return _root["ok"]
+
+
+def private_path(path):
+    return path.startswith("/data/data/") or path.startswith("/data/user/")
+
+
+async def pull_file(path, local, pkg=""):
+    if private_path(path):
+        await ensure_root()
+    code, out = await adb("pull", path, local, timeout=300)
+    if code == 0 and os.path.isfile(local):
+        return True, ""
+    error = out.decode(errors="replace").strip()
+    if pkg and valid_package(pkg) and API >= 21:  # debuggable app: run-as
+        code, data = await adb("exec-out", "run-as", pkg, "cat", path, timeout=300)
+        if code == 0 and data and b"run-as:" not in data[:100] and b"No such file" not in data[:200]:
+            with open(local, "wb") as f:
+                f.write(data)
+            return True, ""
+    return False, error[-500:]
+
+
+async def push_file(local, path, pkg=""):
+    if private_path(path):
+        await ensure_root()
+    code, out = await adb("push", local, path, timeout=600)
+    error = out.decode(errors="replace").strip()
+    if code == 0:
+        if private_path(path) and pkg and valid_package(pkg):
+            # files pushed as root belong to root: give them back to the app
+            await adb("shell", "u=$(stat -c %%u:%%g /data/data/%s); chown $u %s; chmod 660 %s; restorecon %s 2>/dev/null; true"
+                      % (pkg, shlex.quote(path), shlex.quote(path), shlex.quote(path)), timeout=20)
+        return True, ""
+    if pkg and valid_package(pkg) and private_path(path) and API >= 21:
+        tmp = "/data/local/tmp/arena-push-%d" % int(time.time())
+        code, out = await adb("push", local, tmp, timeout=600)
+        if code == 0:
+            await adb("shell", "chmod 666 " + tmp, timeout=10)
+            code, out = await adb("shell", "run-as %s cp %s %s && echo copied" % (pkg, tmp, shlex.quote(path)), timeout=60)
+            await adb("shell", "rm -f " + tmp, timeout=10)
+            if b"copied" in out:
+                return True, ""
+        error = out.decode(errors="replace").strip()
+    return False, error[-500:]
+
+
+async def pull_api(request):
+    """GET /pull?path=<device path>&pkg=<package>: downloads a file from the emulator."""
+    path = request.query.get("path", "")
+    pkg = request.query.get("pkg", "")
+    if not path.startswith("/"):
+        return json_error("absolute path needed", 400)
+    local = os.path.join(tempfile.gettempdir(), "arena-pull-%d" % random.randint(1, 1 << 30))
+    ok, error = await pull_file(path, local, pkg)
+    if not ok:
+        return json_error(error or "couldn't read " + path, 404)
+    with open(local, "rb") as f:
+        data = f.read()
+    os.remove(local)
+    return web.Response(body=data, content_type="application/octet-stream")
+
+
+async def push_api(request):
+    """POST /push?path=<device path>&pkg=<package>: body = file content."""
+    path = request.query.get("path", "")
+    pkg = request.query.get("pkg", "")
+    if not path.startswith("/"):
+        return json_error("absolute path needed", 400)
+    local = os.path.join(tempfile.gettempdir(), "arena-push-%d" % random.randint(1, 1 << 30))
+    with open(local, "wb") as f:
+        async for chunk in request.content.iter_chunked(1 << 16):
+            f.write(chunk)
+    ok, error = await push_file(local, path, pkg)
+    os.remove(local)
+    return web.json_response({"ok": ok, "error": error})
+
+
+async def clipboard_get(request):
+    return web.json_response({"ok": True, "text": _clipboard["text"], "seq": _clipboard["seq"]})
+
+
+async def clipboard_set(request):
+    """POST /clipboard: body = text for the device clipboard (through scrcpy, the screen must be open)."""
+    text = (await request.read()).decode("utf-8", "replace")
+    for s in list(_sessions):
+        if isinstance(s, Scrcpy) and s.control is not None:
+            await s.set_clipboard(text)
+            _clipboard["text"] = text
+            return web.json_response({"ok": True})
+    return json_error("the screen isn't open (H.264 mode needed)")
+
+
+async def ui_api(request):
+    """GET /ui: the window hierarchy (uiautomator dump XML)."""
+    for _ in range(3):
+        await adb("shell", "uiautomator dump /sdcard/arena-ui.xml", timeout=30)
+        if API >= 21:
+            code, out = await adb("exec-out", "cat", "/sdcard/arena-ui.xml", timeout=20)
+        else:
+            code, out = await adb("shell", "cat", "/sdcard/arena-ui.xml", timeout=20)
+        text = out.decode("utf-8", "replace")
+        if "<hierarchy" in text:
+            return web.Response(text=text[text.index("<"):], content_type="text/xml")
+        await asyncio.sleep(1)
+    return json_error("uiautomator dump failed", 500)
+
+
+async def sql_api(request):
+    """POST /sql {"path", "query", "pkg"}: runs SQL on a database of the app (copied out, written back after changes)."""
+    try:
+        body = await request.json()
+        path = str(body.get("path", ""))
+        query = str(body.get("query", "")).strip()
+        pkg = str(body.get("pkg", ""))
+    except Exception:
+        return json_error("bad request", 400)
+    if not path.startswith("/") or not query:
+        return json_error("path and query needed", 400)
+    work = tempfile.mkdtemp(prefix="arena-sql-")
+    local = os.path.join(work, "db")
+    try:
+        ok, error = await pull_file(path, local, pkg)
+        if not ok:
+            return json_error(error or "couldn't read the database")
+        for suffix in ("-wal", "-shm"):
+            await pull_file(path + suffix, local + suffix, pkg)
+        first = query.split(None, 1)[0].lower() if query.split() else ""
+        write = first not in ("select", "pragma", "explain", "with")
+        con = sqlite3.connect(local)
+        try:
+            cur = con.execute(query)
+            columns = [d[0] for d in cur.description] if cur.description else []
+            rows = []
+            for row in cur.fetchmany(500):
+                out = []
+                for v in row:
+                    if isinstance(v, bytes):
+                        out.append("<blob %d bytes>" % len(v))
+                    else:
+                        out.append(v)
+                rows.append(out)
+            changes = con.total_changes
+            if write:
+                con.commit()
+                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error as e:
+            return json_error(str(e))
+        finally:
+            con.close()
+        if write:
+            if pkg and valid_package(pkg):
+                await adb("shell", "am", "force-stop", pkg, timeout=20)
+            ok, error = await push_file(local, path, pkg)
+            if not ok:
+                return json_error("the change couldn't be written back: " + error)
+            script = "rm -f %s %s" % (shlex.quote(path + "-wal"), shlex.quote(path + "-shm"))
+            if _root["ok"] or not pkg:
+                await adb("shell", script, timeout=10)
+            else:
+                await adb("shell", "run-as %s %s" % (pkg, script), timeout=10)
+        return web.json_response({"ok": True, "columns": columns, "rows": rows, "changes": changes, "written": write})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 async def index(request):
     return web.Response(text=PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
 
@@ -609,6 +1057,7 @@ connect();
 
 
 async def on_startup(app):
+    app["logcat"] = asyncio.ensure_future(logcat_reader())
     if API >= 21:
         await kill_device_servers()  # servers left by a previous streamer process
         await adb("shell", "rm -f /data/local/tmp/scrcpy-server-*.jar", timeout=10)
@@ -623,6 +1072,18 @@ def main():
     app.router.add_get("/ws", websocket)
     app.router.add_post("/install", install)
     app.router.add_post("/open", open_app)
+    app.router.add_get("/logcat", logcat_api)
+    app.router.add_get("/crash", crash_api)
+    app.router.add_get("/perf", perf_api)
+    app.router.add_post("/adb", adb_api)
+    app.router.add_get("/screenshot", screenshot_api)
+    app.router.add_post("/record", record_api)
+    app.router.add_get("/pull", pull_api)
+    app.router.add_post("/push", push_api)
+    app.router.add_get("/clipboard", clipboard_get)
+    app.router.add_post("/clipboard", clipboard_set)
+    app.router.add_get("/ui", ui_api)
+    app.router.add_post("/sql", sql_api)
     log("screen streamer on port", PORT, "API", API, "scrcpy" if API >= 21 and os.path.isfile(SERVER_JAR) else "screenshots")
     web.run_app(app, host="127.0.0.1", port=PORT, print=None, access_log=None)
 

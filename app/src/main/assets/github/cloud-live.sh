@@ -94,6 +94,14 @@ android_name() {
 image_candidates() {
   local p="android-$API"
   [ "$API" -ge 37 ] && p="android-$API.0"
+  # chosen in the app: google_apis (default, Google Play services + root), google_apis_playstore (Play Store,
+  # no root) or default (AOSP, no Google apps)
+  case "${LIVE_IMAGE:-}" in
+    google_apis_playstore|default)
+      echo "system-images;$p;$LIVE_IMAGE;x86_64"
+      [ "$API" -le 30 ] && echo "system-images;$p;$LIVE_IMAGE;x86"
+      ;;
+  esac
   if [ "$API" -ge 21 ] && [ "$API" -le 25 ]; then
     # Android 5.0 - 7.1: the x86_64 images can hang before adb starts (Android 6.0 did on the runners)
     echo "system-images;$p;google_apis;x86"
@@ -175,7 +183,7 @@ boot() {
     echo "hw.audioOutput=no"
     echo "hw.camera.back=none"
     echo "hw.camera.front=none"
-    echo "hw.gps=no"
+    echo "hw.gps=yes"
     echo "showDeviceFrame=no"
   } >> "$CFG"
   ACCEL=on

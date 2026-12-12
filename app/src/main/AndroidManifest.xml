@@ -345,7 +345,8 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity
             android:name="pro.sketchware.blackbox.EmulatorAppsActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:launchMode="singleTop" />
         <activity
             android:name="pro.sketchware.gradle.GradleBuildLogActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
