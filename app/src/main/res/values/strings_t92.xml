@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="build_core_library_desugaring">Java 8+ API desugaring (java.time, streams… on old Android versions)</string>
+    <string name="library_downloader_upgrade_built_in">Replace built-in libraries when a newer version is needed</string>
+    <string name="library_downloader_plan_upgraded_built_in">Newer versions replace these built-in libraries (they get excluded): %1$s</string>
+    <string name="library_downloader_built_in_replaced">Built-in libraries replaced with newer versions: %1$s</string>
+    <string name="build_duplicate_classes_hint">Remove one of the two libraries: Library Manager → ⋮ → Duplicate classes.</string>
+    <string name="build_duplicate_classes_warning">%1$d pairs of libraries contain the same classes. Library Manager → ⋮ → Duplicate classes</string>
+    <string name="library_tools_ai">AI: I want to…</string>
+    <string name="library_tools_paste">Paste build.gradle / libs.versions.toml</string>
+    <string name="library_tools_updates">Check for updates</string>
+    <string name="library_tools_duplicates">Duplicate classes</string>
+    <string name="library_tools_processors">Annotation processors (experimental)</string>
+    <string name="library_tools_paste_hint">implementation(\"com.squareup.retrofit2:retrofit:2.11.0\")\nimplementation \'com.github.bumptech.glide:glide:4.16.0\'\n… or a libs.versions.toml, a Maven &lt;dependency&gt;, plain group:artifact:version lines</string>
+    <string name="library_tools_paste_nothing">No libraries found in the text</string>
+    <string name="library_tools_paste_libraries">%1$d libraries:</string>
+    <string name="library_tools_paste_platforms">BOMs (versions for the libraries without one):</string>
+    <string name="library_tools_paste_processors">Annotation processors (experimental):</string>
+    <string name="library_tools_paste_repositories">Repositories to add:</string>
+    <string name="library_tools_paste_desugaring">coreLibraryDesugaring → Java 8+ API desugaring gets turned on</string>
+    <string name="library_tools_paste_skipped">Skipped:</string>
+    <string name="library_tools_updates_checking">Looking for newer versions…</string>
+    <string name="library_tools_updates_none">All libraries are up to date.</string>
+    <string name="library_tools_updates_found">%1$d updates</string>
+    <string name="library_tools_updates_update">Update</string>
+    <string name="library_tools_duplicates_checking">Looking for classes two libraries both contain…</string>
+    <string name="library_tools_duplicates_none">No duplicate classes between the project\'s libraries.</string>
+    <string name="library_tools_duplicates_count">%1$d classes, e.g. %2$s</string>
+    <string name="library_tools_duplicates_found">%1$d pairs of libraries with the same classes</string>
+    <string name="library_tools_duplicates_remove">Remove which one from the project?</string>
+    <string name="library_tools_duplicates_removed">Removed: %1$s</string>
+    <string name="library_tools_duplicates_exclude_built_in">Exclude built-in %1$s</string>
+    <string name="library_tools_processors_info">Annotation processors (Glide, Room, AutoValue…) run while the Java code compiles. One Maven coordinate per line, e.g. com.github.bumptech.glide:compiler:4.16.0. Experimental: processors that need javac internals (Dagger, Lombok…) may not work.</string>
+    <string name="library_tools_processors_options">Options (-A), one key=value per line:</string>
+    <string name="library_tools_ai_hint">e.g. load images from the internet with caching, show a chart, scan QR codes…</string>
+    <string name="library_tools_ai_thinking">Looking for the right library…</string>
+    <string name="library_tools_ai_processor">Annotation processor: %1$s</string>
+    <string name="library_tools_ai_install">Download and enable</string>
+    <string name="library_tools_ai_code_copied">The example code was copied to the clipboard.</string>
+    <string name="library_tools_missing">Find libraries for missing imports</string>
+    <string name="library_tools_missing_none">No unresolved imports in the log</string>
+    <string name="library_tools_missing_rebuild">Build again.</string>
+</resources>

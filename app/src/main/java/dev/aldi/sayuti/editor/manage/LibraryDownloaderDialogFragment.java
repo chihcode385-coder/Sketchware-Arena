@@ -63,6 +63,7 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
     private BuildSettings buildSettings;
     private int minSdk = 21;
     private CheckBox builtInCheck;
+    private CheckBox upgradeBuiltInCheck;
 
     private boolean notAssociatedWithProject;
     private String dependencyName;
@@ -115,6 +116,14 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
         ViewGroup checkParent = (ViewGroup) binding.cbSkipSubdependencies.getParent();
         checkParent.addView(builtInCheck, checkParent.indexOfChild(binding.cbSkipSubdependencies) + 1,
                 binding.cbSkipSubdependencies.getLayoutParams());
+        // like Gradle: a dependency that needs a newer version than the built-in one replaces it
+        upgradeBuiltInCheck = new CheckBox(requireContext());
+        upgradeBuiltInCheck.setText(R.string.library_downloader_upgrade_built_in);
+        upgradeBuiltInCheck.setChecked(true);
+        upgradeBuiltInCheck.setVisibility(notAssociatedWithProject ? View.GONE : View.VISIBLE);
+        checkParent.addView(upgradeBuiltInCheck, checkParent.indexOfChild(builtInCheck) + 1,
+                binding.cbSkipSubdependencies.getLayoutParams());
+        builtInCheck.setOnCheckedChangeListener((b, checked) -> upgradeBuiltInCheck.setEnabled(checked));
 
         /* Coming from the Maven search screen: the library and its version were already chosen */
         String preset = getArguments().getString("dependency");
@@ -239,7 +248,14 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
         options.minSdk = minSdk;
         options.skipDependencies = binding.cbSkipSubdependencies.isChecked();
         options.useBuiltIn = builtInCheck == null || builtInCheck.isChecked();
-        if (!notAssociatedWithProject) options.existing.putAll(LibraryInstaller.projectLibraries(localLibFile));
+        if (!notAssociatedWithProject) {
+            options.existing.putAll(LibraryInstaller.projectLibraries(localLibFile));
+            String scId = getArguments().getString("scId");
+            if (scId != null) {
+                options.excludedBuiltIns.addAll(mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity.excludedLibraryNames(scId));
+                options.upgradeBuiltIns = upgradeBuiltInCheck != null && upgradeBuiltInCheck.isChecked();
+            }
+        }
 
         var handler = new Handler(Looper.getMainLooper());
         DependencyDownloadItem resolving = itemFor("resolve:" + root, Helper.getResString(R.string.library_downloader_resolving_tree, root.toString()));
@@ -292,6 +308,13 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
         for (LibraryResolver.Node n : resolution.nodes.values()) {
             if (n.replaces != null) replaced++;
             if (n.requested.size() > 1) conflicts++;
+        }
+        if (!resolution.upgradedBuiltIns.isEmpty()) {
+            TextView upgraded = new TextView(context);
+            upgraded.setText(Helper.getResString(R.string.library_downloader_plan_upgraded_built_in,
+                    TextUtils.join(", ", resolution.upgradedBuiltIns)));
+            upgraded.setPadding(0, pad / 3, 0, 0);
+            content.addView(upgraded);
         }
         if (conflicts > 0 || replaced > 0) {
             TextView info = new TextView(context);
@@ -441,6 +464,12 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
     private void finishInstall(LibraryInstaller.Result result, LibraryResolver.Coord root) {
         if (!notAssociatedWithProject && !result.names.isEmpty()) {
             LibraryInstaller.enable(localLibFile, result, root.toString());
+        }
+        String scId = getArguments() == null ? null : getArguments().getString("scId");
+        if (!notAssociatedWithProject && scId != null && !result.upgradedBuiltIns.isEmpty()) {
+            mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity.excludeLibraries(scId, result.upgradedBuiltIns);
+            SketchwareUtil.toast(Helper.getResString(R.string.library_downloader_built_in_replaced,
+                    TextUtils.join(", ", result.upgradedBuiltIns)));
         }
         if (!isAdded() || getActivity() == null || binding == null) return;
         List<String> problems = new ArrayList<>();

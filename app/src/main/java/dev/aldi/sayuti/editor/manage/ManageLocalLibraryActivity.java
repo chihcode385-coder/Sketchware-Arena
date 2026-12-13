@@ -141,6 +141,10 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
             buildSettings = new BuildSettings(scId);
             notAssociatedWithProject = scId.equals("system");
         }
+        if (scId != null && !notAssociatedWithProject) {
+            /* Sketchware Arena: paste build.gradle, updates, duplicate classes, annotation processors, AI */
+            pro.sketchware.libraries.LibraryTools.addMenu(this, binding.searchBar, scId, this::runLoadLocalLibrariesTask);
+        }
 
         adapter.setOnLocalLibrarySelectedStateChangedListener(item -> {
             long selectedItemCount = getSelectedLocalLibrariesCount();

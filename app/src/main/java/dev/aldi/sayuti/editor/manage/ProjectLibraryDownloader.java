@@ -433,6 +433,9 @@ public final class ProjectLibraryDownloader {
             options.minSdk = minSdk;
             if (scId != null) {
                 options.existing.putAll(LibraryInstaller.projectLibraries(LocalLibrariesUtil.getLocalLibFile(scId).getAbsolutePath()));
+                /* like Gradle: a dependency that needs a newer version than Sketchware's built-in one replaces it */
+                options.excludedBuiltIns.addAll(mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity.excludedLibraryNames(scId));
+                options.upgradeBuiltIns = true;
             }
             LibraryResolver.Resolution resolution = resolver.resolve(
                     List.of(new LibraryResolver.Coord(c.group, c.artifact, c.version, "", "")), options);
@@ -455,6 +458,10 @@ public final class ProjectLibraryDownloader {
                 }
             });
             for (String w : result.warnings) logger.log("⚠ " + w);
+            if (scId != null && !result.upgradedBuiltIns.isEmpty()) {
+                mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity.excludeLibraries(scId, result.upgradedBuiltIns);
+                logger.log("Replaced built-in libraries with newer versions: " + String.join(", ", result.upgradedBuiltIns));
+            }
             if (!result.names.isEmpty()) logger.log("Library " + c + ": " + result.names.size() + " local libraries");
             return result;
         } catch (InterruptedException e) {

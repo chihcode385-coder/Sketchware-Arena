@@ -88,6 +88,14 @@ public final class LibraryResolver {
         public boolean useBuiltIn = true;
         /** libraries the project already has: "group:artifact" → {version, local library name} */
         public final Map<String, String[]> existing = new HashMap<>();
+        /** built-in libraries the project excludes (their artifacts are downloaded like any other library) */
+        public final Set<String> excludedBuiltIns = new HashSet<>();
+        /**
+         * Like Gradle: when a library needs a newer version of a built-in library, the newer one is downloaded and
+         * the built-in one gets excluded from the project ({@link Resolution#upgradedBuiltIns}). Off: the old
+         * built-in stays and a warning says so.
+         */
+        public boolean upgradeBuiltIns;
     }
 
     public enum Status {
@@ -119,6 +127,9 @@ public final class LibraryResolver {
         /** name of the built-in library used instead */
         @Nullable
         public String builtIn;
+        /** the built-in library this newer version replaces (gets excluded in the project) */
+        @Nullable
+        public String upgradesBuiltIn;
         /** the project's local library with an older version this one replaces */
         @Nullable
         public String replaces;
@@ -162,6 +173,8 @@ public final class LibraryResolver {
         public final Map<String, Node> nodes = new LinkedHashMap<>();
         public final List<String> warnings = new ArrayList<>();
         public final List<String> errors = new ArrayList<>();
+        /** built-in libraries replaced by a newer downloaded version (to exclude in the project) */
+        public final Set<String> upgradedBuiltIns = new LinkedHashSet<>();
         public final Options options;
         final MavenRepos repos;
 
@@ -232,6 +245,7 @@ public final class LibraryResolver {
                 }
             }
             if (n.replaces != null) sb.append("  (replaces ").append(n.replaces).append(')');
+            if (n.upgradesBuiltIn != null) sb.append("  (replaces built-in ").append(builtInVersion(n.upgradesBuiltIn)).append(')');
             return sb.toString();
         }
     }
@@ -277,6 +291,41 @@ public final class LibraryResolver {
 
     public int repositoryCount() {
         return repos.repos.size();
+    }
+
+    /** The newest version of group:artifact (a stable one if there is one; pre-releases only when {@code allowPreRelease}). */
+    @Nullable
+    public String latestVersion(String group, String artifact, boolean allowPreRelease) {
+        String stable = pickVersion(group, artifact, new MavenVersion.Spec("+"));
+        if (!allowPreRelease) return stable;
+        String any = null;
+        List<String> versions = versionLists.get(group + ":" + artifact);
+        if (versions != null) for (String v : versions) any = MavenVersion.max(any, v);
+        return any == null ? stable : any;
+    }
+
+    /** The versions a BOM / platform manages: "group:artifact" → version. */
+    public Map<String, String> managedVersions(String group, String artifact, String version) {
+        Map<String, String> out = new LinkedHashMap<>();
+        String v = new MavenVersion.Spec(version).fixed();
+        if (v == null) v = pickVersion(group, artifact, new MavenVersion.Spec(version));
+        if (v == null) return out;
+        Pom bom = poms.load(group, artifact, v);
+        if (bom != null) {
+            for (Pom.Dep m : bom.managed.values()) if (!m.version.isEmpty()) out.put(m.key(), m.version);
+        }
+        if (out.isEmpty()) {
+            MavenRepos.Fetched f = repos.fetch(group, MavenRepos.file(group, artifact, v, null, "module"), null);
+            if (f != null) {
+                try {
+                    for (GradleModule.Dependency c : GradleModule.parse(f.text()).platformConstraints()) {
+                        if (c.version() != null && !c.version().isEmpty()) out.put(c.group + ":" + c.module, c.version());
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return out;
     }
 
     /** One pass over the graph with the current version selection. */
@@ -403,7 +452,8 @@ public final class LibraryResolver {
                 // Sketchware's built-in library is new enough: it brings its own dependencies
                 if (options.useBuiltIn) {
                     String builtIn = builtInFor(group, artifact);
-                    if (builtIn != null && MavenVersion.compare(builtInVersion(builtIn), version) >= 0) {
+                    if (builtIn != null && !options.excludedBuiltIns.contains(builtIn)
+                            && MavenVersion.compare(builtInVersion(builtIn), version) >= 0) {
                         node.status = Status.BUILT_IN;
                         node.builtIn = builtIn;
                         continue;
@@ -683,6 +733,13 @@ public final class LibraryResolver {
                 if (existing[0].equals(n.version)) {
                     n.status = n.status == Status.BUILT_IN ? Status.BUILT_IN : Status.PROJECT;
                     n.existingName = existing[1];
+                    if (n.status == Status.PROJECT && o.useBuiltIn && o.upgradeBuiltIns) {
+                        String builtIn = builtInFor(n.group, n.artifact);
+                        if (builtIn != null && !o.excludedBuiltIns.contains(builtIn)) {
+                            n.upgradesBuiltIn = builtIn;
+                            r.upgradedBuiltIns.add(builtIn);
+                        }
+                    }
                     continue;
                 } else if (MavenVersion.compare(n.version, existing[0]) > 0 && n.status != Status.BUILT_IN) {
                     n.replaces = existing[1];
@@ -694,7 +751,12 @@ public final class LibraryResolver {
             }
             if (n.status != Status.BUILT_IN && o.useBuiltIn) {
                 String builtIn = builtInFor(n.group, n.artifact);
-                if (builtIn != null && n.hasArtifact()) {
+                if (builtIn != null && o.excludedBuiltIns.contains(builtIn)) {
+                    // the project excludes it already: the downloaded one is the only copy
+                } else if (builtIn != null && n.hasArtifact() && o.upgradeBuiltIns) {
+                    n.upgradesBuiltIn = builtIn;
+                    r.upgradedBuiltIns.add(builtIn);
+                } else if (builtIn != null && n.hasArtifact()) {
                     r.warnings.add(n.coordinate() + " is newer than Sketchware's built-in " + builtIn
                             + ": both end up in the app and the built-in one is loaded first. Exclude it in "
                             + "Library Manager → Exclude built-in libraries if the library needs the new version.");
@@ -759,6 +821,11 @@ public final class LibraryResolver {
         }
         builtInsByArtifact = map;
         return map;
+    }
+
+    /** The built-in libraries of AppCompat / Material (with their dependencies), e.g. "core-1.17.0". */
+    public static Set<String> appCompatBuiltIns() {
+        return new java.util.TreeSet<>(builtIns().values());
     }
 
     private static boolean builtInGroup(String group) {

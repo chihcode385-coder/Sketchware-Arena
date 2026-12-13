@@ -126,6 +126,15 @@ public class Lx {
         if (isViewBindingEnabled) {
             content.append("buildFeatures {\r\n viewBinding true\r\n}\r\n");
         }
+        boolean desugaring = "true".equals(new BuildSettings(metadata.sc_id)
+                .getValue(BuildSettings.SETTING_CORE_LIBRARY_DESUGARING, "false"));
+        if (desugaring) {
+            content.append("compileOptions {\r\n")
+                    .append("coreLibraryDesugaringEnabled true\r\n")
+                    .append("sourceCompatibility JavaVersion.VERSION_1_8\r\n")
+                    .append("targetCompatibility JavaVersion.VERSION_1_8\r\n")
+                    .append("}\r\n");
+        }
 
         content.append("}\r\n")
                 .append("\r\n");
@@ -272,10 +281,25 @@ public class Lx {
             Gson gson = new Gson();
             ArrayList<HashMap<String, Object>> localLibraries = gson.fromJson(fileContent, Helper.TYPE_MAP_LIST);
             if (localLibraries != null) {
+                /* Sketchware Arena: one line per downloaded library (Gradle resolves its dependencies itself,
+                 * the local libraries of its dependency tree all carry the same "dependency") */
+                java.util.Map<String, String> coordinates = new java.util.LinkedHashMap<>();
                 for (HashMap<String, Object> library : localLibraries) {
-                    String dependency = (String) library.get("dependency");
-                    if (dependency != null && !dependency.isEmpty()) {
-                        content.append("implementation '").append(dependency).append("'\r\n");
+                    String dependency = library.get("dependency") instanceof String d ? d.trim() : "";
+                    if (dependency.isEmpty() && library.get("name") instanceof String libraryName) {
+                        /* downloaded before "dependency" was stored: the coordinate the installer wrote */
+                        java.io.File coordinate = new java.io.File(SketchwarePaths.getRootPath() + "/libs/local_libs/"
+                                + libraryName + "/coordinate");
+                        if (coordinate.isFile()) dependency = FileUtil.readFile(coordinate.getAbsolutePath()).trim();
+                    }
+                    String[] parts = dependency.split(":");
+                    if (parts.length >= 3 && !dependency.contains(" ")) {
+                        String key = parts[0] + ":" + parts[1] + (parts.length > 3 ? ":" + parts[3] : "");
+                        String previous = coordinates.get(key);
+                        if (previous == null || pro.sketchware.libraries.resolver.MavenVersion.compare(
+                                parts[2], previous.split(":")[2]) > 0) {
+                            coordinates.put(key, dependency);
+                        }
                         continue;
                     }
                     /* Local libraries have no Maven coordinate; yq.generateGradleFiles() packages
@@ -288,7 +312,17 @@ public class Lx {
                                 .append(getLocalLibraryArchiveName(libraryName)).append("')\r\n");
                     }
                 }
+                for (String coordinate : coordinates.values()) {
+                    content.append("implementation '").append(coordinate).append("'\r\n");
+                }
             }
+        }
+        for (String processor : pro.sketchware.libraries.resolver.AnnotationProcessors.names(sc_id)) {
+            content.append("annotationProcessor '").append(processor).append("'\r\n");
+        }
+        if (desugaring) {
+            content.append("coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:")
+                    .append(pro.sketchware.libraries.resolver.Desugaring.VERSION).append("'\r\n");
         }
 
         return j(content + "}\r\n", false);
@@ -1696,6 +1730,28 @@ public class Lx {
                 "}\r\n";
     }
 
+    /** Repositories the user added in Sketchware (commented out: only needed if a library comes from them). */
+    private static String userRepositories() {
+        StringBuilder out = new StringBuilder();
+        try {
+            java.io.File file = new java.io.File(SketchwarePaths.getRootPath(), "libs/repositories.json");
+            if (!file.isFile()) return "";
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"url\"\\s*:\\s*\"([^\"]+)\"")
+                    .matcher(FileUtil.readFile(file.getAbsolutePath()));
+            java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+            while (m.find()) {
+                String url = m.group(1).replaceAll("/+$", "");
+                if (url.contains("dl.google.com") || url.contains("repo1.maven.org") || url.contains("jitpack.io")
+                        || url.contains("repo.maven.apache.org")) {
+                    continue;
+                }
+                if (seen.add(url)) out.append("        // maven { url '").append(url).append("' }\r\n");
+            }
+        } catch (Throwable ignored) {
+        }
+        return out.length() == 0 ? "" : "        // Other repositories configured in Sketchware:\r\n" + out;
+    }
+
     /**
      * @return A generated top-level <code>build.gradle</code> file, with indentation
      */
@@ -1719,6 +1775,8 @@ public class Lx {
                 "    repositories {\r\n" +
                 "        google()\r\n" +
                 "        mavenCentral()\r\n" +
+                "        maven { url 'https://jitpack.io' }\r\n" +
+                userRepositories() +
                 "    }\r\n" +
                 "}\r\n" +
                 "\r\n" +

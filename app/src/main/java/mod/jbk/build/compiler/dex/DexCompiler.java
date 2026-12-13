@@ -41,7 +41,38 @@ public class DexCompiler {
             libraryFiles.add(Paths.get(jarPath));
         }
 
-        D8.run(D8Command.builder()
+        String desugarConfig = null;
+        if (builder.isCoreLibraryDesugaringEnabled()) {
+            /* Sketchware Arena: java.time & co. calls are rewritten to the desugared library (j$.…) */
+            try {
+                pro.sketchware.libraries.resolver.Desugaring.ensureDownloaded(line -> { });
+                desugarConfig = pro.sketchware.libraries.resolver.Desugaring.configuration();
+            } catch (java.io.IOException e) {
+                throw new CompilationFailedException("Core library desugaring: " + e.getMessage());
+            }
+        }
+
+        /* Sketchware Arena: per-class DEX cache, only the classes that changed are dexed (Fast build) */
+        boolean shrinking = builder.proguard.isShrinkingEnabled() && !builder.shrinkerSkipped;
+        if (!shrinking && "true".equals(builder.build_settings.getValue(
+                mod.hey.studios.build.BuildSettings.SETTING_INCREMENTAL_BUILD, "true"))) {
+            try {
+                long start = System.currentTimeMillis();
+                IncrementalDexer.Stats stats = IncrementalDexer.dex(new File(builder.yq.compiledClassesPath),
+                        new File(builder.yq.binDirectoryPath, "dex-cache"), new File(builder.yq.binDirectoryPath, "dex"),
+                        minApiLevel, libraryFiles, desugarConfig);
+                mod.jbk.util.LogUtil.d("DexCompiler", "Incremental dex: " + stats + " in "
+                        + (System.currentTimeMillis() - start) + " ms");
+                return;
+            } catch (Exception e) {
+                mod.jbk.util.LogUtil.e("DexCompiler", "Incremental dex failed, dexing everything", e);
+                FileUtil.deleteFile(new File(builder.yq.binDirectoryPath, "dex-cache").getAbsolutePath());
+            }
+        }
+
+        D8Command.Builder command = D8Command.builder();
+        if (desugarConfig != null) command.addDesugaredLibraryConfiguration(desugarConfig);
+        D8.run(command
                 .setMode(CompilationMode.RELEASE)
                 .setIntermediate(true)
                 .setMinApiLevel(minApiLevel)

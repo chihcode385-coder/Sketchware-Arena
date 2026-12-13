@@ -44,6 +44,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
     private static final int VIEW_NO_HTTP_LEGACY = totalViews++;
     private static final int VIEW_ENABLE_LOGCAT = totalViews++;
     private static final int VIEW_INCREMENTAL_BUILD = totalViews++;
+    private static final int VIEW_CORE_LIBRARY_DESUGARING = totalViews++;
     private View[] views;
 
     private ProjectConfigLayoutBinding binding;
@@ -102,6 +103,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         setCheckboxValue(binding.cbNoHttpLegacy, SETTING_NO_HTTP_LEGACY, false);
         setCheckboxValue(binding.cbEnableLogcat, SETTING_ENABLE_LOGCAT, true);
         setCheckboxValue(binding.cbIncrementalBuild, SETTING_INCREMENTAL_BUILD, true);
+        setCheckboxValue((CheckBox) views[VIEW_CORE_LIBRARY_DESUGARING], BuildSettings.SETTING_CORE_LIBRARY_DESUGARING, false);
 
         binding.btnCancel.setOnClickListener(v -> dismiss());
         binding.btnSave.setOnClickListener(v -> {
@@ -131,6 +133,19 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         views[VIEW_DEXER] = binding.rgDexer;
         views[VIEW_ENABLE_LOGCAT] = binding.cbEnableLogcat;
         views[VIEW_INCREMENTAL_BUILD] = binding.cbIncrementalBuild;
+        // Sketchware Arena: core library desugaring (java.time & co. on old Android versions)
+        CheckBox desugaring = new CheckBox(requireContext());
+        desugaring.setText(R.string.build_core_library_desugaring);
+        desugaring.setTag(BuildSettings.SETTING_CORE_LIBRARY_DESUGARING);
+        float dp = getResources().getDisplayMetrics().density;
+        desugaring.setPadding((int) (8 * dp), (int) (8 * dp), (int) (16 * dp), (int) (8 * dp));
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+        lp.setMarginStart((int) (16 * dp));
+        desugaring.setLayoutParams(lp);
+        android.view.ViewGroup row = binding.incrementalBuild;
+        android.view.ViewGroup list = (android.view.ViewGroup) row.getParent();
+        list.addView(desugaring, list.indexOfChild(row) + 1);
+        views[VIEW_CORE_LIBRARY_DESUGARING] = desugaring;
         views[VIEW_JAVA_VERSION] = binding.rgJavaVersion;
         views[VIEW_NO_HTTP_LEGACY] = binding.cbNoHttpLegacy;
         views[VIEW_NO_WARNINGS] = binding.cbNoWarnings;

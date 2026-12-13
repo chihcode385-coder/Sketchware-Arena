@@ -20,7 +20,9 @@ class R8Compiler(
     val libs: Array<String>,
     private val inputs: Array<String>,
     private val minApi: Int,
-    val yq: yq
+    val yq: yq,
+    /** core library desugaring configuration (Sketchware Arena), or null */
+    private val desugarConfig: String? = null
 ) {
 
     fun compile() {
@@ -37,6 +39,7 @@ class R8Compiler(
             .addLibraryFiles(libs.map { Paths.get(it) })
             .setOutput(output, OutputMode.DexIndexed)
             .setMode(CompilationMode.RELEASE)
+            .apply { desugarConfig?.let { addDesugaredLibraryConfiguration(it) } }
             .build()
 
         /*

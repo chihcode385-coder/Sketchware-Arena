@@ -17,6 +17,8 @@ public class BuildSettings extends ProjectSettings implements Serializable {
     public static final String SETTING_ENABLE_LOGCAT = "enable_logcat";
     /** "Fast build": unchanged resources, classes and DEX files of the previous build are reused (default on). */
     public static final String SETTING_INCREMENTAL_BUILD = "incremental_build";
+    /** Java 8+ API desugaring (java.time, streams, … below their Android version), like coreLibraryDesugaringEnabled */
+    public static final String SETTING_CORE_LIBRARY_DESUGARING = "core_library_desugaring";
 
     public static final String SETTING_DEXER_D8 = "D8";
     public static final String SETTING_DEXER_DX = "Dx";

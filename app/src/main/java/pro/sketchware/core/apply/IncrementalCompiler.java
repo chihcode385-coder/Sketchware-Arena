@@ -89,7 +89,9 @@ public final class IncrementalCompiler {
 
         Map<String, String> previous = readManifest(manifestFile);
         boolean cacheUsable = previous != null && cachedClasses.isDirectory()
-                && config.equals(readText(configFile));
+                && config.equals(readText(configFile))
+                /* annotation processors generate code from all sources: always compile everything */
+                && !pro.sketchware.libraries.resolver.AnnotationProcessors.hasProcessors(q.sc_id);
 
         if (cacheUsable) {
             Set<String> changed = new LinkedHashSet<>();

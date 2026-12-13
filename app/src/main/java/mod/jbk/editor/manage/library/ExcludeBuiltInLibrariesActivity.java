@@ -113,6 +113,38 @@ public class ExcludeBuiltInLibrariesActivity extends BaseAppCompatActivity {
         return null;
     }
 
+    /**
+     * Sketchware Arena: excludes built-in libraries that a downloaded library replaced with a newer version (like
+     * Gradle's version conflict resolution). Turns excluding on.
+     *
+     * @return how many were newly excluded
+     */
+    public static synchronized int excludeLibraries(String sc_id, java.util.Collection<String> names) {
+        List<BuiltInLibraries.BuiltInLibrary> excluded = new java.util.ArrayList<>(getExcludedLibraries(sc_id));
+        java.util.Set<String> present = new java.util.HashSet<>();
+        for (BuiltInLibraries.BuiltInLibrary library : excluded) present.add(library.getName());
+        int added = 0;
+        for (String name : names) {
+            if (present.add(name)) {
+                Optional<BuiltInLibraries.BuiltInLibrary> library = BuiltInLibraries.BuiltInLibrary.ofName(name);
+                if (library.isPresent()) {
+                    excluded.add(library.get());
+                    added++;
+                }
+            }
+        }
+        if (added > 0 || !isExcludingEnabled(sc_id)) saveConfig(sc_id, true, excluded);
+        return added;
+    }
+
+    /** Names of the excluded built-in libraries, empty when excluding is off. */
+    public static java.util.Set<String> excludedLibraryNames(String sc_id) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (!isExcludingEnabled(sc_id)) return out;
+        for (BuiltInLibraries.BuiltInLibrary library : getExcludedLibraries(sc_id)) out.add(library.getName());
+        return out;
+    }
+
     public static boolean isExcludingEnabled(String sc_id) {
         Pair<Boolean, List<BuiltInLibraries.BuiltInLibrary>> config = readConfig(sc_id);
         if (config != null) {

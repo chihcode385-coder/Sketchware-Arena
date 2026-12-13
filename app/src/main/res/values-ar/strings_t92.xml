@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="build_core_library_desugaring">دعم واجهات Java 8+ ‏(java.time وstreams… على إصدارات أندرويد القديمة)</string>
+    <string name="library_downloader_upgrade_built_in">استبدال المكتبات المدمجة لما يكون مطلوب إصدار أحدث</string>
+    <string name="library_downloader_plan_upgraded_built_in">إصدارات أحدث هتستبدل المكتبات المدمجة دي (وهتتستثنى): %1$s</string>
+    <string name="library_downloader_built_in_replaced">اتستبدلت مكتبات مدمجة بإصدارات أحدث: %1$s</string>
+    <string name="build_duplicate_classes_hint">شيل واحدة من المكتبتين: مدير المكتبات ← ⋮ ← الكلاسات المكررة.</string>
+    <string name="build_duplicate_classes_warning">%1$d أزواج مكتبات فيها نفس الكلاسات. مدير المكتبات ← ⋮ ← الكلاسات المكررة</string>
+    <string name="library_tools_ai">الذكاء الاصطناعي: عايز أعمل…</string>
+    <string name="library_tools_paste">لصق build.gradle / libs.versions.toml</string>
+    <string name="library_tools_updates">البحث عن تحديثات</string>
+    <string name="library_tools_duplicates">الكلاسات المكررة</string>
+    <string name="library_tools_processors">معالجات التعليقات (تجريبي)</string>
+    <string name="library_tools_paste_hint">implementation(\"com.squareup.retrofit2:retrofit:2.11.0\")\nimplementation \'com.github.bumptech.glide:glide:4.16.0\'\n… أو libs.versions.toml أو &lt;dependency&gt; من Maven أو سطور group:artifact:version</string>
+    <string name="library_tools_paste_nothing">مفيش مكتبات في النص</string>
+    <string name="library_tools_paste_libraries">%1$d مكتبة:</string>
+    <string name="library_tools_paste_platforms">ملفات BOM (إصدارات للمكتبات اللي من غير إصدار):</string>
+    <string name="library_tools_paste_processors">معالجات التعليقات (تجريبي):</string>
+    <string name="library_tools_paste_repositories">مستودعات هتتضاف:</string>
+    <string name="library_tools_paste_desugaring">coreLibraryDesugaring ← هيتفعّل دعم واجهات Java 8+</string>
+    <string name="library_tools_paste_skipped">اتجاهلت:</string>
+    <string name="library_tools_updates_checking">بدوّر على إصدارات أحدث…</string>
+    <string name="library_tools_updates_none">كل المكتبات محدّثة.</string>
+    <string name="library_tools_updates_found">%1$d تحديث</string>
+    <string name="library_tools_updates_update">تحديث</string>
+    <string name="library_tools_duplicates_checking">بدوّر على كلاسات موجودة في مكتبتين…</string>
+    <string name="library_tools_duplicates_none">مفيش كلاسات مكررة بين مكتبات المشروع.</string>
+    <string name="library_tools_duplicates_count">%1$d كلاس، زي %2$s</string>
+    <string name="library_tools_duplicates_found">%1$d أزواج مكتبات فيها نفس الكلاسات</string>
+    <string name="library_tools_duplicates_remove">تشيل أنهي واحدة من المشروع؟</string>
+    <string name="library_tools_duplicates_removed">اتشالت: %1$s</string>
+    <string name="library_tools_duplicates_exclude_built_in">استثناء المكتبة المدمجة %1$s</string>
+    <string name="library_tools_processors_info">معالجات التعليقات (Glide وRoom وAutoValue…) بتشتغل وقت ترجمة كود Java. إحداثية Maven في كل سطر، زي com.github.bumptech.glide:compiler:4.16.0. تجريبي: المعالجات اللي محتاجة حاجات داخلية من javac (Dagger وLombok…) ممكن ما تشتغلش.</string>
+    <string name="library_tools_processors_options">خيارات (‎-A)، key=value في كل سطر:</string>
+    <string name="library_tools_ai_hint">مثلاً: تحميل صور من النت مع كاش، رسم بياني، قراءة QR…</string>
+    <string name="library_tools_ai_thinking">بدوّر على المكتبة المناسبة…</string>
+    <string name="library_tools_ai_processor">معالج تعليقات: %1$s</string>
+    <string name="library_tools_ai_install">تحميل وتفعيل</string>
+    <string name="library_tools_ai_code_copied">الكود اتنسخ للحافظة.</string>
+    <string name="library_tools_missing">دوّر على مكتبات للـ imports الناقصة</string>
+    <string name="library_tools_missing_none">مفيش imports ناقصة في السجل</string>
+    <string name="library_tools_missing_rebuild">ابني تاني.</string>
+</resources>

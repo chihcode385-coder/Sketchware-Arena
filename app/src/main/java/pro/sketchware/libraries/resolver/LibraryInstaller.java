@@ -66,6 +66,10 @@ public final class LibraryInstaller {
         public final List<String> replaced = new ArrayList<>();
         public final List<String> failed = new ArrayList<>();
         public final List<String> warnings = new ArrayList<>();
+        /** local library name → the resolved coordinate of the library the user asked for (its "dependency") */
+        public final Map<String, String> dependencyOf = new HashMap<>();
+        /** built-in libraries replaced by a newer downloaded version: to exclude in the project */
+        public final Set<String> upgradedBuiltIns = new LinkedHashSet<>();
     }
 
     private LibraryInstaller() {
@@ -146,12 +150,36 @@ public final class LibraryInstaller {
         int added = 0;
         for (String name : result.names) {
             if (present.add(name)) {
-                list.add(LocalLibrariesUtil.createLibraryMap(name, dependency));
+                list.add(LocalLibrariesUtil.createLibraryMap(name, result.dependencyOf.getOrDefault(name, dependency)));
                 added++;
+            }
+        }
+        /* A library the user asked for again with another version (an update): the libraries only its old version
+           needed go, the shared ones now belong to the new version */
+        Map<String, String> newRoots = new HashMap<>();
+        for (String root : result.dependencyOf.values()) newRoots.put(groupArtifact(root), root);
+        Set<String> names = new HashSet<>(result.names);
+        java.util.Iterator<HashMap<String, Object>> it = list.iterator();
+        while (it.hasNext()) {
+            HashMap<String, Object> lib = it.next();
+            Object dep = lib.get("dependency");
+            if (!(dep instanceof String old)) continue;
+            String newRoot = newRoots.get(groupArtifact(old));
+            if (newRoot == null || newRoot.equals(old)) continue;
+            if (names.contains(String.valueOf(lib.get("name")))) {
+                lib.put("dependency", result.dependencyOf.getOrDefault(String.valueOf(lib.get("name")), newRoot));
+            } else {
+                it.remove();
             }
         }
         FileUtil.writeFile(localLibFile, new Gson().toJson(list));
         return added;
+    }
+
+    /** "g:a:v[:cls][@ext]" → "g:a" */
+    static String groupArtifact(String coordinate) {
+        String[] p = coordinate.split(":");
+        return p.length >= 2 ? p[0] + ":" + p[1] : coordinate;
     }
 
     // ------------------------------------------------------------------ install
@@ -261,6 +289,26 @@ public final class LibraryInstaller {
                 if (n.replaces != null) result.replaced.add(n.replaces);
             } else if (n.status == LibraryResolver.Status.PROJECT && n.existingName != null) {
                 result.names.add(n.existingName);
+            } else {
+                continue;
+            }
+            if (n.upgradesBuiltIn != null) result.upgradedBuiltIns.add(n.upgradesBuiltIn);
+        }
+        /* every library belongs to the first root it's reached from */
+        for (LibraryResolver.Node root : resolution.roots) {
+            String coordinate = root.group + ":" + root.artifact + ":" + root.version;
+            java.util.ArrayDeque<LibraryResolver.Node> queue = new java.util.ArrayDeque<>();
+            Set<String> seen = new HashSet<>();
+            queue.add(root);
+            while (!queue.isEmpty()) {
+                LibraryResolver.Node n = queue.poll();
+                if (!seen.add(n.key())) continue;
+                String name = n.status == LibraryResolver.Status.PROJECT ? n.existingName : n.dirName;
+                if (name != null && result.names.contains(name)) result.dependencyOf.putIfAbsent(name, coordinate);
+                for (String[] edge : n.edges) {
+                    LibraryResolver.Node child = resolution.nodes.get(edge[0]);
+                    if (child != null) queue.add(child);
+                }
             }
         }
         return result;
@@ -515,7 +563,7 @@ public final class LibraryInstaller {
         }
     }
 
-    private static boolean hasClasses(File jar) {
+    static boolean hasClasses(File jar) {
         try (ZipFile zip = new ZipFile(jar)) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) if (entries.nextElement().getName().endsWith(".class")) return true;
@@ -555,7 +603,7 @@ public final class LibraryInstaller {
         }
     }
 
-    private static byte[] readFully(InputStream in) throws IOException {
+    static byte[] readFully(InputStream in) throws IOException {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         byte[] buffer = new byte[16384];
         for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);

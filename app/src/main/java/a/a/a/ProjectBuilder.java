@@ -294,6 +294,79 @@ public class ProjectBuilder {
         }
     }
 
+    /**
+     * Sketchware Arena: classes that two of the project's libraries both contain (like Gradle's "Duplicate class").
+     * Merging the DEX files fails on them (min SDK below 21 / release builds): the build stops with the two libraries'
+     * names. Debug builds keep separate DEX files and only warn. Cached until the libraries change.
+     */
+    private void checkDuplicateClasses() throws zy {
+        java.util.Map<String, File> jars = new java.util.LinkedHashMap<>();
+        StringBuilder key = new StringBuilder();
+        for (HashMap<String, Object> localLibrary : mll.list) {
+            Object name = localLibrary.get("name");
+            Object jarPath = localLibrary.get("jarPath");
+            if (!(name instanceof String) || !(jarPath instanceof String)) continue;
+            if (proguard.libIsProguardFMEnabled((String) name) && !shrinkerSkipped) continue;
+            File jar = new File((String) jarPath);
+            jars.put((String) name, jar);
+            key.append(name).append('|').append(jar.length()).append('|').append(jar.lastModified()).append('\n');
+        }
+        if (jars.isEmpty()) return;
+        for (Jp builtIn : builtInLibraryManager.getLibraries()) {
+            jars.put("built-in " + builtIn.getName(), BuiltInLibraries.getLibraryClassesJarPath(builtIn.getName()));
+            key.append(builtIn.getName()).append('\n');
+        }
+        File cache = new File(yq.binDirectoryPath, "duplicate-classes.txt");
+        String keyText = Integer.toHexString(key.toString().hashCode());
+        String report;
+        String cached = cache.isFile() ? FileUtil.readFile(cache.getAbsolutePath()) : "";
+        if (cached.startsWith(keyText + "\n")) {
+            report = cached.substring(keyText.length() + 1);
+        } else {
+            long start = System.currentTimeMillis();
+            report = pro.sketchware.libraries.resolver.DuplicateClasses.describe(
+                    pro.sketchware.libraries.resolver.DuplicateClasses.find(jars));
+            FileUtil.writeFile(cache.getAbsolutePath(), keyText + "\n" + report);
+            LogUtil.d(TAG, "Duplicate class check took " + (System.currentTimeMillis() - start) + " ms");
+        }
+        if (report.trim().isEmpty()) return;
+        LogUtil.w(TAG, report);
+        if (settings.getMinSdkVersion() < 21 || !yq.N.isDebugBuild) {
+            throw new zy(report + "\n" + Helper.getResString(R.string.build_duplicate_classes_hint));
+        }
+        int count = report.split("\n").length;
+        SketchwareUtil.toastError(Helper.getResString(R.string.build_duplicate_classes_warning, count), Toast.LENGTH_LONG);
+    }
+
+    /** Build Settings → "Java 8+ API desugaring" (core library desugaring). */
+    public boolean isCoreLibraryDesugaringEnabled() {
+        return "true".equals(build_settings.getValue(BuildSettings.SETTING_CORE_LIBRARY_DESUGARING, "false"));
+    }
+
+    /**
+     * Core library desugaring: a local library that calls java.time & co. is dexed again with the desugared library
+     * configuration (cached in its folder).
+     *
+     * @return true if its desugared DEX files were added (instead of its own)
+     */
+    private boolean addDesugaredLibraryDexes(List<File> dexes, File libraryDir) throws Exception {
+        if (libraryDir == null || !isCoreLibraryDesugaringEnabled()) return false;
+        if (desugaringClasspath == null) {
+            pro.sketchware.libraries.resolver.Desugaring.ensureDownloaded(line -> { });
+            desugaringClasspath = new ArrayList<>();
+            for (String entry : getClasspath().split(":")) {
+                if (!entry.isEmpty() && new File(entry).isFile()) desugaringClasspath.add(new File(entry).toPath());
+            }
+        }
+        List<File> desugared = pro.sketchware.libraries.resolver.Desugaring.desugaredLibraryDexes(libraryDir,
+                settings.getMinSdkVersion(), new File(androidJarPath), desugaringClasspath);
+        if (desugared == null) return false;
+        dexes.addAll(desugared);
+        return true;
+    }
+
+    private List<java.nio.file.Path> desugaringClasspath;
+
     public String getClasspath() {
         StringBuilder classpath = new StringBuilder();
 
@@ -559,7 +632,24 @@ public class ProjectBuilder {
             args.add(yq.compiledClassesPath);
             args.add("-cp");
             args.add(getClasspath());
-            args.add("-proc:none");
+            /* Sketchware Arena: annotation processors of the project (Library Manager → annotation processors) */
+            pro.sketchware.libraries.resolver.AnnotationProcessors.Loaded processors;
+            try {
+                processors = pro.sketchware.libraries.resolver.AnnotationProcessors.load(yq.sc_id, new File(androidJarPath),
+                        line -> LogUtil.d(TAG, line));
+            } catch (Exception e) {
+                LogUtil.e(TAG, "Annotation processors", e);
+                throw new zy("Annotation processors couldn't be prepared: " + e.getMessage());
+            }
+            if (processors == null) {
+                args.add("-proc:none");
+            } else {
+                File generated = new File(yq.binDirectoryPath, "generated/ap");
+                FileUtil.deleteFile(generated.getAbsolutePath());
+                generated.mkdirs();
+                args.addAll(pro.sketchware.libraries.resolver.AnnotationProcessors.compilerArguments(processors, generated));
+                LogUtil.d(TAG, "Annotation processors: " + processors.names);
+            }
             args.add(yq.javaFilesPath);
             args.add(yq.rJavaDirectoryPath);
             String pathJava = fpu.getPathJava(yq.sc_id);
@@ -586,7 +676,9 @@ public class ProjectBuilder {
             }
 
             /* Start compiling */
-            org.eclipse.jdt.internal.compiler.batch.Main main = new org.eclipse.jdt.internal.compiler.batch.Main(outWriter, errWriter, false, null, null);
+            org.eclipse.jdt.internal.compiler.batch.Main main = processors != null
+                    ? new pro.sketchware.libraries.resolver.AnnotationProcessors.AptMain(outWriter, errWriter, processors.processors)
+                    : new org.eclipse.jdt.internal.compiler.batch.Main(outWriter, errWriter, false, null, null);
             LogUtil.d(TAG, "Running Eclipse compiler with these arguments: " + args);
             main.compile(args.toArray(new String[0]));
 
@@ -670,6 +762,7 @@ public class ProjectBuilder {
     public void getDexFilesReady() throws Exception {
         long savedTimeMillis = System.currentTimeMillis();
         ArrayList<File> dexes = new ArrayList<>();
+        checkDuplicateClasses();
 
         /* Add AndroidX MultiDex library if needed */
         if (settings.getMinSdkVersion() < 21) {
@@ -704,7 +797,10 @@ public class ProjectBuilder {
                         LogUtil.d(TAG, "Full Mode: skipping prebuilt DEX of " + localLibraryName
                                 + ", its classes must come from the shrinker output");
                     }
-                    if (!proguard.libIsProguardFMEnabled((String) localLibraryName) || shrinkerSkipped) {
+                    if ((!proguard.libIsProguardFMEnabled((String) localLibraryName) || shrinkerSkipped)
+                            && addDesugaredLibraryDexes(dexes, new File((String) localLibraryDexPath).getParentFile())) {
+                        LogUtil.d(TAG, "Core library desugaring: using the desugared DEX of " + localLibraryName);
+                    } else if (!proguard.libIsProguardFMEnabled((String) localLibraryName) || shrinkerSkipped) {
                         dexes.add(new File((String) localLibraryDexPath));
                         /* Add library's extra DEX files */
                         File localLibraryDirectory = new File((String) localLibraryDexPath).getParentFile();
@@ -737,6 +833,10 @@ public class ProjectBuilder {
         }
         dexes.addAll(extraDexFiles);
         dexes.addAll(pro.sketchware.modules.ModuleBuildMerger.dexJars(this, getAndroidModules()));
+        if (isCoreLibraryDesugaringEnabled()) {
+            /* Sketchware Arena: the desugared library runtime (j$.time, j$.util.stream, …) */
+            dexes.addAll(pro.sketchware.libraries.resolver.Desugaring.runtimeDexes(settings.getMinSdkVersion(), new File(androidJarPath)));
+        }
 
         LogUtil.d(TAG, "Will merge these " + dexes.size() + " DEX files to classes.dex: " + dexes);
 
@@ -1183,7 +1283,12 @@ public class ProjectBuilder {
                 + ", fullModeLibs=" + fullModeLibs);
         try {
             JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));
-            new R8Compiler(new ArrayList<>(rules), config.toArray(new String[0]), getProguardClasspath().split(":"), jars.toArray(new String[0]), settings.getMinSdkVersion(), yq).compile();
+            String desugarConfig = null;
+            if (isCoreLibraryDesugaringEnabled()) {
+                pro.sketchware.libraries.resolver.Desugaring.ensureDownloaded(line -> { });
+                desugarConfig = pro.sketchware.libraries.resolver.Desugaring.configuration();
+            }
+            new R8Compiler(new ArrayList<>(rules), config.toArray(new String[0]), getProguardClasspath().split(":"), jars.toArray(new String[0]), settings.getMinSdkVersion(), yq, desugarConfig).compile();
         } catch (Exception | OutOfMemoryError | StackOverflowError e) {
             logShrinkerTelemetry("r8_failure");
             try {

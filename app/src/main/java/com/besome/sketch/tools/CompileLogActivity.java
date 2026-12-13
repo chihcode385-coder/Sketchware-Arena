@@ -152,6 +152,23 @@ public class CompileLogActivity extends BaseAppCompatActivity {
                     return true;
                 });
 
+        /* Sketchware Arena: libraries for unresolved imports / duplicate classes between libraries */
+        String buildLog = compileErrorSaver.getLogsFromFile();
+        if (buildLog != null && scId != null && !pro.sketchware.libraries.LibraryTools.unresolvedNames(buildLog).isEmpty()) {
+            binding.topAppBar.getMenu().add(Menu.NONE, 31, Menu.NONE, R.string.library_tools_missing)
+                    .setOnMenuItemClickListener(item -> {
+                        pro.sketchware.libraries.LibraryTools.findMissingLibraries(this, scId, buildLog);
+                        return true;
+                    });
+        }
+        if (buildLog != null && scId != null && pro.sketchware.libraries.LibraryTools.hasDuplicateClasses(buildLog)) {
+            binding.topAppBar.getMenu().add(Menu.NONE, 32, Menu.NONE, R.string.library_tools_duplicates)
+                    .setOnMenuItemClickListener(item -> {
+                        pro.sketchware.libraries.LibraryTools.duplicates(this, scId, null);
+                        return true;
+                    });
+        }
+
         viewModeItem = binding.topAppBar.getMenu().add(Menu.NONE, 2, Menu.NONE, R.string.error_tree_raw_log);
         viewModeItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         viewModeItem.setOnMenuItemClickListener(item -> {
