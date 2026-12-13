@@ -6,4 +6,8 @@
     <string name="ai_block_chat_log_gave_up_calls">The AI didn\'t answer %1$d times in a row, stopped. Send a message to continue.</string>
     <string name="ai_block_chat_stopping_fix">Stopping after this step, the last version is kept…</string>
     <string name="ai_block_chat_log_fix_stopped">Fixing stopped, the last version is kept</string>
+    <string name="ai_block_chat_saved_chats">Saved chats</string>
+    <string name="ai_block_chat_no_saved">No saved chats yet</string>
+    <string name="ai_block_chat_delete_saved">Delete this saved chat?</string>
+    <string name="ai_block_chat_restored">Saved chat · %1$s</string>
 </resources>

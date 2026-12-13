@@ -40,6 +40,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -79,6 +80,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     public static final String EXTRA_LANGUAGE = "language";
     /** key of a block in block.json that links it to the chat that made it */
     public static final String KEY_AI_ID = "aiId";
+    /** the id of the saved chat a block was made / changed in ({@link BlockChatStore}) */
+    public static final String KEY_AI_CHAT = "aiChat";
+    /** the saved log of one answer is cut to its end */
+    private static final int MAX_SAVED_LOG = 20000;
 
     private static final String PREFS = "ai_block_chat";
     /** the AI fixes a failing block until it compiles (or the user taps Stop); failed AI calls in a row before giving up */
@@ -109,8 +114,19 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         }
     }
 
+    /** A message of the user in the transcript. */
+    private static final class UserEntry {
+        final String text;
+
+        UserEntry(String text) {
+            this.text = text;
+        }
+    }
+
     /** The views of one answer of the AI. */
     private final class AnswerView {
+        /** the blocks shown as cards in this answer (keys of {@link #blocks}) */
+        final List<String> cardKeys = new ArrayList<>();
         final LinearLayout root;
         final TextView reply;
         final TextView logTitle;
@@ -166,6 +182,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(dp(12), dp(6), dp(48), dp(6));
             messages.addView(root, lp);
+            transcript.add(this);
         }
 
         /** Thread-safe. */
@@ -214,6 +231,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private final LinkedHashMap<String, ChatBlock> blocks = new LinkedHashMap<>();
     /** the conversation for the AI: user messages and short summaries of the answers */
     private final List<AiClient.Message> history = new ArrayList<>();
+    /** what the chat shows (user messages and answers), saved with the blocks */
+    private final List<Object> transcript = new ArrayList<>();
+    private String chatId = newChatId();
+    /** the chat was opened from its saved file */
+    private boolean restored;
 
     private String blocksPath;
     @Nullable
@@ -274,11 +296,14 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             addNote(getString(R.string.ai_block_no_ai));
             AiAssistant.showSettings(this, this::updateSubtitle);
         }
-        if (blocks.isEmpty()) {
+        if (restored) {
+            // the saved chat of the block is shown already
+        } else if (blocks.isEmpty()) {
             addNote(getString(R.string.ai_block_chat_welcome));
         } else {
             addNote(getString(R.string.ai_block_chat_editing, blockName));
             AnswerView view = new AnswerView();
+            transcript.remove(view);
             view.logTitle.setVisibility(View.GONE);
             view.log.setVisibility(View.GONE);
             for (ChatBlock b : blocks.values()) addCard(view, b);
@@ -325,6 +350,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         autoTest.setCheckable(true);
         autoTest.setChecked(prefs.getBoolean("auto_test", true));
         menu.add(Menu.NONE, 2, Menu.NONE, R.string.ai_block_chat_new);
+        menu.add(Menu.NONE, 4, Menu.NONE, R.string.ai_block_chat_saved_chats);
         menu.add(Menu.NONE, 3, Menu.NONE, R.string.ai_settings_title);
         toolbar.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -334,6 +360,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 }
                 case 2 -> newChat();
                 case 3 -> AiAssistant.showSettings(this, this::updateSubtitle);
+                case 4 -> showSavedChats();
                 default -> {
                     return false;
                 }
@@ -414,6 +441,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             turn++;
             setBusy(false);
             addNote(getString(R.string.ai_block_chat_stopped));
+            saveChat();
         });
         bar.addView(stop);
         send = new ImageButton(this);
@@ -465,8 +493,196 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         turn++;
         blocks.clear();
         history.clear();
+        transcript.clear();
+        chatId = newChatId();
+        restored = false;
         messages.removeAllViews();
         addNote(getString(R.string.ai_block_chat_welcome));
+    }
+
+    private static String newChatId() {
+        return System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    // ------------------------------------------------------------------ saved chats
+
+    /** Saves the chat (messages, answers with their logs, blocks, the AI's context). Main thread. */
+    private void saveChat() {
+        String title = null;
+        List<Object> entries = new ArrayList<>();
+        for (Object o : transcript) {
+            HashMap<String, Object> e = new HashMap<>();
+            if (o instanceof UserEntry u) {
+                if (title == null) title = u.text;
+                e.put("type", "user");
+                e.put("text", u.text);
+            } else if (o instanceof AnswerView a) {
+                e.put("type", "answer");
+                e.put("reply", a.reply.getVisibility() == View.VISIBLE ? a.reply.getText().toString() : "");
+                String log = a.logText.toString();
+                e.put("log", log.length() > MAX_SAVED_LOG ? "…" + log.substring(log.length() - MAX_SAVED_LOG) : log);
+                e.put("cards", new ArrayList<>(a.cardKeys));
+            } else {
+                continue;
+            }
+            entries.add(e);
+        }
+        if (title == null) return; // nothing said yet
+        List<Object> savedBlocks = new ArrayList<>();
+        synchronized (blocks) {
+            for (ChatBlock b : blocks.values()) {
+                HashMap<String, Object> m = new HashMap<>();
+                m.put("key", b.key);
+                if (b.savedName != null) m.put("savedName", b.savedName);
+                m.put("block", new HashMap<>(b.block));
+                if (b.test != null) m.put("test", b.test);
+                m.put("testMessage", b.testMessage);
+                savedBlocks.add(m);
+            }
+        }
+        List<Object> savedHistory = new ArrayList<>();
+        for (AiClient.Message m : history) {
+            HashMap<String, Object> h = new HashMap<>();
+            h.put("role", m.role);
+            h.put("content", m.content);
+            savedHistory.add(h);
+        }
+        HashMap<String, Object> chat = new HashMap<>();
+        chat.put("id", chatId);
+        chat.put("title", title.length() > 120 ? title.substring(0, 120) + "…" : title);
+        chat.put("updated", System.currentTimeMillis());
+        chat.put("language", language);
+        chat.put("entries", entries);
+        chat.put("blocks", savedBlocks);
+        chat.put("history", savedHistory);
+        BlockChatStore.write(BlockChatStore.file(blocksPath, chatId), chat);
+    }
+
+    /** Opens a saved chat: shows it and continues it. Main thread, the UI is built. */
+    private boolean loadChat(File file) {
+        HashMap<String, Object> chat = BlockChatStore.read(file);
+        if (chat == null) return false;
+        String id = BlockChatStore.string(chat, "id");
+        chatId = id.isEmpty() ? file.getName().replace(".json", "") : id;
+        history.clear();
+        for (Map<String, Object> h : BlockChatStore.maps(chat, "history")) {
+            String content = BlockChatStore.string(h, "content");
+            history.add("assistant".equals(BlockChatStore.string(h, "role")) ? AiClient.Message.assistant(content)
+                    : AiClient.Message.user(content));
+        }
+        // the saved blocks as they are now in block.json (the user may have edited or deleted them)
+        ArrayList<HashMap<String, Object>> current = readBlocks();
+        synchronized (blocks) {
+            blocks.clear();
+            for (Map<String, Object> m : BlockChatStore.maps(chat, "blocks")) {
+                String key = BlockChatStore.string(m, "key");
+                Object raw = m.get("block");
+                if (key.isEmpty() || !(raw instanceof Map<?, ?> rawMap)) continue;
+                HashMap<String, Object> block = new HashMap<>();
+                for (Map.Entry<?, ?> e : rawMap.entrySet()) block.put(String.valueOf(e.getKey()), e.getValue());
+                ChatBlock b = new ChatBlock(key, block);
+                String savedName = BlockChatStore.string(m, "savedName");
+                if (!savedName.isEmpty()) {
+                    for (HashMap<String, Object> c : current) {
+                        if (savedName.equals(String.valueOf(c.get("name")))) {
+                            b.block = new HashMap<>(c);
+                            b.savedName = savedName;
+                            break;
+                        }
+                    }
+                }
+                String test = BlockChatStore.string(m, "test");
+                b.test = test.isEmpty() ? null : test;
+                b.testMessage = BlockChatStore.string(m, "testMessage");
+                blocks.put(key, b);
+            }
+        }
+        String chatLanguage = BlockChatStore.string(chat, "language");
+        if (!chatLanguage.isEmpty()) language = BlockLanguages.normalize(chatLanguage);
+        transcript.clear();
+        messages.removeAllViews();
+        long updated = BlockChatStore.number(chat, "updated");
+        addNote(getString(R.string.ai_block_chat_restored, updated > 0
+                ? android.text.format.DateUtils.getRelativeTimeSpanString(updated).toString() : file.getName()));
+        for (Map<String, Object> e : BlockChatStore.maps(chat, "entries")) {
+            if ("user".equals(BlockChatStore.string(e, "type"))) {
+                addUserBubble(BlockChatStore.string(e, "text"));
+                continue;
+            }
+            AnswerView view = new AnswerView();
+            String reply = BlockChatStore.string(e, "reply");
+            if (!reply.isEmpty()) {
+                view.reply.setVisibility(View.VISIBLE);
+                view.reply.setText(reply);
+            }
+            String log = BlockChatStore.string(e, "log");
+            if (log.isEmpty()) {
+                view.logTitle.setVisibility(View.GONE);
+                view.log.setVisibility(View.GONE);
+            } else {
+                view.logText.append(log);
+                view.log.setText(view.logText);
+                view.collapseLog();
+            }
+            for (String key : BlockChatStore.strings(e, "cards")) {
+                ChatBlock b = blocks.get(key);
+                if (b != null) addCard(view, b);
+            }
+        }
+        restored = true;
+        updateLanguageChips();
+        scrollDown();
+        return true;
+    }
+
+    private void showSavedChats() {
+        if (busy) return;
+        List<File> files = BlockChatStore.list(blocksPath);
+        if (files.isEmpty()) {
+            addNote(getString(R.string.ai_block_chat_no_saved));
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        for (File f : files) {
+            HashMap<String, Object> chat = BlockChatStore.read(f);
+            String title = BlockChatStore.string(chat, "title");
+            List<String> names = new ArrayList<>();
+            for (Map<String, Object> m : BlockChatStore.maps(chat, "blocks")) {
+                String name = BlockChatStore.string(m, "savedName");
+                if (name.isEmpty() && m.get("block") instanceof Map<?, ?> block) name = String.valueOf(block.get("name"));
+                if (!name.isEmpty()) names.add(name);
+            }
+            long updated = BlockChatStore.number(chat, "updated");
+            String when = android.text.format.DateUtils.getRelativeTimeSpanString(updated > 0 ? updated : f.lastModified()).toString();
+            String current = BlockChatStore.string(chat, "id").equals(chatId) ? "● " : "";
+            items.add(current + (title.isEmpty() ? f.getName() : title) + "\n"
+                    + (names.isEmpty() ? "" : "🧩 " + TextUtils.join(", ", names) + " · ") + when);
+        }
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_block_chat_saved_chats)
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (busy) return;
+                    turn++;
+                    if (!loadChat(files.get(which))) addNote(getString(R.string.ai_block_chat_no_saved));
+                })
+                .setNegativeButton(R.string.common_word_close, null)
+                .setNeutralButton(R.string.ai_block_chat_new, (d, w) -> newChat())
+                .create();
+        dialog.setOnShowListener(d -> dialog.getListView().setOnItemLongClickListener((parent, v, position, id) -> {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.ai_block_chat_delete_saved)
+                    .setMessage(items.get(position))
+                    .setPositiveButton(R.string.common_word_delete, (d2, w) -> {
+                        //noinspection ResultOfMethodCallIgnored
+                        files.get(position).delete();
+                        dialog.dismiss();
+                        showSavedChats();
+                    })
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .show();
+            return true;
+        }));
+        dialog.show();
     }
 
     private void scrollDown() {
@@ -485,6 +701,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     }
 
     private void addUserBubble(String text) {
+        transcript.add(new UserEntry(text));
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextIsSelectable(true);
@@ -512,6 +729,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
 
     /** The card of a block: preview, name, test state, code, edit, test. */
     private void addCard(AnswerView view, ChatBlock b) {
+        if (!view.cardKeys.contains(b.key)) view.cardKeys.add(b.key);
         MaterialCardView card = new MaterialCardView(this, null, com.google.android.material.R.attr.materialCardViewOutlinedStyle);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -687,6 +905,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     setBusy(false);
                     view.reply.setVisibility(View.VISIBLE);
                     view.reply.setText(getString(R.string.ai_block_failed) + ": " + message);
+                    saveChat();
                 });
                 return;
             }
@@ -702,6 +921,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     setBusy(false);
                     view.reply.setVisibility(View.VISIBLE);
                     view.reply.setText(answer.length() > 3000 ? answer.substring(0, 3000) + "…" : answer);
+                    saveChat();
                 });
                 return;
             }
@@ -754,6 +974,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 }
                 if (!errors) view.collapseLog();
                 setBusy(false);
+                saveChat();
             });
         }, "ai-block-chat").start();
     }
@@ -885,6 +1106,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 save(java.util.Collections.singletonList(b), view);
                 addCard(view, b);
                 setBusy(false);
+                saveChat();
             });
         }, "ai-block-test").start();
     }
@@ -1178,6 +1400,20 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private void seed(String name) {
         for (HashMap<String, Object> block : readBlocks()) {
             if (!name.equals(String.valueOf(block.get("name")))) continue;
+            Object savedChat = block.get(KEY_AI_CHAT);
+            if (savedChat != null && loadChat(BlockChatStore.file(blocksPath, savedChat.toString()))) {
+                // the block's saved chat; the block itself may be missing in it (e.g. an older chat)
+                if (findByName(name) == null) {
+                    Object aiId = block.get(KEY_AI_ID);
+                    ChatBlock b = new ChatBlock(aiId == null ? UUID.randomUUID().toString().substring(0, 12) : aiId.toString(),
+                            new HashMap<>(block));
+                    b.savedName = name;
+                    blocks.put(b.key, b);
+                }
+                language = BlockLanguages.of(block);
+                if (BlockLanguages.isDirect(block) && folders != null) folderId = BlockLanguages.folderOf(block, folders);
+                return;
+            }
             HashMap<String, Object> copy = new HashMap<>(block);
             Object aiId = block.get(KEY_AI_ID);
             ChatBlock b = new ChatBlock(aiId == null ? UUID.randomUUID().toString().substring(0, 12) : aiId.toString(), copy);
@@ -1234,6 +1470,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                         else existing.put(key, value);
                     }
                     existing.put(KEY_AI_ID, b.key);
+                    existing.put(KEY_AI_CHAT, chatId);
                     view.log("💾 " + getString(R.string.ai_block_chat_log_updated, b.savedName));
                     if (asked != null && BlockLanguages.isDirect(existing)
                             && !target.equals(BlockLanguages.folderOf(existing, folders))) {
@@ -1250,6 +1487,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     block.put("name", unique);
                     block.put("palette", BlockLanguages.DIRECT_PALETTE_VALUE);
                     block.put(KEY_AI_ID, b.key);
+                    block.put(KEY_AI_CHAT, chatId);
                     BlockLanguages.setFolder(block, target);
                     BlockLanguages.setFolder(b.block, target);
                     all.add(block);

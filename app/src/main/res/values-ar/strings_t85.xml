@@ -6,4 +6,8 @@
     <string name="ai_block_chat_log_gave_up_calls">الذكاء الاصطناعي ما ردّش %1$d مرات ورا بعض، فوقفت. ابعت رسالة عشان تكمل.</string>
     <string name="ai_block_chat_stopping_fix">هيقف بعد الخطوة دي، وآخر نسخة هتتحفظ…</string>
     <string name="ai_block_chat_log_fix_stopped">التصليح وقف، وآخر نسخة اتحفظت</string>
+    <string name="ai_block_chat_saved_chats">الشاتات المحفوظة</string>
+    <string name="ai_block_chat_no_saved">مفيش شاتات محفوظة لسه</string>
+    <string name="ai_block_chat_delete_saved">تمسح الشات المحفوظ ده؟</string>
+    <string name="ai_block_chat_restored">شات محفوظ · %1$s</string>
 </resources>
