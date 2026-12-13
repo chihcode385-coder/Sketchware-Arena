@@ -241,6 +241,12 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     @Nullable
     private BlockFoldersStore folders;
     private String folderId = BlockFoldersStore.ROOT;
+    /** the AI sees all blocks of the chat's folder and may change them (saved in place) */
+    private boolean folderAccess = true;
+    private Chip folderAccessChip;
+    /** request budget for the code of the folder's blocks; beyond it only name/type/spec are sent */
+    private static final int FOLDER_CODE_BUDGET = 60000;
+    private static final int FOLDER_MAX_BLOCKS = 150;
     private String language = BlockLanguages.JAVA;
     private SharedPreferences prefs;
 
@@ -381,6 +387,19 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         folderChip.setChipIconVisible(true);
         folderChip.setOnClickListener(v -> pickFolder());
         optionsRow.addView(folderChip);
+        folderAccess = prefs.getBoolean("folder_access", true);
+        folderAccessChip = new Chip(this);
+        folderAccessChip.setCheckable(true);
+        folderAccessChip.setChecked(folderAccess);
+        folderAccessChip.setText(R.string.ai_block_chat_folder_access);
+        folderAccessChip.setOnClickListener(v -> {
+            folderAccess = folderAccessChip.isChecked();
+            prefs.edit().putBoolean("folder_access", folderAccess).apply();
+            updateFolderChip();
+        });
+        LinearLayout.LayoutParams fap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fap.setMarginStart(dp(8));
+        optionsRow.addView(folderAccessChip, fap);
         languageChips = new ChipGroup(this);
         languageChips.setSingleSelection(true);
         languageChips.setSelectionRequired(true);
@@ -470,6 +489,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         String where = BlockFoldersStore.isRoot(folderId) || folders == null ? getString(R.string.block_folders_root)
                 : TextUtils.join(" / ", folders.getPathNames(folderId));
         folderChip.setText(getString(R.string.ai_block_chat_folder, where));
+        if (folderAccessChip != null) {
+            folderAccessChip.setText(folderAccess ? getString(R.string.ai_block_chat_folder_access_count, folderBlocks().size())
+                    : getString(R.string.ai_block_chat_folder_access));
+        }
     }
 
     private void updateLanguageChips() {
@@ -930,6 +953,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 for (HashMap<String, Object> block : parsed.blocks) {
                     ChatBlock target = findByName(String.valueOf(block.get("name")));
                     if (target == null) target = findByName(String.valueOf(block.get("_replaces")));
+                    if (target == null && folderAccess) {
+                        target = adoptFolderBlock(String.valueOf(block.get("name")));
+                        if (target == null) target = adoptFolderBlock(String.valueOf(block.get("_replaces")));
+                    }
                     block.remove("_replaces");
                     Object folderPath = block.remove("_folder");
                     if (target == null) {
@@ -1159,8 +1186,93 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 sb.append("The blocks of this chat now (change these, keep their names):\n").append(array).append('\n');
             }
         }
+        if (folderAccess) appendFolderBlocks(sb);
         sb.append("\nThe user's message:\n").append(message);
         return sb.toString();
+    }
+
+    /** Saved blocks in the chat's folder that are not (yet) blocks of the chat. Worker or main thread. */
+    private List<HashMap<String, Object>> folderBlocks() {
+        List<HashMap<String, Object>> out = new ArrayList<>();
+        if (folders == null) return out;
+        String folder = BlockFoldersStore.isRoot(folderId) || !folders.exists(folderId) ? BlockFoldersStore.ROOT : folderId;
+        synchronized (blocks) {
+            for (HashMap<String, Object> block : readBlocks()) {
+                if (!BlockLanguages.isDirect(block) || block.get("name") == null) continue;
+                if (!folder.equals(BlockLanguages.folderOf(block, folders))) continue;
+                String name = block.get("name").toString();
+                boolean inChat = false;
+                for (ChatBlock b : blocks.values()) {
+                    if (name.equals(b.savedName)) {
+                        inChat = true;
+                        break;
+                    }
+                }
+                if (!inChat) out.add(block);
+            }
+        }
+        return out;
+    }
+
+    /** The other blocks of the folder, for the AI: full while the budget lasts, then name + spec. */
+    private void appendFolderBlocks(StringBuilder sb) {
+        List<HashMap<String, Object>> list = folderBlocks();
+        String where = folderLabel(folderId);
+        if (list.isEmpty()) {
+            sb.append("The folder \"").append(where).append("\" has no other blocks.\n");
+            return;
+        }
+        JSONArray full = new JSONArray();
+        JSONArray brief = new JSONArray();
+        int used = 0;
+        int count = 0;
+        for (HashMap<String, Object> block : list) {
+            if (count++ >= FOLDER_MAX_BLOCKS) break;
+            JSONObject o = blockJson(block);
+            int size = o.toString().length();
+            if (used + size <= FOLDER_CODE_BUDGET) {
+                full.put(o);
+                used += size;
+            } else {
+                JSONObject b = new JSONObject();
+                try {
+                    b.put("name", block.get("name"));
+                    b.put("type", block.get("type"));
+                    b.put("spec", block.get("spec"));
+                    b.put("language", BlockLanguages.of(block));
+                } catch (Exception ignored) {
+                }
+                brief.put(b);
+            }
+        }
+        sb.append("The other saved blocks in the folder \"").append(where).append("\" – you may change any of them too: ")
+                .append("return a changed block complete with its EXACT \"name\" (it is updated in place, never renamed); ")
+                .append("leave out the ones you don't change.\n");
+        if (full.length() > 0) sb.append(full).append('\n');
+        if (brief.length() > 0) {
+            sb.append("More blocks of the folder (only name/spec shown – to change one, write its whole new code):\n")
+                    .append(brief).append('\n');
+        }
+        if (list.size() > FOLDER_MAX_BLOCKS) {
+            sb.append("(").append(list.size() - FOLDER_MAX_BLOCKS).append(" more blocks are not listed.)\n");
+        }
+    }
+
+    /** A saved block of the folder named by the AI → a block of the chat (saved in place). Worker thread, holds blocks. */
+    @Nullable
+    private ChatBlock adoptFolderBlock(@Nullable String name) {
+        if (name == null || name.isEmpty() || name.equals("null")) return null;
+        for (HashMap<String, Object> block : folderBlocks()) {
+            if (!name.equals(String.valueOf(block.get("name")))) continue;
+            Object aiId = block.get(KEY_AI_ID);
+            String key = aiId == null || blocks.containsKey(aiId.toString())
+                    ? UUID.randomUUID().toString().substring(0, 12) : aiId.toString();
+            ChatBlock b = new ChatBlock(key, new HashMap<>(block));
+            b.savedName = name;
+            blocks.put(b.key, b);
+            return b;
+        }
+        return null;
     }
 
     private void collectFolderPaths(String parent, String prefix, List<String> out) {
@@ -1242,6 +1354,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             - To change a block of the chat return it with the SAME "name" – never rename it and never make a new \
             block for a change of an existing one. Make a new block only for a new, different function the user asks \
             for. If a block the user talks about doesn't exist yet, create it.
+            - When the request lists the other blocks of the folder, those can be changed the same way (return the \
+            whole block with its exact name); the user may ask to change several or all of them at once.
             The block:
             - name: the block's unique id, camelCase letters and digits only, e.g. "showSnackbarText".
             - type: " " = regular statement block, "c" = statement block with one inner block area, "e" = two inner \

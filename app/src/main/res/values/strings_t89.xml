@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI Create without an image model: the chat AI draws the icon as SVG / vector XML -->
+    <string name="ai_icon_vector_mode">Draw with the chat AI (SVG / XML, no image API key)</string>
+    <string name="ai_icon_vector_info">Chat AI draws it as code: %1$s</string>
+    <string name="ai_icon_vector_no_ai">No image API key and no chat AI set up — tap Generate to set up the AI Assistant</string>
+    <string name="ai_icon_vector_drawing">The AI is drawing the icon as %1$s…</string>
+    <string name="ai_icon_vector_fixing">Fixing the drawing… %1$s</string>
+    <!-- AI block chat: the AI may change all blocks of the folder -->
+    <string name="ai_block_chat_folder_access">Edit folder blocks</string>
+    <string name="ai_block_chat_folder_access_count">Edit folder blocks (%1$d)</string>
+</resources>

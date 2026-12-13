@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_icon_vector_mode">ارسم بذكاء الشات (SVG / XML بدون مفتاح API للصور)</string>
+    <string name="ai_icon_vector_info">ذكاء الشات بيرسمها ككود: %1$s</string>
+    <string name="ai_icon_vector_no_ai">مفيش مفتاح API للصور ولا ذكاء شات متظبط — دوس توليد عشان تظبط مساعد الذكاء الاصطناعي</string>
+    <string name="ai_icon_vector_drawing">الذكاء الاصطناعي بيرسم الأيقونة كـ %1$s…</string>
+    <string name="ai_icon_vector_fixing">بيصلّح الرسمة… %1$s</string>
+    <string name="ai_block_chat_folder_access">تعديل بلوكات الفولدر</string>
+    <string name="ai_block_chat_folder_access_count">تعديل بلوكات الفولدر (%1$d)</string>
+</resources>

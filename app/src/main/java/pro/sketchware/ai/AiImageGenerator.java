@@ -219,12 +219,56 @@ public final class AiImageGenerator {
             executor.shutdownNow();
         });
 
+        // without an image model (or by choice): the chat AI draws the icon as SVG / vector XML
+        SharedPreferences iconPrefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        LinearLayout vectorBox = new LinearLayout(activity);
+        vectorBox.setOrientation(LinearLayout.VERTICAL);
+        vectorBox.setPadding(dp(activity, 16), dp(activity, 4), dp(activity, 16), 0);
+        com.google.android.material.materialswitch.MaterialSwitch vectorSwitch =
+                new com.google.android.material.materialswitch.MaterialSwitch(activity);
+        vectorSwitch.setText(R.string.ai_icon_vector_mode);
+        vectorBox.addView(vectorSwitch);
+        com.google.android.material.chip.ChipGroup formats = new com.google.android.material.chip.ChipGroup(activity);
+        formats.setSingleSelection(true);
+        formats.setSelectionRequired(true);
+        String savedFormat = iconPrefs.getString("vector_format", AiVectorIcon.SVG_FORMAT);
+        for (String f : new String[]{AiVectorIcon.SVG_FORMAT, AiVectorIcon.XML_FORMAT}) {
+            com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(activity);
+            chip.setText(f.equals(AiVectorIcon.SVG_FORMAT) ? "SVG" : "Vector XML");
+            chip.setTag(f);
+            chip.setCheckable(true);
+            chip.setChecked(f.equals(savedFormat));
+            chip.setOnClickListener(c -> iconPrefs.edit().putString("vector_format", f).apply());
+            formats.addView(chip);
+        }
+        vectorBox.addView(formats);
+        android.view.ViewGroup previewFrame = (android.view.ViewGroup) binding.previewCard.getParent();
+        android.view.ViewGroup sheetRoot = (android.view.ViewGroup) previewFrame.getParent();
+        sheetRoot.addView(vectorBox, sheetRoot.indexOfChild(previewFrame));
+        vectorSwitch.setChecked(iconPrefs.getBoolean("vector", false) || get(activity) == null);
+        final String[] format = {savedFormat};
+
         Runnable updateInfo = () -> {
             AiImageGenerator generator = get(activity);
-            binding.providerInfo.setText(generator == null
-                    ? activity.getString(R.string.ai_image_not_configured)
-                    : generator.provider.label + " · " + generator.model);
+            boolean vector = vectorSwitch.isChecked() || generator == null;
+            formats.setVisibility(vector ? View.VISIBLE : View.GONE);
+            for (int i = 0; i < formats.getChildCount(); i++) {
+                View c = formats.getChildAt(i);
+                if (c instanceof com.google.android.material.chip.Chip chip && chip.isChecked()) format[0] = String.valueOf(chip.getTag());
+            }
+            if (vector) {
+                AiClient client = AiAssistant.client(activity);
+                binding.providerInfo.setText(client == null ? activity.getString(R.string.ai_icon_vector_no_ai)
+                        : activity.getString(R.string.ai_icon_vector_info, client.provider.label + " · " + client.model));
+            } else {
+                binding.providerInfo.setText(generator.provider.label + " · " + generator.model);
+            }
         };
+        vectorSwitch.setOnCheckedChangeListener((b, checked) -> {
+            iconPrefs.edit().putBoolean("vector", checked).apply();
+            updateInfo.run();
+        });
+        formats.setOnCheckedStateChangeListener((g, ids) -> updateInfo.run());
         updateInfo.run();
         binding.settings.setOnClickListener(v -> showSettings(activity, updateInfo));
 
@@ -236,21 +280,34 @@ public final class AiImageGenerator {
             }
             binding.tilDescription.setError(null);
             AiImageGenerator generator = get(activity);
-            if (generator == null) {
-                showSettings(activity, updateInfo);
+            boolean vector = vectorSwitch.isChecked() || generator == null;
+            AiClient client = vector ? AiAssistant.client(activity) : null;
+            if (vector && client == null) {
+                AiAssistant.showSettings(activity, updateInfo);
                 return;
             }
+            if (client != null) client.maxTokens = Math.max(client.maxTokens, 8192);
+            updateInfo.run();
+            String chosenFormat = format[0];
             binding.generate.setEnabled(false);
             binding.useIcon.setEnabled(false);
             binding.progress.setVisibility(View.VISIBLE);
             binding.status.setVisibility(View.VISIBLE);
-            binding.status.setText(R.string.ai_icon_generating);
+            binding.status.setText(vector ? activity.getString(R.string.ai_icon_vector_drawing, chosenFormat)
+                    : activity.getString(R.string.ai_icon_generating));
             executor.execute(() -> {
                 Bitmap bitmap = null;
                 String error = null;
                 try {
-                    bitmap = drawable ? generator.generate(drawablePrompt(description), 512)
-                            : generator.generate(iconPrompt(description));
+                    if (vector) {
+                        bitmap = AiVectorIcon.generate(client, description, drawable, chosenFormat, drawable ? 512 : ICON_SIZE,
+                                message -> activity.runOnUiThread(() -> {
+                                    if (!closed[0]) binding.status.setText(activity.getString(R.string.ai_icon_vector_fixing, message));
+                                }));
+                    } else {
+                        bitmap = drawable ? generator.generate(drawablePrompt(description), 512)
+                                : generator.generate(iconPrompt(description));
+                    }
                 } catch (Exception e) {
                     error = e.getMessage() == null ? e.toString() : e.getMessage();
                 }
