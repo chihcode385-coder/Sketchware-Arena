@@ -44,7 +44,7 @@ import pro.sketchware.utility.SketchwarePaths;
  *     packages ({@code http: ^1.2.0}) for Flutter.</li>
  * </ul>
  * When a project uses the block ({@link #apply}: on saving and building the project) its files are copied into the
- * project – the Java / Kotlin manager ({@code files/java/<package>/}) or the Dart manager ({@code files/dart/}) – and
+ * project – the Java / Kotlin manager ({@code files/java/}, in the project's package) or the Dart manager ({@code files/dart/}) – and
  * its libraries are added: Maven libraries are downloaded and enabled as local libraries, pub.dev packages are added
  * to the Library page. A file the user changed in the project afterwards is not overwritten.
  */
@@ -229,10 +229,16 @@ public final class BlockAttachments {
                         String pkg = projectPackage(scId);
                         String declared = declaredPackage(f.getValue());
                         content = withPackage(f.getValue(), pkg, lower.endsWith(".kt"), filePackages(block));
-                        target = new File(data, "files/java/" + (pkg.isEmpty() ? "" : pkg.replace('.', '/') + "/") + fileName);
-                        if (!declared.isEmpty() && !declared.equals(pkg)) {
-                            // remove the copy an older version wrote into the declared package (if the user didn't change it)
-                            File legacy = new File(data, "files/java/" + declared.replace('.', '/') + "/" + fileName);
+                        // straight into the Java/Kotlin manager (no com/my/app folders); the package line stays the
+                        // project's package, the compiler doesn't need the folders
+                        target = new File(data, "files/java/" + fileName);
+                        // remove the copies older versions wrote into package folders (if the user didn't change them)
+                        LinkedHashSet<String> legacyPackages = new LinkedHashSet<>();
+                        if (!pkg.isEmpty()) legacyPackages.add(pkg);
+                        if (!declared.isEmpty()) legacyPackages.add(declared);
+                        boolean keptLegacy = false;
+                        for (String legacyPackage : legacyPackages) {
+                            File legacy = new File(data, "files/java/" + legacyPackage.replace('.', '/') + "/" + fileName);
                             String legacyKey = "file." + relative(data, legacy);
                             if (legacy.isFile() && state.getProperty(legacyKey) != null && state.getProperty(legacyKey).equals(
                                     hash(new String(Files.readAllBytes(legacy.toPath()), StandardCharsets.UTF_8)))) {
@@ -240,14 +246,19 @@ public final class BlockAttachments {
                                 legacy.delete();
                                 state.remove(legacyKey);
                                 stateChanged = true;
+                                line(report, logger, "🧹 " + relative(data, legacy) + " → " + relative(data, target));
                                 File dir = legacy.getParentFile();
                                 while (dir != null && !dir.equals(new File(data, "files/java")) && dir.isDirectory()) {
                                     String[] left = dir.list();
                                     if (left == null || left.length > 0 || !dir.delete()) break;
                                     dir = dir.getParentFile();
                                 }
+                            } else if (legacy.isFile()) {
+                                keptLegacy = true;
                             }
                         }
+                        // a copy the user changed in a package folder stays the block's file (no duplicate class)
+                        if (keptLegacy) continue;
                     }
                     String key = "file." + relative(data, target);
                     String wanted = hash(content);
