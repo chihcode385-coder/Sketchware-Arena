@@ -165,7 +165,7 @@ final class Pom {
         return dep;
     }
 
-    private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^}]+)}");
+    private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^\\}]+)\\}"); // braces escaped: Android ICU regex rejects a bare }
 
     String interpolate(String value) {
         if (value == null || !value.contains("${")) return value == null ? "" : value;
