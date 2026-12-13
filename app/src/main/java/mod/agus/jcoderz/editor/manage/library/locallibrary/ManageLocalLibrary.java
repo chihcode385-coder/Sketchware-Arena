@@ -193,6 +193,28 @@ public class ManageLocalLibrary {
         return nativeLibraryDirectories;
     }
 
+    /**
+     * Sketchware Arena: the AndroidManifest.xml of every enabled local library with its package name ({path, package}),
+     * merged into the app's manifest at build time like Gradle does.
+     */
+    public ArrayList<String[]> getManifests() {
+        ArrayList<String[]> manifests = new ArrayList<>();
+        for (HashMap<String, Object> localLibrary : list) {
+            File manifest = null;
+            Object manifestPath = localLibrary.get("manifestPath");
+            if (manifestPath instanceof String path && new File(path).isFile()) {
+                manifest = new File(path);
+            } else if (localLibrary.get("dexPath") instanceof String dexPath) {
+                File candidate = new File(new File(dexPath).getParentFile(), "AndroidManifest.xml");
+                if (candidate.isFile()) manifest = candidate;
+            }
+            if (manifest == null) continue;
+            Object packageName = localLibrary.get("packageName");
+            manifests.add(new String[]{manifest.getAbsolutePath(), packageName instanceof String pkg ? pkg : ""});
+        }
+        return manifests;
+    }
+
     public ArrayList<String> getPackageNames() {
         ArrayList<String> packageNames = new ArrayList<>();
 

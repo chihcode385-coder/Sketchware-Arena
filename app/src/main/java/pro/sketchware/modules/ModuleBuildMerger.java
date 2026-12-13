@@ -164,6 +164,39 @@ public final class ModuleBuildMerger {
         }
     }
 
+    /**
+     * Sketchware Arena: the manifests of the enabled local libraries (activities, services, receivers, providers,
+     * permissions, meta-data, queries) are merged into the app's manifest like Gradle's manifest merger does; entries
+     * the app already declares stay as they are.
+     */
+    public static void mergeLocalLibraryManifests(ProjectBuilder builder) {
+        if (builder.mll == null) return;
+        File appManifest = new File(builder.yq.androidManifestPath);
+        if (!appManifest.isFile()) return;
+        List<String[]> manifests;
+        try {
+            manifests = builder.mll.getManifests();
+        } catch (Throwable t) {
+            return;
+        }
+        if (manifests.isEmpty()) return;
+        try {
+            String merged = AndroidModules.read(appManifest);
+            String original = merged;
+            for (String[] m : manifests) {
+                try {
+                    merged = AndroidModules.mergeManifest(merged, AndroidModules.read(new File(m[0])), m[1],
+                            builder.yq.packageName);
+                } catch (Exception e) {
+                    Log.w(TAG, "Couldn't merge the manifest of local library " + m[0], e);
+                }
+            }
+            if (!merged.equals(original)) AndroidModules.write(appManifest, merged);
+        } catch (IOException e) {
+            Log.w(TAG, "Couldn't merge local library manifests", e);
+        }
+    }
+
     /** BuildConfig classes of the modules' namespaces (Gradle generates them, AAPT2 doesn't). */
     public static void writeBuildConfigs(ProjectBuilder builder, List<AndroidModules.Module> modules) {
         boolean debug = builder.yq.N == null || builder.yq.N.isDebugBuild;

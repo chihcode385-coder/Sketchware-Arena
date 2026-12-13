@@ -850,6 +850,8 @@ public final class AndroidModules {
                                 "uses-library").contains(ctag)) {
                             continue;
                         }
+                        if ("remove".equals(component.getAttribute("tools:node"))) continue;
+                        if (isLauncher(component)) continue; // a library's launcher activity (debug tools) isn't wanted
                         Element copy = (Element) app.importNode(component, true);
                         String name = nameOf(copy);
                         if (!ctag.equals("meta-data") && !ctag.equals("uses-library") && name.startsWith(".")) {
@@ -859,7 +861,13 @@ public final class AndroidModules {
                             name = pkg + "." + name;
                             setName(copy, name);
                         }
-                        if (name.isEmpty() || hasNamed(appApplication, ctag, name)) continue;
+                        if (!name.isEmpty() && hasNamed(appApplication, ctag, name)) {
+                            // the component exists (e.g. androidx.startup's InitializationProvider): its meta-data
+                            // entries (initializers) are merged into it
+                            if (mergeMetaData(app, findNamed(appApplication, ctag, name), copy)) changed = true;
+                            continue;
+                        }
+                        if (name.isEmpty()) continue;
                         stripToolsAttributes(copy);
                         appApplication.appendChild(copy);
                         changed = true;
@@ -906,6 +914,48 @@ public final class AndroidModules {
             if (name.equals(nameOf((Element) list.item(i)))) return true;
         }
         return false;
+    }
+
+    private static boolean isLauncher(Element component) {
+        if (!component.getTagName().startsWith("activity")) return false;
+        NodeList categories = component.getElementsByTagName("category");
+        for (int i = 0; i < categories.getLength(); i++) {
+            if ("android.intent.category.LAUNCHER".equals(nameOf((Element) categories.item(i)))) return true;
+        }
+        return false;
+    }
+
+    private static Element findNamed(Element parent, String tag, String name) {
+        NodeList list = parent.getElementsByTagName(tag);
+        for (int i = 0; i < list.getLength(); i++) {
+            if (name.equals(nameOf((Element) list.item(i)))) return (Element) list.item(i);
+        }
+        return null;
+    }
+
+    /** The meta-data children of {@code from} that {@code into} doesn't have yet are added to it. */
+    private static boolean mergeMetaData(Document app, Element into, Element from) {
+        if (into == null) return false;
+        boolean changed = false;
+        for (Node c = from.getFirstChild(); c != null; c = c.getNextSibling()) {
+            if (!(c instanceof Element meta) || !meta.getTagName().equals("meta-data")) continue;
+            if ("remove".equals(meta.getAttribute("tools:node"))) continue;
+            String metaName = nameOf(meta);
+            if (metaName.isEmpty()) continue;
+            boolean present = false;
+            for (Node e = into.getFirstChild(); e != null; e = e.getNextSibling()) {
+                if (e instanceof Element existing && existing.getTagName().equals("meta-data") && metaName.equals(nameOf(existing))) {
+                    present = true;
+                    break;
+                }
+            }
+            if (present) continue;
+            Element copy = (Element) app.importNode(meta, true);
+            stripToolsAttributes(copy);
+            into.appendChild(copy);
+            changed = true;
+        }
+        return changed;
     }
 
     /** tools:node / tools:replace only mean something to Gradle's manifest merger. */

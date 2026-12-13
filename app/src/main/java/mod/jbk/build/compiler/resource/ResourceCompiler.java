@@ -136,6 +136,8 @@ public class ResourceCompiler {
             /* Android modules: manifest entries + BuildConfig of their namespaces */
             pro.sketchware.modules.ModuleBuildMerger.mergeManifests(buildHelper, buildHelper.getAndroidModules());
             pro.sketchware.modules.ModuleBuildMerger.writeBuildConfigs(buildHelper, buildHelper.getAndroidModules());
+            /* Sketchware Arena: local libraries' manifest entries (like Gradle's manifest merger) */
+            pro.sketchware.modules.ModuleBuildMerger.mergeLocalLibraryManifests(buildHelper);
 
             savedTimeMillis = System.currentTimeMillis();
             link();

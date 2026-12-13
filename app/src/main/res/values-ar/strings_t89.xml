@@ -7,4 +7,17 @@
     <string name="ai_icon_vector_fixing">بيصلّح الرسمة… %1$s</string>
     <string name="ai_block_chat_folder_access">تعديل بلوكات الفولدر</string>
     <string name="ai_block_chat_folder_access_count">تعديل بلوكات الفولدر (%1$d)</string>
+    <string name="library_downloader_resolving_tree">بيحدد المكتبات اللي محتاجها %1$s…</string>
+    <string name="library_downloader_plan_summary">%1$d هيتحمّلوا · %2$d متحمّلين قبل كده · %3$d موجودين في سكتشوير · %4$d موجودين في المشروع</string>
+    <string name="library_downloader_plan_conflicts">%1$d تعارض نسخ اتحل (أعلى نسخة بتكسب زي Gradle) · %2$d مكتبة قديمة في المشروع اتبدّلت</string>
+    <string name="library_downloader_plan_tree">شجرة المكتبات</string>
+    <string name="library_downloader_plan_copy">نسخ الشجرة</string>
+    <string name="library_downloader_plan_copied">اتنسخت شجرة المكتبات</string>
+    <string name="library_downloader_plan_failed">مقدرش يحدد المكتبة</string>
+    <string name="library_downloader_plan_enable">ضيفها للمشروع</string>
+    <string name="library_downloader_plan_download">تحميل (%1$d)</string>
+    <string name="library_downloader_downloaded_before">متحمّلة قبل كده</string>
+    <string name="library_downloader_done_with_notes">%1$d مكتبة جاهزة، و %2$d نسخة قديمة اتبدّلت.</string>
+    <string name="library_downloader_done_failed">في مكتبات فشلت</string>
+    <string name="library_downloader_use_built_in">استخدم المكتبات اللي جوه سكتشوير (AppCompat / Material) بدل ما تتحمّل تاني</string>
 </resources>

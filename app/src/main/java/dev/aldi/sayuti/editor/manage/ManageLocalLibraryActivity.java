@@ -249,6 +249,7 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
         bundle.putSerializable("buildSettings", buildSettings);
         bundle.putString("localLibFile", getLocalLibFile(scId).getAbsolutePath());
         bundle.putInt("minSdk", new ProjectSettings(scId).getMinSdkVersion());
+        bundle.putString("scId", scId);
         if (dependency != null) {
             bundle.putString("dependency", dependency);
             bundle.putBoolean("skipDependencies", skipDependencies);

@@ -5,9 +5,20 @@ import static android.net.ConnectivityManager.NetworkCallback;
 import android.app.Activity;
 import android.content.Context;
 import android.net.ConnectivityManager;
-import static dev.aldi.sayuti.editor.manage.LocalLibrariesUtil.createLibraryMap;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.DialogInterface;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.widget.CheckBox;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.widget.NestedScrollView;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -25,7 +36,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.gson.Gson;
 
-import org.cosmic.ide.dependency.resolver.api.Artifact;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +45,8 @@ import java.util.concurrent.Executors;
 import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.util.Helper;
 import mod.jbk.build.BuiltInLibraries;
-import mod.pranav.dependency.resolver.DependencyResolver;
+import pro.sketchware.libraries.resolver.LibraryInstaller;
+import pro.sketchware.libraries.resolver.LibraryResolver;
 import pro.sketchware.R;
 import pro.sketchware.databinding.LibraryDownloaderDialogBinding;
 import pro.sketchware.utility.FileUtil;
@@ -51,6 +62,7 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
     private final Gson gson = new Gson();
     private BuildSettings buildSettings;
     private int minSdk = 21;
+    private CheckBox builtInCheck;
 
     private boolean notAssociatedWithProject;
     private String dependencyName;
@@ -96,22 +108,39 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
 
         binding.btnDownload.setOnClickListener(v -> initDownloadFlow());
 
+        // Sketchware Arena: AppCompat / Material libraries Sketchware has built in aren't downloaded again
+        builtInCheck = new CheckBox(requireContext());
+        builtInCheck.setText(R.string.library_downloader_use_built_in);
+        builtInCheck.setChecked(isAppCompatEnabled(getArguments().getString("scId")));
+        ViewGroup checkParent = (ViewGroup) binding.cbSkipSubdependencies.getParent();
+        checkParent.addView(builtInCheck, checkParent.indexOfChild(binding.cbSkipSubdependencies) + 1,
+                binding.cbSkipSubdependencies.getLayoutParams());
+
         /* Coming from the Maven search screen: the library and its version were already chosen */
         String preset = getArguments().getString("dependency");
         if (preset != null) {
             binding.dependencyInput.setText(preset);
             binding.cbSkipSubdependencies.setChecked(getArguments().getBoolean("skipDependencies", false));
-            String[] parts = preset.split(":");
-            if (parts.length == 3) {
+            LibraryResolver.Coord coord = LibraryResolver.Coord.parse(preset);
+            if (coord != null) {
                 dependencyName = preset;
                 view.post(() -> {
-                    if (isAdded() && binding != null) startDownloadProcess(parts[0], parts[1], parts[2]);
+                    if (isAdded() && binding != null) startDownloadProcess(coord.group, coord.artifact, coord.version);
                 });
             }
         }
 
         connectivityManager = (ConnectivityManager) requireContext().getSystemService(Context.CONNECTIVITY_SERVICE);
         registerNetworkCallback();
+    }
+
+    private static boolean isAppCompatEnabled(@Nullable String scId) {
+        if (scId == null) return true;
+        try {
+            return a.a.a.jC.c(scId).c().isEnabled();
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     private void registerNetworkCallback() {
@@ -165,14 +194,15 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
             return;
         }
 
-        var parts = dependencyName.split(":");
-        if (parts.length != 3) {
+        LibraryResolver.Coord coord = LibraryResolver.Coord.parse(dependencyName);
+        if (coord == null) {
             binding.dependencyInputLayout.setError(Helper.getResString(R.string.library_downloader_invalid_dependency_format));
             binding.dependencyInputLayout.setErrorEnabled(true);
             return;
         }
 
-        showDownloadConfirmationDialog(parts[0], parts[1], parts[2]);
+        // Sketchware Arena: the dependency tree is shown before downloading (instead of a plain confirmation)
+        startDownloadProcess(coord.group, coord.artifact, coord.version);
     }
 
     private void showDownloadConfirmationDialog(String group, String artifact, String version) {
@@ -198,214 +228,252 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
 
         binding.dependencyInfo.setVisibility(View.GONE);
         binding.overallProgress.setVisibility(View.VISIBLE);
+        binding.overallProgress.setIndeterminate(true);
         binding.dependenciesRecyclerView.setVisibility(View.VISIBLE);
 
         setDownloadState(true);
 
-        var resolver = new DependencyResolver(group, artifact, version,
-                binding.cbSkipSubdependencies.isChecked(), buildSettings, minSdk);
+        LibraryResolver.Coord parsed = LibraryResolver.Coord.parse(dependencyName);
+        LibraryResolver.Coord root = parsed != null ? parsed : new LibraryResolver.Coord(group, artifact, version, "", "");
+        LibraryResolver.Options options = new LibraryResolver.Options();
+        options.minSdk = minSdk;
+        options.skipDependencies = binding.cbSkipSubdependencies.isChecked();
+        options.useBuiltIn = builtInCheck == null || builtInCheck.isChecked();
+        if (!notAssociatedWithProject) options.existing.putAll(LibraryInstaller.projectLibraries(localLibFile));
+
         var handler = new Handler(Looper.getMainLooper());
+        DependencyDownloadItem resolving = itemFor("resolve:" + root, Helper.getResString(R.string.library_downloader_resolving_tree, root.toString()));
+        resolving.setState(DependencyDownloadItem.DownloadState.RESOLVING);
+        dependencyAdapter.updateDependency(resolving);
 
         downloadExecutor.execute(() -> {
-            BuiltInLibraries.maybeExtractAndroidJar((message, progress) ->
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        binding.overallProgress.setIndeterminate(true);
-                    }));
-            BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
-
-            resolver.resolveDependency(new DependencyResolver.DependencyResolverCallback() {
-                @Override
-                public void onResolving(@NonNull Artifact artifact, @NonNull Artifact dependency) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dependency);
-                        item.setState(DependencyDownloadItem.DownloadState.RESOLVING);
-                        dependencyAdapter.updateDependency(item);
-                    });
-                }
-
-                @Override
-                public void onResolutionComplete(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        updateDependencyState(dep, DependencyDownloadItem.DownloadState.COMPLETED);
-                    });
-                }
-
-                @Override
-                public void onArtifactNotFound(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        setDownloadState(false);
-                        SketchwareUtil.showAnErrorOccurredDialog(getActivity(), Helper.getResString(R.string.library_downloader_dependency_not_found, dep));
-                    });
-                }
-
-                @Override
-                public void onSkippingResolution(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setState(DependencyDownloadItem.DownloadState.COMPLETED);
-                        dependencyAdapter.updateDependency(item);
-                    });
-                }
-
-                @Override
-                public void onVersionNotFound(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setError(Helper.getResString(R.string.library_downloader_version_not_available));
-                        dependencyAdapter.updateDependency(item);
-                    });
-                }
-
-                @Override
-                public void onResolutionError(@NonNull Exception error) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        setDownloadState(false);
-                        SketchwareUtil.showAnErrorOccurredDialog(getActivity(),
-                                Helper.getResString(R.string.library_downloader_failed_to_resolve_dependency, dependencyName, Log.getStackTraceString(error)));
-                    });
-                }
-
-                @Override
-                public void onDependenciesNotFound(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setError(Helper.getResString(R.string.library_downloader_dependencies_not_found));
-                        dependencyAdapter.updateDependency(item);
-                    });
-                }
-
-                @Override
-                public void onInvalidScope(@NonNull Artifact dep, @NonNull String scope) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setError(Helper.getResString(R.string.library_downloader_invalid_scope, scope));
-                        dependencyAdapter.updateDependency(item);
-                    });
-                }
-
-                @Override
-                public void invalidPackaging(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setError(Helper.getResString(R.string.library_downloader_invalid_packaging));
-                        dependencyAdapter.updateDependency(item);
-                    });
-                }
-
-                @Override
-                public void onDownloadStart(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        setDownloadState(true);
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setState(DependencyDownloadItem.DownloadState.DOWNLOADING);
-                        dependencyAdapter.updateDependency(item);
-                        updateOverallProgress();
-                    });
-                }
-
-                @Override
-                public void onDownloadEnd(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        updateDependencyState(dep, DependencyDownloadItem.DownloadState.COMPLETED);
-                        updateOverallProgress();
-                    });
-                }
-
-                @Override
-                public void onDownloadError(@NonNull Artifact dep, @NonNull Throwable e) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dep);
-                        item.setError(e.getMessage());
-                        dependencyAdapter.updateDependency(item);
-                        setDownloadState(false);
-                        SketchwareUtil.showAnErrorOccurredDialog(getActivity(),
-                                "Downloading dependency '" + dep + "' failed: " + Log.getStackTraceString(e));
-                    });
-                }
-
-                @Override
-                public void unzipping(@NonNull Artifact artifact) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        updateDependencyState(artifact, DependencyDownloadItem.DownloadState.UNZIPPING);
-                    });
-                }
-
-                @Override
-                public void dexing(@NonNull Artifact dep) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        updateDependencyState(dep, DependencyDownloadItem.DownloadState.DEXING);
-                    });
-                }
-
-                @Override
-                public void dexingFailed(@NonNull Artifact dependency, @NonNull Exception e) {
-                    handler.post(() -> {
-                        if (!isAdded() || binding == null) return;
-                        DependencyDownloadItem item = findOrCreateDependencyItem(dependency);
-                        item.setError(Helper.getResString(R.string.library_downloader_dexing_failed, e.getMessage()));
-                        dependencyAdapter.updateDependency(item);
-                        setDownloadState(false);
-                        SketchwareUtil.showAnErrorOccurredDialog(getActivity(),
-                                Helper.getResString(R.string.library_downloader_dexing_dependency_failed, dependency, Log.getStackTraceString(e)));
-                    });
-                }
-
-                @Override
-                public void onTaskCompleted(@NonNull List<String> dependencies) {
-                    handler.post(() -> {
-                        SketchwareUtil.toast(Helper.getResString(R.string.library_downloader_library_downloaded));
-                        if (!notAssociatedWithProject) {
-                            var fileContent = FileUtil.readFile(localLibFile);
-                            var enabledLibs = gson.fromJson(fileContent, Helper.TYPE_MAP_LIST);
-                            enabledLibs.addAll(dependencies.stream()
-                                    .map(name -> createLibraryMap(name, dependencyName))
-                                    .toList());
-                            FileUtil.writeFile(localLibFile, gson.toJson(enabledLibs));
-                        }
-                        if (!isAdded() || getActivity() == null) return;
-                        dismiss();
-                        if (onLibraryDownloadedTask != null) onLibraryDownloadedTask.invoke();
-                    });
-                }
-            });
+            try {
+                BuiltInLibraries.maybeExtractAndroidJar((message, progress) -> {
+                });
+                BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
+                LibraryResolver resolver = new LibraryResolver(line -> handler.post(() -> {
+                    if (!isAdded() || binding == null) return;
+                    resolving.setState(DependencyDownloadItem.DownloadState.RESOLVING, line.trim());
+                    dependencyAdapter.updateDependency(resolving);
+                }));
+                LibraryResolver.Resolution resolution = resolver.resolve(List.of(root), options);
+                handler.post(() -> {
+                    if (!isAdded() || binding == null) return;
+                    showPlan(resolution, root);
+                });
+            } catch (InterruptedException ignored) {
+            } catch (Throwable t) {
+                handler.post(() -> {
+                    if (!isAdded() || binding == null) return;
+                    setDownloadState(false);
+                    SketchwareUtil.showAnErrorOccurredDialog(getActivity(),
+                            Helper.getResString(R.string.library_downloader_failed_to_resolve_dependency, dependencyName, Log.getStackTraceString(t)));
+                });
+            }
         });
     }
 
-    private DependencyDownloadItem findOrCreateDependencyItem(Artifact artifact) {
-        for (DependencyDownloadItem item : downloadItems) {
-            if (item.getArtifact().equals(artifact)) {
-                return item;
-            }
+    /** The dependency tree, versions picked in conflicts and warnings, before anything is downloaded. */
+    private void showPlan(LibraryResolver.Resolution resolution, LibraryResolver.Coord root) {
+        Context context = requireContext();
+        int pad = (int) (16 * context.getResources().getDisplayMetrics().density);
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(pad, pad / 2, pad, 0);
+
+        TextView summary = new TextView(context);
+        summary.setText(Helper.getResString(R.string.library_downloader_plan_summary,
+                resolution.count(LibraryResolver.Status.DOWNLOAD), resolution.count(LibraryResolver.Status.CACHED),
+                resolution.count(LibraryResolver.Status.BUILT_IN), resolution.count(LibraryResolver.Status.PROJECT)));
+        content.addView(summary);
+
+        int replaced = 0;
+        int conflicts = 0;
+        for (LibraryResolver.Node n : resolution.nodes.values()) {
+            if (n.replaces != null) replaced++;
+            if (n.requested.size() > 1) conflicts++;
         }
-        DependencyDownloadItem newItem = new DependencyDownloadItem(artifact);
-        downloadItems.add(newItem);
-        dependencyAdapter.addDependency(newItem);
-        return newItem;
+        if (conflicts > 0 || replaced > 0) {
+            TextView info = new TextView(context);
+            info.setText(Helper.getResString(R.string.library_downloader_plan_conflicts, conflicts, replaced));
+            info.setPadding(0, pad / 3, 0, 0);
+            content.addView(info);
+        }
+        List<String> problems = new ArrayList<>();
+        for (String e : resolution.errors) problems.add("✗ " + e);
+        for (String w : resolution.warnings) problems.add("⚠ " + w);
+        if (!problems.isEmpty()) {
+            TextView warnings = new TextView(context);
+            warnings.setText(TextUtils.join("\n\n", problems));
+            warnings.setTextColor(resolution.errors.isEmpty() ? 0xFFE65100 : 0xFFD32F2F);
+            warnings.setPadding(0, pad / 2, 0, 0);
+            warnings.setTextIsSelectable(true);
+            content.addView(warnings);
+        }
+
+        TextView treeTitle = new TextView(context);
+        treeTitle.setText(R.string.library_downloader_plan_tree);
+        treeTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        treeTitle.setPadding(0, pad / 2, 0, pad / 4);
+        content.addView(treeTitle);
+        String tree = resolution.tree();
+        TextView treeText = new TextView(context);
+        treeText.setTypeface(Typeface.MONOSPACE);
+        treeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        treeText.setText(tree);
+        treeText.setTextIsSelectable(true);
+        HorizontalScrollView horizontal = new HorizontalScrollView(context);
+        horizontal.addView(treeText);
+        content.addView(horizontal);
+
+        NestedScrollView scroll = new NestedScrollView(context);
+        scroll.addView(content);
+
+        int toAdd = 0;
+        for (LibraryResolver.Node n : resolution.nodes.values()) {
+            if (n.hasArtifact()) toAdd++;
+        }
+        boolean nothing = toAdd == 0;
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context)
+                .setTitle(root.toString())
+                .setView(scroll)
+                .setNeutralButton(R.string.library_downloader_plan_copy, null)
+                .setNegativeButton(R.string.common_word_cancel, (d, w) -> setDownloadState(false));
+        if (resolution.rootFailed()) {
+            builder.setTitle(R.string.library_downloader_plan_failed);
+        } else if (nothing) {
+            builder.setPositiveButton(R.string.library_downloader_plan_enable, (d, w) -> install(resolution, root));
+        } else {
+            builder.setPositiveButton(Helper.getResString(R.string.library_downloader_plan_download, toAdd),
+                    (d, w) -> install(resolution, root));
+        }
+        androidx.appcompat.app.AlertDialog dialog = builder.create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnCancelListener(d -> setDownloadState(false));
+        dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            ((ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE))
+                    .setPrimaryClip(ClipData.newPlainText("dependencies", tree));
+            SketchwareUtil.toast(Helper.getResString(R.string.library_downloader_plan_copied));
+        }));
+        dialog.show();
     }
 
-    private void updateDependencyState(Artifact artifact, DependencyDownloadItem.DownloadState state) {
-        for (DependencyDownloadItem item : downloadItems) {
-            if (item.getArtifact().equals(artifact)) {
-                item.setState(state);
-                dependencyAdapter.updateDependency(item);
-                break;
-            }
+    private void install(LibraryResolver.Resolution resolution, LibraryResolver.Coord root) {
+        if (!isAdded() || binding == null) return;
+        downloadItems.clear();
+        dependencyAdapter.setDependencies(new ArrayList<>());
+        binding.overallProgress.setIndeterminate(false);
+        binding.overallProgress.setProgress(0);
+        java.util.Map<LibraryResolver.Node, DependencyDownloadItem> items = new java.util.HashMap<>();
+        for (LibraryResolver.Node n : resolution.nodes.values()) {
+            if (!n.hasArtifact()) continue;
+            DependencyDownloadItem item = itemFor(n.coordinate(), n.artifact + " " + n.version);
+            item.setState(DependencyDownloadItem.DownloadState.PENDING, n.repoName() == null ? "" : n.repoName());
+            items.put(n, item);
         }
+        var handler = new Handler(Looper.getMainLooper());
+        LibraryInstaller.Listener listener = new LibraryInstaller.Listener() {
+            @Override
+            public void state(LibraryResolver.Node node, String state, String message) {
+                handler.post(() -> {
+                    if (!isAdded() || binding == null) return;
+                    DependencyDownloadItem item = items.get(node);
+                    if (item == null) return;
+                    switch (state) {
+                        case "download" -> {
+                            item.setState(DependencyDownloadItem.DownloadState.DOWNLOADING, message);
+                            item.setProgress(percent(message));
+                        }
+                        case "unzip" -> item.setState(DependencyDownloadItem.DownloadState.UNZIPPING);
+                        case "dex" -> item.setState(DependencyDownloadItem.DownloadState.DEXING);
+                        case "done", "cached" -> item.setState(DependencyDownloadItem.DownloadState.COMPLETED,
+                                state.equals("cached") ? Helper.getResString(R.string.library_downloader_downloaded_before) : "");
+                        case "error" -> item.setError(message);
+                        default -> {
+                        }
+                    }
+                    dependencyAdapter.updateDependency(item);
+                    updateOverallProgress();
+                });
+            }
+
+            @Override
+            public void log(String line) {
+            }
+        };
+        downloadExecutor.execute(() -> {
+            try {
+                LibraryInstaller.Result result = LibraryInstaller.install(resolution, buildSettings, listener);
+                handler.post(() -> finishInstall(result, root));
+            } catch (InterruptedException ignored) {
+            } catch (Throwable t) {
+                handler.post(() -> {
+                    if (!isAdded() || binding == null) return;
+                    setDownloadState(false);
+                    SketchwareUtil.showAnErrorOccurredDialog(getActivity(), Log.getStackTraceString(t));
+                });
+            }
+        });
+    }
+
+    private static int percent(String message) {
+        // "1.2 MB / 3.4 MB"
+        try {
+            String[] parts = message.split(" / ");
+            if (parts.length != 2) return 0;
+            double done = bytesOf(parts[0]), total = bytesOf(parts[1]);
+            return total > 0 ? (int) (done * 100 / total) : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static double bytesOf(String text) {
+        String[] p = text.trim().split(" ");
+        double v = Double.parseDouble(p[0]);
+        return p.length < 2 ? v : switch (p[1]) {
+            case "KB" -> v * 1024;
+            case "MB" -> v * 1048576;
+            default -> v;
+        };
+    }
+
+    private void finishInstall(LibraryInstaller.Result result, LibraryResolver.Coord root) {
+        if (!notAssociatedWithProject && !result.names.isEmpty()) {
+            LibraryInstaller.enable(localLibFile, result, root.toString());
+        }
+        if (!isAdded() || getActivity() == null || binding == null) return;
+        List<String> problems = new ArrayList<>();
+        for (String f : result.failed) problems.add("✗ " + f);
+        for (String w : result.warnings) problems.add("⚠ " + w);
+        if (problems.isEmpty()) {
+            SketchwareUtil.toast(Helper.getResString(R.string.library_downloader_library_downloaded));
+            dismiss();
+            if (onLibraryDownloadedTask != null) onLibraryDownloadedTask.invoke();
+            return;
+        }
+        String message = Helper.getResString(R.string.library_downloader_done_with_notes, result.names.size(),
+                result.replaced.size()) + "\n\n" + TextUtils.join("\n\n", problems);
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(result.failed.isEmpty() ? R.string.library_downloader_library_downloaded : R.string.library_downloader_done_failed)
+                .setMessage(message)
+                .setPositiveButton(R.string.common_word_ok, null)
+                .setOnDismissListener(d -> {
+                    if (!isAdded()) return;
+                    dismiss();
+                    if (onLibraryDownloadedTask != null) onLibraryDownloadedTask.invoke();
+                })
+                .show();
+    }
+
+    private DependencyDownloadItem itemFor(String name, String displayName) {
+        for (DependencyDownloadItem item : downloadItems) {
+            if (item.getName().equals(name)) return item;
+        }
+        DependencyDownloadItem item = new DependencyDownloadItem(name, displayName);
+        downloadItems.add(item);
+        dependencyAdapter.addDependency(item);
+        return item;
     }
 
     private void updateOverallProgress() {
@@ -430,6 +498,7 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
 
         binding.dependencyInput.setEnabled(!downloading);
         binding.cbSkipSubdependencies.setEnabled(!downloading);
+        if (builtInCheck != null) builtInCheck.setEnabled(!downloading);
         setCancelable(!downloading);
 
         if (!downloading) {

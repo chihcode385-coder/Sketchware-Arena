@@ -196,7 +196,12 @@ public final class MavenSearch {
             for (int i = 0; i < docs.length(); i++) {
                 JSONObject doc = docs.getJSONObject(i);
                 String packaging = doc.optString("p", "jar");
-                if (!"jar".equals(packaging) && !"aar".equals(packaging) && !"bundle".equals(packaging)) continue;
+                String artifactId = doc.optString("a");
+                /* "pom": Kotlin Multiplatform roots (ktor, okhttp 5, …) — the resolver follows their Gradle module
+                   metadata to the -android / -jvm variant; BOMs and parent POMs have nothing to add */
+                boolean multiplatformRoot = "pom".equals(packaging) && !artifactId.endsWith("-bom")
+                        && !artifactId.endsWith("-parent") && !artifactId.endsWith("-dependencies") && !artifactId.endsWith("-platform");
+                if (!"jar".equals(packaging) && !"aar".equals(packaging) && !"bundle".equals(packaging) && !multiplatformRoot) continue;
                 Library library = new Library(doc.getString("g"), doc.getString("a"), doc.optString("latestVersion", doc.optString("v")), CENTRAL);
                 library.packaging = packaging;
                 library.updated = doc.optLong("timestamp");

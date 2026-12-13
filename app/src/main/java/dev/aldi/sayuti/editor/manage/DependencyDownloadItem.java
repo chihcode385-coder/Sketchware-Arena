@@ -22,7 +22,7 @@ public class DependencyDownloadItem {
     private String statusMessage;
     private final long bytesDownloaded;
     private final long totalBytes;
-    private final int progress; // 0-100
+    private int progress; // 0-100
     private String errorMessage;
     private final Artifact artifact;
 
@@ -35,6 +35,28 @@ public class DependencyDownloadItem {
         totalBytes = 0;
         this.progress = 0;
         this.errorMessage = null;
+    }
+
+    /** Sketchware Arena: an item of the new resolver (no resolver-library Artifact). */
+    public DependencyDownloadItem(@NonNull String name, @NonNull String displayName) {
+        this.artifact = null;
+        this.name = name;
+        this.displayName = displayName;
+        setState(DownloadState.PENDING);
+        bytesDownloaded = 0;
+        totalBytes = 0;
+        this.progress = 0;
+        this.errorMessage = null;
+    }
+
+    /** A state with an own status line (e.g. "Maven Central · 1.2 MB / 3.4 MB"). */
+    public void setState(DownloadState state, String message) {
+        setState(state);
+        if (message != null && !message.isEmpty()) statusMessage = message;
+    }
+
+    public void setProgress(int progress) {
+        this.progress = Math.max(0, Math.min(100, progress));
     }
 
     public String getName() {

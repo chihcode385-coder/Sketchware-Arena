@@ -3,6 +3,7 @@ package dev.aldi.sayuti.editor.manage;
 import static dev.aldi.sayuti.editor.manage.LocalLibrariesUtil.createLibraryMap;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -10,7 +11,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import org.cosmic.ide.dependency.resolver.api.Artifact;
 
 import java.io.File;
 import java.io.IOException;
@@ -37,6 +37,8 @@ import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.util.Helper;
 import mod.jbk.build.BuiltInLibraries;
 import mod.pranav.dependency.resolver.DependencyResolver;
+import pro.sketchware.libraries.resolver.LibraryInstaller;
+import pro.sketchware.libraries.resolver.LibraryResolver;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwarePaths;
 
@@ -391,9 +393,9 @@ public final class ProjectLibraryDownloader {
         }
         int added = 0;
         for (Coordinate c : coordinates) {
-            List<String> names = download(c, buildSettings, minSdk, logger);
-            if (names.isEmpty()) continue;
-            added += enable(scId, names, c.toString());
+            LibraryInstaller.Result result = download(c, buildSettings, minSdk, scId, logger);
+            if (result.names.isEmpty()) continue;
+            added += LibraryInstaller.enable(LocalLibrariesUtil.getLocalLibFile(scId).getAbsolutePath(), result, c.toString());
         }
         return added;
     }
@@ -413,62 +415,55 @@ public final class ProjectLibraryDownloader {
         } catch (Throwable ignored) {
         }
         BuildSettings buildSettings = new BuildSettings("block_test");
-        for (Coordinate c : coordinates) names.addAll(download(c, buildSettings, 21, logger));
+        for (Coordinate c : coordinates) names.addAll(download(c, buildSettings, 21, null, logger).names);
         return names;
     }
 
-    /** One library with its dependencies: the names of the downloaded local libraries (empty on failure). */
-    private static List<String> download(Coordinate c, BuildSettings buildSettings, int minSdk, Logger logger) {
+    /**
+     * One library with its dependencies (resolved like Gradle by {@link LibraryResolver}, prepared by
+     * {@link LibraryInstaller}). The project's libraries (scId) take part in the version conflicts.
+     */
+    private static LibraryInstaller.Result download(Coordinate c, BuildSettings buildSettings, int minSdk,
+                                                    @Nullable String scId, Logger logger) {
         logger.log("Downloading library " + c + " ...");
-        List<String> result = new ArrayList<>();
+        LibraryInstaller.Result empty = new LibraryInstaller.Result();
         try {
-            new DependencyResolver(c.group, c.artifact, c.version, false, buildSettings, minSdk)
-                    .resolveDependency(new DependencyResolver.DependencyResolverCallback() {
-                        @Override
-                        public void onArtifactNotFound(@NonNull Artifact artifact) {
-                            logger.log("! Library not found in the Maven repositories: " + artifact);
-                        }
+            LibraryResolver resolver = new LibraryResolver(line -> logger.log("  " + line.trim()));
+            LibraryResolver.Options options = new LibraryResolver.Options();
+            options.minSdk = minSdk;
+            if (scId != null) {
+                options.existing.putAll(LibraryInstaller.projectLibraries(LocalLibrariesUtil.getLocalLibFile(scId).getAbsolutePath()));
+            }
+            LibraryResolver.Resolution resolution = resolver.resolve(
+                    List.of(new LibraryResolver.Coord(c.group, c.artifact, c.version, "", "")), options);
+            for (String e : resolution.errors) logger.log("! " + e);
+            for (String w : resolution.warnings) logger.log("⚠ " + w);
+            if (resolution.rootFailed()) return empty;
+            logger.log("  " + LibraryInstaller.summary(resolution));
+            Set<String> announced = new java.util.HashSet<>();
+            LibraryInstaller.Result result = LibraryInstaller.install(resolution, buildSettings, new LibraryInstaller.Listener() {
+                @Override
+                public void state(LibraryResolver.Node node, String state, String message) {
+                    if (state.equals("download") && announced.add(node.coordinate())) {
+                        logger.log("  ↓ " + node.coordinate() + (node.repoName() == null ? "" : " (" + node.repoName() + ")"));
+                    }
+                }
 
-                        @Override
-                        public void onVersionNotFound(@NonNull Artifact artifact) {
-                            logger.log("! Version not available: " + artifact);
-                        }
-
-                        @Override
-                        public void onDownloadEnd(@NonNull Artifact artifact) {
-                            logger.log("  downloaded " + artifact);
-                        }
-
-                        @Override
-                        public void onDownloadError(@NonNull Artifact artifact, @NonNull Throwable error) {
-                            logger.log("! Download failed: " + artifact + ": " + error.getMessage());
-                        }
-
-                        @Override
-                        public void invalidPackaging(@NonNull Artifact artifact) {
-                            logger.log("! Not a jar/aar library: " + artifact);
-                        }
-
-                        @Override
-                        public void dexingFailed(@NonNull Artifact artifact, @NonNull Exception e) {
-                            logger.log("! Dexing failed: " + artifact + ": " + e.getMessage());
-                        }
-
-                        @Override
-                        public void onResolutionError(@NonNull Exception error) {
-                            logger.log("! Couldn't resolve " + c + ": " + error.getMessage());
-                        }
-
-                        @Override
-                        public void onTaskCompleted(@NonNull List<String> dependencies) {
-                            result.addAll(dependencies);
-                        }
-                    });
+                @Override
+                public void log(String line) {
+                    logger.log(line);
+                }
+            });
+            for (String w : result.warnings) logger.log("⚠ " + w);
+            if (!result.names.isEmpty()) logger.log("Library " + c + ": " + result.names.size() + " local libraries");
+            return result;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return empty;
         } catch (Throwable t) {
             logger.log("! Downloading " + c + " failed: " + t.getMessage());
+            return empty;
         }
-        if (!result.isEmpty()) logger.log("Library " + c + ": " + result.size() + " local libraries");
-        return result;
     }
 
     /** Adds the local libraries to the project's list (without duplicates); returns how many were added. */
@@ -550,12 +545,12 @@ public final class ProjectLibraryDownloader {
         for (Map.Entry<String, List<String>> e : missing.entrySet()) {
             String[] parts = e.getKey().split(":");
             Coordinate c = new Coordinate(parts[0], parts[1], parts[2]);
-            List<String> names = download(c, buildSettings, minSdk, logger);
-            if (names.isEmpty()) continue;
+            LibraryInstaller.Result result = download(c, buildSettings, minSdk, scId, logger);
+            if (result.names.isEmpty()) continue;
             downloaded++;
             /* the old entries (another minSdk / version naming) are replaced by the downloaded libraries */
             removeEntries(scId, e.getValue());
-            enable(scId, names, c.toString());
+            LibraryInstaller.enable(file.getAbsolutePath(), result, c.toString());
         }
         return downloaded;
     }

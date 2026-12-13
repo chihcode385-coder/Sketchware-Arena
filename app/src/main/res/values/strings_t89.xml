@@ -9,4 +9,18 @@
     <!-- AI block chat: the AI may change all blocks of the folder -->
     <string name="ai_block_chat_folder_access">Edit folder blocks</string>
     <string name="ai_block_chat_folder_access_count">Edit folder blocks (%1$d)</string>
+    <!-- Task 90: library downloader resolves like Gradle -->
+    <string name="library_downloader_resolving_tree">Resolving the dependencies of %1$s…</string>
+    <string name="library_downloader_plan_summary">%1$d to download · %2$d downloaded before · %3$d built into Sketchware · %4$d already in the project</string>
+    <string name="library_downloader_plan_conflicts">%1$d version conflicts resolved (the highest version wins, like Gradle) · %2$d older project libraries replaced</string>
+    <string name="library_downloader_plan_tree">Dependency tree</string>
+    <string name="library_downloader_plan_copy">Copy tree</string>
+    <string name="library_downloader_plan_copied">Dependency tree copied</string>
+    <string name="library_downloader_plan_failed">The library couldn\'t be resolved</string>
+    <string name="library_downloader_plan_enable">Add to project</string>
+    <string name="library_downloader_plan_download">Download (%1$d)</string>
+    <string name="library_downloader_downloaded_before">Downloaded before</string>
+    <string name="library_downloader_done_with_notes">%1$d libraries ready, %2$d older versions replaced.</string>
+    <string name="library_downloader_done_failed">Some libraries failed</string>
+    <string name="library_downloader_use_built_in">Use Sketchware\'s built-in libraries (AppCompat / Material) instead of downloading them again</string>
 </resources>
