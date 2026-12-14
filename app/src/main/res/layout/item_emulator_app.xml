@@ -39,6 +39,14 @@
     </LinearLayout>
 
     <ImageButton
+        android:id="@+id/files"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/emulator_files"
+        android:src="@drawable/ic_mtrl_folder_open" />
+
+    <ImageButton
         android:id="@+id/delete"
         android:layout_width="48dp"
         android:layout_height="48dp"

@@ -67,6 +67,14 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     /** String extras: toolbar title / subtitle with {@link #EXTRA_ROOT_DIR}. */
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_SUBTITLE = "subtitle";
+    /**
+     * Sketchware Arena: String[] extras – several folders shown as the top level (like project mode), with their
+     * labels (e.g. the data / install folders of an app in the BlackBox emulator). {@link #EXTRA_TITLE} / subtitle apply.
+     */
+    public static final String EXTRA_ROOTS = "roots";
+    public static final String EXTRA_ROOT_LABELS = "root_labels";
+    /** Boolean extra: the files are in app-private storage (no "open with" in other apps). */
+    public static final String EXTRA_PRIVATE = "private_files";
     /** Top level of project mode: the project's folders. */
     private static final File PROJECT_ROOT = new File("/:project");
     private static final List<String> ENCRYPTED_DATA = Arrays.asList("view", "logic", "file", "library", "resource", "project");
@@ -93,6 +101,9 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     private Runnable pendingSearch;
     @Nullable
     private String scId;
+    /** project mode or {@link #EXTRA_ROOTS}: the top level lists {@link #projectRoots} */
+    private boolean multiRoot;
+    private boolean privateFiles;
     /** Project mode: folder → label */
     private final java.util.LinkedHashMap<File, String> projectRoots = new java.util.LinkedHashMap<>();
 
@@ -109,13 +120,30 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
         binding.filesList.setAdapter(adapter);
 
         scId = getIntent().getStringExtra(EXTRA_SC_ID);
+        privateFiles = getIntent().getBooleanExtra(EXTRA_PRIVATE, false);
         if (scId != null) {
             setupProjectRoots(scId);
             binding.rootSwitch.setVisibility(View.GONE);
             binding.toolbar.setTitle(R.string.file_manager_project_title);
+            multiRoot = true;
+        } else {
+            String[] roots = getIntent().getStringArrayExtra(EXTRA_ROOTS);
+            String[] labels = getIntent().getStringArrayExtra(EXTRA_ROOT_LABELS);
+            if (roots != null && roots.length > 0) {
+                for (int i = 0; i < roots.length; i++) {
+                    String label = labels != null && i < labels.length ? labels[i] : new File(roots[i]).getName();
+                    projectRoots.put(new File(roots[i]), label);
+                }
+                multiRoot = true;
+                binding.rootSwitch.setVisibility(View.GONE);
+                String title = getIntent().getStringExtra(EXTRA_TITLE);
+                if (title != null) binding.toolbar.setTitle(title);
+                String subtitle = getIntent().getStringExtra(EXTRA_SUBTITLE);
+                if (subtitle != null) binding.toolbar.setSubtitle(subtitle);
+            }
         }
         String rootExtra = getIntent().getStringExtra(EXTRA_ROOT_DIR);
-        File customRoot = scId == null && rootExtra != null && !rootExtra.isEmpty() ? new File(rootExtra) : null;
+        File customRoot = !multiRoot && rootExtra != null && !rootExtra.isEmpty() ? new File(rootExtra) : null;
         if (customRoot != null) {
             //noinspection ResultOfMethodCallIgnored
             customRoot.mkdirs();
@@ -125,14 +153,14 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             String subtitle = getIntent().getStringExtra(EXTRA_SUBTITLE);
             if (subtitle != null) binding.toolbar.setSubtitle(subtitle);
         }
-        showingAppData = scId == null && customRoot == null && savedInstanceState != null && savedInstanceState.getBoolean(STATE_APP_DATA);
-        root = scId != null ? PROJECT_ROOT : customRoot != null ? customRoot : getRootFor(showingAppData);
+        showingAppData = !multiRoot && customRoot == null && savedInstanceState != null && savedInstanceState.getBoolean(STATE_APP_DATA);
+        root = multiRoot ? PROJECT_ROOT : customRoot != null ? customRoot : getRootFor(showingAppData);
         currentDir = root;
         if (savedInstanceState != null) {
             String saved = savedInstanceState.getString(STATE_DIR);
-            if (saved != null && scId == null && SketchwarePaths.isSameOrInside(new File(saved), root)) {
+            if (saved != null && !multiRoot && SketchwarePaths.isSameOrInside(new File(saved), root)) {
                 currentDir = new File(saved);
-            } else if (saved != null && scId != null && projectRootOf(new File(saved)) != null) {
+            } else if (saved != null && multiRoot && projectRootOf(new File(saved)) != null) {
                 currentDir = new File(saved);
             }
         }
@@ -172,10 +200,10 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
                 if (!query.isEmpty()) {
                     clearSearch();
                     load();
-                } else if (scId != null && !isProjectTop(currentDir)) {
+                } else if (multiRoot && !isProjectTop(currentDir)) {
                     currentDir = isProjectRoot(currentDir) || currentDir.getParentFile() == null ? PROJECT_ROOT : currentDir.getParentFile();
                     load();
-                } else if (scId == null && !SketchwarePaths.samePath(currentDir.getAbsolutePath(), root.getAbsolutePath()) && currentDir.getParentFile() != null) {
+                } else if (!multiRoot && !SketchwarePaths.samePath(currentDir.getAbsolutePath(), root.getAbsolutePath()) && currentDir.getParentFile() != null) {
                     currentDir = currentDir.getParentFile();
                     load();
                 } else {
@@ -338,7 +366,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
         binding.progress.setVisibility(View.VISIBLE);
         executor.execute(() -> {
             List<File> result = new ArrayList<>();
-            if (scId != null && isProjectTop(dir)) {
+            if (multiRoot && isProjectTop(dir)) {
                 for (File r : projectRoots.keySet()) {
                     if (!r.isDirectory()) continue;
                     if (search.isEmpty()) result.add(r);
@@ -360,7 +388,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             handler.post(() -> {
                 if (generation != loadGeneration.get() || isFinishing()) return;
                 binding.progress.setVisibility(View.GONE);
-                if (scId != null) {
+                if (multiRoot) {
                     if (isProjectTop(dir)) binding.fab.hide();
                     else binding.fab.show();
                 }
@@ -391,9 +419,10 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     }
 
     private void updatePathLabel(File dir, File rootDir, String search) {
-        if (scId != null) {
+        if (multiRoot) {
             File r = projectRootOf(dir);
-            String path = getString(R.string.file_manager_project_title);
+            String path = scId != null ? getString(R.string.file_manager_project_title)
+                    : String.valueOf(binding.toolbar.getTitle());
             if (r != null) {
                 String rel = relativePath(dir, r);
                 path = projectRoots.get(r) + (rel.isEmpty() ? "" : "/" + rel);
@@ -456,7 +485,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             openInEditor(file);
             return;
         }
-        if (showingAppData) {
+        if (showingAppData || privateFiles) {
             // Private app files can't be shared with other apps
             new MaterialAlertDialogBuilder(this)
                     .setTitle(file.getName())
@@ -498,7 +527,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     // ------------------------------------------------------------------ item options
 
     private void showItemOptions(File file) {
-        if (scId != null && isProjectRoot(file)) return; // the project's folders themselves stay
+        if (multiRoot && isProjectRoot(file)) return; // the project's folders themselves stay
         new OptionsBottomSheet(this)
                 .setTitle(file.getName())
                 .setSubtitle(file.getAbsolutePath())
@@ -712,11 +741,11 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             File file = files.get(position);
             boolean dir = file.isDirectory();
             holder.binding.icon.setImageResource(dir ? R.drawable.ic_mtrl_folder : iconFor(file.getName()));
-            String label = scId != null && isProjectTop(currentDir) && !searchResults ? projectRoots.get(file) : null;
+            String label = multiRoot && isProjectTop(currentDir) && !searchResults ? projectRoots.get(file) : null;
             holder.binding.name.setText(label != null ? label : file.getName());
 
             String info;
-            if (searchResults && scId != null) {
+            if (searchResults && multiRoot) {
                 File parent = file.getParentFile() == null ? file : file.getParentFile();
                 File r = projectRootOf(parent);
                 info = r == null ? parent.getAbsolutePath() : projectRoots.get(r) + "/" + relativePath(parent, r);

@@ -30,4 +30,20 @@
     <string name="t95_fm_extracted">اتفك %1$d ملف من %2$s</string>
     <string name="t95_fm_extract_failed">معرفتش أفك ضغط %1$s</string>
     <string name="t95_lib_suggestions">المتاح بدلها (دوس عشان تستخدمه)</string>
+    <!-- Task 100: files of the BlackBox emulator apps -->
+    <string name="emulator_files">ملفات التطبيق</string>
+    <string name="emulator_files_desc">تصفح وعدّل الداتا وقواعد البيانات والـ shared_prefs وملفات التثبيت</string>
+    <string name="emulator_files_data">الداتا (shared_prefs و databases و files و cache)</string>
+    <string name="emulator_files_de_data">الداتا المحمية بالجهاز</string>
+    <string name="emulator_files_external">الداتا الخارجية (Android/data)</string>
+    <string name="emulator_files_install">ملفات التثبيت (base.apk و lib)</string>
+    <string name="emulator_open_app">فتح</string>
+    <string name="emulator_stop">إيقاف إجباري</string>
+    <string name="emulator_stop_desc">وقّف عمليات التطبيق</string>
+    <string name="emulator_stopped">%1$s اتوقف</string>
+    <string name="emulator_clear_data">مسح الداتا</string>
+    <string name="emulator_clear_data_desc">امسح الداتا بتاعته كأنه لسه متثبت جديد</string>
+    <string name="emulator_clear_data_confirm">تمسح كل داتا %1$s في المحاكي؟</string>
+    <string name="emulator_data_cleared">داتا %1$s اتمسحت</string>
+    <string name="emulator_uninstall">إلغاء التثبيت</string>
 </resources>

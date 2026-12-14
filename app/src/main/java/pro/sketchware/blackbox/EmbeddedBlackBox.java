@@ -340,6 +340,47 @@ public final class EmbeddedBlackBox {
         }
     }
 
+    /* Sketchware Arena: the files of a guest app (file browser of the emulator apps screen) */
+
+    /** label → folder: the guest app's data, device-protected data, external data and install folder. */
+    public static java.util.LinkedHashMap<String, File> appFolders(Context context, String packageName) {
+        java.util.LinkedHashMap<String, File> out = new java.util.LinkedHashMap<>();
+        if (!ensureMainInitialized()) return out;
+        try {
+            out.put(context.getString(R.string.emulator_files_data),
+                    top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(packageName, USER_ID));
+            out.put(context.getString(R.string.emulator_files_de_data),
+                    top.niunaijun.blackbox.core.env.BEnvironment.getDeDataDir(packageName, USER_ID));
+            out.put(context.getString(R.string.emulator_files_external),
+                    top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataDir(packageName, USER_ID));
+            out.put(context.getString(R.string.emulator_files_install),
+                    top.niunaijun.blackbox.core.env.BEnvironment.getAppDir(packageName));
+        } catch (Throwable t) {
+            Log.e(TAG, "appFolders failed", t);
+        }
+        return out;
+    }
+
+    /** Stops the guest app's processes (so edited files aren't overwritten by the running app). */
+    public static void stop(String packageName) {
+        if (!ensureMainInitialized()) return;
+        try {
+            BlackBoxCore.get().stopPackage(packageName, USER_ID);
+        } catch (Throwable t) {
+            Log.e(TAG, "stopPackage failed", t);
+        }
+    }
+
+    /** Deletes the guest app's data (like "Clear storage"). */
+    public static void clearData(String packageName) {
+        if (!ensureMainInitialized()) return;
+        try {
+            BlackBoxCore.get().clearPackage(packageName, USER_ID);
+        } catch (Throwable t) {
+            Log.e(TAG, "clearPackage failed", t);
+        }
+    }
+
     /** Android 11+: the engine needs all-files access to redirect the guest apps' storage. */
     public static boolean checkAllFilesAccess(Activity activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) return true;

@@ -190,6 +190,74 @@ public class EmulatorAppsActivity extends BaseAppCompatActivity {
         }, "EmulatorPick").start();
     }
 
+    // ------------------------------------------------------------------ Sketchware Arena: app files
+
+    private void showAppOptions(AppEntry entry) {
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(entry.label())
+                .setSubtitle(entry.packageName())
+                .addOption(R.drawable.ic_mtrl_android, R.string.emulator_open_app, 0, () -> {
+                    String error = EmbeddedBlackBox.launch(this, entry.packageName());
+                    if (error != null) SketchwareUtil.toastError(error);
+                })
+                .addOption(R.drawable.ic_mtrl_folder_open, R.string.emulator_files, R.string.emulator_files_desc, () -> openFiles(entry))
+                .addOption(R.drawable.ic_mtrl_refresh, R.string.emulator_stop, R.string.emulator_stop_desc, () -> new Thread(() -> {
+                    EmbeddedBlackBox.stop(entry.packageName());
+                    runOnUiThread(() -> SketchwareUtil.toast(getString(R.string.emulator_stopped, entry.label())));
+                }, "EmulatorStop").start())
+                .addOption(R.drawable.ic_mtrl_delete, R.string.emulator_clear_data, R.string.emulator_clear_data_desc, () -> confirmClearData(entry))
+                .addOption(R.drawable.ic_mtrl_delete, R.string.emulator_uninstall, 0, () -> confirmUninstall(entry))
+                .show();
+    }
+
+    /**
+     * The file manager on the guest app's folders (data: shared_prefs / databases / files / cache, device-protected
+     * data, external Android/data, install folder: base.apk / lib). The app is stopped first so it doesn't overwrite
+     * edited files.
+     */
+    private void openFiles(AppEntry entry) {
+        binding.progress.setVisibility(View.VISIBLE);
+        new Thread(() -> {
+            EmbeddedBlackBox.stop(entry.packageName());
+            java.util.LinkedHashMap<String, File> folders = EmbeddedBlackBox.appFolders(this, entry.packageName());
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                binding.progress.setVisibility(View.GONE);
+                if (folders.isEmpty()) {
+                    SketchwareUtil.toastError(getString(R.string.emulator_engine_failed));
+                    return;
+                }
+                List<String> paths = new ArrayList<>();
+                List<String> labels = new ArrayList<>();
+                for (java.util.Map.Entry<String, File> e : folders.entrySet()) {
+                    labels.add(e.getKey());
+                    paths.add(e.getValue().getAbsolutePath());
+                }
+                android.content.Intent intent = new android.content.Intent(this,
+                        pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.class);
+                intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_ROOTS, paths.toArray(new String[0]));
+                intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_ROOT_LABELS, labels.toArray(new String[0]));
+                intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_TITLE, entry.label());
+                intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_SUBTITLE, entry.packageName());
+                intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_PRIVATE, true);
+                startActivity(intent);
+            });
+        }, "EmulatorFiles").start();
+    }
+
+    private void confirmClearData(AppEntry entry) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(entry.label())
+                .setMessage(getString(R.string.emulator_clear_data_confirm, entry.label()))
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .setPositiveButton(R.string.emulator_clear_data, (d, w) -> new Thread(() -> {
+                    EmbeddedBlackBox.stop(entry.packageName());
+                    EmbeddedBlackBox.clearData(entry.packageName());
+                    runOnUiThread(() -> SketchwareUtil.toast(getString(R.string.emulator_data_cleared, entry.label())));
+                }, "EmulatorClear").start())
+                .show();
+    }
+
     private void confirmUninstall(AppEntry entry) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(entry.label())
@@ -237,6 +305,11 @@ public class EmulatorAppsActivity extends BaseAppCompatActivity {
                 if (error != null) SketchwareUtil.toastError(error);
             });
             holder.item.delete.setOnClickListener(v -> confirmUninstall(entry));
+            holder.item.files.setOnClickListener(v -> openFiles(entry));
+            holder.item.getRoot().setOnLongClickListener(v -> {
+                showAppOptions(entry);
+                return true;
+            });
         }
 
         @Override

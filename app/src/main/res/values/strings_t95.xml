@@ -30,4 +30,20 @@
     <string name="t95_fm_extracted">%1$d files extracted from %2$s</string>
     <string name="t95_fm_extract_failed">Couldn\'t extract %1$s</string>
     <string name="t95_lib_suggestions">Available instead (tap to use)</string>
+    <!-- Task 100: files of the BlackBox emulator apps -->
+    <string name="emulator_files">App files</string>
+    <string name="emulator_files_desc">Browse and edit its data, databases, shared_prefs and install files</string>
+    <string name="emulator_files_data">Data (shared_prefs, databases, files, cache)</string>
+    <string name="emulator_files_de_data">Device-protected data</string>
+    <string name="emulator_files_external">External data (Android/data)</string>
+    <string name="emulator_files_install">Install files (base.apk, lib)</string>
+    <string name="emulator_open_app">Open</string>
+    <string name="emulator_stop">Force stop</string>
+    <string name="emulator_stop_desc">Stop the app\'s processes</string>
+    <string name="emulator_stopped">%1$s stopped</string>
+    <string name="emulator_clear_data">Clear data</string>
+    <string name="emulator_clear_data_desc">Delete its data, like a fresh install</string>
+    <string name="emulator_clear_data_confirm">Delete all the data of %1$s in the emulator?</string>
+    <string name="emulator_data_cleared">Data of %1$s cleared</string>
+    <string name="emulator_uninstall">Uninstall</string>
 </resources>
