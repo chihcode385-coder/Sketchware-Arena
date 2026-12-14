@@ -139,6 +139,16 @@ public class MavenSearchActivity extends BaseAppCompatActivity {
             showPopular();
             return;
         }
+        /* Sketchware Arena: a pasted Gradle line / Maven <dependency> / pom.xml goes straight to the downloader */
+        if (query.contains("<") || query.contains("\n") || query.contains("(") || query.contains("'") || query.contains("\"")) {
+            pro.sketchware.libraries.resolver.LibraryResolver.Coord pasted = pro.sketchware.libraries.resolver.GradleText.single(query);
+            if (pasted != null) {
+                binding.progress.setVisibility(View.INVISIBLE);
+                setResult(RESULT_OK, new Intent().putExtra(RESULT_DEPENDENCY, pasted.toString()));
+                finish();
+                return;
+            }
+        }
         binding.progress.setVisibility(View.VISIBLE);
         binding.searchLayout.setError(null);
         executor.execute(() -> {

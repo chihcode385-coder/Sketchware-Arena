@@ -61,13 +61,21 @@ public final class GradleText {
     private static final Pattern XML_REPOSITORY_URL = Pattern.compile("(?s)<repository>.*?<url>\\s*([^<\\s]+)\\s*</url>");
     private static final Pattern PLAIN = Pattern.compile("(?m)^\\s*[\"']?([\\w.\\-]+:[\\w.\\-]+(?::[\\w.\\-+\\[\\](),]+)?(?::[\\w.\\-]+)?(?:@\\w+)?)[\"']?\\s*$");
     private static final Pattern TOML_SECTION = Pattern.compile("(?m)^\\s*\\[([A-Za-z\\-]+)\\]\\s*$");
+    private static final Pattern XML_COMMENT = Pattern.compile("(?s)<!--.*?-->");
+    /** sections of a pom.xml whose groupId / artifactId / version aren't the project's own */
+    private static final Pattern POM_NESTED = Pattern.compile(
+            "(?s)<(parent|dependencies|dependency|dependencyManagement|plugin|extension|exclusion|repository|pluginRepository|profile|developer|contributor|license|mailingList|build|reporting|profiles|exclusions|plugins|pluginRepositories|repositories|distributionManagement|modules|developers|contributors|licenses|scm|organization|issueManagement|ciManagement|mailingLists)\\b[^>]*>.*?</\\1>");
+    private static final Pattern XML_PROPERTIES = Pattern.compile("(?s)<properties>(.*?)</properties>");
+    private static final Pattern XML_PROPERTY = Pattern.compile("<([A-Za-z_][\\w.\\-]*)>\\s*([^<]*?)\\s*</\\1>");
     private static final Pattern TOML_ENTRY = Pattern.compile("(?m)^\\s*([A-Za-z0-9_.\\-]+)\\s*=\\s*(.+?)\\s*$");
 
     public static Parsed parse(String text) {
         Parsed out = new Parsed();
         if (text == null || text.trim().isEmpty()) return out;
-        String clean = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(text).replaceAll("")).replaceAll("$1");
+        String clean = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(XML_COMMENT.matcher(text).replaceAll("")).replaceAll(""))
+                .replaceAll("$1");
         Map<String, String> variables = variables(clean);
+        LibraryResolver.Coord project = pomProject(clean, variables);
         Catalog catalog = Catalog.read(clean, variables);
         Map<String, LibraryResolver.Coord> libraries = new LinkedHashMap<>();
         Map<String, LibraryResolver.Coord> processors = new LinkedHashMap<>();
@@ -129,6 +137,18 @@ public final class GradleText {
             }
         }
 
+        // Sketchware Arena: a whole pom.xml (or most of it) – the library is the project itself, its
+        // dependencies come with it (the resolver reads the POM again); a <packaging>pom</packaging> BOM
+        // gives the versions of the libraries listed next to it
+        boolean pomPlatform = project != null && xml(stripNested(clean), "packaging").equals("pom");
+        if (project != null && !pomPlatform) {
+            libraries.putIfAbsent(project.group + ":" + project.artifact, project);
+            declarations = true;
+        } else if (pomPlatform) {
+            platforms.putIfAbsent(project.group + ":" + project.artifact, project);
+            declarations = true;
+        }
+
         // Maven <dependency> blocks
         Matcher x = XML_DEPENDENCY.matcher(clean);
         while (x.find()) {
@@ -137,6 +157,12 @@ public final class GradleText {
             if (g.isEmpty() || a.isEmpty()) continue;
             declarations = true;
             String scope = xml(block, "scope");
+            if (project != null && !pomPlatform) {
+                if (!(scope.equals("test") || scope.equals("provided") || scope.equals("system") || xml(block, "optional").equals("true"))) {
+                    out.skipped.add(g + ":" + a + (v.isEmpty() ? "" : ":" + v) + ": comes with " + project.artifact);
+                }
+                continue;
+            }
             if (scope.equals("test") || scope.equals("provided") || scope.equals("system")) {
                 out.skipped.add(g + ":" + a + ": scope " + scope);
                 continue;
@@ -232,8 +258,69 @@ public final class GradleText {
         return new LibraryResolver.Coord(p[0], p[1], p.length > 2 ? p[2] : "", p.length > 3 ? p[3] : "", ext);
     }
 
+    /** The project's own groupId:artifactId:version of a pasted pom.xml, or null (no top-level artifactId). */
+    @Nullable
+    private static LibraryResolver.Coord pomProject(String text, Map<String, String> variables) {
+        if (!text.contains("<artifactId>")) return null;
+        String top = stripNested(text);
+        String artifact = xml(top, "artifactId");
+        if (artifact.isEmpty()) return null;
+        String parent = "";
+        Matcher pm = Pattern.compile("(?s)<parent>(.*?)</parent>").matcher(text);
+        if (pm.find()) parent = pm.group(1);
+        String group = xml(top, "groupId");
+        if (group.isEmpty()) group = xml(parent, "groupId");
+        String version = xml(top, "version");
+        if (version.isEmpty()) version = xml(parent, "version");
+        variables.putIfAbsent("project.groupId", group);
+        variables.putIfAbsent("project.artifactId", artifact);
+        variables.putIfAbsent("project.version", version);
+        variables.putIfAbsent("pom.version", version);
+        variables.putIfAbsent("version", version);
+        variables.putIfAbsent("project.parent.version", xml(parent, "version"));
+        if (group.isEmpty()) return null;
+        version = interpolate(version, variables);
+        return new LibraryResolver.Coord(group, artifact, version.isEmpty() || version.contains("$") ? "+" : version, "", "");
+    }
+
+    private static String stripNested(String text) {
+        String out = text, before;
+        do {
+            before = out;
+            out = POM_NESTED.matcher(out).replaceAll("");
+        } while (!out.equals(before));
+        return XML_PROPERTIES.matcher(out).replaceAll("");
+    }
+
+    /**
+     * Sketchware Arena: the one library of a single-library field (the download dialog / Maven search) –
+     * "group:artifact:version", a Gradle line, a Maven {@code <dependency>} or a whole pom.xml.
+     * Null if the text names no library; the first one if it names several.
+     */
+    @Nullable
+    public static LibraryResolver.Coord single(@Nullable String text) {
+        if (text == null || text.trim().isEmpty()) return null;
+        String t = text.trim();
+        if (!t.contains("\n") && !t.contains("<") && !t.contains("(") && !t.contains(" ")) {
+            LibraryResolver.Coord c = LibraryResolver.Coord.parse(t);
+            if (c != null) return c;
+        }
+        Parsed parsed = parse(t);
+        LibraryResolver.Coord c = !parsed.libraries.isEmpty() ? parsed.libraries.get(0)
+                : !parsed.processors.isEmpty() ? parsed.processors.get(0) : null;
+        if (c == null) return null;
+        String version = c.version.isEmpty() || c.version.contains("$") ? "+" : c.version;
+        return new LibraryResolver.Coord(c.group, c.artifact, version, c.classifier, c.ext);
+    }
+
     private static Map<String, String> variables(String text) {
         Map<String, String> vars = new HashMap<>();
+        /* Maven <properties> */
+        Matcher props = XML_PROPERTIES.matcher(text);
+        while (props.find()) {
+            Matcher p = XML_PROPERTY.matcher(props.group(1));
+            while (p.find()) vars.putIfAbsent(p.group(1), p.group(2));
+        }
         Matcher m = VARIABLE_ASSIGNMENT.matcher(text);
         while (m.find()) {
             String name = m.group(1);

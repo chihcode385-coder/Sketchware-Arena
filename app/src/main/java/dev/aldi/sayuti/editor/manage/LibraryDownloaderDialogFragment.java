@@ -131,10 +131,13 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
             binding.dependencyInput.setText(preset);
             binding.cbSkipSubdependencies.setChecked(getArguments().getBoolean("skipDependencies", false));
             LibraryResolver.Coord coord = LibraryResolver.Coord.parse(preset);
+            if (coord == null) coord = pro.sketchware.libraries.resolver.GradleText.single(preset);
             if (coord != null) {
-                dependencyName = preset;
+                dependencyName = coord.toString();
+                binding.dependencyInput.setText(dependencyName);
+                LibraryResolver.Coord presetCoord = coord;
                 view.post(() -> {
-                    if (isAdded() && binding != null) startDownloadProcess(coord.group, coord.artifact, coord.version);
+                    if (isAdded() && binding != null) startDownloadProcess(presetCoord.group, presetCoord.artifact, presetCoord.version);
                 });
             }
         }
@@ -204,6 +207,14 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
         }
 
         LibraryResolver.Coord coord = LibraryResolver.Coord.parse(dependencyName);
+        if (coord == null) {
+            /* Sketchware Arena: a pasted Gradle line, Maven <dependency> or whole pom.xml */
+            coord = pro.sketchware.libraries.resolver.GradleText.single(dependencyName);
+            if (coord != null) {
+                dependencyName = coord.toString();
+                binding.dependencyInput.setText(dependencyName);
+            }
+        }
         if (coord == null) {
             binding.dependencyInputLayout.setError(Helper.getResString(R.string.library_downloader_invalid_dependency_format));
             binding.dependencyInputLayout.setErrorEnabled(true);
