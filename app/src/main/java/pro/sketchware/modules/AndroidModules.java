@@ -185,6 +185,68 @@ public final class AndroidModules {
                 && !name.contains("/") && !name.contains("\\") && !name.equals("..");
     }
 
+    // ------------------------------------------------------------------ single module (Sketchware Arena)
+
+    /** A folder can be imported as a module if it has a build script or sources. */
+    public static boolean looksLikeModule(File dir) {
+        return dir != null && dir.isDirectory() && (buildScript(dir) != null
+                || new File(dir, "src/main/AndroidManifest.xml").isFile() || new File(dir, "src").isDirectory());
+    }
+
+    /** Folder name for a new module: the source folder's name made safe and unique. */
+    static String uniqueName(File modulesDir, String wanted) {
+        String base = wanted.replaceAll("[^A-Za-z0-9_.-]", "_").replaceFirst("^[_.]+", "");
+        if (base.isEmpty()) base = "module";
+        String name = base;
+        for (int i = 2; new File(modulesDir, name).exists(); i++) name = base + i;
+        return name;
+    }
+
+    /**
+     * Copies one module folder into {@code modulesDir} (build outputs skipped) and adds it to the index.
+     *
+     * @throws IOException if the folder isn't a module or can't be copied
+     */
+    public static Module importModule(File source, File modulesDir) throws IOException {
+        if (!looksLikeModule(source)) throw new IOException("Not a module folder: " + source.getName());
+        if (source.getCanonicalPath().startsWith(modulesDir.getCanonicalPath() + File.separator)) {
+            throw new IOException("The folder is already inside the modules folder");
+        }
+        List<Module> modules = list(modulesDir);
+        Module m = new Module();
+        m.name = uniqueName(modulesDir, source.getName());
+        m.dir = new File(modulesDir, m.name);
+        mirror(source, m.dir);
+        m.gradlePath = ":" + m.name;
+        m.type = detectType(m.dir);
+        m.enabled = m.isBuildable();
+        modules.add(m);
+        save(modulesDir, modules);
+        return m;
+    }
+
+    /** Error message for a new module folder name, or null. */
+    public static String validateNewName(File modulesDir, String name) {
+        if (!isValidName(name) || !name.matches("[A-Za-z0-9_.-]+")) return "invalid";
+        if (new File(modulesDir, name).exists()) return "exists";
+        return null;
+    }
+
+    /**
+     * Renames a module folder and its Gradle path (":old" → ":new", ":group:old" → ":group:new") and saves the index.
+     */
+    public static void renameModule(File modulesDir, List<Module> modules, Module module, String newName) throws IOException {
+        File target = new File(modulesDir, newName);
+        if (target.exists()) throw new IOException("Exists: " + newName);
+        if (!module.dir.renameTo(target)) throw new IOException("Can't rename " + module.dir.getName());
+        String path = module.gradlePath == null || module.gradlePath.isEmpty() ? ":" + module.name : module.gradlePath;
+        int colon = path.lastIndexOf(':');
+        module.gradlePath = (colon >= 0 ? path.substring(0, colon + 1) : ":") + newName;
+        module.name = newName;
+        module.dir = target;
+        save(modulesDir, modules);
+    }
+
     // ------------------------------------------------------------------ import
 
     /**

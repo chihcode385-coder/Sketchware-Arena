@@ -266,6 +266,18 @@
             android:configChanges="orientation|screenSize"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name="pro.sketchware.libraries.editor.JarEditorActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="pro.sketchware.libraries.editor.DexEditorActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="pro.sketchware.libraries.editor.SoEditorActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="pro.sketchware.modules.AndroidModulesActivity"
             android:configChanges="orientation|screenSize" />
         <activity

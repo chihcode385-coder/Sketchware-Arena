@@ -121,6 +121,15 @@ dependencies {
     implementation libs.androidsvg
 
     implementation libs.asm
+    // Sketchware Arena: library editor (DEX: baksmali / smali, JAR: bytecode view)
+    implementation "org.ow2.asm:asm-util:9.10.1"
+    implementation("com.android.tools.smali:smali:3.0.10") {
+        // only antlr-runtime is used when assembling; the ANTLR tool / StringTemplate are build-time parts
+        exclude group: "org.antlr", module: "antlr"
+        exclude group: "org.antlr", module: "stringtemplate"
+        exclude group: "antlr", module: "antlr"
+    }
+    implementation "com.android.tools.smali:smali-baksmali:3.0.10"
     implementation libs.stringfog.core
     implementation libs.stringfog.interface
     implementation libs.stringfog.xor

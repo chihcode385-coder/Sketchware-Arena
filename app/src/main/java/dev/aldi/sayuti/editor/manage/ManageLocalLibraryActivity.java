@@ -330,6 +330,64 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
         });
     }
 
+    /* Sketchware Arena: long-press sheet of a local library */
+    private void showLibraryOptions(LocalLibrary library, Runnable startSelection) {
+        String name = library.getName();
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(name)
+                .setSubtitle(library.getSize())
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.t94_lib_editor, R.string.t94_lib_editor_desc, () -> {
+                    android.content.Intent intent = new android.content.Intent(this,
+                            pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.class);
+                    intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_ROOT_DIR,
+                            LocalLibrariesUtil.getLibraryDir(name).getAbsolutePath());
+                    intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_TITLE, name);
+                    intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_SUBTITLE,
+                            getString(R.string.t94_lib_editor));
+                    startActivity(intent);
+                })
+                .addOption(R.drawable.ic_mtrl_edit, R.string.t94_lib_rename, 0, () ->
+                        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.t94_lib_rename),
+                                getString(R.string.t94_name_hint), name, false, text -> {
+                                    String newName = text.trim();
+                                    if (newName.equals(name)) return null;
+                                    String error = LocalLibrariesUtil.validateLibraryName(newName);
+                                    if (error != null) return error;
+                                    if (!LocalLibrariesUtil.renameLibrary(name, newName)) {
+                                        return getString(R.string.t94_rename_failed);
+                                    }
+                                    SketchwareUtil.toast(getString(R.string.t94_renamed, newName));
+                                    runLoadLocalLibrariesTask();
+                                    return null;
+                                }))
+                .addOption(R.drawable.ic_mtrl_delete, R.string.t94_lib_delete, 0, () -> {
+                    String message = getString(R.string.t94_delete_confirm, name);
+                    if (isUsedLibrary(name)) {
+                        message += "\n\n" + Helper.getResString(R.string.local_library_library_in_use_warning, name);
+                    }
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.t94_lib_delete)
+                            .setMessage(message)
+                            .setPositiveButton(R.string.common_word_delete, (d, w) -> {
+                                k();
+                                Executors.newSingleThreadExecutor().execute(() -> {
+                                    LocalLibrariesUtil.deleteLibrary(name, notAssociatedWithProject ? null : scId,
+                                            notAssociatedWithProject ? null : projectUsedLibs);
+                                    runOnUiThread(() -> {
+                                        if (isFinishing() || isDestroyed()) return;
+                                        h();
+                                        SketchwareUtil.toast(Helper.getResString(R.string.common_word_deleted_successfully));
+                                        runLoadLocalLibrariesTask();
+                                    });
+                                });
+                            })
+                            .setNegativeButton(R.string.common_word_cancel, null)
+                            .show();
+                })
+                .addOption(R.drawable.ic_mtrl_check, R.string.t94_lib_select, R.string.t94_lib_select_desc, startSelection)
+                .show();
+    }
+
     private boolean isUsedLibrary(String libraryName) {
         if (!notAssociatedWithProject) {
             for (Map<String, Object> libraryMap : projectUsedLibs) {
@@ -407,9 +465,11 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
                 if (isSelectionModeEnabled) {
                     return false;
                 }
-
-                isSelectionModeEnabled = true;
-                toggleLocalLibrary(binding.card, library, onLocalLibrarySelectedStateChangedListener);
+                /* Sketchware Arena: library actions (editor, rename, delete, select) */
+                showLibraryOptions(library, () -> {
+                    isSelectionModeEnabled = true;
+                    toggleLocalLibrary(binding.card, library, onLocalLibrarySelectedStateChangedListener);
+                });
                 return true;
             });
 

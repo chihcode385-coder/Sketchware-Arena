@@ -117,4 +117,72 @@ public class LocalLibrariesUtil {
         }
         return localLibrary;
     }
+
+    /* Sketchware Arena: single library actions of the long-press sheet */
+
+    public static File getLibraryDir(String name) {
+        return new File(localLibsPath + name);
+    }
+
+    /** Error message for an invalid new library name, or null. */
+    public static String validateLibraryName(String name) {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty()) return "Enter a name";
+        if (n.contains("/") || n.contains("\\") || n.equals(".") || n.equals("..")) return "Invalid name";
+        if (getLibraryDir(n).exists()) return "A library with this name already exists";
+        return null;
+    }
+
+    /** Every project's local_library file (data/<scId>/local_library). */
+    private static List<File> allProjectLibraryFiles() {
+        List<File> out = new ArrayList<>();
+        File[] projects = new File(SketchwarePaths.getRootPath(), "data").listFiles();
+        if (projects == null) return out;
+        for (File project : projects) {
+            File f = new File(project, "local_library");
+            if (f.isFile()) out.add(f);
+        }
+        return out;
+    }
+
+    /**
+     * Renames the library folder and updates every project that uses it (paths in the project lists point at the
+     * folder, so the entries are rebuilt with {@link #createLibraryMap}).
+     */
+    public static boolean renameLibrary(String oldName, String newName) {
+        File from = getLibraryDir(oldName);
+        File to = getLibraryDir(newName.trim());
+        if (!from.isDirectory() || to.exists() || !from.renameTo(to)) return false;
+        for (File f : allProjectLibraryFiles()) {
+            String content = readFile(f.getAbsolutePath());
+            if (content.isEmpty() || !content.contains(oldName)) continue;
+            ArrayList<HashMap<String, Object>> list;
+            try {
+                list = new Gson().fromJson(content, Helper.TYPE_MAP_LIST);
+            } catch (Exception e) {
+                continue;
+            }
+            if (list == null) continue;
+            boolean changed = false;
+            for (int i = 0; i < list.size(); i++) {
+                Object name = list.get(i).get("name");
+                if (name != null && oldName.equals(name.toString())) {
+                    Object dependency = list.get(i).get("dependency");
+                    list.set(i, createLibraryMap(newName.trim(), dependency == null ? null : dependency.toString()));
+                    changed = true;
+                }
+            }
+            if (changed) writeFile(f.getAbsolutePath(), new Gson().toJson(list));
+        }
+        return true;
+    }
+
+    /** Deletes one library and removes it from the given project's list (null = no project). */
+    public static void deleteLibrary(String name, String scId, ArrayList<HashMap<String, Object>> projectUsedLibs) {
+        deleteFile(localLibsPath.concat(name));
+        if (projectUsedLibs != null && scId != null) {
+            projectUsedLibs.removeIf(map -> map.get("name") != null && name.equals(map.get("name").toString()));
+            rewriteLocalLibFile(scId, new Gson().toJson(projectUsedLibs));
+        }
+    }
 }

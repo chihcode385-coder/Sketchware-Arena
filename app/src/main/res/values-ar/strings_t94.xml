@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="t94_lib_editor">محرر المكتبة</string>
+    <string name="t94_lib_editor_desc">تصفح ملفات المكتبة وعدّلها (JAR و DEX و SO والنصوص)</string>
+    <string name="t94_lib_rename">إعادة تسمية المكتبة</string>
+    <string name="t94_lib_delete">حذف المكتبة</string>
+    <string name="t94_lib_select">تحديد</string>
+    <string name="t94_lib_select_desc">حدد أكثر من مكتبة لحذفها مع بعض</string>
+    <string name="t94_name_hint">الاسم</string>
+    <string name="t94_rename_failed">مقدرناش نغيّر الاسم</string>
+    <string name="t94_renamed">الاسم اتغير لـ %1$s</string>
+    <string name="t94_delete_confirm">حذف %1$s؟ مش هتقدر ترجّعه.</string>
+
+    <string name="t94_data_saved">تم حفظ البيانات</string>
+    <string name="t94_save">حفظ</string>
+    <string name="t94_save_title">تطبيق التعديلات</string>
+    <string name="t94_save_current">تعديل الملف الحالي</string>
+    <string name="t94_save_current_desc">الكتابة فوق %1$s</string>
+    <string name="t94_save_new">إنشاء ملف جديد</string>
+    <string name="t94_save_new_desc">حفظ نسخة باسم جديد في نفس الفولدر</string>
+    <string name="t94_new_file_name">اسم الملف الجديد</string>
+    <string name="t94_name_invalid">اسم غير صالح</string>
+    <string name="t94_name_exists">في ملف بنفس الاسم</string>
+    <string name="t94_saved_to">اتحفظ في %1$s</string>
+    <string name="t94_save_failed">مقدرناش نحفظ: %1$s</string>
+    <string name="t94_load_failed">مقدرناش نفتح الملف: %1$s</string>
+    <string name="t94_unsaved_title">في تعديلات مش محفوظة</string>
+    <string name="t94_unsaved_message">تطبّق التعديلات على الملف قبل ما تخرج؟</string>
+    <string name="t94_discard">تجاهل</string>
+    <string name="t94_search_hint">بحث</string>
+    <string name="t94_empty">مفيش حاجة هنا</string>
+    <string name="t94_edited">متعدّل</string>
+
+    <string name="t94_jar_title">عارض JAR</string>
+    <string name="t94_jar_info">%1$d عنصر</string>
+    <string name="t94_jar_files">%1$d ملف</string>
+    <string name="t94_jar_class_read_only">كود الـ class للقراءة بس، وأي تعديل عليه مش هيتحفظ. عدّل الملفات النصية والموارد، أو عدّل الكلاسات من classes.dex.</string>
+    <string name="t94_jar_binary">ملف ثنائي، مينفعش يتعدّل كنص</string>
+
+    <string name="t94_dex_title">محرر DEX</string>
+    <string name="t94_dex_info">%1$d كلاس · %2$d باكدج</string>
+    <string name="t94_dex_info_edited">%1$d كلاس · %2$d باكدج · %3$d متعدّل</string>
+    <string name="t94_dex_classes">%1$d كلاس</string>
+    <string name="t94_dex_default_package">(الباكدج الافتراضي)</string>
+    <string name="t94_dex_class_saved">الكلاس اتحفظ. دوس حفظ اللي فوق عشان تطبّقه على الـ dex</string>
+
+    <string name="t94_so_title">محرر SO</string>
+    <string name="t94_so_type">نوع البيانات</string>
+    <string name="t94_so_items">%1$d عنصر</string>
+    <string name="t94_so_edit_name">تعديل الاسم</string>
+    <string name="t94_so_edit_value">تعديل القيمة</string>
+    <string name="t94_so_value_of">%1$s · %2$s</string>
+    <string name="t94_so_hint_string">نص لحد %1$d بايت (ترتيب الملف مينفعش يتحرك)</string>
+    <string name="t94_so_hint_number">رقم (%1$d بايت)، عشري أو 0x hex</string>
+    <string name="t94_so_hint_float">رقم عشري</string>
+    <string name="t94_so_hint_bytes">%1$d بايت بالظبط بصيغة hex، مثلاً 0a ff 10</string>
+    <string name="t94_so_read_only">القيمة دي مينفعش تتعدّل</string>
+    <string name="t94_so_value_applied">القيمة اتطبقت. دوس حفظ اللي فوق عشان تكتب الملف</string>
+    <string-array name="t94_so_types">
+        <item>متغيرات · تلقائي</item>
+        <item>متغيرات · Int8 (byte)</item>
+        <item>متغيرات · Int16 (short)</item>
+        <item>متغيرات · Int32 (int)</item>
+        <item>متغيرات · Int64 (long)</item>
+        <item>متغيرات · Float</item>
+        <item>متغيرات · Double</item>
+        <item>متغيرات · نص String</item>
+        <item>متغيرات · بايتات Hex</item>
+        <item>النصوص (.rodata / .data)</item>
+        <item>الدوال</item>
+        <item>دوال JNI</item>
+        <item>الرموز الديناميكية</item>
+        <item>جدول الرموز</item>
+        <item>المكتبات المطلوبة</item>
+        <item>عناصر Dynamic</item>
+        <item>الأقسام Sections</item>
+        <item>المقاطع Segments</item>
+        <item>هيدر ELF</item>
+    </string-array>
+
+    <string name="t94_native_edit">تعديل بمحرر SO</string>
+    <string name="t94_native_edit_desc">المتغيرات والنصوص والرموز والهيدر</string>
+    <string name="t94_rename">إعادة تسمية</string>
+    <string name="t94_delete">حذف</string>
+
+    <string name="t94_module_import">استيراد موديول</string>
+    <string name="t94_module_import_title">استيراد موديول أندرويد</string>
+    <string name="t94_module_import_folder">اختار فولدر الموديول</string>
+    <string name="t94_module_imported">تم استيراد %1$s</string>
+    <string name="t94_module_import_invalid">ده مش فولدر موديول (مفيهوش build.gradle أو build.gradle.kts أو src)</string>
+    <string name="t94_module_exists">في موديول بنفس الاسم</string>
+    <string name="t94_module_edit">تعديل الموديول</string>
+    <string name="t94_module_edit_desc">فتح ملفات الموديول في متصفح الملفات</string>
+    <string name="t94_module_rename">إعادة تسمية الموديول</string>
+    <string name="t94_module_delete">حذف الموديول</string>
+    <string name="t94_module_browse">ملفات الموديولات</string>
+</resources>

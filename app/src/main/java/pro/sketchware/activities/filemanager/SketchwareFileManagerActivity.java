@@ -435,7 +435,24 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             showImage(file);
             return;
         }
-        if (TEXT_EXTENSIONS.contains(extension) || file.length() == 0) {
+        /* Sketchware Arena: library editors (JAR / DEX / SO) */
+        switch (extension) {
+            case "jar", "aar" -> {
+                startActivity(pro.sketchware.libraries.editor.JarEditorActivity.intent(this, file));
+                return;
+            }
+            case "dex" -> {
+                startActivity(pro.sketchware.libraries.editor.DexEditorActivity.intent(this, file));
+                return;
+            }
+            case "so" -> {
+                startActivity(pro.sketchware.libraries.editor.SoEditorActivity.intent(this, file));
+                return;
+            }
+            default -> {
+            }
+        }
+        if (TEXT_EXTENSIONS.contains(extension) || extension.isEmpty() || file.length() == 0) {
             openInEditor(file);
             return;
         }

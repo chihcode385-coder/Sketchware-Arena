@@ -11,7 +11,6 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.animation.OvershootInterpolator;
 import android.widget.Button;
-import android.widget.PopupMenu;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -324,39 +323,10 @@ public class ManageNativelibsActivity extends BaseAppCompatActivity implements V
             binding.title.setText(Uri.parse(path).getLastPathSegment());
             binding.icon.setImageResource(FileUtil.isDirectory(path) ? R.drawable.ic_mtrl_folder : R.drawable.ic_mtrl_file);
 
-            binding.more.setOnClickListener(v -> {
-                PopupMenu menu = new PopupMenu(ManageNativelibsActivity.this, v);
-                menu.inflate(R.menu.popup_menu_double);
-
-                menu.getMenu().getItem(0).setVisible(false);
-                menu.getMenu().getItem(1).setVisible(false);
-                menu.getMenu().getItem(2).setVisible(false);
-
-                menu.setOnMenuItemClickListener(item -> {
-                    String title = item.getTitle().toString();
-                    if (title.equals(getString(R.string.common_word_delete))) {
-                        deletePathAsync(path, false);
-                    } else if (title.equals(getString(R.string.assets_manager_rename))) {
-                        showRenameDialog(path);
-                    } else {
-                        return false;
-                    }
-
-                    return true;
-                });
-                menu.show();
-            });
-
+            /* Sketchware Arena: SO editor + options sheet (edit / rename / delete) */
+            binding.more.setOnClickListener(v -> showItemSheet(path));
             binding.getRoot().setOnLongClickListener(view -> {
-                if (FileUtil.isDirectory(path)) {
-                    PopupMenu menu = new PopupMenu(ManageNativelibsActivity.this, view);
-                    menu.getMenu().add(R.string.common_word_delete);
-                    menu.setOnMenuItemClickListener(item -> {
-                        deletePathAsync(path, true);
-                        return true;
-                    });
-                    menu.show();
-                }
+                showItemSheet(path);
                 return true;
             });
 
@@ -365,8 +335,29 @@ public class ManageNativelibsActivity extends BaseAppCompatActivity implements V
                     nativeLibrariesPath = path;
                     handleAdapter(nativeLibrariesPath);
                     handleFab();
+                } else if (path.toLowerCase(java.util.Locale.ROOT).endsWith(".so")) {
+                    startActivity(pro.sketchware.libraries.editor.SoEditorActivity.intent(ManageNativelibsActivity.this, new File(path)));
                 }
             });
+        }
+
+        private void showItemSheet(String path) {
+            boolean directory = FileUtil.isDirectory(path);
+            pro.sketchware.utility.OptionsBottomSheet sheet = new pro.sketchware.utility.OptionsBottomSheet(ManageNativelibsActivity.this)
+                    .setTitle(Uri.parse(path).getLastPathSegment());
+            if (!directory && path.toLowerCase(java.util.Locale.ROOT).endsWith(".so")) {
+                sheet.addOption(R.drawable.ic_mtrl_edit, R.string.t94_native_edit, R.string.t94_native_edit_desc,
+                        () -> startActivity(pro.sketchware.libraries.editor.SoEditorActivity.intent(ManageNativelibsActivity.this, new File(path))));
+            }
+            sheet.addOption(R.drawable.ic_mtrl_text_change, R.string.t94_rename, 0, () -> showRenameDialog(path))
+                    .addOption(R.drawable.ic_mtrl_delete, R.string.t94_delete, 0, () ->
+                            new MaterialAlertDialogBuilder(ManageNativelibsActivity.this)
+                                    .setTitle(R.string.t94_delete)
+                                    .setMessage(getString(R.string.t94_delete_confirm, Uri.parse(path).getLastPathSegment()))
+                                    .setPositiveButton(R.string.common_word_delete, (d, w) -> deletePathAsync(path, true))
+                                    .setNegativeButton(R.string.common_word_cancel, null)
+                                    .show())
+                    .show();
         }
 
         @Override

@@ -55,7 +55,7 @@ public class AndroidModulesActivity extends BaseAppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ActivityAndroidModulesBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-        EdgeInsets.apply(binding.appBarLayout, binding.modulesList, null);
+        EdgeInsets.apply(binding.appBarLayout, binding.modulesList, binding.fab);
         binding.toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
         binding.modulesList.setLayoutManager(new LinearLayoutManager(this));
         binding.modulesList.setAdapter(adapter);
@@ -72,7 +72,82 @@ public class AndroidModulesActivity extends BaseAppCompatActivity {
             if (name != null) binding.toolbar.setSubtitle(name.toString());
         } catch (Exception ignored) {
         }
+        /* Sketchware Arena: import a module folder + browse all module files */
+        binding.fab.setOnClickListener(v -> pickModuleFolder());
+        android.view.MenuItem files = binding.toolbar.getMenu().add(android.view.Menu.NONE, 1, android.view.Menu.NONE, R.string.t94_module_browse);
+        files.setIcon(R.drawable.ic_mtrl_folder_code);
+        files.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() != 1) return false;
+            //noinspection ResultOfMethodCallIgnored
+            modulesDir.mkdirs();
+            Intent intent = new Intent(this, SketchwareFileManagerActivity.class);
+            intent.putExtra(SketchwareFileManagerActivity.EXTRA_ROOT_DIR, modulesDir.getAbsolutePath());
+            intent.putExtra(SketchwareFileManagerActivity.EXTRA_TITLE, getString(R.string.t94_module_browse));
+            intent.putExtra(SketchwareFileManagerActivity.EXTRA_SUBTITLE, getString(R.string.android_modules_title));
+            startActivity(intent);
+            return true;
+        });
         load();
+    }
+
+    private void pickModuleFolder() {
+        dev.pranav.filepicker.FilePickerOptions options = new dev.pranav.filepicker.FilePickerOptions();
+        options.setSelectionMode(dev.pranav.filepicker.SelectionMode.FOLDER);
+        options.setMultipleSelection(false);
+        options.setTitle(getString(R.string.t94_module_import_folder));
+        dev.pranav.filepicker.FilePickerCallback callback = new dev.pranav.filepicker.FilePickerCallback() {
+            @Override
+            public void onFilesSelected(@NonNull List<? extends File> files) {
+                if (!files.isEmpty()) importModule(files.get(0));
+            }
+        };
+        new dev.pranav.filepicker.FilePickerDialogFragment(options, callback).show(getSupportFragmentManager(), "moduleImport");
+    }
+
+    private void importModule(File source) {
+        if (!AndroidModules.looksLikeModule(source)) {
+            SketchwareUtil.toastError(getString(R.string.t94_module_import_invalid));
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                AndroidModules.Module module = AndroidModules.importModule(source, modulesDir);
+                handler.post(() -> {
+                    if (isFinishing()) return;
+                    SketchwareUtil.toast(getString(R.string.t94_module_imported, module.gradlePath));
+                    load();
+                });
+            } catch (IOException e) {
+                handler.post(() -> SketchwareUtil.toastError(String.valueOf(e.getMessage())));
+            }
+        });
+    }
+
+    private void showModuleOptions(AndroidModules.Module module) {
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(module.gradlePath)
+                .setSubtitle(details.get(module.name) == null ? "" : details.get(module.name))
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.t94_module_edit, R.string.t94_module_edit_desc, () -> open(module))
+                .addOption(R.drawable.ic_mtrl_text_change, R.string.t94_module_rename, 0, () ->
+                        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.t94_module_rename),
+                                getString(R.string.t94_name_hint), module.name, false, text -> {
+                                    String name = text.trim();
+                                    if (name.equals(module.name)) return null;
+                                    String error = AndroidModules.validateNewName(modulesDir, name);
+                                    if ("exists".equals(error)) return getString(R.string.t94_module_exists);
+                                    if (error != null) return getString(R.string.t94_name_invalid);
+                                    try {
+                                        AndroidModules.renameModule(modulesDir, new ArrayList<>(modules), module, name);
+                                    } catch (IOException e) {
+                                        return getString(R.string.t94_rename_failed);
+                                    }
+                                    SketchwareUtil.toast(getString(R.string.t94_renamed, module.gradlePath));
+                                    load();
+                                    return null;
+                                }))
+                .addOption(R.drawable.ic_mtrl_delete, R.string.t94_module_delete, 0, () -> confirmDelete(module))
+                .show();
     }
 
     @Override
@@ -179,7 +254,7 @@ public class AndroidModulesActivity extends BaseAppCompatActivity {
             holder.binding.enabled.setOnCheckedChangeListener((b, checked) -> setEnabled(module, checked));
             holder.binding.getRoot().setOnClickListener(v -> open(module));
             holder.binding.getRoot().setOnLongClickListener(v -> {
-                confirmDelete(module);
+                showModuleOptions(module);
                 return true;
             });
         }

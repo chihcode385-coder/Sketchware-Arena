@@ -113,6 +113,11 @@
 -keep class androidx.** { *; }
 -keep interface androidx.** { *; }
 -dontwarn androidx.**
+# Library editor: smali / baksmali (antlr runtime, StringTemplate debug helpers)
+-dontwarn org.antlr.**
+-dontwarn org.stringtemplate.**
+-dontwarn antlr.**
+-dontwarn com.android.tools.smali.**
 -keep class com.google.android.material.** { *; }
 -dontwarn com.google.android.material.**
 

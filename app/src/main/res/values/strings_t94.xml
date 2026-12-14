@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sketchware Arena (Task 94): library / module editors -->
+    <string name="t94_lib_editor">Library editor</string>
+    <string name="t94_lib_editor_desc">Browse and edit the library files (JAR, DEX, SO, text)</string>
+    <string name="t94_lib_rename">Rename library</string>
+    <string name="t94_lib_delete">Delete library</string>
+    <string name="t94_lib_select">Select</string>
+    <string name="t94_lib_select_desc">Select several libraries to delete them together</string>
+    <string name="t94_name_hint">Name</string>
+    <string name="t94_rename_failed">Couldn\'t rename</string>
+    <string name="t94_renamed">Renamed to %1$s</string>
+    <string name="t94_delete_confirm">Delete %1$s? This can\'t be undone.</string>
+
+    <string name="t94_data_saved">Data saved</string>
+    <string name="t94_save">Save</string>
+    <string name="t94_save_title">Apply changes</string>
+    <string name="t94_save_current">Modify current file</string>
+    <string name="t94_save_current_desc">Overwrite %1$s</string>
+    <string name="t94_save_new">Create new file</string>
+    <string name="t94_save_new_desc">Save a copy with a new name in the same folder</string>
+    <string name="t94_new_file_name">New file name</string>
+    <string name="t94_name_invalid">Invalid name</string>
+    <string name="t94_name_exists">A file with this name already exists</string>
+    <string name="t94_saved_to">Saved to %1$s</string>
+    <string name="t94_save_failed">Couldn\'t save: %1$s</string>
+    <string name="t94_load_failed">Couldn\'t open the file: %1$s</string>
+    <string name="t94_unsaved_title">Unsaved changes</string>
+    <string name="t94_unsaved_message">Apply the changes to the file before leaving?</string>
+    <string name="t94_discard">Discard</string>
+    <string name="t94_search_hint">Search</string>
+    <string name="t94_empty">Nothing here</string>
+    <string name="t94_edited">edited</string>
+
+    <string name="t94_jar_title">JAR viewer</string>
+    <string name="t94_jar_info">%1$d entries</string>
+    <string name="t94_jar_files">%1$d files</string>
+    <string name="t94_jar_class_read_only">Class bytecode is read only — edits to it aren\'t saved. Edit text files and resources, or edit classes in classes.dex.</string>
+    <string name="t94_jar_binary">Binary file — it can\'t be edited as text</string>
+
+    <string name="t94_dex_title">DEX editor</string>
+    <string name="t94_dex_info">%1$d classes · %2$d packages</string>
+    <string name="t94_dex_info_edited">%1$d classes · %2$d packages · %3$d edited</string>
+    <string name="t94_dex_classes">%1$d classes</string>
+    <string name="t94_dex_default_package">(default package)</string>
+    <string name="t94_dex_class_saved">Class saved. Tap Save at the top to apply it to the dex</string>
+
+    <string name="t94_so_title">SO editor</string>
+    <string name="t94_so_type">Data type</string>
+    <string name="t94_so_items">%1$d items</string>
+    <string name="t94_so_edit_name">Edit name</string>
+    <string name="t94_so_edit_value">Edit value</string>
+    <string name="t94_so_value_of">%1$s · %2$s</string>
+    <string name="t94_so_hint_string">Text, up to %1$d bytes (the file layout can\'t move)</string>
+    <string name="t94_so_hint_number">Number (%1$d bytes), decimal or 0x hex</string>
+    <string name="t94_so_hint_float">Decimal number</string>
+    <string name="t94_so_hint_bytes">Exactly %1$d bytes as hex, e.g. 0a ff 10</string>
+    <string name="t94_so_read_only">This value can\'t be edited</string>
+    <string name="t94_so_value_applied">Value applied. Tap Save at the top to write the file</string>
+    <string-array name="t94_so_types">
+        <item>Variables · Auto</item>
+        <item>Variables · Int8 (byte)</item>
+        <item>Variables · Int16 (short)</item>
+        <item>Variables · Int32 (int)</item>
+        <item>Variables · Int64 (long)</item>
+        <item>Variables · Float</item>
+        <item>Variables · Double</item>
+        <item>Variables · String</item>
+        <item>Variables · Hex bytes</item>
+        <item>Text strings (.rodata / .data)</item>
+        <item>Functions</item>
+        <item>JNI functions</item>
+        <item>Dynamic symbols</item>
+        <item>Symbol table</item>
+        <item>Needed libraries</item>
+        <item>Dynamic entries</item>
+        <item>Sections</item>
+        <item>Segments</item>
+        <item>ELF header</item>
+    </string-array>
+
+    <string name="t94_native_edit">Edit with SO editor</string>
+    <string name="t94_native_edit_desc">Variables, strings, symbols and headers</string>
+    <string name="t94_rename">Rename</string>
+    <string name="t94_delete">Delete</string>
+
+    <string name="t94_module_import">Import module</string>
+    <string name="t94_module_import_title">Import an Android module</string>
+    <string name="t94_module_import_folder">Pick the module folder</string>
+    <string name="t94_module_imported">Imported %1$s</string>
+    <string name="t94_module_import_invalid">Not a module folder (no build.gradle, build.gradle.kts or src)</string>
+    <string name="t94_module_exists">A module with this name already exists</string>
+    <string name="t94_module_edit">Edit module</string>
+    <string name="t94_module_edit_desc">Open the module files in the file browser</string>
+    <string name="t94_module_rename">Rename module</string>
+    <string name="t94_module_delete">Delete module</string>
+    <string name="t94_module_browse">Module files</string>
+</resources>
