@@ -342,7 +342,7 @@ public final class BlockAttachments {
                     }
                 }
                 if (!coordinates.isEmpty()) {
-                    line(report, logger, "📦 Downloading the libraries of the blocks: " + coordinates);
+                    line(report, logger, "📦 Libraries of the blocks (already downloaded ones are reused): " + coordinates);
                     StringBuilder downloadLog = new StringBuilder();
                     ProjectLibraryDownloader.downloadAndEnable(scId, coordinates, message -> {
                         downloadLog.append(message).append('\n');

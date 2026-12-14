@@ -392,12 +392,118 @@ public final class ProjectLibraryDownloader {
         } catch (Throwable ignored) {
         }
         int added = 0;
+        Set<String> done = new java.util.HashSet<>();
         for (Coordinate c : coordinates) {
+            if (!done.add(c.toString())) continue; // the same library twice: once
+            /* Sketchware Arena: a library that is already there isn't downloaded again */
+            String inProject = inProject(scId, c);
+            if (inProject != null) {
+                logger.log("✓ " + c + ": already in the project (" + inProject + "), not downloaded again");
+                continue;
+            }
+            Downloaded cached = cachedDownload(c, minSdk);
+            if (cached != null) {
+                logger.log("✓ " + c + ": downloaded before (" + cached.names.size() + " local libraries), added without downloading");
+                if (!cached.upgradedBuiltIns.isEmpty()) {
+                    mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity.excludeLibraries(scId, cached.upgradedBuiltIns);
+                }
+                added += enable(scId, cached.names, c.toString());
+                continue;
+            }
             LibraryInstaller.Result result = download(c, buildSettings, minSdk, scId, logger);
             if (result.names.isEmpty()) continue;
+            if (result.failed.isEmpty()) rememberDownload(c, minSdk, result.names, result.upgradedBuiltIns);
             added += LibraryInstaller.enable(LocalLibrariesUtil.getLocalLibFile(scId).getAbsolutePath(), result, c.toString());
         }
         return added;
+    }
+
+    // ------------------------------------------------------------------ Sketchware Arena: no second download
+
+    /**
+     * The version the project already has of the library (the same or a newer one, downloaded by coordinate and still
+     * in libs/local_libs), or null.
+     */
+    @Nullable
+    private static String inProject(String scId, Coordinate c) {
+        try {
+            String[] existing = LibraryInstaller.projectLibraries(LocalLibrariesUtil.getLocalLibFile(scId).getAbsolutePath())
+                    .get(c.group + ":" + c.artifact);
+            if (existing == null || !hasContent(new File(LibraryInstaller.localLibsDir(), existing[1]))) return null;
+            return pro.sketchware.libraries.resolver.MavenVersion.compare(existing[0], c.version) >= 0 ? existing[0] : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean hasContent(File dir) {
+        String[] list = dir.list();
+        return list != null && list.length > 0;
+    }
+
+    private static final class Downloaded {
+        final List<String> names = new ArrayList<>();
+        final Set<String> upgradedBuiltIns = new LinkedHashSet<>();
+    }
+
+    private static File downloadsFile() {
+        return new File(LibraryInstaller.localLibsDir(), ".downloads.properties");
+    }
+
+    private static synchronized Properties readDownloads() {
+        Properties p = new Properties();
+        File file = downloadsFile();
+        if (file.isFile()) {
+            try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+                p.load(in);
+            } catch (Exception ignored) {
+            }
+        }
+        return p;
+    }
+
+    /**
+     * The local libraries an earlier download of this coordinate (with its dependencies) made, if they are all still
+     * there. A download for a lower minSdk works too (its DEX runs on newer Android versions).
+     */
+    @Nullable
+    private static Downloaded cachedDownload(Coordinate c, int minSdk) {
+        Properties p = readDownloads();
+        for (int api = minSdk; api >= 1; api--) {
+            String value = p.getProperty(c + "@" + api);
+            if (value == null) continue;
+            String[] parts = value.split("\\|", -1);
+            Downloaded d = new Downloaded();
+            boolean complete = true;
+            for (String name : parts[0].split(",")) {
+                if (name.isEmpty()) continue;
+                if (!hasContent(new File(LibraryInstaller.localLibsDir(), name))) {
+                    complete = false;
+                    break;
+                }
+                d.names.add(name);
+            }
+            if (!complete || d.names.isEmpty()) continue;
+            if (parts.length > 1) for (String b : parts[1].split(",")) if (!b.isEmpty()) d.upgradedBuiltIns.add(b);
+            return d;
+        }
+        return null;
+    }
+
+    private static synchronized void rememberDownload(Coordinate c, int minSdk, java.util.Collection<String> names,
+                                                      java.util.Collection<String> upgradedBuiltIns) {
+        if (names == null || names.isEmpty()) return;
+        Properties p = readDownloads();
+        p.setProperty(c + "@" + minSdk, String.join(",", new LinkedHashSet<>(names)) + "|"
+                + (upgradedBuiltIns == null ? "" : String.join(",", upgradedBuiltIns)));
+        File file = downloadsFile();
+        File dir = file.getParentFile();
+        if (dir != null && !dir.isDirectory()) //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+            p.store(out, "Maven downloads: coordinate@minSdk = local libraries | replaced built-ins");
+        } catch (Exception ignored) {
+        }
     }
 
     /**
@@ -419,7 +525,15 @@ public final class ProjectLibraryDownloader {
         java.util.HashSet<String> done = new java.util.HashSet<>();
         for (Coordinate c : coordinates) {
             if (!done.add(c.toString())) continue; // the same library twice: download it once
-            unique.addAll(download(c, buildSettings, 21, null, logger).names);
+            Downloaded cached = cachedDownload(c, 21);
+            if (cached != null) {
+                logger.log("✓ " + c + ": downloaded before, not downloaded again");
+                unique.addAll(cached.names);
+                continue;
+            }
+            LibraryInstaller.Result result = download(c, buildSettings, 21, null, logger);
+            if (result.failed.isEmpty()) rememberDownload(c, 21, result.names, java.util.Collections.emptyList());
+            unique.addAll(result.names);
         }
         names.addAll(unique);
         return names;
