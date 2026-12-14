@@ -892,8 +892,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         int myTurn = ++turn;
         boolean autoTest = prefs.getBoolean("auto_test", true);
         String newLanguage = language;
-        List<AiClient.Message> conversation = new ArrayList<>(history);
-        conversation.add(AiClient.Message.user(requestText(text, newLanguage)));
+        // One user message: the earlier turns go in as a transcript. Old answers sent back as assistant messages
+        // are shortened (no blocks), and after a few turns models copied that plain-text form instead of the JSON.
+        String request = requestText(text, newLanguage, new ArrayList<>(history));
+        List<AiClient.Message> conversation = new ArrayList<>();
+        conversation.add(AiClient.Message.user(request));
         view.log("📨 " + getString(R.string.ai_block_chat_log_sending, client.provider.label + " · " + client.model));
         new Thread(() -> {
             String answer;
@@ -938,19 +941,21 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             try {
                 parsed = parse(answer, newLanguage);
             } catch (Exception e) {
-                view.log("❌ " + getString(R.string.ai_block_bad_answer, e.getMessage()));
-                handler.post(() -> {
-                    if (myTurn != turn) return;
-                    setBusy(false);
-                    view.reply.setVisibility(View.VISIBLE);
-                    view.reply.setText(answer.length() > 3000 ? answer.substring(0, 3000) + "…" : answer);
-                    saveChat();
-                });
-                return;
+                view.log("⚠ " + getString(R.string.ai_block_bad_answer, e.getMessage()));
+                parsed = askAgainForJson(client, request, answer, newLanguage, view, myTurn);
+                if (myTurn != turn) return;
+                if (parsed == null) {
+                    // still no JSON: show it as a plain answer (nothing changed) instead of failing the turn
+                    view.log("⚠ " + getString(R.string.t95_ai_block_plain_answer));
+                    parsed = new Parsed();
+                    String plain = answer.trim();
+                    parsed.reply = plain.length() > 3000 ? plain.substring(0, 3000) + "…" : plain;
+                }
             }
+            Parsed finalParsed = parsed;
             List<ChatBlock> changed = new ArrayList<>();
             synchronized (blocks) {
-                for (HashMap<String, Object> block : parsed.blocks) {
+                for (HashMap<String, Object> block : finalParsed.blocks) {
                     ChatBlock target = findByName(String.valueOf(block.get("name")));
                     if (target == null) target = findByName(String.valueOf(block.get("_replaces")));
                     if (target == null && folderAccess) {
@@ -982,7 +987,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     save(changed, view);
                 }
                 history.add(AiClient.Message.user(text));
-                StringBuilder summary = new StringBuilder(parsed.reply);
+                StringBuilder summary = new StringBuilder(finalParsed.reply);
                 if (!changed.isEmpty()) {
                     summary.append("\n[blocks: ");
                     for (int i = 0; i < changed.size(); i++) summary.append(i == 0 ? "" : ", ").append(changed.get(i).name());
@@ -990,9 +995,9 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 }
                 history.add(AiClient.Message.assistant(summary.toString()));
                 while (history.size() > 16) history.remove(0);
-                if (!parsed.reply.isEmpty()) {
+                if (!finalParsed.reply.isEmpty()) {
                     view.reply.setVisibility(View.VISIBLE);
-                    view.reply.setText(parsed.reply);
+                    view.reply.setText(finalParsed.reply);
                 }
                 boolean errors = false;
                 for (ChatBlock b : changed) {
@@ -1155,7 +1160,46 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         return null;
     }
 
-    private String requestText(String message, String newLanguage) {
+    /**
+     * The model answered without the JSON object: show it its answer and ask once more for the format.
+     * Worker thread. Null if the second answer isn't JSON either (or the call failed).
+     */
+    @Nullable
+    private Parsed askAgainForJson(AiClient client, String request, String answer, String newLanguage,
+                                   AnswerView view, int myTurn) {
+        if (myTurn != turn) return null;
+        view.log("🔁 " + getString(R.string.t95_ai_block_retry_json));
+        List<AiClient.Message> retry = new ArrayList<>();
+        retry.add(AiClient.Message.user(request));
+        retry.add(AiClient.Message.assistant(answer));
+        retry.add(AiClient.Message.user("Your answer was not the JSON object the app needs, so nothing was applied. "
+                + "Answer the same request again with ONE JSON object only, no text around it: "
+                + "{\"reply\": \"...\", \"blocks\": [...]} where \"blocks\" has every block you create or change, "
+                + "each one complete (name, type, spec, code, imports, …), or [] if nothing changes."));
+        try {
+            String second = client.chat(SYSTEM, retry);
+            if (myTurn != turn) return null;
+            view.log("✔ " + getString(R.string.ai_block_chat_log_answer, second.length()));
+            return parse(second, newLanguage);
+        } catch (Exception e) {
+            view.log("❌ " + getString(R.string.ai_block_bad_answer, String.valueOf(e.getMessage())));
+            return null;
+        }
+    }
+
+    /** Earlier messages of the chat as text for the request (newest last), each one shortened. */
+    private static void appendTranscript(StringBuilder sb, List<AiClient.Message> earlier) {
+        if (earlier.isEmpty()) return;
+        sb.append("\nEarlier messages of this chat (a shortened transcript for context; the blocks above are their "
+                + "current version):\n");
+        for (AiClient.Message m : earlier) {
+            String content = m.content == null ? "" : m.content.trim();
+            if (content.length() > 800) content = content.substring(0, 800) + "…";
+            sb.append("assistant".equals(m.role) ? "You: " : "User: ").append(content.replace("\n", "\n  ")).append('\n');
+        }
+    }
+
+    private String requestText(String message, String newLanguage, List<AiClient.Message> earlier) {
         StringBuilder sb = new StringBuilder();
         sb.append("Language of NEW blocks: ").append(languageName(newLanguage)).append('\n');
         if (folders != null) {
@@ -1187,7 +1231,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             }
         }
         if (folderAccess) appendFolderBlocks(sb);
+        appendTranscript(sb, earlier);
         sb.append("\nThe user's message:\n").append(message);
+        sb.append("\n\nAnswer with ONE JSON object only, as the system message describes: {\"reply\": \"...\", "
+                + "\"blocks\": [every block you create or change, complete]} ([] if nothing changes).");
         return sb.toString();
     }
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sketchware Arena (Task 95): AI block chat answers without JSON -->
+    <string name="t95_ai_block_retry_json">الرد مكانش بصيغة البلوكات، بطلبه من الـ AI تاني…</string>
+    <string name="t95_ai_block_plain_answer">الـ AI رد بكلام بس، ومفيش بلوكة اتغيرت</string>
+</resources>

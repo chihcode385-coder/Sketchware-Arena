@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sketchware Arena (Task 95): AI block chat answers without JSON -->
+    <string name="t95_ai_block_retry_json">The answer wasn\'t in the block format, asking the AI again…</string>
+    <string name="t95_ai_block_plain_answer">The AI answered with text only, no block was changed</string>
+</resources>
