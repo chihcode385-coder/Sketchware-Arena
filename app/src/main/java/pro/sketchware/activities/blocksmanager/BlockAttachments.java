@@ -201,10 +201,12 @@ public final class BlockAttachments {
             LinkedHashSet<String> mavenLines = new LinkedHashSet<>();
             LinkedHashSet<String> pubLines = new LinkedHashSet<>();
             StringBuilder manifestParts = new StringBuilder();
-            for (HashMap<String, Object> block : blocks) {
-                Object name = block.get("name");
+            for (HashMap<String, Object> rawBlock : blocks) {
+                Object name = rawBlock.get("name");
                 if (name == null || !used.contains(name.toString())) continue;
-                if (!BlockLanguages.isCompatible(block, projectLanguage)) continue;
+                if (!BlockLanguages.isCompatible(rawBlock, projectLanguage)) continue;
+                // Sketchware Arena: the translation into the project's language brings its own files
+                Map<String, Object> block = BlockLanguages.forProject(rawBlock, projectLanguage);
                 for (Map.Entry<String, String> f : files(block).entrySet()) {
                     String fileName = f.getKey();
                     String lower = fileName.toLowerCase(Locale.ROOT);

@@ -404,6 +404,12 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
                 () -> BlockAiActions.fixError(this, blocks_path, block));
         sheet.addOption(R.drawable.ic_mtrl_science, getString(R.string.block_ai_test), getString(R.string.block_ai_test_desc),
                 () -> BlockAiActions.test(this, blocks_path, block));
+        /* Sketchware Arena: translate the block into another language, saved inside the block */
+        sheet.addOption(R.drawable.ic_mtrl_code, getString(R.string.block_translate), pro.sketchware.activities.blocksmanager.BlockTranslator.describe(this, block),
+                () -> pro.sketchware.activities.blocksmanager.BlockTranslator.start(this, blocks_path, block, () -> {
+                    FileUtil.writeFile(blocks_path, getGson().toJson(all_blocks_list));
+                    _refreshLists();
+                }));
         sheet.addOption(R.drawable.ic_mtrl_add, getString(R.string.blocks_manager_insert_above), null, () -> {
             Object paletteColor = paletteColorValue();
             if (paletteColor instanceof String) {

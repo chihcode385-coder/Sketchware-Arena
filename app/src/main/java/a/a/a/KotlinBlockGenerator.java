@@ -1475,9 +1475,13 @@ public class KotlinBlockGenerator {
         }
         addExtraBlockImports(blockBean.opCode);
 
-        String javaCode = blockInfo.getCode();
+        // Sketchware Arena: a saved Kotlin translation of the block is used as it is (no automatic conversion)
+        String translated = "kotlin".equals(blockInfo.getLanguage()) ? null : blockInfo.getTranslatedCode("kotlin");
+        String javaCode = blockInfo.getLanguage().equals("dart") ? blockInfo.codeFor("java") : blockInfo.getCode();
+        if (translated != null && translated.trim().isEmpty()) translated = null;
+        if (translated != null) javaCode = translated;
         if (javaCode == null || javaCode.trim().isEmpty()) return "";
-        String kotlinCode = "kotlin".equals(blockInfo.getLanguage()) || KotlinCodeConverter.looksLikeKotlin(javaCode)
+        String kotlinCode = translated != null || "kotlin".equals(blockInfo.getLanguage()) || KotlinCodeConverter.looksLikeKotlin(javaCode)
                 ? javaCode : KotlinCodeConverter.convert(javaCode);
         try {
             return String.format(kotlinCode, parameters.toArray(new Object[0]));
@@ -1493,7 +1497,8 @@ public class KotlinBlockGenerator {
                 Object name = block.get("name");
                 if (name != null && name.toString().equals(opcode)) {
                     // Sketchware Arena: cleaned, without the imports of the block's own files (project package)
-                    for (String value : pro.sketchware.activities.blocksmanager.BlockAttachments.cleanImports(block, false)) {
+                    for (String value : pro.sketchware.activities.blocksmanager.BlockAttachments.cleanImports(
+                            pro.sketchware.activities.blocksmanager.BlockLanguages.forProject(block, "kotlin"), false)) {
                         if (!imports.contains(value)) imports.add(value);
                     }
                     break;

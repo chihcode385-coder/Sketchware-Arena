@@ -100,14 +100,114 @@ public final class BlockLanguages {
     public static boolean isCompatible(@NonNull String blockLanguage, @NonNull String projectLanguage) {
         return switch (projectLanguage) {
             case DART -> DART.equals(blockLanguage);
-            // Kotlin projects convert the Java code of blocks to Kotlin
+            // Kotlin projects convert the Java code of blocks to Kotlin (or use the block's Kotlin translation)
             case KOTLIN -> KOTLIN.equals(blockLanguage) || JAVA.equals(blockLanguage);
             default -> JAVA.equals(blockLanguage);
         };
     }
 
     public static boolean isCompatible(@Nullable Map<String, Object> block, @NonNull String projectLanguage) {
-        return isCompatible(of(block), projectLanguage);
+        return isCompatible(of(block), projectLanguage) || (block != null && translation(block, projectLanguage) != null);
+    }
+
+    // ------------------------------------------------------------------ Sketchware Arena: translations
+
+    /**
+     * The block's code in other languages (Block Manager → long press → Add a programming language), in block.json:
+     * {@code "translations": {"kotlin": {"code": "…", "imports": "…", "files": [{"name", "content"}]}}}. A project uses
+     * the translation of its language instead of the block's own code ({@link #forProject}).
+     */
+    public static final String KEY_TRANSLATIONS = "translations";
+
+    /** The saved translation of the block into {@code language} (code, imports, files), or null. */
+    @Nullable
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> translation(@NonNull Map<String, Object> block, @NonNull String language) {
+        Object all = block.get(KEY_TRANSLATIONS);
+        if (!(all instanceof Map<?, ?> map)) return null;
+        Object t = map.get(normalize(language));
+        if (t instanceof String code) {
+            // a project's custom_blocks (backups) keep only the code: language → code
+            if (code.trim().isEmpty()) return null;
+            Map<String, Object> only = new java.util.HashMap<>();
+            only.put("code", code);
+            return only;
+        }
+        if (!(t instanceof Map<?, ?> tm)) return null;
+        Object code = tm.get("code");
+        if (code == null || code.toString().trim().isEmpty()) return null;
+        return (Map<String, Object>) tm;
+    }
+
+    /** The languages the block has a translation in. */
+    @NonNull
+    public static java.util.List<String> translatedLanguages(@NonNull Map<String, Object> block) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String l : ALL) if (translation(block, l) != null) out.add(l);
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void putTranslation(@NonNull Map<String, Object> block, @NonNull String language, @NonNull String code,
+                                      @Nullable String imports, @Nullable Map<String, String> files) {
+        Object all = block.get(KEY_TRANSLATIONS);
+        Map<String, Object> map = all instanceof Map<?, ?> m ? (Map<String, Object>) m : new java.util.LinkedHashMap<>();
+        Map<String, Object> t = new java.util.LinkedHashMap<>();
+        t.put("code", code);
+        if (imports != null && !imports.trim().isEmpty()) t.put("imports", imports.trim());
+        if (files != null && !files.isEmpty()) {
+            java.util.ArrayList<java.util.HashMap<String, Object>> list = new java.util.ArrayList<>();
+            for (Map.Entry<String, String> e : files.entrySet()) {
+                java.util.HashMap<String, Object> f = new java.util.HashMap<>();
+                f.put("name", e.getKey());
+                f.put("content", e.getValue());
+                list.add(f);
+            }
+            t.put(BlockAttachments.KEY_FILES, list);
+        }
+        map.put(normalize(language), t);
+        block.put(KEY_TRANSLATIONS, map);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void removeTranslation(@NonNull Map<String, Object> block, @NonNull String language) {
+        Object all = block.get(KEY_TRANSLATIONS);
+        if (!(all instanceof Map<?, ?> m)) return;
+        ((Map<String, Object>) m).remove(normalize(language));
+        if (m.isEmpty()) block.remove(KEY_TRANSLATIONS);
+    }
+
+    /**
+     * The block as a project of {@code projectLanguage} uses it: its own code when that is the project's language,
+     * otherwise its saved translation into that language (code, imports and – if the translation has some – files
+     * replaced), otherwise the block itself (Java blocks in Kotlin projects are converted automatically).
+     */
+    @NonNull
+    public static Map<String, Object> forProject(@NonNull Map<String, Object> block, @NonNull String projectLanguage) {
+        String language = normalize(projectLanguage);
+        if (of(block).equals(language)) return block;
+        Map<String, Object> t = translation(block, language);
+        if (t == null) return block;
+        java.util.HashMap<String, Object> copy = new java.util.HashMap<>(block);
+        copy.put("code", t.get("code").toString());
+        Object imports = t.get("imports");
+        if (imports == null) copy.remove("imports");
+        else copy.put("imports", imports.toString());
+        if (t.get(BlockAttachments.KEY_FILES) != null) copy.put(BlockAttachments.KEY_FILES, t.get(BlockAttachments.KEY_FILES));
+        copy.put(KEY_LANGUAGE, language);
+        copy.remove(KEY_TRANSLATIONS);
+        return copy;
+    }
+
+    /** Translated code of a block of a project's custom_blocks / block.json, by language. */
+    @NonNull
+    public static java.util.LinkedHashMap<String, String> translatedCode(@NonNull Map<String, Object> block) {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        for (String l : translatedLanguages(block)) {
+            Map<String, Object> t = translation(block, l);
+            if (t != null) out.put(l, t.get("code").toString());
+        }
+        return out;
     }
 
     /** The palette file the Block Manager uses (its folders file is next to it). */

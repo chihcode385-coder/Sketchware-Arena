@@ -52,6 +52,11 @@ public final class BlockAiActions {
 
     /** Compiles the block in a dummy project and shows the result; errors can be sent to the AI. */
     public static void test(@NonNull Activity activity, @NonNull String blocksPath, @NonNull Map<String, Object> block) {
+        test(activity, blocksPath, block, true);
+    }
+
+    /** @param allowFix offer "Fix with AI" (not for a translation: the chat changes the block's own code) */
+    public static void test(@NonNull Activity activity, @NonNull String blocksPath, @NonNull Map<String, Object> block, boolean allowFix) {
         String name = String.valueOf(block.get("name"));
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -81,12 +86,12 @@ public final class BlockAiActions {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 if (!wait.isShowing()) return; // cancelled
                 wait.dismiss();
-                showResult(activity, blocksPath, name, result);
+                showResult(activity, blocksPath, name, result, allowFix);
             });
         }, "block-test").start();
     }
 
-    private static void showResult(Activity activity, String blocksPath, String name, BlockTester.Result result) {
+    private static void showResult(Activity activity, String blocksPath, String name, BlockTester.Result result, boolean allowFix) {
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(activity).setPositiveButton(android.R.string.ok, null);
         if (result.ok) {
             dialog.setIcon(R.drawable.ic_mtrl_check).setTitle(R.string.block_ai_test_ok_title)
@@ -104,8 +109,8 @@ public final class BlockAiActions {
             hs.addView(t);
             NestedScrollView vs = new NestedScrollView(activity);
             vs.addView(hs);
-            dialog.setIcon(R.drawable.ic_mtrl_bug_report).setTitle(R.string.block_ai_test_errors_title).setView(vs)
-                    .setNeutralButton(R.string.block_ai_fix_with_ai, (d, w) -> AiBlockChatActivity.start(activity, blocksPath, null, name,
+            dialog.setIcon(R.drawable.ic_mtrl_bug_report).setTitle(R.string.block_ai_test_errors_title).setView(vs);
+            if (allowFix) dialog.setNeutralButton(R.string.block_ai_fix_with_ai, (d, w) -> AiBlockChatActivity.start(activity, blocksPath, null, name,
                             "The block doesn't compile in the test project. Fix these compiler errors:\n" + result.errors));
         }
         dialog.show();

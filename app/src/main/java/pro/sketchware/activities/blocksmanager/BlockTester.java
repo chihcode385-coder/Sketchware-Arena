@@ -76,9 +76,22 @@ public final class BlockTester {
         }
     }
 
-    /** Tests the block (worker thread: may extract the compiler's files and download libraries). */
+    /**
+     * Tests the block (worker thread: may extract the compiler's files and download libraries). The dummy project is
+     * deleted when everything was checked – whatever the result.
+     */
     @NonNull
     public static Result test(@NonNull Context context, @NonNull Map<String, Object> block, @Nullable Log log) {
+        File root = new File(context.getCacheDir(), "block_test");
+        try {
+            return testIn(context, block, log, root);
+        } finally {
+            deleteRecursively(root);
+            if (log != null) log.log("🧹 Dummy project deleted");
+        }
+    }
+
+    private static Result testIn(@NonNull Context context, @NonNull Map<String, Object> block, @Nullable Log log, File root) {
         String language = BlockLanguages.of(block);
         if (BlockLanguages.DART.equals(language)) {
             return new Result(false, true, "Dart blocks need the Flutter SDK, they are tested when the Flutter project is built.", "");
@@ -95,7 +108,6 @@ public final class BlockTester {
         File androidJar = new File(BuiltInLibraries.EXTRACTED_COMPILE_ASSETS_PATH, "android.jar");
         if (!androidJar.isFile()) return new Result(false, true, "android.jar is missing (build a project once).", "");
 
-        File root = new File(context.getCacheDir(), "block_test");
         deleteRecursively(root);
         File src = new File(root, "src/" + TEST_PACKAGE.replace('.', '/'));
         File classes = new File(root, "classes");
@@ -114,10 +126,17 @@ public final class BlockTester {
             Matcher m = COORDINATE.matcher(dependencies);
             while (m.find()) coordinates.add(new ProjectLibraryDownloader.Coordinate(m.group(1), m.group(2), m.group(3)));
             if (!coordinates.isEmpty()) {
-                out.log("📦 Downloading the block's libraries: " + coordinates);
-                List<String> names = ProjectLibraryDownloader.downloadOnly(coordinates, message -> {
-                    if (message.startsWith("!")) out.log("   " + message);
-                });
+                // Sketchware Arena: libraries downloaded by an earlier test are used again (no new download)
+                List<String> names = cachedLibraries(context, coordinates);
+                if (names != null) {
+                    out.log("📦 The block's libraries were downloaded before: " + coordinates);
+                } else {
+                    out.log("📦 Downloading the block's libraries: " + coordinates);
+                    names = ProjectLibraryDownloader.downloadOnly(coordinates, message -> {
+                        if (message.startsWith("!")) out.log("   " + message);
+                    });
+                    rememberLibraries(context, coordinates, names);
+                }
                 File localLibs = new File(SketchwarePaths.getRootPath(), "libs/local_libs");
                 for (String name : names) {
                     File jar = new File(localLibs, name + "/classes.jar");
@@ -210,6 +229,63 @@ public final class BlockTester {
             return new Result(false, false, errors, screen);
         } catch (Throwable t) {
             return new Result(false, true, "The test couldn't run: " + t, "");
+        }
+    }
+
+    // ------------------------------------------------------------------ downloaded libraries
+
+    private static File librariesFile(Context context) {
+        return new File(context.getFilesDir(), "block_test_libraries.properties");
+    }
+
+    private static String key(List<ProjectLibraryDownloader.Coordinate> coordinates) {
+        List<String> parts = new ArrayList<>();
+        for (ProjectLibraryDownloader.Coordinate c : coordinates) parts.add(c.toString());
+        java.util.Collections.sort(parts);
+        return String.join(",", parts);
+    }
+
+    /** The local libraries an earlier test downloaded for these coordinates, if they are all still there; else null. */
+    @Nullable
+    private static synchronized List<String> cachedLibraries(Context context, List<ProjectLibraryDownloader.Coordinate> coordinates) {
+        java.util.Properties p = new java.util.Properties();
+        File file = librariesFile(context);
+        if (!file.isFile()) return null;
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+            p.load(in);
+        } catch (Exception e) {
+            return null;
+        }
+        String value = p.getProperty(key(coordinates));
+        if (value == null || value.isEmpty()) return null;
+        List<String> names = new ArrayList<>();
+        for (String name : value.split(",")) {
+            if (name.isEmpty()) continue;
+            // the folder of the library is still there (libraries without classes have no classes.dex, so
+            // LibraryInstaller.isPrepared would always download them again)
+            File dir = new File(SketchwarePaths.getRootPath(), "libs/local_libs/" + name);
+            String[] content = dir.list();
+            if (content == null || content.length == 0) return null;
+            names.add(name);
+        }
+        return names.isEmpty() ? null : names;
+    }
+
+    private static synchronized void rememberLibraries(Context context, List<ProjectLibraryDownloader.Coordinate> coordinates,
+                                                       List<String> names) {
+        if (names == null || names.isEmpty()) return;
+        java.util.Properties p = new java.util.Properties();
+        File file = librariesFile(context);
+        if (file.isFile()) {
+            try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+                p.load(in);
+            } catch (Exception ignored) {
+            }
+        }
+        p.setProperty(key(coordinates), String.join(",", new LinkedHashSet<>(names)));
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(file)) {
+            p.store(o, "Block test: libraries per block dependencies");
+        } catch (Exception ignored) {
         }
     }
 

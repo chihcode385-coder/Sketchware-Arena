@@ -1051,7 +1051,8 @@ public class Jx {
                         var block = getExtraBlockByName(blockBean.opCode);
                         if (block != null && block.containsKey("imports")) {
                             // Sketchware Arena: "import x.Y;" lines are cleaned (they made "import import x.Y;;")
-                            for (String importCode : pro.sketchware.activities.blocksmanager.BlockAttachments.cleanImports(block, true)) {
+                            for (String importCode : pro.sketchware.activities.blocksmanager.BlockAttachments.cleanImports(
+                                    pro.sketchware.activities.blocksmanager.BlockLanguages.forProject(block, "java"), true)) {
                                 addImport(importCode);
                             }
                         }

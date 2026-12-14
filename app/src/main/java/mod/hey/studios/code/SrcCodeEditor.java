@@ -519,6 +519,24 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));
     }
 
+    private void reloadFromFile() {
+        String path = getIntent().getStringExtra("content");
+        if (path == null) return;
+        File file = new File(path);
+        String text = file.isFile() ? FileUtil.readFile(path) : "";
+        boolean changed = !text.equals(binding.editor.getText().toString());
+        beforeContent = text;
+        if (changed) {
+            int line = binding.editor.getCursor().getLeftLine();
+            binding.editor.setText(text);
+            try {
+                binding.editor.setSelection(Math.min(line, Math.max(0, binding.editor.getText().getLineCount() - 1)), 0);
+            } catch (Exception ignored) {
+            }
+        }
+        SketchwareUtil.toast(getString(changed ? R.string.code_editor_reloaded : R.string.code_editor_reload_same));
+    }
+
     private void loadToolbar() {
         {
             String title = getIntent().getStringExtra("title");
@@ -542,6 +560,10 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             // Sketchware Arena: AI
             toolbarMenu.add(Menu.NONE, 12, Menu.NONE, R.string.ai_code_menu).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_ai)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
             toolbarMenu.add(Menu.NONE, 13, Menu.NONE, R.string.ai_code_auto_suggest).setCheckable(true).setChecked(aiTools != null && aiTools.isAutoSuggest());
+            // Sketchware Arena: re-read the file (e.g. an app in the emulator changed it)
+            if (!fromAndroidManifest && getIntent().getStringExtra("content") != null) {
+                toolbarMenu.add(Menu.NONE, 14, Menu.NONE, R.string.code_editor_reload).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_refresh)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            }
 
             binding.toolbar.setOnMenuItemClickListener(item -> {
                 switch (item.getItemId()) {
@@ -682,6 +704,19 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                     case 13: // AI suggestions while typing
                         item.setChecked(!item.isChecked());
                         if (aiTools != null) aiTools.setAutoSuggest(item.isChecked());
+                        break;
+
+                    case 14: // Reload from file
+                        if (binding.editor.getText().toString().equals(beforeContent)) {
+                            reloadFromFile();
+                        } else {
+                            new MaterialAlertDialogBuilder(this)
+                                    .setTitle(R.string.code_editor_reload)
+                                    .setMessage(R.string.code_editor_reload_unsaved)
+                                    .setPositiveButton(R.string.code_editor_reload, (d, w) -> reloadFromFile())
+                                    .setNegativeButton(R.string.common_word_cancel, null)
+                                    .show();
+                        }
                         break;
 
                     default:

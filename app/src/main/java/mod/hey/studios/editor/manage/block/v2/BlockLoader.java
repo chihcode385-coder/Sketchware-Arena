@@ -140,6 +140,7 @@ public class BlockLoader {
             }
 
             info.setLanguage(pro.sketchware.activities.blocksmanager.BlockLanguages.of(map));
+            info.setTranslations(pro.sketchware.activities.blocksmanager.BlockLanguages.translatedCode(map));
 
             if (map.containsKey("code")) {
                 Object code = map.get("code");

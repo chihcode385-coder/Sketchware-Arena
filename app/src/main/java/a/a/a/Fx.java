@@ -1549,12 +1549,12 @@ public class Fx {
         String formattedCode;
         if (!parameters.isEmpty()) {
             try {
-                formattedCode = String.format(blockInfo.getCode(), parameters.toArray(new Object[0]));
+                formattedCode = String.format(blockInfo.codeFor("java"), parameters.toArray(new Object[0]));
             } catch (Exception e) {
                 formattedCode = "/* Failed to resolve Custom Block's code: " + e + " */";
             }
         } else {
-            formattedCode = blockInfo.getCode();
+            formattedCode = blockInfo.codeFor("java");
         }
 
         return formattedCode;

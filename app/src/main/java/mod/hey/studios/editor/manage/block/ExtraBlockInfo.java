@@ -60,6 +60,28 @@ public class ExtraBlockInfo {
         spec2 = str;
     }
 
+    /** Sketchware Arena: the block's code in other languages (language → code), see BlockLanguages.forProject */
+    private java.util.Map<String, String> translations;
+
+    public void setTranslations(java.util.Map<String, String> translations) {
+        this.translations = translations == null || translations.isEmpty() ? null : translations;
+    }
+
+    /** The saved translation of the code into {@code language}, or null. */
+    public String getTranslatedCode(String language) {
+        return translations == null ? null : translations.get(language);
+    }
+
+    /**
+     * The code a project of {@code projectLanguage} uses: the block's own code if it is in that language, otherwise its
+     * saved translation, otherwise the own code.
+     */
+    public String codeFor(String projectLanguage) {
+        if (projectLanguage.equals(getLanguage())) return getCode();
+        String translated = getTranslatedCode(projectLanguage);
+        return translated != null && !translated.trim().isEmpty() ? translated : getCode();
+    }
+
     public String getLanguage() {
         return language == null ? "java" : language;
     }

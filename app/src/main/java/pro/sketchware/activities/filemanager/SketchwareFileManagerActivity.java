@@ -78,6 +78,7 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     /** Top level of project mode: the project's folders. */
     private static final File PROJECT_ROOT = new File("/:project");
     private static final List<String> ENCRYPTED_DATA = Arrays.asList("view", "logic", "file", "library", "resource", "project");
+    private static final List<String> SQLITE_EXTENSIONS = Arrays.asList("db", "sqlite", "sqlite3", "db3", "database");
     private static final List<String> IMAGE_EXTENSIONS = Arrays.asList("png", "jpg", "jpeg", "webp", "gif", "bmp");
 
     private static final String STATE_DIR = "current_dir";
@@ -193,6 +194,17 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
         });
 
         binding.fab.setOnClickListener(v -> showCreateSheet());
+
+        /* Sketchware Arena: refresh (an app in the emulator may have changed its files) */
+        binding.toolbar.getMenu().add(android.view.Menu.NONE, 1, android.view.Menu.NONE, R.string.file_manager_refresh)
+                .setIcon(androidx.appcompat.content.res.AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_refresh))
+                .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() != 1) return false;
+            load();
+            SketchwareUtil.toast(getString(R.string.file_manager_refreshed));
+            return true;
+        });
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -460,6 +472,11 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
             openDecrypted(file);
             return;
         }
+        /* Sketchware Arena: SQLite databases (app databases often have no extension) */
+        if ((SQLITE_EXTENSIONS.contains(extension) || extension.isEmpty()) && SqliteViewerActivity.isSqlite(file)) {
+            startActivity(SqliteViewerActivity.intent(this, file));
+            return;
+        }
         if (IMAGE_EXTENSIONS.contains(extension) && !showingAppData) {
             showImage(file);
             return;
@@ -527,13 +544,24 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
     // ------------------------------------------------------------------ item options
 
     private void showItemOptions(File file) {
-        if (multiRoot && isProjectRoot(file)) return; // the project's folders themselves stay
-        new OptionsBottomSheet(this)
+        OptionsBottomSheet sheet = new OptionsBottomSheet(this)
                 .setTitle(file.getName())
-                .setSubtitle(file.getAbsolutePath())
-                .addOption(R.drawable.ic_mtrl_edit, R.string.file_manager_rename, R.string.file_manager_rename_desc, () -> showRenameDialog(file))
-                .addOption(R.drawable.ic_mtrl_delete, R.string.common_word_delete, R.string.file_manager_delete_desc, () -> confirmDelete(file))
-                .show();
+                .setSubtitle(file.getAbsolutePath());
+        /* Sketchware Arena: edit any file as text, SQLite viewer, copy out (e.g. from the emulator to the device) */
+        if (file.isFile()) {
+            sheet.addOption(R.drawable.ic_mtrl_code, R.string.file_manager_edit_text, R.string.file_manager_edit_text_desc, () -> openInEditor(file));
+            if (SqliteViewerActivity.isSqlite(file)) {
+                sheet.addOption(R.drawable.ic_mtrl_database_edit, R.string.file_manager_open_sqlite, R.string.file_manager_open_sqlite_desc,
+                        () -> startActivity(SqliteViewerActivity.intent(this, file)));
+            }
+        }
+        sheet.addOption(R.drawable.ic_mtrl_export, R.string.file_manager_copy_to, privateFiles ? R.string.file_manager_copy_to_desc_private
+                : R.string.file_manager_copy_to_desc, () -> pickCopyTarget(file));
+        if (!(multiRoot && isProjectRoot(file))) { // the project's folders themselves stay
+            sheet.addOption(R.drawable.ic_mtrl_edit, R.string.file_manager_rename, R.string.file_manager_rename_desc, () -> showRenameDialog(file))
+                    .addOption(R.drawable.ic_mtrl_delete, R.string.common_word_delete, R.string.file_manager_delete_desc, () -> confirmDelete(file));
+        }
+        sheet.show();
     }
 
     private void showRenameDialog(File file) {
@@ -654,6 +682,55 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
                     load();
                     return null;
                 });
+    }
+
+    /** Copies a file / folder to a folder chosen on the device (for the emulator: takes it out of the emulated app). */
+    private void pickCopyTarget(File source) {
+        FilePickerOptions options = new FilePickerOptions();
+        options.setSelectionMode(SelectionMode.FOLDER);
+        options.setMultipleSelection(false);
+        options.setTitle(getString(R.string.file_manager_copy_to_title, source.getName()));
+        FilePickerCallback callback = new FilePickerCallback() {
+            @Override
+            public void onFilesSelected(@NonNull List<? extends File> files) {
+                if (files.isEmpty()) return;
+                File destination = files.get(0);
+                if (!destination.isDirectory()) destination = destination.getParentFile();
+                if (destination == null) return;
+                File target = destination;
+                copyInto(source, target);
+            }
+        };
+        new FilePickerDialogFragment(options, callback).show(getSupportFragmentManager(), "fileManagerCopyTo");
+    }
+
+    private void copyInto(File source, File destination) {
+        if (SketchwarePaths.isSameOrInside(destination, source)) {
+            SketchwareUtil.toastError(getString(R.string.file_manager_copy_failed));
+            return;
+        }
+        binding.progress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            File target = uniqueTarget(destination, source.getName());
+            boolean ok;
+            try {
+                FileUtil.copyDirectory(source, target);
+                ok = true;
+            } catch (IOException e) {
+                ok = false;
+            }
+            boolean success = ok;
+            handler.post(() -> {
+                if (isFinishing()) return;
+                binding.progress.setVisibility(View.GONE);
+                if (success) {
+                    SketchwareUtil.toast(getString(R.string.file_manager_copied_to, target.getAbsolutePath()));
+                } else {
+                    SketchwareUtil.toastError(getString(R.string.file_manager_copy_failed));
+                }
+                load();
+            });
+        });
     }
 
     private void pickAndImport(boolean folder) {

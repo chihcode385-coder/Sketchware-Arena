@@ -415,7 +415,13 @@ public final class ProjectLibraryDownloader {
         } catch (Throwable ignored) {
         }
         BuildSettings buildSettings = new BuildSettings("block_test");
-        for (Coordinate c : coordinates) names.addAll(download(c, buildSettings, 21, null, logger).names);
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        java.util.HashSet<String> done = new java.util.HashSet<>();
+        for (Coordinate c : coordinates) {
+            if (!done.add(c.toString())) continue; // the same library twice: download it once
+            unique.addAll(download(c, buildSettings, 21, null, logger).names);
+        }
+        names.addAll(unique);
         return names;
     }
 

@@ -1494,8 +1494,10 @@ final class FlutterBlockGenerator {
         } catch (Throwable e) {
             return null;
         }
-        if (info == null || info.isMissing || !"dart".equals(info.getLanguage())) return null;
-        String code = info.getCode();
+        if (info == null || info.isMissing) return null;
+        // Sketchware Arena: a Java / Kotlin block with a saved Dart translation works in Flutter projects too
+        if (!"dart".equals(info.getLanguage()) && info.getTranslatedCode("dart") == null) return null;
+        String code = info.codeFor("dart");
         if (code == null || code.trim().isEmpty()) return "";
         List<Object> args = new ArrayList<>(p);
         args.add(bean.subStack1 >= 0 ? subStack(bean.subStack1) : " ");
