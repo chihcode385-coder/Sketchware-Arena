@@ -17,7 +17,8 @@ import pro.sketchware.gradle.TerminalBuild;
  * generated Flutter project ({@link FlutterProject#projectDir}).
  * <p>
  * Google doesn't publish Android AOT compilers for ARM Linux hosts: debug (JIT) APKs build natively, release
- * APKs use Google's x86_64 gen_snapshot through qemu. The terminal also builds the web (opened in the browser by
+ * APKs use a native ARM64 Android-target gen_snapshot for the exact engine when one is published
+ * (github.com/ani1nonly/flutter-arm64-artifacts, checksum checked), otherwise Google's x86_64 one through qemu. The terminal also builds the web (opened in the browser by
  * {@link WebPreviewServer}) and the Linux desktop (arm64) targets.
  */
 public final class FlutterBuild {
@@ -314,8 +315,59 @@ public final class FlutterBuild {
             }
             fix_ndk_strip
 
-            # Google publishes no Android AOT compiler (gen_snapshot) for ARM Linux hosts: release builds use the
-            # x86_64 one, run through qemu (slow, but the Dart code is compiled exactly like on a PC).
+            # Google publishes no Android AOT compiler (gen_snapshot) for ARM Linux hosts. First choice: a native ARM64,
+            # Android-target build of it for the exact engine (github.com/ani1nonly/flutter-arm64-artifacts, glibc,
+            # sha256 checked); otherwise Google's x86_64 one through qemu (slow, but compiled exactly like on a PC).
+            AOT_VIA=qemu
+            setup_native_aot() {
+              local engine="$1" dir="$2" store tag url tmp rc missing
+              store="$FLUTTER/bin/cache/artifacts/engine/sketchware-arm64-android-release"
+              missing="$store/.missing-$engine"
+              mkdir -p "$store"
+              if [ ! -x "$store/gen_snapshot" ] || [ "$(tr -d '[:space:]' < "$store/engine.version" 2>/dev/null)" != "$engine" ]; then
+                # no native build for this engine (checked less than 12 hours ago): qemu, without asking again
+                if [ -f "$missing" ] && [ -n "$(find "$missing" -mmin -720 2>/dev/null)" ]; then return 1; fi
+                tag=$(sed -n 's/.*"frameworkVersion"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' \\
+                  "$FLUTTER/bin/cache/flutter.version.json" 2>/dev/null | head -1)
+                [ -n "$tag" ] || tag=$(tr -d '[:space:]' < "$FLUTTER/version" 2>/dev/null)
+                [ -n "$tag" ] || tag=$(git -C "$FLUTTER" describe --tags --abbrev=0 2>/dev/null)
+                if [ -z "$tag" ]; then touch "$missing"; return 1; fi
+                step "Looking for a native ARM64 release compiler for Flutter $tag (engine ${engine:0:10})"
+                url="https://github.com/ani1nonly/flutter-arm64-artifacts/releases/download/$tag/flutter-gen_snapshot-glibc-$tag-aarch64.tar.gz"
+                tmp=$(mktemp -d)
+                if ! curl -fsL --retry 2 -o "$tmp/g.tgz" "$url" || ! curl -fsL --retry 2 -o "$tmp/g.sha256" "$url.sha256"; then
+                  echo "No native ARM64 compiler for Flutter $tag yet: the x86_64 one runs through qemu"
+                  rm -rf "$tmp"; touch "$missing"; return 1
+                fi
+                if [ "$(cut -d' ' -f1 "$tmp/g.sha256")" != "$(sha256sum "$tmp/g.tgz" | cut -d' ' -f1)" ]; then
+                  echo "! The checksum of the native compiler doesn't match: the x86_64 one runs through qemu"
+                  rm -rf "$tmp"; touch "$missing"; return 1
+                fi
+                tar xzf "$tmp/g.tgz" -C "$tmp" 2>/dev/null
+                if [ "$(tr -d '[:space:]' < "$tmp/linux-arm64-android-release/engine.version" 2>/dev/null)" != "$engine" ] \\
+                    || [ ! -f "$tmp/linux-arm64-android-release/gen_snapshot" ]; then
+                  echo "The native compiler is for another Flutter engine: the x86_64 one runs through qemu"
+                  rm -rf "$tmp"; touch "$missing"; return 1
+                fi
+                cp -f "$tmp/linux-arm64-android-release/gen_snapshot" "$store/gen_snapshot" && chmod +x "$store/gen_snapshot"
+                echo "$engine" > "$store/engine.version"
+                rm -rf "$tmp" "$missing"
+              fi
+              # it must run on this Ubuntu (an ARM64 glibc binary)
+              "$store/gen_snapshot" --version >/dev/null 2>&1; rc=$?
+              case "$rc" in 126|127|132|134|135|139) false ;; *) true ;; esac
+              if [ $? -ne 0 ]; then
+                echo "! The native compiler doesn't run here (exit $rc): the x86_64 one runs through qemu"
+                rm -f "$store/gen_snapshot"; touch "$missing"; return 1
+              fi
+              mkdir -p "$dir/linux-arm64"
+              rm -f "$dir/linux-arm64/gen_snapshot"
+              cp -f "$store/gen_snapshot" "$dir/linux-arm64/gen_snapshot" && chmod +x "$dir/linux-arm64/gen_snapshot" || return 1
+              AOT_VIA=native
+              ok "Release compiler: native ARM64 gen_snapshot (Android target, engine ${engine:0:10})"
+              return 0
+            }
+
             setup_release_aot() {
               case "$(uname -m)" in aarch64|arm64) ;; *) return 0 ;; esac
               local engine dir qemu
@@ -324,6 +376,7 @@ public final class FlutterBuild {
               engine=$(printf '%s' "$engine" | tr -d '[:space:]')
               [ -n "$engine" ] || fail "Can't read the Flutter engine version"
               dir="$FLUTTER/bin/cache/artifacts/engine/android-arm64-release"
+              setup_native_aot "$engine" "$dir" && return 0
               qemu=$(command -v qemu-x86_64-static || command -v qemu-x86_64)
               if [ -z "$qemu" ] || [ ! -e /usr/x86_64-linux-gnu/lib/libc.so.6 ]; then
                 step "Installing qemu and the x86_64 C library (for the release compiler, first time only)"
@@ -366,7 +419,16 @@ public final class FlutterBuild {
             }
             if [ "$MODE" = release ]; then
               setup_release_aot
-              step "Building the APK (release, arm64; the release compiler runs through qemu and takes a while)"
+              # the release compiler changed (native <-> qemu): don't reuse AOT snapshots built by the other one
+              if [ "$(cat .dart_tool/sketchware-aot 2>/dev/null)" != "$AOT_VIA" ]; then
+                rm -rf .dart_tool/flutter_build build/app/intermediates/flutter
+                mkdir -p .dart_tool && echo "$AOT_VIA" > .dart_tool/sketchware-aot
+              fi
+              if [ "$AOT_VIA" = native ]; then
+                step "Building the APK (release, arm64, native release compiler)"
+              else
+                step "Building the APK (release, arm64; the release compiler runs through qemu and takes a while)"
+              fi
               # shellcheck disable=SC2046
               if ! flutter build apk -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null); then
                 fix_ndk_strip && step "The NDK's strip tool was replaced"

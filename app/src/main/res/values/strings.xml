@@ -2201,7 +2201,7 @@ ACTION_VIEW
     <string name="build_type_terminal_note">Release runs assembleRelease (signed with the debug key when the project has no release signing).</string>
     <string name="build_type_github_note">Release runs assembleRelease, signed with the debug key. For your own key: long press Run → GitHub release signing.</string>
     <string name="build_type_github_signed_note">Release signing is on: Release builds are signed with your keystore.</string>
-    <string name="build_type_flutter_terminal_note">Flutter in the terminal only builds Debug (Google publishes no Flutter release compilers for ARM). Use GitHub Actions for Release.</string>
+    <string name="build_type_flutter_terminal_note">Flutter in the terminal builds Release with a native ARM64 compiler when one matches your Flutter version (otherwise through qemu, slower). GitHub Actions is the fastest for Release.</string>
     <string name="flutter_hot_reload">⚡ Hot reload (Flutter)</string>
     <string name="flutter_hot_restart">🔄 Hot restart (Flutter)</string>
     <string name="flutter_hot_reload_stop">Stop Hot Reload</string>

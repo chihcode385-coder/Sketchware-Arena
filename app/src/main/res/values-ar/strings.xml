@@ -509,7 +509,7 @@
     <string name="build_type_terminal_note">Release بيشغل assembleRelease (موقّع بمفتاح debug لو المشروع مالوش توقيع إصدار).</string>
     <string name="build_type_github_note">Release بيشغل assembleRelease موقّع بمفتاح debug. لمفتاحك الخاص: اضغط مطولاً على تشغيل ← توقيع إصدار GitHub.</string>
     <string name="build_type_github_signed_note">توقيع الإصدار مفعّل: بناء Release هيتوقّع بالـ keystore بتاعك.</string>
-    <string name="build_type_flutter_terminal_note">Flutter في التيرمنال بيبني Debug بس (جوجل مش بتوفر مترجمات Release لـ ARM). استخدم GitHub Actions للـ Release.</string>
+    <string name="build_type_flutter_terminal_note">Flutter في التيرمنال بيبني Release بمترجم ARM64 أصلي لو فيه نسخة مطابقة لإصدار Flutter (وإلا عن طريق qemu وأبطأ). GitHub Actions الأسرع للـ Release.</string>
     <string name="flutter_hot_reload">⚡ Hot reload (Flutter)</string>
     <string name="flutter_hot_restart">🔄 Hot restart (Flutter)</string>
     <string name="flutter_hot_reload_stop">إيقاف Hot Reload</string>
