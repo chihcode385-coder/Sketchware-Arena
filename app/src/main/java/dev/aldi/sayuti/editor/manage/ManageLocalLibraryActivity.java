@@ -192,11 +192,10 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
             return false;
         });
 
-        binding.downloadLibraryButton.setOnClickListener(v -> {
-            ArrayList<String> installed = new ArrayList<>();
-            for (LocalLibrary library : getAdapterLocalLibraries()) installed.add(library.getName());
-            mavenSearchLauncher.launch(pro.sketchware.libraries.MavenSearchActivity.intent(this, installed));
-        });
+        /* Sketchware Arena: the FAB opens download / import / create */
+        binding.downloadLibraryButton.setText(R.string.t95_lib_fab);
+        binding.downloadLibraryButton.setIconResource(R.drawable.ic_mtrl_add);
+        binding.downloadLibraryButton.setOnClickListener(v -> showAddLibrarySheet());
 
         binding.searchView.getEditText().addTextChangedListener(new TextWatcher() {
             @Override
@@ -330,22 +329,207 @@ public class ManageLocalLibraryActivity extends BaseAppCompatActivity {
         });
     }
 
+    // ------------------------------------------------------------------ Sketchware Arena: add / import / create
+
+    /** Library whose files are being edited in the file manager / JAR / DEX editor (checked when it returns). */
+    @Nullable
+    private String editedLibrary;
+
+    private final androidx.activity.result.ActivityResultLauncher<android.content.Intent> libraryEditLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                String name = editedLibrary;
+                editedLibrary = null;
+                if (name != null) afterLibraryEdited(name, false);
+            });
+
+    private int libraryMinSdk() {
+        if (scId == null || notAssociatedWithProject) return com.besome.sketch.Config.MIN_SUPPORTED_SDK_VERSION;
+        return new ProjectSettings(scId).getMinSdkVersion();
+    }
+
+    private void showAddLibrarySheet() {
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(getString(R.string.t95_lib_fab))
+                .addOption(R.drawable.ic_mtrl_download, R.string.t95_lib_download, R.string.t95_lib_download_desc, () -> {
+                    ArrayList<String> installed = new ArrayList<>();
+                    for (LocalLibrary library : getAdapterLocalLibraries()) installed.add(library.getName());
+                    mavenSearchLauncher.launch(pro.sketchware.libraries.MavenSearchActivity.intent(this, installed));
+                })
+                .addOption(R.drawable.ic_mtrl_upload, R.string.t95_lib_import, R.string.t95_lib_import_desc, this::pickLibraryToImport)
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.t95_lib_create, R.string.t95_lib_create_desc, this::showCreateLibraryDialog)
+                .show();
+    }
+
+    private void pickLibraryToImport() {
+        dev.pranav.filepicker.FilePickerOptions options = new dev.pranav.filepicker.FilePickerOptions();
+        options.setSelectionMode(dev.pranav.filepicker.SelectionMode.BOTH);
+        options.setMultipleSelection(false);
+        options.setTitle(getString(R.string.t95_lib_import_pick));
+        dev.pranav.filepicker.FilePickerCallback callback = new dev.pranav.filepicker.FilePickerCallback() {
+            @Override
+            public void onFilesSelected(@NonNull List<? extends java.io.File> files) {
+                if (files.isEmpty()) return;
+                java.io.File source = files.get(0);
+                if (!pro.sketchware.libraries.LocalLibraryImporter.isSupported(source)) {
+                    SketchwareUtil.toastError(getString(R.string.t95_lib_import_unsupported));
+                    return;
+                }
+                askNameAndImport(source);
+            }
+        };
+        new dev.pranav.filepicker.FilePickerDialogFragment(options, callback).show(getSupportFragmentManager(), "importLibraryPicker");
+    }
+
+    private void askNameAndImport(java.io.File source) {
+        String suggested = pro.sketchware.libraries.LocalLibraryImporter.suggestName(source.getName());
+        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.t95_lib_import),
+                getString(R.string.t94_name_hint), suggested, false, text -> {
+                    String name = text.trim();
+                    String error = LocalLibrariesUtil.validateLibraryName(name);
+                    if (error != null) return error;
+                    runLibraryTask(getString(R.string.t95_lib_importing, source.getName()), log -> {
+                        pro.sketchware.libraries.LocalLibraryImporter.importLibrary(source,
+                                LocalLibrariesUtil.getLibraryDir(name), libraryMinSdk(), log);
+                        LocalLibrariesUtil.refreshLibraryInProjects(name);
+                    }, () -> SketchwareUtil.toast(getString(R.string.t95_lib_imported, name)));
+                    return null;
+                });
+    }
+
+    private void showCreateLibraryDialog() {
+        pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.t95_lib_create),
+                getString(R.string.t94_name_hint), null, false, text -> {
+                    String name = text.trim();
+                    String error = LocalLibrariesUtil.validateLibraryName(name);
+                    if (error != null) return error;
+                    try {
+                        pro.sketchware.libraries.LocalLibraryImporter.createEmpty(LocalLibrariesUtil.getLibraryDir(name));
+                    } catch (java.io.IOException e) {
+                        return String.valueOf(e.getMessage());
+                    }
+                    runLoadLocalLibrariesTask();
+                    SketchwareUtil.toast(getString(R.string.t95_lib_created, name));
+                    openLibraryFiles(name);
+                    return null;
+                });
+    }
+
+    /** The file manager on the library's folder (create / import files and folders, extract ZIP / AAR). */
+    private void openLibraryFiles(String name) {
+        android.content.Intent intent = new android.content.Intent(this,
+                pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.class);
+        intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_ROOT_DIR,
+                LocalLibrariesUtil.getLibraryDir(name).getAbsolutePath());
+        intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_TITLE, name);
+        intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_SUBTITLE,
+                getString(R.string.t94_lib_editor));
+        editedLibrary = name;
+        libraryEditLauncher.launch(intent);
+    }
+
+    private void editLibraryFile(String name, String fileName) {
+        java.io.File file = new java.io.File(LocalLibrariesUtil.getLibraryDir(name), fileName);
+        editedLibrary = name;
+        libraryEditLauncher.launch(fileName.endsWith(".dex")
+                ? pro.sketchware.libraries.editor.DexEditorActivity.intent(this, file)
+                : pro.sketchware.libraries.editor.JarEditorActivity.intent(this, file));
+    }
+
+    /**
+     * After the library's files were edited: config from the manifest, a new classes.dex if classes.jar changed
+     * (or {@code forceDex}), and the projects' entries of the library updated.
+     */
+    private void afterLibraryEdited(String name, boolean forceDex) {
+        java.io.File dir = LocalLibrariesUtil.getLibraryDir(name);
+        if (!dir.isDirectory()) {
+            runLoadLocalLibrariesTask();
+            return;
+        }
+        boolean dex = forceDex || pro.sketchware.libraries.LocalLibraryImporter.needsDex(dir);
+        if (!dex) {
+            pro.sketchware.libraries.LocalLibraryImporter.writeConfig(dir);
+            Executors.newSingleThreadExecutor().execute(() -> LocalLibrariesUtil.refreshLibraryInProjects(name));
+            runLoadLocalLibrariesTask();
+            return;
+        }
+        runLibraryTask(getString(R.string.t95_lib_dexing, name), log -> {
+            pro.sketchware.libraries.LocalLibraryImporter.writeConfig(dir);
+            pro.sketchware.libraries.LocalLibraryImporter.dex(dir, libraryMinSdk(), log);
+            LocalLibrariesUtil.refreshLibraryInProjects(name);
+        }, () -> SketchwareUtil.toast(getString(R.string.t95_lib_dexed, name)));
+    }
+
+    private interface LibraryTask {
+        void run(pro.sketchware.libraries.LocalLibraryImporter.Log log) throws Exception;
+    }
+
+    /** Runs file / D8 work with a progress dialog that shows its log; errors are shown with the log. */
+    private void runLibraryTask(String title, LibraryTask task, Runnable onSuccess) {
+        android.widget.TextView logView = new android.widget.TextView(this);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        logView.setPadding(pad, pad / 2, pad, 0);
+        logView.setTextIsSelectable(true);
+        logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setTextSize(12);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(logView);
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setView(scroll)
+                .setCancelable(false)
+                .show();
+        StringBuilder text = new StringBuilder();
+        pro.sketchware.libraries.LocalLibraryImporter.Log log = line -> runOnUiThread(() -> {
+            text.append(line).append('\n');
+            logView.setText(text);
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        });
+        Executors.newSingleThreadExecutor().execute(() -> {
+            Throwable error = null;
+            try {
+                task.run(log);
+            } catch (Throwable t) {
+                error = t;
+            }
+            Throwable failure = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                dialog.dismiss();
+                runLoadLocalLibrariesTask();
+                if (failure == null) {
+                    onSuccess.run();
+                } else {
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.t95_lib_task_failed)
+                            .setMessage(text + "\n" + failure)
+                            .setPositiveButton(R.string.common_word_close, null)
+                            .show();
+                }
+            });
+        });
+    }
+
     /* Sketchware Arena: long-press sheet of a local library */
     private void showLibraryOptions(LocalLibrary library, Runnable startSelection) {
         String name = library.getName();
-        new pro.sketchware.utility.OptionsBottomSheet(this)
+        java.io.File dir = LocalLibrariesUtil.getLibraryDir(name);
+        pro.sketchware.utility.OptionsBottomSheet sheet = new pro.sketchware.utility.OptionsBottomSheet(this);
+        if (new java.io.File(dir, "classes.jar").isFile()) {
+            sheet.addOption(R.drawable.ic_mtrl_code, R.string.t95_lib_edit_jar, R.string.t95_lib_edit_jar_desc,
+                    () -> editLibraryFile(name, "classes.jar"));
+        }
+        if (new java.io.File(dir, "classes.dex").isFile()) {
+            sheet.addOption(R.drawable.ic_mtrl_code, R.string.t95_lib_edit_dex, R.string.t95_lib_edit_dex_desc,
+                    () -> editLibraryFile(name, "classes.dex"));
+        }
+        if (new java.io.File(dir, "classes.jar").isFile()) {
+            sheet.addOption(R.drawable.ic_mtrl_build, R.string.t95_lib_rebuild_dex, R.string.t95_lib_rebuild_dex_desc,
+                    () -> afterLibraryEdited(name, true));
+        }
+        sheet
                 .setTitle(name)
                 .setSubtitle(library.getSize())
-                .addOption(R.drawable.ic_mtrl_folder_code, R.string.t94_lib_editor, R.string.t94_lib_editor_desc, () -> {
-                    android.content.Intent intent = new android.content.Intent(this,
-                            pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.class);
-                    intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_ROOT_DIR,
-                            LocalLibrariesUtil.getLibraryDir(name).getAbsolutePath());
-                    intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_TITLE, name);
-                    intent.putExtra(pro.sketchware.activities.filemanager.SketchwareFileManagerActivity.EXTRA_SUBTITLE,
-                            getString(R.string.t94_lib_editor));
-                    startActivity(intent);
-                })
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.t94_lib_editor, R.string.t94_lib_editor_desc, () -> openLibraryFiles(name))
                 .addOption(R.drawable.ic_mtrl_edit, R.string.t94_lib_rename, 0, () ->
                         pro.sketchware.utility.OptionsBottomSheet.showTextInputDialog(this, getString(R.string.t94_lib_rename),
                                 getString(R.string.t94_name_hint), name, false, text -> {

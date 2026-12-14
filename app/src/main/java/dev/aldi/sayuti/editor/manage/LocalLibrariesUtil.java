@@ -177,6 +177,37 @@ public class LocalLibrariesUtil {
         return true;
     }
 
+    /**
+     * Rebuilds the entry of a library in every project that uses it (after its files changed: a classes.jar / DEX /
+     * res / manifest that wasn't there when the project enabled it gets its path).
+     */
+    public static void refreshLibraryInProjects(String name) {
+        for (File f : allProjectLibraryFiles()) {
+            String content = readFile(f.getAbsolutePath());
+            if (content.isEmpty() || !content.contains(name)) continue;
+            ArrayList<HashMap<String, Object>> list;
+            try {
+                list = new Gson().fromJson(content, Helper.TYPE_MAP_LIST);
+            } catch (Exception e) {
+                continue;
+            }
+            if (list == null) continue;
+            boolean changed = false;
+            for (int i = 0; i < list.size(); i++) {
+                Object entryName = list.get(i).get("name");
+                if (entryName != null && name.equals(entryName.toString())) {
+                    Object dependency = list.get(i).get("dependency");
+                    HashMap<String, Object> fresh = createLibraryMap(name, dependency == null ? null : dependency.toString());
+                    if (!fresh.equals(list.get(i))) {
+                        list.set(i, fresh);
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) writeFile(f.getAbsolutePath(), new Gson().toJson(list));
+        }
+    }
+
     /** Deletes one library and removes it from the given project's list (null = no project). */
     public static void deleteLibrary(String name, String scId, ArrayList<HashMap<String, Object>> projectUsedLibs) {
         deleteFile(localLibsPath.concat(name));

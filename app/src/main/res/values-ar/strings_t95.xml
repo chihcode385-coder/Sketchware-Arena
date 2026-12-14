@@ -3,4 +3,30 @@
     <!-- Sketchware Arena (Task 95): AI block chat answers without JSON -->
     <string name="t95_ai_block_retry_json">الرد مكانش بصيغة البلوكات، بطلبه من الـ AI تاني…</string>
     <string name="t95_ai_block_plain_answer">الـ AI رد بكلام بس، ومفيش بلوكة اتغيرت</string>
+    <!-- Sketchware Arena (Task 97): add / import / create local libraries -->
+    <string name="t95_lib_fab">إضافة مكتبة</string>
+    <string name="t95_lib_download">تحميل مكتبة</string>
+    <string name="t95_lib_download_desc">دوّر في Maven Central / Google Maven ونزّلها مع الاعتماديات</string>
+    <string name="t95_lib_import">استيراد مكتبة</string>
+    <string name="t95_lib_import_desc">من ملف AAR أو JAR أو ZIP أو فولدر على الجهاز (بيتعمل لها dex تلقائي)</string>
+    <string name="t95_lib_import_pick">اختار ملف AAR أو JAR أو ZIP أو فولدر</string>
+    <string name="t95_lib_import_unsupported">اختار ملف AAR أو JAR أو ZIP، أو فولدر</string>
+    <string name="t95_lib_importing">بستورد %1$s</string>
+    <string name="t95_lib_imported">المكتبة %1$s اتستوردت</string>
+    <string name="t95_lib_create">إنشاء مكتبة</string>
+    <string name="t95_lib_create_desc">مكتبة فاضية: ضيف ملفاتها من متصفح الملفات (classes.jar و res و manifest…)</string>
+    <string name="t95_lib_created">المكتبة %1$s اتعملت</string>
+    <string name="t95_lib_edit_jar">تعديل classes.jar</string>
+    <string name="t95_lib_edit_jar_desc">تصفح وتعديل الـ JAR، والـ classes.dex بيتبني من جديد لما يتغير</string>
+    <string name="t95_lib_edit_dex">تعديل classes.dex</string>
+    <string name="t95_lib_edit_dex_desc">الكلاسات بصيغة smali، عدّل واحفظ</string>
+    <string name="t95_lib_rebuild_dex">إعادة بناء classes.dex</string>
+    <string name="t95_lib_rebuild_dex_desc">اعمل dex للـ classes.jar تاني بـ D8</string>
+    <string name="t95_lib_dexing">ببني الـ DEX بتاع %1$s</string>
+    <string name="t95_lib_dexed">الـ classes.dex بتاع %1$s اتبنى من جديد</string>
+    <string name="t95_lib_task_failed">فشل</string>
+    <string name="t95_fm_extract_archive">استيراد ZIP / AAR</string>
+    <string name="t95_fm_extract_archive_desc">فك ضغط ملف ZIP أو AAR أو JAR في الفولدر ده</string>
+    <string name="t95_fm_extracted">اتفك %1$d ملف من %2$s</string>
+    <string name="t95_fm_extract_failed">معرفتش أفك ضغط %1$s</string>
 </resources>

@@ -562,7 +562,47 @@ public class SketchwareFileManagerActivity extends BaseAppCompatActivity {
                 .addOption(R.drawable.ic_mtrl_file, R.string.file_manager_create_file, R.string.file_manager_create_file_desc, () -> showCreateDialog(false))
                 .addOption(R.drawable.ic_mtrl_folder_code, R.string.file_manager_import_folder, R.string.file_manager_import_folder_desc, () -> pickAndImport(true))
                 .addOption(R.drawable.ic_mtrl_download, R.string.file_manager_import_file, R.string.file_manager_import_file_desc, () -> pickAndImport(false))
+                .addOption(R.drawable.ic_mtrl_upload, R.string.t95_fm_extract_archive, R.string.t95_fm_extract_archive_desc, this::pickAndExtract)
                 .show();
+    }
+
+    /* Sketchware Arena: import a ZIP / AAR / JAR by extracting its content into the current folder */
+    private void pickAndExtract() {
+        File destination = currentDir;
+        FilePickerOptions options = new FilePickerOptions();
+        options.setSelectionMode(SelectionMode.FILE);
+        options.setMultipleSelection(false);
+        options.setExtensions(new String[]{"zip", "aar", "jar"});
+        options.setTitle(getString(R.string.t95_fm_extract_archive));
+        FilePickerCallback callback = new FilePickerCallback() {
+            @Override
+            public void onFilesSelected(@NonNull List<? extends File> files) {
+                if (!files.isEmpty()) extractInto(files.get(0), destination);
+            }
+        };
+        new FilePickerDialogFragment(options, callback).show(getSupportFragmentManager(), "fileManagerExtract");
+    }
+
+    private void extractInto(File archive, File destination) {
+        binding.progress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            int count;
+            try {
+                count = pro.sketchware.libraries.LocalLibraryImporter.extract(archive, destination);
+            } catch (IOException e) {
+                count = -1;
+            }
+            int extracted = count;
+            handler.post(() -> {
+                if (isFinishing()) return;
+                if (extracted >= 0) {
+                    SketchwareUtil.toast(getString(R.string.t95_fm_extracted, extracted, archive.getName()));
+                } else {
+                    SketchwareUtil.toastError(getString(R.string.t95_fm_extract_failed, archive.getName()));
+                }
+                load();
+            });
+        });
     }
 
     private void showCreateDialog(boolean folder) {

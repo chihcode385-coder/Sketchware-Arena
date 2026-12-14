@@ -3,4 +3,30 @@
     <!-- Sketchware Arena (Task 95): AI block chat answers without JSON -->
     <string name="t95_ai_block_retry_json">The answer wasn\'t in the block format, asking the AI again…</string>
     <string name="t95_ai_block_plain_answer">The AI answered with text only, no block was changed</string>
+    <!-- Sketchware Arena (Task 97): add / import / create local libraries -->
+    <string name="t95_lib_fab">Add library</string>
+    <string name="t95_lib_download">Download library</string>
+    <string name="t95_lib_download_desc">Search Maven Central / Google Maven and download with dependencies</string>
+    <string name="t95_lib_import">Import library</string>
+    <string name="t95_lib_import_desc">From an AAR, JAR, ZIP or a folder on the device (dexed automatically)</string>
+    <string name="t95_lib_import_pick">Choose an AAR, JAR, ZIP or folder</string>
+    <string name="t95_lib_import_unsupported">Choose an AAR, JAR or ZIP file, or a folder</string>
+    <string name="t95_lib_importing">Importing %1$s</string>
+    <string name="t95_lib_imported">Library %1$s imported</string>
+    <string name="t95_lib_create">Create library</string>
+    <string name="t95_lib_create_desc">An empty library: add its files in the file browser (classes.jar, res, manifest…)</string>
+    <string name="t95_lib_created">Library %1$s created</string>
+    <string name="t95_lib_edit_jar">Edit classes.jar</string>
+    <string name="t95_lib_edit_jar_desc">Browse and edit the JAR; classes.dex is rebuilt when it changes</string>
+    <string name="t95_lib_edit_dex">Edit classes.dex</string>
+    <string name="t95_lib_edit_dex_desc">Classes as smali, edit and save</string>
+    <string name="t95_lib_rebuild_dex">Rebuild classes.dex</string>
+    <string name="t95_lib_rebuild_dex_desc">Dex classes.jar again with D8</string>
+    <string name="t95_lib_dexing">Building the DEX of %1$s</string>
+    <string name="t95_lib_dexed">classes.dex of %1$s rebuilt</string>
+    <string name="t95_lib_task_failed">Failed</string>
+    <string name="t95_fm_extract_archive">Import ZIP / AAR</string>
+    <string name="t95_fm_extract_archive_desc">Extract a ZIP, AAR or JAR into this folder</string>
+    <string name="t95_fm_extracted">%1$d files extracted from %2$s</string>
+    <string name="t95_fm_extract_failed">Couldn\'t extract %1$s</string>
 </resources>
