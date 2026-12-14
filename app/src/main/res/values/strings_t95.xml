@@ -29,4 +29,5 @@
     <string name="t95_fm_extract_archive_desc">Extract a ZIP, AAR or JAR into this folder</string>
     <string name="t95_fm_extracted">%1$d files extracted from %2$s</string>
     <string name="t95_fm_extract_failed">Couldn\'t extract %1$s</string>
+    <string name="t95_lib_suggestions">Available instead (tap to use)</string>
 </resources>

@@ -173,6 +173,8 @@ public final class LibraryResolver {
         public final Map<String, Node> nodes = new LinkedHashMap<>();
         public final List<String> warnings = new ArrayList<>();
         public final List<String> errors = new ArrayList<>();
+        /** Sketchware Arena: coordinates that exist, for libraries that weren't found (another version / repository) */
+        public final List<String> suggestions = new ArrayList<>();
         /** built-in libraries replaced by a newer downloaded version (to exclude in the project) */
         public final Set<String> upgradedBuiltIns = new LinkedHashSet<>();
         public final Options options;
@@ -263,6 +265,7 @@ public final class LibraryResolver {
         @Nullable
         String error;
         String note = "";
+        final List<String> suggestions = new ArrayList<>();
         final List<Req> deps = new ArrayList<>();
         final List<Req> constraints = new ArrayList<>();
     }
@@ -575,6 +578,9 @@ public final class LibraryResolver {
         }
         if (pom == null && module == null) {
             d.error = "not found in " + repos.repos.size() + " repositories";
+            log.log("  ✗ " + descKey(group, artifact, version) + " not found, looking for available versions…");
+            d.suggestions.addAll(suggestions(group, artifact, version));
+            if (!d.suggestions.isEmpty()) d.error += " — available: " + String.join(", ", d.suggestions);
             return;
         }
         if (module != null && classifier.isEmpty()) {
@@ -690,6 +696,59 @@ public final class LibraryResolver {
         }
     }
 
+    private static String withoutV(String version) {
+        return version.length() > 1 && (version.charAt(0) == 'v' || version.charAt(0) == 'V')
+                && Character.isDigit(version.charAt(1)) ? version.substring(1) : version;
+    }
+
+    /**
+     * Sketchware Arena: coordinates that really exist when group:artifact:version doesn't – the same version with /
+     * without a "v" (JitPack tags), the nearest versions of maven-metadata.xml whose POM is there (JitPack lists
+     * versions whose build files are gone), and the same artifact on Maven Central under another group.
+     */
+    private List<String> suggestions(String group, String artifact, String version) {
+        List<String> out = new ArrayList<>();
+        try {
+            MavenRepos.Fetched meta = repos.fetch(group, group.replace('.', '/') + "/" + artifact + "/maven-metadata.xml", null);
+            List<String> versions = new ArrayList<>();
+            if (meta != null) {
+                XmlNode metadata = XmlNode.parse(meta.text());
+                XmlNode list = metadata.path("versioning", "versions");
+                if (list != null) for (XmlNode v : list.children("version")) versions.add(v.text().trim());
+            }
+            String plain = withoutV(version);
+            LinkedHashSet<String> candidates = new LinkedHashSet<>();
+            String toggled = plain.equals(version) ? "v" + version : plain;
+            if (versions.isEmpty() || versions.contains(toggled)) candidates.add(toggled);
+            List<String> sorted = new ArrayList<>(versions);
+            sorted.sort((a, b) -> MavenVersion.compare(withoutV(b), withoutV(a)));
+            for (String v : sorted) if (MavenVersion.compare(withoutV(v), plain) <= 0) candidates.add(v);
+            for (String v : sorted) if (MavenVersion.compare(withoutV(v), plain) > 0) candidates.add(v);
+            candidates.remove(version);
+            Set<String> seenPlain = new HashSet<>();
+            int checked = 0;
+            for (String v : candidates) {
+                if (out.size() >= 2 || checked >= 6) break;
+                if (Thread.currentThread().isInterrupted()) break;
+                checked++;
+                String path = MavenRepos.file(group, artifact, v, null, "pom");
+                MavenRepos.Fetched f = meta != null ? repos.fetchFrom(meta.repo, path) : repos.fetch(group, path, null);
+                if (f != null && seenPlain.add(withoutV(v))) out.add(group + ":" + artifact + ":" + v);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            for (pro.sketchware.libraries.MavenSearch.Library l : pro.sketchware.libraries.MavenSearch.searchCentral("a:\"" + artifact + "\"", 20)) {
+                if (l.artifact.equals(artifact) && !l.group.equals(group) && l.latestVersion != null && !l.latestVersion.isEmpty()) {
+                    out.add(l.group + ":" + l.artifact + ":" + l.latestVersion);
+                    break;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     /** The highest available version a dynamic spec / range accepts (maven-metadata.xml). */
     @Nullable
     private String pickVersion(String group, String artifact, MavenVersion.Spec spec) {
@@ -726,6 +785,10 @@ public final class LibraryResolver {
             if (n.group.startsWith("androidx.compose") || n.group.startsWith("org.jetbrains.compose")) compose = true;
             if (n.status == Status.FAILED) {
                 r.errors.add(n.coordinate() + ": " + n.note);
+                Desc failedDesc = descs.get(descKey(n.group, n.artifact, n.version));
+                if (failedDesc != null) {
+                    for (String s : failedDesc.suggestions) if (!r.suggestions.contains(s)) r.suggestions.add(s);
+                }
                 continue;
             }
             String[] existing = o.existing.get(n.key());

@@ -29,4 +29,5 @@
     <string name="t95_fm_extract_archive_desc">فك ضغط ملف ZIP أو AAR أو JAR في الفولدر ده</string>
     <string name="t95_fm_extracted">اتفك %1$d ملف من %2$s</string>
     <string name="t95_fm_extract_failed">معرفتش أفك ضغط %1$s</string>
+    <string name="t95_lib_suggestions">المتاح بدلها (دوس عشان تستخدمه)</string>
 </resources>

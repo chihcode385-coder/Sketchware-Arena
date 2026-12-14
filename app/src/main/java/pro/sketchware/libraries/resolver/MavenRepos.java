@@ -214,6 +214,19 @@ final class MavenRepos {
         return null;
     }
 
+    /** Sketchware Arena: a small file from one repository only (no cache), null if it isn't there. */
+    @Nullable
+    Fetched fetchFrom(Repo repo, String path) {
+        if (dead.contains(repo.url)) return null;
+        try {
+            byte[] bytes = get(repo.url + "/" + path, null, null);
+            return bytes == null ? null : new Fetched(bytes, repo);
+        } catch (IOException e) {
+            failed(repo, e);
+            return null;
+        }
+    }
+
     @Nullable
     private Repo repoOf(File repoFile) {
         try {

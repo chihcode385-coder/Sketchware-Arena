@@ -344,6 +344,33 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
             warnings.setTextIsSelectable(true);
             content.addView(warnings);
         }
+        /* Sketchware Arena: versions / coordinates that exist instead of the ones that weren't found */
+        androidx.appcompat.app.AlertDialog[] planDialog = new androidx.appcompat.app.AlertDialog[1];
+        if (!resolution.suggestions.isEmpty()) {
+            TextView title = new TextView(context);
+            title.setText(R.string.t95_lib_suggestions);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setPadding(0, pad / 2, 0, pad / 4);
+            content.addView(title);
+            for (String suggestion : resolution.suggestions) {
+                com.google.android.material.button.MaterialButton button = new com.google.android.material.button.MaterialButton(
+                        context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                button.setText(suggestion);
+                button.setAllCaps(false);
+                button.setOnClickListener(v -> {
+                    if (planDialog[0] != null) planDialog[0].dismiss();
+                    LibraryResolver.Coord c = LibraryResolver.Coord.parse(suggestion);
+                    if (c == null || !isAdded() || binding == null) return;
+                    dependencyName = suggestion;
+                    binding.dependencyInput.setText(suggestion);
+                    downloadItems.clear();
+                    dependencyAdapter.setDependencies(new ArrayList<>());
+                    startDownloadProcess(c.group, c.artifact, c.version);
+                });
+                content.addView(button, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+        }
 
         TextView treeTitle = new TextView(context);
         treeTitle.setText(R.string.library_downloader_plan_tree);
@@ -382,6 +409,7 @@ public class LibraryDownloaderDialogFragment extends BottomSheetDialogFragment {
                     (d, w) -> install(resolution, root));
         }
         androidx.appcompat.app.AlertDialog dialog = builder.create();
+        planDialog[0] = dialog;
         dialog.setCanceledOnTouchOutside(false);
         dialog.setOnCancelListener(d -> setDownloadState(false));
         dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> {
