@@ -48,4 +48,9 @@
     <string name="sqlite_delete_row_message">Delete the row with rowid %1$d from %2$s?</string>
     <string name="sqlite_sql_done">Done</string>
     <string name="sqlite_query_rows">Query result: %1$d rows (tap to edit the query)</string>
+    <string name="prebuild_running">Building the changes in the background…</string>
+    <string name="prebuild_ready">Background build ready: Run only packs the APK</string>
+    <string name="prebuild_failed">The background build found errors – press Run to see them</string>
+    <string name="prebuild_waiting">⏳ Waiting for the background build to finish (its work is reused)</string>
+    <string name="build_background_build">Background build (every second, the changes are built while you edit)</string>
 </resources>

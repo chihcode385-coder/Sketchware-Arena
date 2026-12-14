@@ -45,6 +45,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
     private static final int VIEW_ENABLE_LOGCAT = totalViews++;
     private static final int VIEW_INCREMENTAL_BUILD = totalViews++;
     private static final int VIEW_CORE_LIBRARY_DESUGARING = totalViews++;
+    private static final int VIEW_BACKGROUND_BUILD = totalViews++;
     private View[] views;
 
     private ProjectConfigLayoutBinding binding;
@@ -104,6 +105,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         setCheckboxValue(binding.cbEnableLogcat, SETTING_ENABLE_LOGCAT, true);
         setCheckboxValue(binding.cbIncrementalBuild, SETTING_INCREMENTAL_BUILD, true);
         setCheckboxValue((CheckBox) views[VIEW_CORE_LIBRARY_DESUGARING], BuildSettings.SETTING_CORE_LIBRARY_DESUGARING, false);
+        setCheckboxValue((CheckBox) views[VIEW_BACKGROUND_BUILD], pro.sketchware.build.BackgroundPrebuild.SETTING_BACKGROUND_BUILD, true);
 
         binding.btnCancel.setOnClickListener(v -> dismiss());
         binding.btnSave.setOnClickListener(v -> {
@@ -146,6 +148,16 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         android.view.ViewGroup list = (android.view.ViewGroup) row.getParent();
         list.addView(desugaring, list.indexOfChild(row) + 1);
         views[VIEW_CORE_LIBRARY_DESUGARING] = desugaring;
+        // Sketchware Arena: background build (every second: changed parts are built while editing)
+        CheckBox background = new CheckBox(requireContext());
+        background.setText(R.string.build_background_build);
+        background.setTag(pro.sketchware.build.BackgroundPrebuild.SETTING_BACKGROUND_BUILD);
+        background.setPadding((int) (8 * dp), (int) (8 * dp), (int) (16 * dp), (int) (8 * dp));
+        android.widget.LinearLayout.LayoutParams lp2 = new android.widget.LinearLayout.LayoutParams(-1, -2);
+        lp2.setMarginStart((int) (16 * dp));
+        background.setLayoutParams(lp2);
+        list.addView(background, list.indexOfChild(desugaring) + 1);
+        views[VIEW_BACKGROUND_BUILD] = background;
         views[VIEW_JAVA_VERSION] = binding.rgJavaVersion;
         views[VIEW_NO_HTTP_LEGACY] = binding.cbNoHttpLegacy;
         views[VIEW_NO_WARNINGS] = binding.cbNoWarnings;

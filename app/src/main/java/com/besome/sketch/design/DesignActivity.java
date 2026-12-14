@@ -272,6 +272,129 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
     });
     private BuildTask currentBuildTask;
+
+    // ------------------------------------------------------------------ Sketchware Arena: background build
+    private static final int PREBUILD_NONE = 0, PREBUILD_RUNNING = 1, PREBUILD_READY = 2, PREBUILD_FAILED = 3;
+    private final android.os.Handler prebuildHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final ExecutorService prebuildWatcher = Executors.newSingleThreadExecutor();
+    private BuildTask prebuildTask;
+    /** Fingerprint of the previous check (a background build starts when the change is a second old). */
+    private String prebuildPrevious;
+    /** Fingerprint the last background build was made for (also when it failed: no retry until the next change). */
+    private String prebuildDone;
+    private boolean prebuildChecking;
+    private int prebuildState = PREBUILD_NONE;
+    private boolean prebuildStopped;
+    private final Runnable prebuildTick = new Runnable() {
+        @Override
+        public void run() {
+            if (prebuildStopped) return;
+            checkPrebuild();
+            prebuildHandler.postDelayed(this, 1000);
+        }
+    };
+
+    private boolean isBuildRunning() {
+        return currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished;
+    }
+
+    /** Every second: did the project change? Then the changed parts are built in the background. */
+    private void checkPrebuild() {
+        if (prebuildChecking || q == null || sc_id == null || isFinishing()) return;
+        if (isBuildRunning() || !pro.sketchware.build.BackgroundPrebuild.isAppInForeground()) return;
+        prebuildChecking = true;
+        String scId = sc_id;
+        prebuildWatcher.execute(() -> {
+            String signature = null;
+            boolean enabled = false;
+            try {
+                enabled = pro.sketchware.build.BackgroundPrebuild.isEnabled(scId)
+                        && !ProjectLanguage.isFlutter(scId)
+                        && !GradleBuildMode.isGradle(scId) && !GradleBuildMode.isTerminal(scId) && !GradleBuildMode.isGitHub(scId)
+                        && !GradleBuildMode.isRelease(scId, GradleBuildMode.BUILD_SYSTEM_SKETCHWARE);
+                if (enabled) signature = pro.sketchware.build.BackgroundPrebuild.signature(scId);
+            } catch (Throwable ignored) {
+                // a concurrent edit: the next check tries again
+            }
+            boolean on = enabled;
+            String current = signature;
+            runOnUiThread(() -> {
+                prebuildChecking = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (!on) {
+                    if (prebuildTask != null) prebuildTask.canceled = true;
+                    setPrebuildState(PREBUILD_NONE);
+                    return;
+                }
+                onProjectSignature(current);
+            });
+        });
+    }
+
+    private void onProjectSignature(String signature) {
+        if (signature == null) return;
+        boolean stable = signature.equals(prebuildPrevious);
+        prebuildPrevious = signature;
+        if (prebuildTask != null) {
+            // the project changed while it was building: stop, it starts again with the new state
+            if (!signature.equals(prebuildTask.prebuildSignature)) prebuildTask.canceled = true;
+            return;
+        }
+        if (signature.equals(prebuildDone) || isBuildRunning()) return;
+        if (!stable) {
+            if (prebuildState == PREBUILD_READY || prebuildState == PREBUILD_FAILED) setPrebuildState(PREBUILD_NONE);
+            return; // still being edited: wait one more second
+        }
+        if (!pro.sketchware.build.BackgroundPrebuild.deviceAllows(this)) return;
+        BuildTask task = new BuildTask(this, null);
+        task.prebuild = true;
+        task.prebuildSignature = signature;
+        prebuildTask = task;
+        setPrebuildState(PREBUILD_RUNNING);
+        task.executePrebuild();
+    }
+
+    /** Called on the UI thread when a background build ended. */
+    private void onPrebuildFinished(BuildTask task, boolean success) {
+        if (task != prebuildTask) return;
+        prebuildTask = null;
+        if (task.canceled) {
+            setPrebuildState(PREBUILD_NONE);
+            return;
+        }
+        prebuildDone = task.prebuildSignature;
+        setPrebuildState(success ? PREBUILD_READY : PREBUILD_FAILED);
+    }
+
+    private void setPrebuildState(int state) {
+        prebuildState = state;
+        updateRunBadge();
+    }
+
+    /** The Run button shows the state of the background build: ⋯ building, ⚡ ready, ⚠ errors found. */
+    private void updateRunBadge() {
+        if (btnRun == null || isBuildRunning()) return;
+        String run = getString(R.string.common_word_run);
+        switch (prebuildState) {
+            case PREBUILD_RUNNING -> {
+                btnRun.setText(run + " ⋯");
+                androidx.appcompat.widget.TooltipCompat.setTooltipText(btnRun, getString(R.string.prebuild_running));
+            }
+            case PREBUILD_READY -> {
+                btnRun.setText(run + " ⚡");
+                androidx.appcompat.widget.TooltipCompat.setTooltipText(btnRun, getString(R.string.prebuild_ready));
+            }
+            case PREBUILD_FAILED -> {
+                btnRun.setText(run + " ⚠");
+                androidx.appcompat.widget.TooltipCompat.setTooltipText(btnRun, getString(R.string.prebuild_failed));
+            }
+            default -> {
+                btnRun.setText(run);
+                androidx.appcompat.widget.TooltipCompat.setTooltipText(btnRun, null);
+            }
+        }
+    }
+
     private final BroadcastReceiver buildCancelReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -1078,6 +1201,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             showBuildSystemSheet();
             return true;
         });
+        /* Sketchware Arena: background build (checks every second for changes) */
+        pro.sketchware.build.BackgroundPrebuild.register(getApplication());
+        prebuildHandler.postDelayed(prebuildTick, 1000);
 
         btnOptions = binding.btnOptions;
         btnOptions.setOnClickListener(v -> {
@@ -1317,6 +1443,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     @Override
     public void onDestroy() {
         super.onDestroy();
+        prebuildStopped = true;
+        prebuildHandler.removeCallbacks(prebuildTick);
+        if (prebuildTask != null) prebuildTask.canceled = true;
+        prebuildWatcher.shutdown();
         pro.sketchware.ai.agent.AiBuilder aiBuilder = pro.sketchware.ai.agent.AiBuilder.forProject(sc_id);
         if (aiBuilder != null) aiBuilder.clearHost(this);
         if (aiBuilderSheet != null && aiBuilderSheet.isShowing()) aiBuilderSheet.dismiss();
@@ -2672,6 +2802,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile boolean aiFixCheck;
         /** Apply Changes ⚡ build (null = normal Run). */
         volatile ApplyChanges.Mode applyMode;
+        /** Sketchware Arena: silent background build (no APK) that prepares the fast build's caches. */
+        volatile boolean prebuild;
+        /** The project fingerprint the background build was started for. */
+        volatile String prebuildSignature;
         /** Apply Changes build that must produce and install a full APK (Instant Run fallback). */
         volatile boolean fullApkInstall;
         /** The file that is delivered for Apply Changes (full APK, or the small Instant Run patch). */
@@ -2722,7 +2856,131 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         + " (" + GradleBuildMode.getGradleProjectDir(DesignActivity.sc_id).getAbsolutePath() + ")");
             }
             onPreExecute();
-            executorService.execute(this::doInBackground);
+            executorService.execute(this::runLocked);
+        }
+
+        /** Background build: silent, only the steps whose results the next fast build reuses. */
+        void executePrebuild() {
+            executorService.execute(this::doPrebuild);
+        }
+
+        /** A Run waits for a background build that is still running (it reuses its work). */
+        private void runLocked() {
+            java.util.concurrent.locks.ReentrantLock lock = pro.sketchware.build.BackgroundPrebuild.LOCK;
+            if (!lock.tryLock()) {
+                onProgress(Helper.getResString(R.string.prebuild_waiting), 1);
+                try {
+                    lock.lockInterruptibly();
+                } catch (InterruptedException e) {
+                    DesignActivity activity = getActivity();
+                    if (activity != null) activity.runOnUiThread(this::onPostExecute);
+                    return;
+                }
+            }
+            try {
+                if (canceled) {
+                    isBuildFinished = true;
+                    DesignActivity activity = getActivity();
+                    if (activity != null) activity.runOnUiThread(this::onPostExecute);
+                    return;
+                }
+                doInBackground();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private void doPrebuild() {
+            DesignActivity activity = getActivity();
+            if (activity == null) return;
+            java.util.concurrent.locks.ReentrantLock lock = pro.sketchware.build.BackgroundPrebuild.LOCK;
+            if (!lock.tryLock()) {
+                activity.runOnUiThread(() -> {
+                    canceled = true;
+                    activity.onPrebuildFinished(this, false);
+                });
+                return;
+            }
+            boolean success = false;
+            long started = android.os.SystemClock.elapsedRealtime();
+            try {
+                success = prebuildSteps(activity);
+            } catch (Throwable t) {
+                LogUtil.d("DesignActivity$BuildTask", "Background build: " + t);
+            } finally {
+                lock.unlock();
+                boolean ok = success;
+                LogUtil.d("DesignActivity$BuildTask", "Background build " + (canceled ? "canceled" : ok ? "done" : "failed")
+                        + " in " + (android.os.SystemClock.elapsedRealtime() - started) + " ms");
+                activity.runOnUiThread(() -> activity.onPrebuildFinished(this, ok));
+            }
+        }
+
+        /**
+         * The steps of a fast build that fill its caches: generated code, resources (AAPT2), the changed Java / Kotlin
+         * files, the changed classes to DEX. No StringFog / R8, no APK. Returns false when it stopped or failed.
+         */
+        private boolean prebuildSteps(DesignActivity activity) throws Throwable {
+            var q = activity.q;
+            var sc_id = DesignActivity.sc_id;
+            Context context = activity.getApplicationContext();
+            if (q == null || flutterMode || gradleMode || terminalMode || githubMode) return false;
+            if (GradleBuildMode.isRelease(sc_id, GradleBuildMode.BUILD_SYSTEM_SKETCHWARE)) return false;
+            pro.sketchware.build.BackgroundPrebuild.cleanBuildFolder(q.projectMyscPath);
+            // files of the custom blocks (no library downloads in the background)
+            pro.sketchware.activities.blocksmanager.BlockAttachments.apply(context, sc_id, false, null);
+            if (canceled) return false;
+
+            q.c(context);
+            q.a();
+            q.a(context, wq.e("600"));
+            if (MapUtils.a(lC.b(sc_id), "custom_icon")) {
+                q.aa(wq.e() + File.separator + sc_id + File.separator + "mipmaps");
+                if (MapUtils.a(lC.b(sc_id), "isIconAdaptive", false)) {
+                    q.createLauncherIconXml("""
+                            <?xml version="1.0" encoding="utf-8"?>
+                            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android" >
+                            <background android:drawable="@mipmap/ic_launcher_background"/>
+                            <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+                            <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>
+                            </adaptive-icon>""");
+                } else {
+                    q.a(wq.e() + File.separator + sc_id + File.separator + "icon.png");
+                }
+            }
+            kC resources = jC.d(sc_id);
+            resources.b(q.resDirectoryPath + File.separator + "drawable-xhdpi");
+            resources.c(q.resDirectoryPath + File.separator + "raw");
+            resources.a(q.assetsPath + File.separator + "fonts");
+
+            ProjectBuilder builder = new ProjectBuilder(this, context, q);
+            var fileManager = jC.b(sc_id);
+            var dataManager = jC.a(sc_id);
+            var libraryManager = jC.c(sc_id);
+            q.a(libraryManager, fileManager, dataManager, yq.ExportType.DEBUG_APP);
+            builder.buildBuiltInLibraryInformation();
+            q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
+            q.f();
+            q.e();
+            if (canceled) return false;
+
+            builder.maybeExtractAapt2();
+            BuiltInLibraries.extractCompileAssets(this);
+            if (canceled || q.N == null || !q.N.isDebugBuild) return false;
+            builder.incrementalBuild = true;
+
+            String resourcesKey = ApplyChanges.resourcesKey(builder);
+            if (!ApplyChanges.restoreResources(context, builder, resourcesKey, "res-run")) {
+                builder.compileResources();
+                ApplyChanges.storeResources(context, builder, resourcesKey, "res-run");
+            }
+            if (canceled) return false;
+            builder.generateViewBinding();
+            if (canceled) return false;
+            IncrementalCompiler.compile(context, builder, this, "javac-run");
+            if (canceled) return false;
+            ApplyChanges.dexIncremental(context, builder, this);
+            return !canceled;
         }
 
         private void onPreExecute() {
@@ -3239,6 +3497,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
         @Override
         public void onProgress(String progress, int step) {
+            if (prebuild) return; // background build: silent
             int totalSteps = 20;
             if (gradleMode) {
                 GradleBuildLog.append(step > 0 ? "[" + step + "/" + totalSteps + "] " + progress : progress);
@@ -3276,6 +3535,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     }
                     updateRunButton(false);
                     activity.updateBottomMenu();
+                    activity.updateRunBadge();
                     activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 }
             });

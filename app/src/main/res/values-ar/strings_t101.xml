@@ -48,4 +48,9 @@
     <string name="sqlite_delete_row_message">نحذف الصف اللي الـ rowid بتاعه %1$d من %2$s؟</string>
     <string name="sqlite_sql_done">تم</string>
     <string name="sqlite_query_rows">نتيجة الاستعلام: %1$d صف (دوس للتعديل)</string>
+    <string name="prebuild_running">بيبني التعديلات في الخلفية…</string>
+    <string name="prebuild_ready">البناء في الخلفية جاهز: تشغيل هيجمّع الـ APK بس</string>
+    <string name="prebuild_failed">البناء في الخلفية لقى أخطاء – دوس تشغيل علشان تشوفها</string>
+    <string name="prebuild_waiting">⏳ مستني البناء اللي في الخلفية يخلص (شغله هيتستخدم)</string>
+    <string name="build_background_build">البناء في الخلفية (كل ثانية التعديلات بتتبني وانت شغال)</string>
 </resources>
