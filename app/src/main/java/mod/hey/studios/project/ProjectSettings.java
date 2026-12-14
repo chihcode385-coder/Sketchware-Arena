@@ -91,20 +91,30 @@ public class ProjectSettings {
     }
 
     /**
-     * @return The configured minimum SDK version. Returns 21 if none or an invalid value was set.
-     * @see #SETTING_MINIMUM_SDK_VERSION
+     * @return The minimum SDK version builds use: the configured one, raised to
+     * {@link com.besome.sketch.Config#MIN_SUPPORTED_SDK_VERSION} (what the built-in libraries need).
+     * @see #getConfiguredMinSdkVersion()
      */
     public int getMinSdkVersion() {
+        return Math.max(getConfiguredMinSdkVersion(), com.besome.sketch.Config.MIN_SUPPORTED_SDK_VERSION);
+    }
+
+    /**
+     * @return The minimum SDK version as set in Project Settings (may be lower than what builds use).
+     * Returns {@link com.besome.sketch.Config#VAR_DEFAULT_MIN_SDK_VERSION} if none or an invalid value was set.
+     * @see #SETTING_MINIMUM_SDK_VERSION
+     */
+    public int getConfiguredMinSdkVersion() {
         if (hashmap.containsKey(SETTING_MINIMUM_SDK_VERSION)) {
             try {
                 //noinspection ConstantConditions because we catch that already
-                return Integer.parseInt(hashmap.get(SETTING_MINIMUM_SDK_VERSION));
+                return Integer.parseInt(hashmap.get(SETTING_MINIMUM_SDK_VERSION).trim());
             } catch (NumberFormatException | NullPointerException e) {
-                LogUtil.e(TAG, "Failed to parse the project's minimum SDK version! Defaulting to 21", e);
-                return 21;
+                LogUtil.e(TAG, "Failed to parse the project's minimum SDK version! Using the default", e);
+                return com.besome.sketch.Config.VAR_DEFAULT_MIN_SDK_VERSION;
             }
         } else {
-            return 21;
+            return com.besome.sketch.Config.VAR_DEFAULT_MIN_SDK_VERSION;
         }
     }
 

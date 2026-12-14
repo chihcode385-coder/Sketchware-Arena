@@ -218,7 +218,8 @@ public class Ix {
         var initializers = Set.of(
                 new Pair<>(builtInLibraryManager.containsLibrary(BuiltInLibraries.ANDROIDX_EMOJI2), "androidx.emoji2.text.EmojiCompatInitializer"),
                 new Pair<>(builtInLibraryManager.containsLibrary(BuiltInLibraries.ANDROIDX_LIFECYCLE_PROCESS), "androidx.lifecycle.ProcessLifecycleInitializer"),
-                new Pair<>(builtInLibraryManager.containsLibrary(BuiltInLibraries.ANDROIDX_WORK_RUNTIME), "androidx.work.WorkManagerInitializer")
+                new Pair<>(builtInLibraryManager.containsLibrary(BuiltInLibraries.ANDROIDX_WORK_RUNTIME), "androidx.work.WorkManagerInitializer"),
+                new Pair<>(builtInLibraryManager.containsLibrary(BuiltInLibraries.OKHTTP_ANDROID), "okhttp3.internal.platform.PlatformInitializer")
         );
 
         if (initializers.stream().anyMatch(initializer -> initializer.first)) {
@@ -238,14 +239,8 @@ public class Ix {
         }
     }
 
+    /** The components of work-runtime's manifest (WorkManager 2.12: no SystemAlarmService / ConstraintProxy any more). */
     private void writeAndroidxWorkRuntimeTags(XmlBuilder application) {
-        XmlBuilder alarmService = new XmlBuilder("service");
-        alarmService.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.SystemAlarmService");
-        alarmService.addAttribute("android", "directBootAware", "false");
-        alarmService.addAttribute("android", "enabled", "@bool/enable_system_alarm_service_default");
-        alarmService.addAttribute("android", "exported", "false");
-        application.addChildNode(alarmService);
-
         XmlBuilder jobService = new XmlBuilder("service");
         jobService.addAttribute("android", "name", "androidx.work.impl.background.systemjob.SystemJobService");
         jobService.addAttribute("android", "directBootAware", "false");
@@ -268,71 +263,6 @@ public class Ix {
         forceStopRunnableReceiver.addAttribute("android", "exported", "false");
         application.addChildNode(forceStopRunnableReceiver);
 
-        XmlBuilder batteryChargingReceiver = new XmlBuilder("receiver");
-        batteryChargingReceiver.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy");
-        batteryChargingReceiver.addAttribute("android", "directBootAware", "false");
-        batteryChargingReceiver.addAttribute("android", "enabled", "false");
-        batteryChargingReceiver.addAttribute("android", "exported", "false");
-        {
-            XmlBuilder intentFilter = new XmlBuilder("intent-filter");
-            XmlBuilder connectedAction = new XmlBuilder("action");
-            connectedAction.addAttribute("android", "name", "android.intent.action.ACTION_POWER_CONNECTED");
-            intentFilter.addChildNode(connectedAction);
-            XmlBuilder disconnectedAction = new XmlBuilder("action");
-            disconnectedAction.addAttribute("android", "name", "android.intent.action.ACTION_POWER_DISCONNECTED");
-            intentFilter.addChildNode(disconnectedAction);
-            batteryChargingReceiver.addChildNode(intentFilter);
-        }
-        application.addChildNode(batteryChargingReceiver);
-
-        XmlBuilder batteryNotLowReceiver = new XmlBuilder("receiver");
-        batteryNotLowReceiver.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy");
-        batteryNotLowReceiver.addAttribute("android", "directBootAware", "false");
-        batteryNotLowReceiver.addAttribute("android", "enabled", "false");
-        batteryNotLowReceiver.addAttribute("android", "exported", "false");
-        {
-            XmlBuilder intentFilter = new XmlBuilder("intent-filter");
-            XmlBuilder okayAction = new XmlBuilder("action");
-            okayAction.addAttribute("android", "name", "android.intent.action.BATTERY_OKAY");
-            intentFilter.addChildNode(okayAction);
-            XmlBuilder lowAction = new XmlBuilder("action");
-            lowAction.addAttribute("android", "name", "android.intent.action.BATTERY_LOW");
-            intentFilter.addChildNode(lowAction);
-            batteryNotLowReceiver.addChildNode(intentFilter);
-        }
-        application.addChildNode(batteryNotLowReceiver);
-
-        XmlBuilder storageNotLowReceiver = new XmlBuilder("receiver");
-        storageNotLowReceiver.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy");
-        storageNotLowReceiver.addAttribute("android", "directBootAware", "false");
-        storageNotLowReceiver.addAttribute("android", "enabled", "false");
-        storageNotLowReceiver.addAttribute("android", "exported", "false");
-        {
-            XmlBuilder intentFilter = new XmlBuilder("intent-filter");
-            XmlBuilder lowAction = new XmlBuilder("action");
-            lowAction.addAttribute("android", "name", "android.intent.action.DEVICE_STORAGE_LOW");
-            intentFilter.addChildNode(lowAction);
-            XmlBuilder okAction = new XmlBuilder("action");
-            okAction.addAttribute("android", "name", "android.intent.action.DEVICE_STORAGE_OK");
-            intentFilter.addChildNode(okAction);
-            storageNotLowReceiver.addChildNode(intentFilter);
-        }
-        application.addChildNode(storageNotLowReceiver);
-
-        XmlBuilder networkStateReceiver = new XmlBuilder("receiver");
-        networkStateReceiver.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy");
-        networkStateReceiver.addAttribute("android", "directBootAware", "false");
-        networkStateReceiver.addAttribute("android", "enabled", "false");
-        networkStateReceiver.addAttribute("android", "exported", "false");
-        {
-            XmlBuilder intentFilter = new XmlBuilder("intent-filter");
-            XmlBuilder action = new XmlBuilder("action");
-            action.addAttribute("android", "name", "android.net.conn.CONNECTIVITY_CHANGE");
-            intentFilter.addChildNode(action);
-            networkStateReceiver.addChildNode(intentFilter);
-        }
-        application.addChildNode(networkStateReceiver);
-
         XmlBuilder rescheduleReceiver = new XmlBuilder("receiver");
         rescheduleReceiver.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.RescheduleReceiver");
         rescheduleReceiver.addAttribute("android", "directBootAware", "false");
@@ -343,29 +273,9 @@ public class Ix {
             XmlBuilder bootCompletedAction = new XmlBuilder("action");
             bootCompletedAction.addAttribute("android", "name", "android.intent.action.BOOT_COMPLETED");
             intentFilter.addChildNode(bootCompletedAction);
-            XmlBuilder timeSetAction = new XmlBuilder("action");
-            timeSetAction.addAttribute("android", "name", "android.intent.action.TIME_SET");
-            intentFilter.addChildNode(timeSetAction);
-            XmlBuilder timezoneChangedAction = new XmlBuilder("action");
-            timezoneChangedAction.addAttribute("android", "name", "android.intent.action.TIMEZONE_CHANGED");
-            intentFilter.addChildNode(timezoneChangedAction);
             rescheduleReceiver.addChildNode(intentFilter);
         }
         application.addChildNode(rescheduleReceiver);
-
-        XmlBuilder proxyUpdateReceiver = new XmlBuilder("receiver");
-        proxyUpdateReceiver.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver");
-        proxyUpdateReceiver.addAttribute("android", "directBootAware", "false");
-        proxyUpdateReceiver.addAttribute("android", "enabled", "@bool/enable_system_alarm_service_default");
-        proxyUpdateReceiver.addAttribute("android", "exported", "false");
-        {
-            XmlBuilder intentFilter = new XmlBuilder("intent-filter");
-            XmlBuilder action = new XmlBuilder("action");
-            action.addAttribute("android", "name", "androidx.work.impl.background.systemalarm.UpdateProxies");
-            intentFilter.addChildNode(action);
-            proxyUpdateReceiver.addChildNode(intentFilter);
-        }
-        application.addChildNode(proxyUpdateReceiver);
 
         XmlBuilder diagnosticsReceiver = new XmlBuilder("receiver");
         diagnosticsReceiver.addAttribute("android", "name", "androidx.work.impl.diagnostics.DiagnosticsReceiver");

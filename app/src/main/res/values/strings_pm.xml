@@ -80,7 +80,7 @@
     <string name="pm_health_library_old">Possibly outdated library: %1$s</string>
     <string name="pm_health_library_support">Old support library (use AndroidX): %1$s</string>
     <string name="pm_health_many_source_blocks">%1$s source-code blocks: consider moving them to Java files</string>
-    <string name="pm_health_min_sdk">Very low minSdk (%1$s)</string>
+    <string name="pm_health_min_sdk">minSdk %1$s is lower than the built-in libraries support (24): builds use 24</string>
     <string name="pm_health_missing_file">Missing %1$s file: %2$s</string>
     <string name="pm_health_missing_image">Image used but missing: %1$s</string>
     <string name="pm_health_no_app_name">The app has no name</string>

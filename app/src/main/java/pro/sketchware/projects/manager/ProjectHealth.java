@@ -155,7 +155,7 @@ public final class ProjectHealth {
                 issues.add(new Issue(WARNING, c.getString(R.string.pm_health_target_sdk, target)));
             }
             String min = settings.getValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "");
-            if (!min.isEmpty() && Integer.parseInt(min) < 21) {
+            if (!min.isEmpty() && Integer.parseInt(min.trim()) < com.besome.sketch.Config.MIN_SUPPORTED_SDK_VERSION) {
                 issues.add(new Issue(INFO, c.getString(R.string.pm_health_min_sdk, min)));
             }
         } catch (Exception ignored) {

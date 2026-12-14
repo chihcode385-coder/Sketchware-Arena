@@ -225,6 +225,13 @@ public class ProjectBuilder {
 
     public void compileResources() throws Exception {
         timestampResourceCompilationStarted = System.currentTimeMillis();
+        int configuredMinSdk = settings.getConfiguredMinSdkVersion();
+        if (configuredMinSdk < settings.getMinSdkVersion()) {
+            String warning = "Warning: minSdkVersion " + configuredMinSdk + " is lower than the built-in libraries support; building with minSdkVersion "
+                    + settings.getMinSdkVersion() + " (change it in Project Settings to hide this warning)";
+            System.out.println(warning);
+            LogUtil.w(TAG, warning);
+        }
         ResourceCompiler compiler = new ResourceCompiler(
                 this,
                 aapt2Binary,
@@ -531,13 +538,7 @@ public class ProjectBuilder {
             return;
         }
 
-        int minApiLevel;
-        try {
-            minApiLevel = Integer.parseInt(settings.getValue(
-                    ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "21"));
-        } catch (NumberFormatException e) {
-            minApiLevel = 21;
-        }
+        int minApiLevel = settings.getMinSdkVersion();
 
         File[] existingDexFiles = outputDirectory.listFiles((dir, name) -> name.startsWith("classes") && name.endsWith(".dex"));
         if (existingDexFiles != null) {

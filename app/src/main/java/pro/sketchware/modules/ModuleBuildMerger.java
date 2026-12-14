@@ -236,12 +236,7 @@ public final class ModuleBuildMerger {
         List<File> jars = jars(modules);
         if (jars.isEmpty()) return out;
         File cache = new File(builder.yq.binDirectoryPath, "module-dex");
-        int minApi;
-        try {
-            minApi = Integer.parseInt(builder.settings.getValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "21"));
-        } catch (NumberFormatException e) {
-            minApi = 21;
-        }
+        int minApi = builder.settings.getMinSdkVersion();
         for (File jar : jars) {
             File dexDir = new File(cache, jar.getParentFile().getParentFile().getName() + "-" + jar.getName() + "-"
                     + jar.length() + "-" + jar.lastModified());

@@ -814,7 +814,12 @@ public final class LibraryResolver {
                 String name = queue.poll();
                 if (!seen.add(name)) continue;
                 Matcher m = NAME_VERSION.matcher(name);
-                if (m.find()) map.put(m.group(1), name);
+                if (m.find()) {
+                    map.put(m.group(1), name);
+                    // KMP artifacts are built in as their -android / -jvm variant (lifecycle-runtime-android-2.11.1…)
+                    String base = m.group(1).replaceFirst("-(android|jvm)$", "");
+                    if (!base.equals(m.group(1))) map.putIfAbsent(base, name);
+                }
                 BuiltInLibraries.BuiltInLibrary.ofName(name).ifPresent(lib -> queue.addAll(lib.getDependencyNames()));
             }
         } catch (Throwable ignored) {

@@ -80,7 +80,7 @@
     <string name="pm_health_library_old">مكتبة ممكن تكون قديمة: %1$s</string>
     <string name="pm_health_library_support">مكتبة support قديمة (استخدم AndroidX): %1$s</string>
     <string name="pm_health_many_source_blocks">%1$s بلوك كود مباشر: فكر تنقلهم لملفات Java</string>
-    <string name="pm_health_min_sdk">minSdk قليل جدًا (%1$s)</string>
+    <string name="pm_health_min_sdk">minSdk %1$s أقل من اللي المكتبات المدمجة بتدعمه (24): البناء هيستخدم 24</string>
     <string name="pm_health_missing_file">ملف %1$s مش موجود: %2$s</string>
     <string name="pm_health_missing_image">صورة مستخدمة بس مش موجودة: %1$s</string>
     <string name="pm_health_no_app_name">التطبيق ملوش اسم</string>

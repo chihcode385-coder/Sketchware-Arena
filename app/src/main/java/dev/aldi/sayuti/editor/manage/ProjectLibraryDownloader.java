@@ -89,7 +89,7 @@ public final class ProjectLibraryDownloader {
             "androidx.tracing", "androidx.startup", "androidx.multidex", "androidx.legacy", "androidx.profileinstaller",
             "androidx.concurrent", "androidx.documentfile", "androidx.localbroadcastmanager", "androidx.swiperefreshlayout",
             "androidx.slidingpanelayout", "androidx.asynclayoutinflater", "androidx.exifinterface", "androidx.print",
-            "androidx.resourceinspection", "org.jetbrains.kotlin", "org.jetbrains.kotlinx", "org.jetbrains", "org.jspecify",
+            "androidx.resourceinspection", "androidx.navigationevent", "org.jetbrains.kotlin", "org.jetbrains.kotlinx", "org.jetbrains", "org.jspecify",
             "junit", "androidx.test", "androidx.test.ext", "androidx.test.espresso", "org.robolectric", "org.mockito");
 
     private static final Pattern COORDINATE = Pattern.compile("([\\w.\\-]+):([\\w.\\-]+):([\\w.\\-+\\[\\](),$\\{\\}]+)");

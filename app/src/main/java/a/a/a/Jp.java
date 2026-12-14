@@ -17,12 +17,18 @@ public class Jp {
     public Jp(String libraryName) {
         name = libraryName;
         hasResources = BuiltInLibraryUtils.hasResources(libraryName);
-        hasAssets = libraryName.equals(BuiltInLibraries.CODEVIEW);
+        // OkHttp 5 (okhttp-android) reads its public suffix list from the APK's assets
+        hasAssets = libraryName.equals(BuiltInLibraries.CODEVIEW) || libraryName.equals(BuiltInLibraries.OKHTTP_ANDROID);
+        String pkg = "";
         if (hasResources || hasAssets) {
-            packageName = BuiltInLibraryUtils.getPackageName(libraryName);
-        } else {
-            packageName = "";
+            try {
+                pkg = BuiltInLibraryUtils.getPackageName(libraryName);
+            } catch (IllegalStateException e) {
+                // assets only, no R class
+                if (hasResources) throw e;
+            }
         }
+        packageName = pkg;
     }
 
     @Override

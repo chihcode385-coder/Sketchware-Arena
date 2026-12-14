@@ -307,12 +307,7 @@ public final class GradleProjectSync {
 
     private void dexJar(File jar, File outputDir) throws IOException {
         if (!outputDir.exists() && !outputDir.mkdirs()) throw new IOException("Can't create " + outputDir);
-        int minApi;
-        try {
-            minApi = Integer.parseInt(builder.settings.getValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "21"));
-        } catch (NumberFormatException e) {
-            minApi = 21;
-        }
+        int minApi = builder.settings.getMinSdkVersion();
         List<Path> libraries = new LinkedList<>();
         for (String entry : builder.getClasspath().split(":")) {
             if (!entry.isEmpty() && !entry.equals(jar.getAbsolutePath()) && new File(entry).exists()) {

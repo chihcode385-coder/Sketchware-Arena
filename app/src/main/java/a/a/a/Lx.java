@@ -69,6 +69,12 @@ public class Lx {
     /**
      * @return Content of a <code>build.gradle</code> file for the module ':app', with indentation
      */
+    /** "material-1.14.0" → "1.14.0": exported Gradle projects use the same versions as the built-in libraries. */
+    private static String versionOf(String builtInLibraryName) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("-(\\d[\\w.\\-]*)$").matcher(builtInLibraryName);
+        return m.find() ? m.group(1) : "+";
+    }
+
     public static String getBuildGradleString(int compileSdkVersion, int minSdkVersion, String targetSdkVersion, jq metadata, boolean isViewBindingEnabled) {
         List<BuiltInLibraries.BuiltInLibrary> excludedLibraries =
                 ExcludeBuiltInLibrariesActivity.isExcludingEnabled(metadata.sc_id)
@@ -174,33 +180,33 @@ public class Lx {
 
         if (metadata.g) {
             if (isLibraryNotExcluded(BuiltInLibraries.ANDROIDX_APPCOMPAT, excludedLibraries)) {
-                content.append("implementation 'androidx.appcompat:appcompat:1.7.1'\r\n");
+                content.append("implementation 'androidx.appcompat:appcompat:").append(versionOf(BuiltInLibraries.ANDROIDX_APPCOMPAT)).append("'\r\n");
             }
             if (isLibraryNotExcluded(BuiltInLibraries.MATERIAL, excludedLibraries)) {
-                content.append("implementation 'com.google.android.material:material:1.12.0'\r\n");
+                content.append("implementation 'com.google.android.material:material:").append(versionOf(BuiltInLibraries.MATERIAL)).append("'\r\n");
             }
         }
 
         String[][] androidXLibraries = {
-                {BuiltInLibraries.ANDROIDX_ACTIVITY, "androidx.activity:activity:1.11.0"},
-                {BuiltInLibraries.ANDROIDX_CARDVIEW, "androidx.cardview:cardview:1.0.0"},
-                {BuiltInLibraries.ANDROIDX_CONSTRAINTLAYOUT, "androidx.constraintlayout:constraintlayout:2.2.1"},
-                {BuiltInLibraries.ANDROIDX_COORDINATORLAYOUT, "androidx.coordinatorlayout:coordinatorlayout:1.3.0"},
-                {BuiltInLibraries.ANDROIDX_CORE, "androidx.core:core:1.17.0"},
-                {BuiltInLibraries.ANDROIDX_CORE_KTX, "androidx.core:core-ktx:1.17.0"},
-                {BuiltInLibraries.ANDROIDX_DRAWERLAYOUT, "androidx.drawerlayout:drawerlayout:1.1.1"},
-                {BuiltInLibraries.ANDROIDX_FRAGMENT, "androidx.fragment:fragment:1.6.1"},
-                {BuiltInLibraries.ANDROIDX_LIFECYCLE_RUNTIME, "androidx.lifecycle:lifecycle-runtime:2.6.2"},
-                {BuiltInLibraries.ANDROIDX_LIFECYCLE_VIEWMODEL, "androidx.lifecycle:lifecycle-viewmodel:2.6.2"},
-                {BuiltInLibraries.ANDROIDX_RECYCLERVIEW, "androidx.recyclerview:recyclerview:1.4.0"},
-                {BuiltInLibraries.ANDROIDX_SAVEDSTATE, "androidx.savedstate:savedstate:1.2.1"},
-                {BuiltInLibraries.ANDROIDX_TRANSITION, "androidx.transition:transition:1.5.0"},
-                {BuiltInLibraries.ANDROIDX_VIEWPAGER, "androidx.viewpager:viewpager:1.0.0"},
-                {BuiltInLibraries.ANDROIDX_VIEWPAGER2, "androidx.viewpager2:viewpager2:1.1.0-beta02"}
+                {BuiltInLibraries.ANDROIDX_ACTIVITY, "androidx.activity:activity"},
+                {BuiltInLibraries.ANDROIDX_CARDVIEW, "androidx.cardview:cardview"},
+                {BuiltInLibraries.ANDROIDX_CONSTRAINTLAYOUT, "androidx.constraintlayout:constraintlayout"},
+                {BuiltInLibraries.ANDROIDX_COORDINATORLAYOUT, "androidx.coordinatorlayout:coordinatorlayout"},
+                {BuiltInLibraries.ANDROIDX_CORE, "androidx.core:core"},
+                {BuiltInLibraries.ANDROIDX_CORE_KTX, "androidx.core:core-ktx"},
+                {BuiltInLibraries.ANDROIDX_DRAWERLAYOUT, "androidx.drawerlayout:drawerlayout"},
+                {BuiltInLibraries.ANDROIDX_FRAGMENT, "androidx.fragment:fragment"},
+                {BuiltInLibraries.ANDROIDX_LIFECYCLE_RUNTIME, "androidx.lifecycle:lifecycle-runtime"},
+                {BuiltInLibraries.ANDROIDX_LIFECYCLE_VIEWMODEL, "androidx.lifecycle:lifecycle-viewmodel"},
+                {BuiltInLibraries.ANDROIDX_RECYCLERVIEW, "androidx.recyclerview:recyclerview"},
+                {BuiltInLibraries.ANDROIDX_SAVEDSTATE, "androidx.savedstate:savedstate"},
+                {BuiltInLibraries.ANDROIDX_TRANSITION, "androidx.transition:transition"},
+                {BuiltInLibraries.ANDROIDX_VIEWPAGER, "androidx.viewpager:viewpager"},
+                {BuiltInLibraries.ANDROIDX_VIEWPAGER2, "androidx.viewpager2:viewpager2"}
         };
         for (String[] library : androidXLibraries) {
             if (isLibraryNotExcluded(library[0], excludedLibraries)) {
-                content.append("implementation '").append(library[1]).append("'\r\n");
+                content.append("implementation '").append(library[1]).append(':').append(versionOf(library[0])).append("'\r\n");
             }
         }
 
@@ -229,20 +235,20 @@ public class Lx {
         }
 
         if (isLibraryNotExcluded(BuiltInLibraries.GLIDE, excludedLibraries) && metadata.isGlideUsed) {
-            content.append("implementation 'com.github.bumptech.glide:glide:4.16.0'\r\n");
+            content.append("implementation 'com.github.bumptech.glide:glide:").append(versionOf(BuiltInLibraries.GLIDE)).append("'\r\n");
         }
 
         if (isLibraryNotExcluded(BuiltInLibraries.GSON, excludedLibraries) && metadata.isGsonUsed) {
-            content.append("implementation 'com.google.code.gson:gson:2.11.0'\r\n");
+            content.append("implementation 'com.google.code.gson:gson:").append(versionOf(BuiltInLibraries.GSON)).append("'\r\n");
         }
 
         if (isLibraryNotExcluded(BuiltInLibraries.OKHTTP_ANDROID, excludedLibraries) && metadata.isHttp3Used) {
-            content.append("implementation 'com.squareup.okhttp3:okhttp:4.12.0'\r\n");
+            content.append("implementation 'com.squareup.okhttp3:okhttp:").append(versionOf(BuiltInLibraries.OKHTTP_ANDROID)).append("'\r\n");
         }
 
         ConstVarComponent extraMetadata = metadata.x;
         if (isLibraryNotExcluded(BuiltInLibraries.CIRCLEIMAGEVIEW, excludedLibraries) && extraMetadata.isCircleImageViewUsed) {
-            content.append("implementation 'de.hdodenhof:circleimageview:3.1.0'\r\n");
+            content.append("implementation 'de.hdodenhof:circleimageview:").append(versionOf(BuiltInLibraries.CIRCLEIMAGEVIEW)).append("'\r\n");
         }
 
         if (isLibraryNotExcluded(BuiltInLibraries.ANDROID_YOUTUBE_PLAYER, excludedLibraries) && extraMetadata.isYoutubePlayerUsed) {
@@ -254,7 +260,7 @@ public class Lx {
         }
 
         if (isLibraryNotExcluded(BuiltInLibraries.LOTTIE, excludedLibraries) && extraMetadata.isLottieUsed) {
-            content.append("implementation 'com.airbnb.android:lottie:6.5.2'\r\n");
+            content.append("implementation 'com.airbnb.android:lottie:").append(versionOf(BuiltInLibraries.LOTTIE)).append("'\r\n");
         }
 
         if (isLibraryNotExcluded(BuiltInLibraries.OTPVIEW, excludedLibraries) && extraMetadata.isOTPViewUsed) {

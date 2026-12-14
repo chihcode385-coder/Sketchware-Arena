@@ -228,7 +228,7 @@ public class AndroidProjectImporter {
                     + " Java/Kotlin code that isn't converted to blocks isn't part of the Flutter app.");
         }
         if (info.minSdk > 0) {
-            settings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, String.valueOf(Math.max(21, info.minSdk)));
+            settings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, String.valueOf(Math.max(com.besome.sketch.Config.MIN_SUPPORTED_SDK_VERSION, info.minSdk)));
         }
         if (info.targetSdk > 0) {
             settings.setValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(info.targetSdk));
