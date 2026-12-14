@@ -36,6 +36,8 @@ public final class GitHubActionsBuild {
     private static final String WORKFLOW_ASSET = "github/build-workflow.yml";
     /** Flutter projects (pro.sketchware.flutter): flutter create + flutter build apk --release. */
     private static final String FLUTTER_WORKFLOW_ASSET = "github/flutter-build-workflow.yml";
+    /** Flutter targets other than Android: github/flutter-&lt;target&gt;-workflow.yml (ios, windows, linux). */
+    private static final String FLUTTER_TARGET_WORKFLOW_ASSET = "github/flutter-%s-workflow.yml";
     private static final String WORKFLOW_PATH = ".github/workflows/sketchware-arena-build.yml";
     public static final String RELEASE_DEBUG_SIGNING_ASSET = "github/release-debug-signing.gradle";
     private static final String RELEASE_DEBUG_SIGNING_PATH = "sketchware-release-debug-signing.gradle";
@@ -101,14 +103,21 @@ public final class GitHubActionsBuild {
             throw new IOException("No Gradle project in " + gradleDir.getAbsolutePath());
         }
         GitHubSigning signing = GitHubSigning.load(context, projectId);
+        /* Target (long press on GitHub in the build sheet): Android, or iOS / Windows / Linux for Flutter */
+        String target = flutter ? pro.sketchware.gradle.GradleBuildMode.getTarget(projectId,
+                pro.sketchware.gradle.GradleBuildMode.BUILD_SYSTEM_GITHUB) : pro.sketchware.gradle.GradleBuildMode.TARGET_ANDROID;
+        boolean android = pro.sketchware.gradle.GradleBuildMode.TARGET_ANDROID.equals(target);
         /* Build type (long press on GitHub in the build sheet): a signed build needs Release */
         boolean releaseType = pro.sketchware.gradle.GradleBuildMode.isRelease(projectId,
                 pro.sketchware.gradle.GradleBuildMode.BUILD_SYSTEM_GITHUB);
-        boolean release = signing.enabled && releaseType;
+        boolean release = android && signing.enabled && releaseType;
         JSONObject signingInputs = null;
-        byte[] workflow = readAsset(context, flutter ? FLUTTER_WORKFLOW_ASSET : WORKFLOW_ASSET);
+        byte[] workflow = readAsset(context, !android ? String.format(Locale.ROOT, FLUTTER_TARGET_WORKFLOW_ASSET, target)
+                : flutter ? FLUTTER_WORKFLOW_ASSET : WORKFLOW_ASSET);
         String workflowText = new String(workflow, StandardCharsets.UTF_8);
-        if (flutter && !releaseType) {
+        if (!android) {
+            listener.onProgress("GitHub Actions: Flutter " + target + " build");
+        } else if (flutter && !releaseType) {
             // Debug: JIT build (supports hot reload); the code shrinking flags only apply to release builds
             workflowText = workflowText
                     .replace("flutter build apk -v --release $(cat sketchware/build_flags 2>/dev/null)", "flutter build apk -v --debug")
@@ -213,21 +222,26 @@ public final class GitHubActionsBuild {
                 throw new BuildFailedException("GitHub Actions build " + conclusion + "\n\n" + failureLog(client, fullName, runId));
             }
 
-            listener.onProgress("GitHub Actions: downloading the APK");
+            String artifactName = android ? "apk" : target;
+            listener.onProgress(android ? "GitHub Actions: downloading the APK" : "GitHub Actions: downloading the " + target + " build");
             String downloadUrl = null;
             for (int i = 0; i < 10 && downloadUrl == null; i++) {
                 for (JSONObject artifact : client.listRunArtifacts(fullName, runId)) {
                     if (!artifact.optBoolean("expired")) {
                         downloadUrl = artifact.optString("archive_download_url", null);
-                        if ("apk".equals(artifact.optString("name"))) break;
+                        if (artifactName.equals(artifact.optString("name"))) break;
                     }
                 }
                 if (downloadUrl == null) Thread.sleep(3000);
             }
-            if (downloadUrl == null) throw new IOException("The build finished but no APK artifact was found");
+            if (downloadUrl == null) throw new IOException("The build finished but no " + artifactName + " artifact was found");
             File zip = new File(context.getCacheDir(), "github-artifact.zip");
             client.downloadApiUrl(downloadUrl, zip);
             try {
+                if (!android) {
+                    extractTargetOutput(zip, outputApk, target);
+                    return outputApk;
+                }
                 if (!extractApk(zip, outputApk)) throw new IOException("The downloaded artifact contains no APK");
             } finally {
                 //noinspection ResultOfMethodCallIgnored
@@ -310,6 +324,47 @@ public final class GitHubActionsBuild {
             sb.append("(couldn't download the build log: ").append(e.getMessage()).append(")");
         }
         return sb.toString();
+    }
+
+    /** File name ending of the build of a non-Android target: .ipa, Windows zip, Linux tar.gz. */
+    public static String targetOutputSuffix(String target) {
+        switch (target) {
+            case pro.sketchware.gradle.GradleBuildMode.TARGET_IOS:
+                return "-ios-unsigned.ipa";
+            case pro.sketchware.gradle.GradleBuildMode.TARGET_WINDOWS:
+                return "-windows-x64.zip";
+            case pro.sketchware.gradle.GradleBuildMode.TARGET_LINUX:
+                return "-linux-x64.tar.gz";
+            default:
+                return "-" + target + ".zip";
+        }
+    }
+
+    /**
+     * Writes the build of a non-Android target to {@code output}: the .ipa / .tar.gz in the artifact, or the
+     * artifact zip itself (Windows: the Release folder).
+     */
+    private static void extractTargetOutput(File zip, File output, String target) throws IOException {
+        File parent = output.getParentFile();
+        if (parent != null) parent.mkdirs();
+        String suffix = pro.sketchware.gradle.GradleBuildMode.TARGET_IOS.equals(target) ? ".ipa"
+                : pro.sketchware.gradle.GradleBuildMode.TARGET_LINUX.equals(target) ? ".tar.gz" : null;
+        if (suffix != null) {
+            try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
+                ZipEntry entry;
+                while ((entry = in.getNextEntry()) != null) {
+                    if (entry.isDirectory() || !entry.getName().toLowerCase(Locale.ROOT).endsWith(suffix)) continue;
+                    try (OutputStream out = new FileOutputStream(output)) {
+                        copy(in, out);
+                    }
+                    return;
+                }
+            }
+            throw new IOException("The downloaded artifact contains no " + suffix + " file");
+        }
+        try (InputStream in = new FileInputStream(zip); OutputStream out = new FileOutputStream(output)) {
+            copy(in, out);
+        }
     }
 
     private static boolean extractApk(File zip, File outputApk) throws IOException {

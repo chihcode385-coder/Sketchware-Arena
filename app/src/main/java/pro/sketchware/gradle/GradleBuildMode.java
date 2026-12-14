@@ -42,12 +42,14 @@ public final class GradleBuildMode {
 
     /**
      * Debug or release for one build system (long press on it in the build sheet). By default everything builds
-     * debug, except Flutter on GitHub Actions (release, as before). Flutter in the terminal is always debug:
-     * Google publishes no AOT compilers for ARM Linux.
+     * debug, except Flutter on GitHub Actions (release, as before). Flutter in the terminal builds release APKs
+     * with Google's x86_64 AOT compiler run through qemu (Google publishes none for ARM Linux).
      */
     public static String getBuildType(String scId, String buildSystem) {
         boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(scId);
-        if (flutter && !BUILD_SYSTEM_GITHUB.equals(buildSystem)) return BUILD_TYPE_DEBUG;
+        if (flutter && !BUILD_SYSTEM_GITHUB.equals(buildSystem) && !BUILD_SYSTEM_TERMINAL.equals(buildSystem)) {
+            return BUILD_TYPE_DEBUG;
+        }
         // GitHub with release signing on built signed releases before the build type existed: keep that default
         boolean signing = false;
         if (!flutter && BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
@@ -69,6 +71,43 @@ public final class GradleBuildMode {
     public static void setBuildType(String scId, String buildSystem, String buildType) {
         new ProjectSettings(scId).setValue(SETTING_BUILD_TYPE_PREFIX + buildSystem,
                 BUILD_TYPE_RELEASE.equals(buildType) ? BUILD_TYPE_RELEASE : BUILD_TYPE_DEBUG);
+    }
+
+    // ------------------------------------------------------------------ build target (Sketchware Arena)
+
+    /** Android APK (debug or release: {@link #getBuildType}). */
+    public static final String TARGET_ANDROID = "android";
+    /** Flutter web (terminal: built, then opened in the browser). */
+    public static final String TARGET_WEB = "web";
+    /** Flutter Linux desktop (terminal: arm64 bundle, GitHub: x64 bundle). */
+    public static final String TARGET_LINUX = "linux";
+    /** Flutter iOS: unsigned .ipa built on a macOS runner (GitHub Actions). */
+    public static final String TARGET_IOS = "ios";
+    /** Flutter Windows desktop: x64 build on a Windows runner (GitHub Actions). */
+    public static final String TARGET_WINDOWS = "windows";
+    private static final String SETTING_BUILD_TARGET_PREFIX = "build_target_";
+
+    /** Targets a build system can build for the project (Android only, unless it's a Flutter project). */
+    public static String[] getTargets(String scId, String buildSystem) {
+        if (!pro.sketchware.project.ProjectLanguage.isFlutter(scId)) return new String[]{TARGET_ANDROID};
+        if (BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
+            return new String[]{TARGET_ANDROID, TARGET_IOS, TARGET_WINDOWS, TARGET_LINUX};
+        }
+        if (BUILD_SYSTEM_TERMINAL.equals(buildSystem)) return new String[]{TARGET_ANDROID, TARGET_WEB, TARGET_LINUX};
+        return new String[]{TARGET_ANDROID};
+    }
+
+    /** Target of a build system (long press on it in the build sheet), {@link #TARGET_ANDROID} by default. */
+    public static String getTarget(String scId, String buildSystem) {
+        String value = new ProjectSettings(scId).getValue(SETTING_BUILD_TARGET_PREFIX + buildSystem, TARGET_ANDROID);
+        for (String target : getTargets(scId, buildSystem)) {
+            if (target.equals(value)) return target;
+        }
+        return TARGET_ANDROID;
+    }
+
+    public static void setTarget(String scId, String buildSystem, String target) {
+        new ProjectSettings(scId).setValue(SETTING_BUILD_TARGET_PREFIX + buildSystem, target);
     }
 
     /** The build system of the project (one of the BUILD_SYSTEM_ constants). */

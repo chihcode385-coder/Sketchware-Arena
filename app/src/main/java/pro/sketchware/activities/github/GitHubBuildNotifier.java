@@ -79,6 +79,23 @@ public final class GitHubBuildNotifier {
         }
     }
 
+    /** A non-APK build (iOS / Windows / Linux) was downloaded: tap opens the project, which shows the file. */
+    public static void fileReady(@NonNull Context context, @NonNull String appName, @NonNull File file,
+                                 @Nullable Intent openApp) {
+        try {
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_mtrl_code)
+                    .setContentTitle(context.getString(R.string.build_target_notification_ready, appName))
+                    .setContentText(file.getName())
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_STATUS)
+                    .setAutoCancel(true);
+            if (openApp != null) builder.setContentIntent(openAppIntent(context, openApp));
+            manager(context).notify(NOTIFICATION_ID, builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
     public static void cancel(@NonNull Context context) {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         manager.cancel(NOTIFICATION_ID);

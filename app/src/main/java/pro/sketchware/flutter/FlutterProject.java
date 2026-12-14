@@ -36,6 +36,10 @@ import mod.hey.studios.util.ProjectFile;
 public final class FlutterProject {
 
     public static final String OUTPUT_APK = ".sketchware/terminal-output.apk";
+    /** Web build of the terminal (copy of build/web). */
+    public static final String OUTPUT_WEB = ".sketchware/web";
+    /** Linux desktop bundle of the terminal (tar.gz of build/linux/arm64/release/bundle). */
+    public static final String OUTPUT_LINUX = ".sketchware/linux-bundle.tar.gz";
     /**
      * ProjectSettings key: "true" for an imported Flutter project. Its Dart code, pubspec.yaml, assets and android/
      * folder are kept as they are (edited in the file browser), Sketchware doesn't generate them from the design.
@@ -54,6 +58,14 @@ public final class FlutterProject {
 
     public static File outputApk(String scId) {
         return new File(projectDir(scId), OUTPUT_APK);
+    }
+
+    public static File outputWeb(String scId) {
+        return new File(projectDir(scId), OUTPUT_WEB);
+    }
+
+    public static File outputLinux(String scId) {
+        return new File(projectDir(scId), OUTPUT_LINUX);
     }
 
     /** An imported Flutter project: its sources are kept, not generated from the design. */

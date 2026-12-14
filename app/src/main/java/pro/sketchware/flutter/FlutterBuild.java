@@ -16,8 +16,9 @@ import pro.sketchware.gradle.TerminalBuild;
  * Flutter in the embedded Ubuntu terminal: installs the Flutter SDK (with the Android SDK) and builds the
  * generated Flutter project ({@link FlutterProject#projectDir}).
  * <p>
- * Google doesn't publish Android AOT compilers for ARM Linux hosts, so the terminal builds a
- * <b>debug</b> (JIT) APK for arm64; release APKs are built with GitHub Actions.
+ * Google doesn't publish Android AOT compilers for ARM Linux hosts: debug (JIT) APKs build natively, release
+ * APKs use Google's x86_64 gen_snapshot through qemu. The terminal also builds the web (opened in the browser by
+ * {@link WebPreviewServer}) and the Linux desktop (arm64) targets.
  */
 public final class FlutterBuild {
 
@@ -83,16 +84,32 @@ public final class FlutterBuild {
      * @return the command to run in the terminal
      */
     public static String prepareBuild(String scId, String appName, File flutterDir, File aapt2) throws IOException {
+        return prepareBuild(scId, appName, flutterDir, aapt2, pro.sketchware.gradle.GradleBuildMode.TARGET_ANDROID, false);
+    }
+
+    /**
+     * @param target  {@code android} (APK), {@code web} or {@code linux}: GradleBuildMode.TARGET_*
+     * @param release release APK (Android target only)
+     */
+    public static String prepareBuild(String scId, String appName, File flutterDir, File aapt2, String target,
+                                      boolean release) throws IOException {
         File meta = new File(flutterDir, ".sketchware");
         if (!meta.isDirectory() && !meta.mkdirs()) throw new IOException("Can't create " + meta);
         if (aapt2 != null && aapt2.isFile()) {
             Files.copy(aapt2.toPath(), new File(meta, "aapt2").toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
         File script = new File(flutterDir, BUILD_SCRIPT);
-        String content = header(flutterDir.getAbsolutePath(), scId, appName) + TerminalBuild.TOOLCHAIN + FLUTTER_SDK + BUILD;
+        String content = header(flutterDir.getAbsolutePath(), scId, appName)
+                + "TARGET=" + quote(target == null ? "android" : target) + "\n"
+                + "MODE=" + (release ? "release" : "debug") + "\n"
+                + TerminalBuild.TOOLCHAIN + FLUTTER_SDK + BUILD;
         Files.write(script.toPath(), content.getBytes(StandardCharsets.UTF_8));
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_APK).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(flutterDir, FlutterProject.OUTPUT_LINUX).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(flutterDir, FlutterProject.OUTPUT_WEB + "/.sketchware-built").delete();
         return "clear; bash " + quote(script.getAbsolutePath());
     }
 
@@ -174,12 +191,77 @@ public final class FlutterBuild {
               ANDROID_EXCLUDES=(--exclude '/android/.gradle' --exclude '/android/build' --exclude '/android/app/build' \\
                 --exclude '/android/local.properties' --exclude '/android/.kotlin')
             fi
+            # runners of other platforms added by flutter create (web, linux) are kept in $WORK
+            for p in web linux windows macos ios; do
+              [ -d "$SRC/$p" ] || ANDROID_EXCLUDES+=(--exclude "/$p")
+            done
             rsync -a --delete "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
               --exclude '/.flutter-plugins*' --exclude '/.metadata' "$SRC/" "$WORK/" || fail "rsync failed"
             cd "$WORK" || fail "cd failed"
             # Gradle in English (an Arabic/Persian locale of the phone breaks the build) and without a daemon
             export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
             export GRADLE_OPTS="$JAVA_OPTS"
+
+            # ---------------------------------------------------------------- web / Linux desktop
+            eval "$(grep -E '^(ORG|NAME)=' sketchware/configure_android.sh 2>/dev/null)"
+            # flutter create adds the runner of a platform the project doesn't have yet (nothing else is changed)
+            add_platform() {
+              [ -d "$1" ] && return 0
+              local had_test=0
+              [ -f test/widget_test.dart ] && had_test=1
+              step "Adding the $1 runner (flutter create --platforms $1)"
+              flutter create --org "${ORG:-com.sketchware}" --project-name "${NAME:-app}" --platforms "$1" --no-pub . \\
+                || fail "flutter create failed"
+              [ $had_test = 1 ] || rm -f test/widget_test.dart
+            }
+            if [ "$TARGET" = web ]; then
+              flutter config --enable-web >/dev/null 2>&1
+              add_platform web
+              step "flutter pub get"
+              flutter pub get || fail "flutter pub get failed (see the log above)"
+              step "Building for the web: flutter build web --release (the first build downloads the web SDK)"
+              flutter build web --release || fail "Flutter web build failed (see the log above)"
+              WEB_OUT="$SRC/.sketchware/web"
+              rm -rf "$WEB_OUT"
+              mkdir -p "$WEB_OUT" || fail "Can't create $WEB_OUT"
+              cp -r build/web/. "$WEB_OUT/" || fail "Can't copy the web build to $WEB_OUT"
+              date +%s > "$WEB_OUT/.sketchware-built"
+              ok "Web build ready: $WEB_OUT"
+              printf '\\nGo back to Sketchware Arena: it opens the app in the browser.\\n'
+              exit 0
+            fi
+            if [ "$TARGET" = linux ]; then
+              NEED=""
+              for t in clang cmake ninja:ninja-build pkg-config; do
+                c=${t%%:*}; p=${t#*:}
+                command -v "$c" >/dev/null 2>&1 || NEED="$NEED $p"
+              done
+              for p in libgtk-3-dev liblzma-dev; do
+                dpkg -s "$p" >/dev/null 2>&1 || NEED="$NEED $p"
+              done
+              if [ -n "$NEED" ]; then
+                step "Installing the Linux desktop toolchain:$NEED (first time only)"
+                apt-get update || fail "apt-get update failed (check the internet connection)"
+                apt-get install -y $NEED || fail "apt-get install failed"
+                apt-get install -y libstdc++-12-dev >/dev/null 2>&1 || true
+              fi
+              flutter config --enable-linux-desktop >/dev/null 2>&1
+              add_platform linux
+              step "flutter pub get"
+              flutter pub get || fail "flutter pub get failed (see the log above)"
+              step "Building the Linux desktop app: flutter build linux --release"
+              flutter build linux --release || fail "Flutter Linux build failed (see the log above)"
+              BUNDLE=$(ls -d build/linux/*/release/bundle 2>/dev/null | head -1)
+              [ -d "$BUNDLE" ] || fail "No Linux bundle was produced"
+              ARCH=$(basename "$(dirname "$(dirname "$BUNDLE")")")
+              LINUX_OUT="$SRC/.sketchware/linux-bundle.tar.gz"
+              tar czf "$LINUX_OUT" -C "$BUNDLE" . || fail "Can't write $LINUX_OUT"
+              ok "Linux app ready ($ARCH): $LINUX_OUT"
+              printf '\\nRun it on a %s Linux PC: tar xzf linux-bundle.tar.gz && ./%s\\n' "$ARCH" "${NAME:-app}"
+              printf 'Go back to Sketchware Arena to save or share it.\\n'
+              exit 0
+            fi
+
             bash sketchware/configure_android.sh --no-ndk || fail "flutter create failed"
             echo "sdk.dir=$SDK" > android/local.properties
             echo "flutter.sdk=$FLUTTER" >> android/local.properties
@@ -197,8 +279,8 @@ public final class FlutterBuild {
             step "flutter pub get"
             flutter pub get || fail "flutter pub get failed (see the log above)"
 
-            if [ -s sketchware/build_flags ]; then
-              echo "Code shrinking: obfuscation ($(cat sketchware/build_flags)) applies to release builds (GitHub build)"
+            if [ -s sketchware/build_flags ] && [ "$MODE" != release ]; then
+              echo "Code shrinking: obfuscation ($(cat sketchware/build_flags)) applies to release builds"
             fi
             # The Android NDK only exists for x86_64 Linux: its llvm-strip (used by Gradle to strip the native
             # libraries) can't run on this ARM host. It's replaced by a wrapper that uses the host's strip, or
@@ -232,23 +314,79 @@ public final class FlutterBuild {
             }
             fix_ndk_strip
 
+            # Google publishes no Android AOT compiler (gen_snapshot) for ARM Linux hosts: release builds use the
+            # x86_64 one, run through qemu (slow, but the Dart code is compiled exactly like on a PC).
+            setup_release_aot() {
+              case "$(uname -m)" in aarch64|arm64) ;; *) return 0 ;; esac
+              local engine dir qemu
+              engine=$(cat "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
+              [ -n "$engine" ] || engine=$(cat "$FLUTTER/bin/internal/engine.version" 2>/dev/null)
+              engine=$(printf '%s' "$engine" | tr -d '[:space:]')
+              [ -n "$engine" ] || fail "Can't read the Flutter engine version"
+              dir="$FLUTTER/bin/cache/artifacts/engine/android-arm64-release"
+              qemu=$(command -v qemu-x86_64-static || command -v qemu-x86_64)
+              if [ -z "$qemu" ] || [ ! -e /usr/x86_64-linux-gnu/lib/libc.so.6 ]; then
+                step "Installing qemu and the x86_64 C library (for the release compiler, first time only)"
+                apt-get update || fail "apt-get update failed (check the internet connection)"
+                apt-get install -y qemu-user-static libc6-amd64-cross || apt-get install -y qemu-user libc6-amd64-cross \\
+                  || fail "Installing qemu failed"
+                qemu=$(command -v qemu-x86_64-static || command -v qemu-x86_64)
+                [ -n "$qemu" ] || fail "qemu-x86_64 isn't available"
+              fi
+              if [ ! -e /usr/x86_64-linux-gnu/lib64/ld-linux-x86-64.so.2 ]; then
+                mkdir -p /usr/x86_64-linux-gnu/lib64
+                ln -sf ../lib/ld-linux-x86-64.so.2 /usr/x86_64-linux-gnu/lib64/ld-linux-x86-64.so.2
+              fi
+              if [ ! -f "$dir/linux-x64/gen_snapshot" ] || [ "$(cat "$dir/linux-x64/.sketchware-engine" 2>/dev/null)" != "$engine" ]; then
+                step "Downloading Flutter's release compiler (gen_snapshot x86_64, engine ${engine:0:10})"
+                mkdir -p "$dir/linux-x64"
+                curl -fL --retry 3 -o /tmp/gen_snapshot.zip \\
+                  "https://storage.googleapis.com/flutter_infra_release/flutter/$engine/android-arm64-release/linux-x64.zip" \\
+                  || fail "Download of gen_snapshot failed (check the internet connection)"
+                unzip -o -q /tmp/gen_snapshot.zip -d "$dir/linux-x64" || fail "unzip of gen_snapshot failed"
+                rm -f /tmp/gen_snapshot.zip
+                chmod +x "$dir/linux-x64/gen_snapshot"
+                echo "$engine" > "$dir/linux-x64/.sketchware-engine"
+              fi
+              mkdir -p "$dir/linux-arm64"
+              cat > "$dir/linux-arm64/gen_snapshot" <<GENSNAPSHOT
+            #!/bin/bash
+            # Sketchware Arena: Google's x86_64 gen_snapshot run through qemu (there is no ARM Linux build)
+            exec "$qemu" -L /usr/x86_64-linux-gnu "$dir/linux-x64/gen_snapshot" "\\$@"
+            GENSNAPSHOT
+              chmod +x "$dir/linux-arm64/gen_snapshot"
+              ok "Release compiler: gen_snapshot through $(basename "$qemu")"
+            }
+
             # Gradle directly, as in a manual build: cd android && ./gradlew --no-daemon assembleDebug
             gradle_build() {
               step "Building with Gradle directly: ./gradlew --no-daemon assembleDebug"
               chmod +x android/gradlew 2>/dev/null
               (cd android && ./gradlew --no-daemon assembleDebug -Ptarget-platform=android-arm64)
             }
-            step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
-            if ! flutter build apk -v --debug --target-platform android-arm64; then
-              # the first build can download the NDK during the build: fix its strip tool and build again
-              fix_ndk_strip && step "The NDK's strip tool was replaced"
-              if ! gradle_build; then
-                fix_ndk_strip
-                flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
+            if [ "$MODE" = release ]; then
+              setup_release_aot
+              step "Building the APK (release, arm64; the release compiler runs through qemu and takes a while)"
+              # shellcheck disable=SC2046
+              if ! flutter build apk -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null); then
+                fix_ndk_strip && step "The NDK's strip tool was replaced"
+                flutter build apk -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null) \\
+                  || fail "Flutter release build failed (see the log above)"
               fi
+              APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/app-release.apk "$WORK"/build/app/outputs/apk/release/*.apk 2>/dev/null | head -1)
+            else
+              step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
+              if ! flutter build apk -v --debug --target-platform android-arm64; then
+                # the first build can download the NDK during the build: fix its strip tool and build again
+                fix_ndk_strip && step "The NDK's strip tool was replaced"
+                if ! gradle_build; then
+                  fix_ndk_strip
+                  flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
+                fi
+              fi
+              APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/*.apk 2>/dev/null | head -1)
             fi
 
-            APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/*.apk 2>/dev/null | head -1)
             [ -f "$APK" ] || APK=$(ls -t "$WORK"/build/app/outputs/apk/debug/*.apk "$WORK"/android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
             [ -f "$APK" ] || fail "No APK was produced"
             cp -f "$APK" "$OUT" || fail "Can't copy the APK to $OUT"

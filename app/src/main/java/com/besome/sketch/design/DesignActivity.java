@@ -1686,11 +1686,42 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     /** Started time of the last "Terminal Android" build (0 = none pending). */
     private long terminalBuildStartedAt;
+    /** Target of the last Flutter terminal build (GradleBuildMode.TARGET_*). */
+    private String terminalBuildTarget = GradleBuildMode.TARGET_ANDROID;
 
     /** Back from the terminal: offer to install the APK the Terminal Android build produced. */
     private void maybeOfferTerminalBuildOutput() {
         if (terminalBuildStartedAt == 0 || q == null) return;
         boolean flutter = ProjectLanguage.isFlutter(sc_id);
+        if (flutter && GradleBuildMode.TARGET_WEB.equals(terminalBuildTarget)) {
+            File web = pro.sketchware.flutter.FlutterProject.outputWeb(sc_id);
+            File marker = new File(web, ".sketchware-built");
+            if (!marker.isFile() || marker.lastModified() < terminalBuildStartedAt) return;
+            terminalBuildStartedAt = 0;
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.build_target_web_done)
+                    .setMessage(getString(R.string.build_target_web_done_message, web.getAbsolutePath()))
+                    .setNegativeButton(R.string.common_word_close, null)
+                    .setPositiveButton(R.string.build_target_open_browser, (d, w) -> openFlutterWebBuild(web))
+                    .show();
+            return;
+        }
+        if (flutter && GradleBuildMode.TARGET_LINUX.equals(terminalBuildTarget)) {
+            File bundle = pro.sketchware.flutter.FlutterProject.outputLinux(sc_id);
+            if (!bundle.isFile() || bundle.lastModified() < terminalBuildStartedAt) return;
+            terminalBuildStartedAt = 0;
+            File saved = bundle;
+            try {
+                File copy = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),
+                        outputBaseName(q.applicationName) + "-linux-arm64.tar.gz");
+                java.nio.file.Files.copy(bundle.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                saved = copy;
+            } catch (Exception e) {
+                android.util.Log.w("DesignActivity", "Couldn't copy the Linux bundle", e);
+            }
+            showBuiltFileDialog(saved, GradleBuildMode.TARGET_LINUX, "arm64");
+            return;
+        }
         File apk = flutter ? pro.sketchware.flutter.FlutterProject.outputApk(sc_id) : TerminalBuild.outputApk(sc_id);
         if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
         terminalBuildStartedAt = 0;
@@ -1779,11 +1810,19 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             android.widget.TextView label = (android.widget.TextView) row[1];
             String system = (String) row[2];
             int nameRes = (int) row[3];
-            Runnable refreshLabel = () -> label.setText(getString(R.string.build_type_label,
+            // Flutter projects: Terminal / GitHub build several targets (APK, web, Linux, iOS, Windows)
+            boolean targets = GradleBuildMode.getTargets(sc_id, system).length > 1;
+            Runnable refreshLabel = () -> label.setText(targets
+                    ? getString(R.string.build_target_label, buildTargetName(system))
+                    : getString(R.string.build_type_label,
                     getString(GradleBuildMode.isRelease(sc_id, system) ? R.string.build_type_release : R.string.build_type_debug)));
             refreshLabel.run();
             item.setOnLongClickListener(v -> {
-                showBuildTypeSheet(system, getString(nameRes), refreshLabel);
+                if (targets) {
+                    showBuildTargetSheet(system, getString(nameRes), refreshLabel);
+                } else {
+                    showBuildTypeSheet(system, getString(nameRes), refreshLabel);
+                }
                 return true;
             });
         }
@@ -1968,6 +2007,172 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
             }
         }, "wasmdroid-wait").start();
+    }
+
+    /** Option of the build target sheet: target + build type, as GradleBuildMode stores them. */
+    private static final class BuildTargetOption {
+        final String target;
+        final boolean release;
+        final int title;
+        final int desc;
+        final int icon;
+
+        BuildTargetOption(String target, boolean release, int title, int desc, int icon) {
+            this.target = target;
+            this.release = release;
+            this.title = title;
+            this.desc = desc;
+            this.icon = icon;
+        }
+    }
+
+    private java.util.List<BuildTargetOption> buildTargetOptions(String buildSystem) {
+        java.util.List<BuildTargetOption> options = new java.util.ArrayList<>();
+        if (GradleBuildMode.BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_IOS, true, R.string.build_target_ios,
+                    R.string.build_target_github_ios_desc, R.drawable.ic_mtrl_phone_iphone));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, true, R.string.build_target_windows,
+                    R.string.build_target_github_windows_desc, R.drawable.ic_mtrl_desktop_windows));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_LINUX, true, R.string.build_target_linux,
+                    R.string.build_target_github_linux_desc, R.drawable.ic_mtrl_terminal));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_ANDROID, false, R.string.build_target_android_debug,
+                    R.string.build_target_github_android_debug_desc, R.drawable.ic_mtrl_bug_report));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_ANDROID, true, R.string.build_target_android_release,
+                    R.string.build_target_github_android_release_desc, R.drawable.ic_mtrl_verified_user));
+        } else {
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_ANDROID, false, R.string.build_target_apk_debug,
+                    R.string.build_target_terminal_apk_debug_desc, R.drawable.ic_mtrl_bug_report));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_ANDROID, true, R.string.build_target_apk_release,
+                    R.string.build_target_terminal_apk_release_desc, R.drawable.ic_mtrl_verified_user));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_WEB, false, R.string.build_target_web,
+                    R.string.build_target_terminal_web_desc, R.drawable.ic_mtrl_language));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_LINUX, false, R.string.build_target_linux,
+                    R.string.build_target_terminal_linux_desc, R.drawable.ic_mtrl_terminal));
+        }
+        return options;
+    }
+
+    private boolean isCurrentBuildTarget(String buildSystem, BuildTargetOption option) {
+        String target = GradleBuildMode.getTarget(sc_id, buildSystem);
+        if (!option.target.equals(target)) return false;
+        return !GradleBuildMode.TARGET_ANDROID.equals(target) || option.release == GradleBuildMode.isRelease(sc_id, buildSystem);
+    }
+
+    /** Name of the current target of a build system, e.g. "APK Debug", "Web", "iOS". */
+    private String buildTargetName(String buildSystem) {
+        for (BuildTargetOption option : buildTargetOptions(buildSystem)) {
+            if (isCurrentBuildTarget(buildSystem, option)) return getString(option.title);
+        }
+        return getString(GradleBuildMode.isRelease(sc_id, buildSystem) ? R.string.build_type_release : R.string.build_type_debug);
+    }
+
+    /**
+     * Target of Terminal / GitHub Actions for a Flutter project (long press on it in the build sheet).
+     * Terminal: APK Debug, APK Release, Web (opened in the browser), Linux. GitHub: iOS, Windows, Linux, Android.
+     */
+    private void showBuildTargetSheet(String buildSystem, String systemName, Runnable onChanged) {
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        pro.sketchware.databinding.BottomSheetBuildTypeBinding sheet =
+                pro.sketchware.databinding.BottomSheetBuildTypeBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheet.getRoot());
+        sheet.title.setText(R.string.build_target_title);
+        sheet.subtitle.setText(getString(R.string.build_type_subtitle, systemName));
+        sheet.release.setVisibility(View.GONE);
+        sheet.debug.setVisibility(View.GONE);
+        android.view.ViewGroup container = (android.view.ViewGroup) sheet.release.getParent();
+        java.util.List<BuildTargetOption> options = buildTargetOptions(buildSystem);
+        int insertAt = container.indexOfChild(sheet.note);
+        for (int i = 0; i < options.size(); i++) {
+            BuildTargetOption option = options.get(i);
+            View row = getLayoutInflater().inflate(R.layout.item_build_target, container, false);
+            row.setBackgroundResource(i == 0 ? R.drawable.project_item_shape_top
+                    : i == options.size() - 1 ? R.drawable.project_item_shape_bottom : R.drawable.project_item_shape_middle);
+            if (i == 0) {
+                ((android.view.ViewGroup.MarginLayoutParams) row.getLayoutParams()).topMargin = 0;
+            }
+            ((android.widget.ImageView) row.findViewById(R.id.target_icon)).setImageResource(option.icon);
+            ((android.widget.TextView) row.findViewById(R.id.target_title)).setText(option.title);
+            ((android.widget.TextView) row.findViewById(R.id.target_desc)).setText(option.desc);
+            row.findViewById(R.id.target_check).setVisibility(isCurrentBuildTarget(buildSystem, option) ? View.VISIBLE : View.INVISIBLE);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                GradleBuildMode.setTarget(sc_id, buildSystem, option.target);
+                if (GradleBuildMode.TARGET_ANDROID.equals(option.target)) {
+                    GradleBuildMode.setBuildType(sc_id, buildSystem,
+                            option.release ? GradleBuildMode.BUILD_TYPE_RELEASE : GradleBuildMode.BUILD_TYPE_DEBUG);
+                }
+                SketchwareUtil.toast(getString(R.string.build_type_now, systemName, getString(option.title)));
+                onChanged.run();
+            });
+            container.addView(row, insertAt + i);
+        }
+        sheet.note.setVisibility(View.VISIBLE);
+        sheet.note.setText(GradleBuildMode.BUILD_SYSTEM_GITHUB.equals(buildSystem)
+                ? R.string.build_target_github_note : R.string.build_target_terminal_note);
+        dialog.show();
+    }
+
+    /** Opens the Flutter web build of the terminal in the browser (served by Sketchware on 127.0.0.1). */
+    private void openFlutterWebBuild(File webDir) {
+        new Thread(() -> {
+            try {
+                String url = pro.sketchware.flutter.WebPreviewServer.start(webDir);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                .addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        SketchwareUtil.toast(getString(R.string.build_target_no_browser, url));
+                    }
+                });
+            } catch (IOException e) {
+                runOnUiThread(() -> SketchwareUtil.toastError(String.valueOf(e.getMessage())));
+            }
+        }, "flutter-web-open").start();
+    }
+
+    /** File-name-safe app name for build outputs. */
+    private static String outputBaseName(String appName) {
+        return (appName == null || appName.trim().isEmpty() ? sc_id : appName.trim()).replaceAll("[\\/:*?\"<>|]", "_");
+    }
+
+    /** A non-APK build (iOS .ipa, Windows zip, Linux tar.gz): where it was saved, plus Share. */
+    private void showBuiltFileDialog(File file, String target, String linuxArch) {
+        if (isFinishing() || isDestroyed()) return;
+        String targetName;
+        String hint;
+        switch (target) {
+            case GradleBuildMode.TARGET_IOS:
+                targetName = getString(R.string.build_target_ios);
+                hint = getString(R.string.build_target_ios_hint);
+                break;
+            case GradleBuildMode.TARGET_WINDOWS:
+                targetName = getString(R.string.build_target_windows);
+                hint = getString(R.string.build_target_windows_hint);
+                break;
+            default:
+                targetName = getString(R.string.build_target_linux);
+                hint = getString(R.string.build_target_linux_hint, linuxArch);
+                break;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.build_target_file_done, targetName))
+                .setMessage(getString(R.string.build_target_file_saved, file.getAbsolutePath()) + "\n\n" + hint)
+                .setNegativeButton(R.string.common_word_close, null)
+                .setPositiveButton(R.string.common_word_share, (d, w) -> {
+                    try {
+                        Uri uri = FileProvider.getUriForFile(getApplicationContext(),
+                                getApplicationContext().getPackageName() + ".provider", file);
+                        Intent share = new Intent(Intent.ACTION_SEND)
+                                .setType("application/octet-stream")
+                                .putExtra(Intent.EXTRA_STREAM, uri)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(share, file.getName()));
+                    } catch (Exception e) {
+                        SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                    }
+                })
+                .show();
     }
 
     /** Release / Debug of one build system, opened with a long press on it in the build sheet. */
@@ -2604,6 +2809,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             if (canceled) return;
             if (githubMode) {
                 onProgress(Helper.getResString(R.string.build_system_github_preparing), 3);
+                String target = GradleBuildMode.getTarget(sc_id, GradleBuildMode.BUILD_SYSTEM_GITHUB);
+                if (!GradleBuildMode.TARGET_ANDROID.equals(target)) {
+                    buildFlutterGithubTarget(activity, flutterDir, target);
+                    return;
+                }
                 File apk = GitHubActionsBuild.build(activity.getApplicationContext(), sc_id, flutterDir,
                         new File(q.finalToInstallApkPath), new GitHubActionsBuild.Listener() {
                             @Override
@@ -2633,14 +2843,53 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             } catch (Exception e) {
                 aapt2 = null;
             }
-            String command = pro.sketchware.flutter.FlutterBuild.prepareBuild(sc_id, q.applicationName, flutterDir, aapt2);
+            String target = GradleBuildMode.getTarget(sc_id, GradleBuildMode.BUILD_SYSTEM_TERMINAL);
+            boolean release = GradleBuildMode.TARGET_ANDROID.equals(target)
+                    && GradleBuildMode.isRelease(sc_id, GradleBuildMode.BUILD_SYSTEM_TERMINAL);
+            String command = pro.sketchware.flutter.FlutterBuild.prepareBuild(sc_id, q.applicationName, flutterDir, aapt2,
+                    target, release);
             isBuildFinished = true;
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 activity.terminalBuildStartedAt = System.currentTimeMillis();
+                activity.terminalBuildTarget = target;
                 SketchwareUtil.toast(Helper.getResString(R.string.flutter_build_started));
                 TerminalBuild.launch(activity, command);
             });
+        }
+
+        /** Flutter iOS / Windows / Linux on GitHub Actions: the build is saved to Download/Sketchware Arena/GitHub. */
+        private void buildFlutterGithubTarget(DesignActivity activity, File flutterDir, String target) throws Exception {
+            var q = activity.q;
+            File output = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),
+                    outputBaseName(q.applicationName) + GitHubActionsBuild.targetOutputSuffix(target));
+            File file = GitHubActionsBuild.build(activity.getApplicationContext(), DesignActivity.sc_id, flutterDir, output,
+                    new GitHubActionsBuild.Listener() {
+                        @Override
+                        public void onProgress(String message) {
+                            BuildTask.this.onProgress(message, 4);
+                        }
+
+                        @Override
+                        public boolean isCanceled() {
+                            return canceled;
+                        }
+                    }, true);
+            if (canceled) return;
+            onProgress(Helper.getResString(R.string.build_target_file_saved, file.getAbsolutePath()), 99);
+            String appName = q.applicationName == null ? DesignActivity.sc_id : q.applicationName;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                Runnable action = () -> activity.showBuiltFileDialog(file, target, "x64");
+                if (activity.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    action.run();
+                } else {
+                    activity.pendingGithubAction = action;
+                    pro.sketchware.activities.github.GitHubBuildNotifier.fileReady(activity.getApplicationContext(),
+                            appName, file, activity.getIntent());
+                }
+            });
+            isBuildFinished = true;
         }
 
         private void doInBackground() {
