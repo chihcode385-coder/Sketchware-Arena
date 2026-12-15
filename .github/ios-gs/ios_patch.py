@@ -12,7 +12,7 @@ if 'dart_target_os_override' not in s:
     n = blk.count('(target_os ==')
     assert n >= 7, n
     blk = blk.replace('(target_os ==', '(_tos ==')
-    s = s[:start] + 'declare_args() {\n  # Sketchware: build gen_snapshot for another target OS (e.g. ios).\n  dart_target_os_override = ""\n}\n\n' + blk + s[end:]
+    s = s[:start] + 'declare_args() {\n  # Sketchware: build gen_snapshot for another target OS (e.g. ios, mac).\n  dart_target_os_override = ""\n}\n\n' + blk + s[end:]
     open(p, 'w').write(s)
     print('patched', p)
 g = os.path.join(root, 'engine/src/flutter/tools/gn')

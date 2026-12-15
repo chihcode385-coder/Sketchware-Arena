@@ -85,15 +85,17 @@ public final class GradleBuildMode {
     public static final String TARGET_IOS = "ios";
     /** Flutter Windows desktop: x64 build on a Windows runner (GitHub Actions). */
     public static final String TARGET_WINDOWS = "windows";
+    /** Flutter macOS desktop: universal .app (GitHub: macOS runner, terminal: built without a Mac). */
+    public static final String TARGET_MACOS = "macos";
     private static final String SETTING_BUILD_TARGET_PREFIX = "build_target_";
 
     /** Targets a build system can build for the project (Android only, unless it's a Flutter project). */
     public static String[] getTargets(String scId, String buildSystem) {
         if (!pro.sketchware.project.ProjectLanguage.isFlutter(scId)) return new String[]{TARGET_ANDROID};
         if (BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
-            return new String[]{TARGET_ANDROID, TARGET_IOS, TARGET_WINDOWS, TARGET_LINUX};
+            return new String[]{TARGET_ANDROID, TARGET_IOS, TARGET_MACOS, TARGET_WINDOWS, TARGET_LINUX};
         }
-        if (BUILD_SYSTEM_TERMINAL.equals(buildSystem)) return new String[]{TARGET_ANDROID, TARGET_WEB, TARGET_LINUX, TARGET_WINDOWS, TARGET_IOS};
+        if (BUILD_SYSTEM_TERMINAL.equals(buildSystem)) return new String[]{TARGET_ANDROID, TARGET_WEB, TARGET_LINUX, TARGET_WINDOWS, TARGET_IOS, TARGET_MACOS};
         return new String[]{TARGET_ANDROID};
     }
 

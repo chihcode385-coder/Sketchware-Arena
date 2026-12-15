@@ -1892,6 +1892,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             showBuiltFileDialog(saved, GradleBuildMode.TARGET_IOS, null);
             return;
         }
+        if (flutter && GradleBuildMode.TARGET_MACOS.equals(terminalBuildTarget)) {
+            File app = pro.sketchware.flutter.FlutterProject.outputMacos(sc_id);
+            if (!app.isFile() || app.lastModified() < terminalBuildStartedAt) return;
+            terminalBuildStartedAt = 0;
+            File saved = app;
+            try {
+                File copy = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),
+                        outputBaseName(q.applicationName) + "-macos.zip");
+                java.nio.file.Files.copy(app.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                saved = copy;
+            } catch (Exception e) {
+                android.util.Log.w("DesignActivity", "Couldn't copy the macOS app", e);
+            }
+            showBuiltFileDialog(saved, GradleBuildMode.TARGET_MACOS, null);
+            return;
+        }
         File apk = flutter ? pro.sketchware.flutter.FlutterProject.outputApk(sc_id) : TerminalBuild.outputApk(sc_id);
         if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
         terminalBuildStartedAt = 0;
@@ -2201,6 +2217,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         if (GradleBuildMode.BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_IOS, true, R.string.build_target_ios,
                     R.string.build_target_github_ios_desc, R.drawable.ic_mtrl_phone_iphone));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_MACOS, true, R.string.build_target_macos,
+                    R.string.build_target_github_macos_desc, R.drawable.ic_mtrl_laptop_mac));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, true, R.string.build_target_windows,
                     R.string.build_target_github_windows_desc, R.drawable.ic_mtrl_desktop_windows));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_LINUX, true, R.string.build_target_linux,
@@ -2224,6 +2242,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     R.string.build_target_terminal_windows_release_desc, R.drawable.ic_mtrl_desktop_windows));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_IOS, true, R.string.build_target_ios,
                     R.string.build_target_terminal_ios_desc, R.drawable.ic_mtrl_phone_iphone));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_MACOS, true, R.string.build_target_macos,
+                    R.string.build_target_terminal_macos_desc, R.drawable.ic_mtrl_laptop_mac));
         }
         return options;
     }
@@ -2321,7 +2341,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         return (appName == null || appName.trim().isEmpty() ? sc_id : appName.trim()).replaceAll("[\\/:*?\"<>|]", "_");
     }
 
-    /** A non-APK build (iOS .ipa, Windows zip, Linux tar.gz): where it was saved, plus Share. */
+    /** A non-APK build (iOS .ipa, macOS / Windows zip, Linux tar.gz): where it was saved, plus Share. */
     private void showBuiltFileDialog(File file, String target, String linuxArch) {
         if (isFinishing() || isDestroyed()) return;
         String targetName;
@@ -2330,6 +2350,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             case GradleBuildMode.TARGET_IOS:
                 targetName = getString(R.string.build_target_ios);
                 hint = getString(R.string.build_target_ios_hint);
+                break;
+            case GradleBuildMode.TARGET_MACOS:
+                targetName = getString(R.string.build_target_macos);
+                hint = getString(R.string.build_target_macos_hint);
                 break;
             case GradleBuildMode.TARGET_WINDOWS:
                 targetName = getString(R.string.build_target_windows);
@@ -3171,7 +3195,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             });
         }
 
-        /** Flutter iOS / Windows / Linux on GitHub Actions: the build is saved to Download/Sketchware Arena/GitHub. */
+        /** Flutter iOS / macOS / Windows / Linux on GitHub Actions: the build is saved to Download/Sketchware Arena/GitHub. */
         private void buildFlutterGithubTarget(DesignActivity activity, File flutterDir, String target) throws Exception {
             var q = activity.q;
             File output = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),

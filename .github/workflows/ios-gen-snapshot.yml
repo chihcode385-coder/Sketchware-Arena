@@ -1,8 +1,9 @@
-name: iOS toolchain for the Terminal (gen_snapshot + Runner)
+name: Apple toolchains for the Terminal (iOS + macOS gen_snapshot + Runners)
 
-# Builds Dart's AOT compiler (gen_snapshot) targeting iOS arm64 as a Linux program (arm64 and x86_64 hosts) for
-# the exact engine of a Flutter release, plus the app-independent iOS Runner executable, and publishes them as the
-# GitHub release "ios-gs-<flutter version>". Sketchware's Terminal build downloads them to build .ipa files.
+# Builds Dart's AOT compiler (gen_snapshot) targeting iOS arm64, macOS arm64 and macOS x86_64 as Linux programs
+# (arm64 and x86_64 hosts) for the exact engine of a Flutter release, plus the app-independent iOS / macOS Runner
+# executables, and publishes them as the GitHub releases "ios-gs-<flutter version>" and "macos-gs-<flutter version>".
+# Sketchware's Terminal build downloads them to build .ipa files and macOS .app bundles without a Mac.
 on:
   schedule:
     - cron: '30 4 * * *'
@@ -43,8 +44,9 @@ jobs:
           print(next(r["version"] for r in d["releases"] if r["hash"]==h))')
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          if [ "${{ inputs.force }}" != true ] && gh release view "ios-gs-$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "build=false" >> "$GITHUB_OUTPUT"; echo "ios-gs-$TAG exists"
+          if [ "${{ inputs.force }}" != true ] && gh release view "ios-gs-$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+              && gh release view "macos-gs-$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"; echo "ios-gs-$TAG and macos-gs-$TAG exist"
           else
             echo "build=true" >> "$GITHUB_OUTPUT"; echo "building $TAG"
           fi
@@ -106,26 +108,33 @@ jobs:
           cd faa/flutter-src/engine/src
           A=${{ matrix.host }}; [ "$A" = x64 ] && A=amd64
           [ -d "build/linux/debian_bullseye_$A-sysroot" ] || python3 build/linux/sysroot_scripts/install-sysroot.py --arch=$A
-      - name: Patch (Dart target OS = iOS)
+      - name: Patch (Dart target OS override)
         run: python3 .github/ios-gs/ios_patch.py faa/flutter-src
-      - name: gn + ninja
+      - name: gn + ninja (iOS arm64, macOS arm64, macOS x86_64)
         run: |
+          set -e
+          mkdir -p dist
           cd faa/flutter-src
-          SKW_IOS_GS=1 python3 engine/src/flutter/tools/gn \
-            --android --android-cpu arm64 --host-cpu ${{ matrix.host }} \
-            --target-dir ios_gs --no-goma --no-backtrace --clang --lto \
-            --no-enable-unittests --no-build-embedder-examples --no-prebuilt-dart-sdk \
-            --runtime-mode release --gn-args 'dart_target_os_override="ios"'
-          ! grep -q 'dart_use_compressed_pointers = true' engine/src/out/ios_gs/args.gn
-          /usr/bin/ninja -C engine/src/out/ios_gs zip_archives/android-arm64-release/linux-${{ matrix.host }}.zip -j"$(nproc)"
-      - name: Collect
-        run: |
-          mkdir -p dist st
-          unzip -q faa/flutter-src/engine/src/out/ios_gs/zip_archives/android-arm64-release/linux-${{ matrix.host }}.zip -d st
-          cp "$(find st -type f -name gen_snapshot | head -1)" dist/gen_snapshot
-          llvm-strip dist/gen_snapshot || true
-          cp faa/flutter-src/bin/internal/engine.version dist/
-          file dist/gen_snapshot
+          for v in ios:arm64 mac:arm64 mac:x64; do
+            os=${v%%:*}; cpu=${v#*:}; out=gs_${os}_${cpu}
+            echo "::group::gen_snapshot target $os $cpu"
+            SKW_IOS_GS=1 python3 engine/src/flutter/tools/gn \
+              --android --android-cpu $cpu --host-cpu ${{ matrix.host }} \
+              --target-dir $out --no-goma --no-backtrace --clang --lto \
+              --no-enable-unittests --no-build-embedder-examples --no-prebuilt-dart-sdk \
+              --runtime-mode release --gn-args "dart_target_os_override=\"$os\""
+            ! grep -q 'dart_use_compressed_pointers = true' engine/src/out/$out/args.gn
+            grep -E 'dart_target_arch|dart_target_os_override' engine/src/out/$out/args.gn
+            z=zip_archives/android-$cpu-release/linux-${{ matrix.host }}.zip
+            /usr/bin/ninja -C engine/src/out/$out $z -j"$(nproc)"
+            rm -rf /tmp/st && mkdir -p /tmp/st && unzip -q engine/src/out/$out/$z -d /tmp/st
+            cp "$(find /tmp/st -type f -name gen_snapshot | head -1)" ../../dist/gen_snapshot_${os}_${cpu}
+            llvm-strip ../../dist/gen_snapshot_${os}_${cpu} || true
+            file ../../dist/gen_snapshot_${os}_${cpu}
+            rm -rf engine/src/out/$out
+            echo "::endgroup::"
+          done
+          cp bin/internal/engine.version ../../dist/
       - uses: actions/upload-artifact@v4
         with:
           name: gs-${{ matrix.host }}
@@ -144,31 +153,62 @@ jobs:
           path: art
       - name: Tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm >/dev/null
-      - name: Runner + smoke test (arm64 gen_snapshot -> Mach-O)
+      - name: Runners (iOS arm64, macOS universal) + smoke test
         run: |
           set -ex
           E=$(cat art/gs-arm64/engine.version)
           curl -fsSL -o ios.zip "https://storage.googleapis.com/flutter_infra_release/flutter/$E/ios-release/artifacts.zip"
           unzip -q ios.zip 'Flutter.xcframework/ios-arm64/Flutter.framework/Flutter' -d ios
           bash .github/ios-gs/build_runner.sh .github/ios-gs/runner ios/Flutter.xcframework/ios-arm64/Flutter.framework/Flutter Runner
-          file Runner
-          chmod +x art/gs-*/gen_snapshot
-          art/gs-arm64/gen_snapshot --version
+          curl -fsSL -o fm.zip "https://storage.googleapis.com/flutter_infra_release/flutter/$E/darwin-x64-release/FlutterMacOS.framework.zip"
+          mkdir -p fm && unzip -q fm.zip -d fm && unzip -q fm/FlutterMacOS.framework.zip -d fm/F
+          bash .github/ios-gs/build_runner_macos.sh .github/ios-gs/runner-macos fm/F/Versions/A/FlutterMacOS RunnerMac
+          file Runner RunnerMac
+          chmod +x art/gs-*/gen_snapshot_*
+          for g in art/gs-arm64/gen_snapshot_*; do $g --version; done
+      - name: rcodesign (ad-hoc signing of macOS bundles on Linux)
+        run: |
+          set -ex
+          V=0.29.0
+          for t in aarch64:arm64 x86_64:x64; do
+            f=apple-codesign-$V-${t%%:*}-unknown-linux-musl.tar.gz
+            curl -fsSL -o $f "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$V/$f"
+            curl -fsSL -o $f.sha256 "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$V/$f.sha256"
+            [ "$(cut -d' ' -f1 $f.sha256)" = "$(sha256sum $f | cut -d' ' -f1)" ]
+            mkdir -p rc-${t#*:} && tar xzf $f -C rc-${t#*:} && cp "$(find rc-${t#*:} -type f -name rcodesign | head -1)" rcodesign-${t#*:}
+          done
+          ./rcodesign-arm64 --version
       - name: Package + release
         run: |
           set -ex
+          E=$(cat art/gs-arm64/engine.version)
           for h in arm64 x64; do
-            d=pkg-$h; mkdir -p $d
-            cp art/gs-$h/gen_snapshot art/gs-$h/engine.version $d/
+            d=pkg-ios-$h; mkdir -p $d
+            cp art/gs-$h/gen_snapshot_ios_arm64 $d/gen_snapshot
+            cp art/gs-$h/engine.version $d/
             cp Runner $d/Runner
             chmod +x $d/gen_snapshot $d/Runner
             f=sketchware-ios-toolchain-$TAG-linux-$h.tar.gz
             tar czf $f -C $d .
             sha256sum $f | cut -d' ' -f1 > $f.sha256
+            d=pkg-mac-$h; mkdir -p $d
+            cp art/gs-$h/gen_snapshot_mac_arm64 $d/gen_snapshot_arm64
+            cp art/gs-$h/gen_snapshot_mac_x64 $d/gen_snapshot_x64
+            cp art/gs-$h/engine.version $d/
+            cp RunnerMac $d/Runner
+            cp rcodesign-$h $d/rcodesign
+            chmod +x $d/gen_snapshot_* $d/Runner $d/rcodesign
+            f=sketchware-macos-toolchain-$TAG-linux-$h.tar.gz
+            tar czf $f -C $d .
+            sha256sum $f | cut -d' ' -f1 > $f.sha256
           done
-          E=$(cat art/gs-arm64/engine.version)
           gh release delete "ios-gs-$TAG" -y --cleanup-tag -R "$GITHUB_REPOSITORY" 2>/dev/null || true
           gh release create "ios-gs-$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "iOS toolchain for Flutter $TAG" \
             --notes "gen_snapshot (Dart AOT compiler, target iOS arm64) for Linux arm64/x86_64 hosts, engine $E, plus the Sketchware iOS Runner. Used by Sketchware Arena's Terminal iOS build." \
             sketchware-ios-toolchain-$TAG-linux-*.tar.gz sketchware-ios-toolchain-$TAG-linux-*.tar.gz.sha256
+          gh release delete "macos-gs-$TAG" -y --cleanup-tag -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create "macos-gs-$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "macOS toolchain for Flutter $TAG" \
+            --notes "gen_snapshot (Dart AOT compiler, targets macOS arm64 and x86_64) for Linux arm64/x86_64 hosts, engine $E, the Sketchware macOS Runner (universal) and rcodesign (apple-codesign 0.29.0, MPL-2.0, github.com/indygreg/apple-platform-rs) for ad-hoc signing. Used by Sketchware Arena's Terminal macOS build." \
+            sketchware-macos-toolchain-$TAG-linux-*.tar.gz sketchware-macos-toolchain-$TAG-linux-*.tar.gz.sha256

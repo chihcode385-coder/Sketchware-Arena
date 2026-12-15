@@ -36,7 +36,7 @@ public final class GitHubActionsBuild {
     private static final String WORKFLOW_ASSET = "github/build-workflow.yml";
     /** Flutter projects (pro.sketchware.flutter): flutter create + flutter build apk --release. */
     private static final String FLUTTER_WORKFLOW_ASSET = "github/flutter-build-workflow.yml";
-    /** Flutter targets other than Android: github/flutter-&lt;target&gt;-workflow.yml (ios, windows, linux). */
+    /** Flutter targets other than Android: github/flutter-&lt;target&gt;-workflow.yml (ios, macos, windows, linux). */
     private static final String FLUTTER_TARGET_WORKFLOW_ASSET = "github/flutter-%s-workflow.yml";
     private static final String WORKFLOW_PATH = ".github/workflows/sketchware-arena-build.yml";
     public static final String RELEASE_DEBUG_SIGNING_ASSET = "github/release-debug-signing.gradle";
@@ -331,6 +331,8 @@ public final class GitHubActionsBuild {
         switch (target) {
             case pro.sketchware.gradle.GradleBuildMode.TARGET_IOS:
                 return "-ios-unsigned.ipa";
+            case pro.sketchware.gradle.GradleBuildMode.TARGET_MACOS:
+                return "-macos.zip";
             case pro.sketchware.gradle.GradleBuildMode.TARGET_WINDOWS:
                 return "-windows-x64.zip";
             case pro.sketchware.gradle.GradleBuildMode.TARGET_LINUX:
@@ -341,14 +343,15 @@ public final class GitHubActionsBuild {
     }
 
     /**
-     * Writes the build of a non-Android target to {@code output}: the .ipa / .tar.gz in the artifact, or the
+     * Writes the build of a non-Android target to {@code output}: the .ipa / .tar.gz / macOS .zip in the artifact, or the
      * artifact zip itself (Windows: the Release folder).
      */
     private static void extractTargetOutput(File zip, File output, String target) throws IOException {
         File parent = output.getParentFile();
         if (parent != null) parent.mkdirs();
         String suffix = pro.sketchware.gradle.GradleBuildMode.TARGET_IOS.equals(target) ? ".ipa"
-                : pro.sketchware.gradle.GradleBuildMode.TARGET_LINUX.equals(target) ? ".tar.gz" : null;
+                : pro.sketchware.gradle.GradleBuildMode.TARGET_LINUX.equals(target) ? ".tar.gz"
+                : pro.sketchware.gradle.GradleBuildMode.TARGET_MACOS.equals(target) ? ".zip" : null;
         if (suffix != null) {
             try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
                 ZipEntry entry;

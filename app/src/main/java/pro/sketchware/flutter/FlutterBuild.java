@@ -118,6 +118,7 @@ public final class FlutterBuild {
         new File(flutterDir, FlutterProject.OUTPUT_WINDOWS).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_IOS).delete();
+        new File(flutterDir, FlutterProject.OUTPUT_MACOS).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, ".sketchware/windows-x64.mode").delete();
         //noinspection ResultOfMethodCallIgnored
@@ -797,6 +798,224 @@ public final class FlutterBuild {
             }
             if [ "$TARGET" = ios ]; then
               ios_build
+              exit 0
+            fi
+            # ---------------------------------------------------------------- macOS (.app, universal, ad-hoc signed)
+            # Same approach as iOS: Dart's AOT compiler for macOS only ships for Macs, so Sketchware Arena's GitHub Actions
+            # builds it as a Linux program for each Flutter release (release "macos-gs-<version>": gen_snapshot for
+            # arm64 + x86_64 Macs, the app-independent macOS Runner and rcodesign). The engine is Google's
+            # FlutterMacOS.framework; App.framework is assembled and linked here with LLVM. No Mac, Xcode or macOS SDK.
+            mac_icns() {
+              # icns from the PNGs of the macos/ runner (PNG-based icon types, macOS 10.7+)
+              python3 - "$1" "$2" <<'PYICNS'
+            import os, struct, sys
+            d, out = sys.argv[1], sys.argv[2]
+            types = [('icp4', 16), ('icp5', 32), ('icp6', 64), ('ic07', 128), ('ic08', 256), ('ic09', 512), ('ic10', 1024),
+                     ('ic11', 32), ('ic12', 64), ('ic13', 256), ('ic14', 512)]
+            body = b''
+            for t, px in types:
+                p = os.path.join(d, 'app_icon_%d.png' % px)
+                if os.path.isfile(p):
+                    data = open(p, 'rb').read()
+                    if data[:8] == b'\\x89PNG\\r\\n\\x1a\\n':
+                        body += t.encode() + struct.pack('>I', len(data) + 8) + data
+            if not body:
+                sys.exit(1)
+            open(out, 'wb').write(b'icns' + struct.pack('>I', len(body) + 8) + body)
+            PYICNS
+            }
+            mac_build() {
+              local arch E ver store tmp url sum f base APP C APPF FW ASSETS PKG BID VER VN BN GSF=() MACN EXE MACX
+              local LIPO a dropped="" ARCHS="arm64 x64"
+              [ "$MODE" = release ] || echo "macOS apps are built AOT-compiled (release): building a release app"
+              case "$(uname -m)" in
+                aarch64|arm64) arch=arm64 ;;
+                x86_64|amd64) arch=x64 ;;
+                *) fail "macOS builds need an arm64 or x86_64 Ubuntu" ;;
+              esac
+              local NEED=""
+              ios_llvm || NEED="llvm lld"
+              LIPO=$(ios_find llvm-lipo llvm-lipo-{22,21,20,19,18,17,16,15} /usr/lib/llvm-*/bin/llvm-lipo)
+              [ -n "$LIPO" ] || NEED="llvm lld"
+              for t in zip unzip curl python3; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
+              if [ -n "$NEED" ]; then
+                step "Installing LLVM (assembler + Apple linker: $NEED) for macOS builds (first time only)"
+                apt-get update || fail "apt-get update failed (check the internet connection)"
+                apt-get install -y $NEED || fail "apt-get install failed"
+              fi
+              ios_llvm || fail "llvm-mc / ld64.lld not found (apt-get install llvm lld)"
+              LIPO=$(ios_find llvm-lipo llvm-lipo-{22,21,20,19,18,17,16,15} /usr/lib/llvm-*/bin/llvm-lipo) \\
+                || fail "llvm-lipo not found (apt-get install llvm)"
+              add_platform macos
+              step "flutter pub get"
+              flutter pub get || fail "flutter pub get failed (see the log above)"
+
+              E=$(tr -d '[:space:]' < "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
+              [ -n "$E" ] || E=$(tr -d '[:space:]' < "$FLUTTER/bin/internal/engine.version" 2>/dev/null)
+              [ -n "$E" ] || fail "Can't find the Flutter engine version"
+              ver=$(sed -n 's/.*"frameworkVersion"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' \\
+                "$FLUTTER/bin/cache/flutter.version.json" 2>/dev/null | head -1)
+              [ -n "$ver" ] || ver=$(tr -d '[:space:]' < "$FLUTTER/version" 2>/dev/null)
+              [ -n "$ver" ] || ver=$(git -C "$FLUTTER" describe --tags --abbrev=0 2>/dev/null)
+              [ -n "$ver" ] || fail "Can't read the Flutter version"
+
+              # Dart's compiler for macOS (Linux build), the Runner executable and rcodesign, for this exact engine
+              store="$FLUTTER/bin/cache/artifacts/engine/sketchware-macos-toolchain"
+              if [ "$(tr -d '[:space:]' 2>/dev/null < "$store/engine.version")" != "$E" ] || [ ! -x "$store/gen_snapshot_arm64" ]; then
+                step "Downloading Dart's compiler for macOS (Flutter $ver, Linux $arch, about 14 MB, first time only)"
+                f="sketchware-macos-toolchain-$ver-linux-$arch.tar.gz"
+                url="https://github.com/$IOS_TOOLCHAIN_REPO/releases/download/macos-gs-$ver/$f"
+                tmp=$(mktemp -d)
+                if ! curl -fsL --retry 2 -o "$tmp/t.tgz" "$url" || ! curl -fsL --retry 2 -o "$tmp/t.sha256" "$url.sha256"; then
+                  rm -rf "$tmp"
+                  fail "The macOS compiler for Flutter $ver isn't published yet (built daily for the current stable release: github.com/$IOS_TOOLCHAIN_REPO/releases). Try again later or update Flutter (flutter upgrade)"
+                fi
+                sum=$(sha256sum "$tmp/t.tgz" | cut -d' ' -f1)
+                [ "$(tr -d '[:space:]' < "$tmp/t.sha256")" = "$sum" ] || { rm -rf "$tmp"; fail "Checksum of the macOS compiler doesn't match"; }
+                mkdir -p "$tmp/x" && tar xzf "$tmp/t.tgz" -C "$tmp/x" || { rm -rf "$tmp"; fail "Can't unpack the macOS compiler"; }
+                [ "$(tr -d '[:space:]' < "$tmp/x/engine.version")" = "$E" ] \\
+                  || { rm -rf "$tmp"; fail "The macOS compiler is for another Flutter engine (run: flutter upgrade)"; }
+                rm -rf "$store"; mkdir -p "$(dirname "$store")"
+                mv "$tmp/x" "$store" && rm -rf "$tmp" || fail "Can't install the macOS compiler"
+                chmod +x "$store"/gen_snapshot_* "$store/Runner" "$store/rcodesign"
+              fi
+              "$store/gen_snapshot_arm64" --version >/dev/null 2>&1
+              case $? in 126|127|132|134|135|139) rm -rf "$store"; fail "Dart's macOS compiler doesn't run on this Ubuntu" ;; esac
+              ok "macOS compiler: gen_snapshot arm64 + x86_64 (Flutter $ver, engine ${E:0:10})"
+
+              # Google's macOS engine (FlutterMacOS.framework, universal)
+              FW="$FLUTTER/bin/cache/artifacts/engine/sketchware-macos-release"
+              if [ "$(cat "$FW/engine.version" 2>/dev/null)" != "$E" ]; then
+                step "Downloading the macOS engine of Flutter (engine ${E:0:10}, about 13 MB, first time only)"
+                rm -rf "$FW" "$FW.tmp"; mkdir -p "$FW.tmp"
+                curl -fL --retry 3 -o "$FW.tmp/a.zip" \\
+                  "https://storage.googleapis.com/flutter_infra_release/flutter/$E/darwin-x64-release/FlutterMacOS.framework.zip" \\
+                  || fail "Download of the macOS engine failed (check the internet connection)"
+                (cd "$FW.tmp" && unzip -q a.zip FlutterMacOS.framework.zip && mkdir FlutterMacOS.framework \\
+                  && unzip -q FlutterMacOS.framework.zip -d FlutterMacOS.framework && rm -f a.zip FlutterMacOS.framework.zip) \\
+                  || fail "Can't unpack the macOS engine"
+                [ -f "$FW.tmp/FlutterMacOS.framework/Versions/A/FlutterMacOS" ] || fail "Unexpected macOS engine layout"
+                echo "$E" > "$FW.tmp/engine.version"
+                mv "$FW.tmp" "$FW" || fail "Can't install the macOS engine"
+              fi
+
+              # plugins with native macOS code (Objective-C/Swift) can't be compiled without Xcode
+              if [ -f .flutter-plugins-dependencies ]; then
+                dropped=$(python3 -c '
+            import json,sys
+            d=json.load(open(".flutter-plugins-dependencies"))
+            print(" ".join(p["name"] for p in d.get("plugins",{}).get("macos",[]) if p.get("native_build",True)))' 2>/dev/null)
+              fi
+
+              base="$WORK/build/sketchware-macos"
+              rm -rf "$base"; mkdir -p "$base"
+              ASSETS="$base/flutter_assets"
+              step "Building the assets (flutter build bundle --release --target-platform darwin)"
+              flutter build bundle --release --target-platform=darwin --asset-dir="$ASSETS" \\
+                || fail "Building the assets failed (see the log above)"
+              rm -f "$ASSETS/kernel_blob.bin" "$ASSETS/isolate_snapshot_data" "$ASSETS/vm_snapshot_data"
+
+              step "Compiling the Dart code for macOS (AOT kernel)"
+              local FS SRCS=() REG=.dart_tool/flutter_build/dart_plugin_registrant.dart
+              FS=$(ls "$FLUTTER"/bin/cache/dart-sdk/bin/snapshots/frontend_server_aot.dart.snapshot 2>/dev/null | head -1)
+              [ -n "$FS" ] || fail "frontend_server_aot.dart.snapshot not found in the Dart SDK"
+              [ -f "$REG" ] && SRCS=(--source "file://$WORK/$REG" --source package:flutter/src/dart_plugin_registrant.dart \\
+                "-Dflutter.dart_plugin_registrant=file://$WORK/$REG")
+              PKG=$(sed -n 's/^name:[[:space:]]*//p' pubspec.yaml | head -1 | tr -d "\\r \\"'")
+              [ -n "$PKG" ] || PKG=${NAME:-app}
+              "$FLUTTER/bin/cache/dart-sdk/bin/dartaotruntime" "$FS" \\
+                --sdk-root "$FLUTTER/bin/cache/artifacts/engine/common/flutter_patched_sdk_product/" \\
+                --target=flutter --no-print-incremental-dependencies -Ddart.vm.profile=false -Ddart.vm.product=true \\
+                --delete-tostring-package-uri=dart:ui --delete-tostring-package-uri=package:flutter \\
+                --aot --tfa --target-os macos "${SRCS[@]}" --packages "$WORK/.dart_tool/package_config.json" \\
+                --output-dill "$base/app.dill" "package:$PKG/main.dart" >/dev/null \\
+                || fail "Compiling the Dart code failed (see the log above)"
+              [ -s "$base/app.dill" ] || fail "Compiling the Dart code failed (see the log above)"
+
+              MACN=$(printf '%s' "${APP_NAME:-$PKG}" | tr -d '/:\\\\' | sed 's/^[[:space:].]*//; s/[[:space:]]*$//')
+              [ -n "$MACN" ] || MACN=$PKG
+              APP="$base/$MACN.app"; C="$APP/Contents"
+              APPF="$C/Frameworks/App.framework"
+              mkdir -p "$C/MacOS" "$C/Resources" "$APPF/Versions/A/Resources"
+              for a in $ARCHS; do
+                local MA=arm64; [ $a = x64 ] && MA=x86_64
+                GSF=()
+                for f in $(cat sketchware/build_flags 2>/dev/null); do
+                  case "$f" in
+                    --obfuscate) GSF+=(--obfuscate) ;;
+                    --split-debug-info=*) mkdir -p "${f#*=}"
+                      GSF+=(--dwarf-stack-traces --resolve-dwarf-paths "--save-debugging-info=${f#*=}/app.darwin-$MA.symbols") ;;
+                  esac
+                done
+                step "AOT-compiling for macOS $MA (gen_snapshot) and linking (llvm-mc + ld64.lld)"
+                "$store/gen_snapshot_$a" --deterministic --snapshot_kind=app-aot-assembly --assembly="$base/snapshot-$a.S" \\
+                  "${GSF[@]}" "$base/app.dill" || fail "gen_snapshot ($MA) failed (see the log above)"
+                "$MC" -triple=$MA-apple-macos12.0 -filetype=obj -o "$base/snapshot-$a.o" "$base/snapshot-$a.S" \\
+                  || fail "Assembling the AOT snapshot ($MA) failed"
+                "$LD64" -dylib -arch $MA -platform_version macos 12.0 14.0 -install_name @rpath/App.framework/Versions/A/App \\
+                  -o "$base/App-$a" "$base/snapshot-$a.o" -adhoc_codesign || fail "Linking App.framework ($MA) failed"
+                [ -n "$STRIPM" ] && "$STRIPM" -S -x "$base/App-$a" 2>/dev/null
+                rm -f "$base/snapshot-$a.S" "$base/snapshot-$a.o"
+              done
+              "$LIPO" -create "$base/App-arm64" "$base/App-x64" -output "$APPF/Versions/A/App" \\
+                || fail "Creating the universal App.framework failed"
+              rm -f "$base/App-arm64" "$base/App-x64"
+              mv "$ASSETS" "$APPF/Versions/A/Resources/flutter_assets"
+              {
+                printf '<?xml version="1.0" encoding="UTF-8"?>\\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\\n<plist version="1.0">\\n<dict>\\n'
+                for kv in CFBundleDevelopmentRegion=en CFBundleExecutable=App CFBundleIdentifier=io.flutter.flutter.app \\
+                    CFBundleInfoDictionaryVersion=6.0 CFBundleName=App CFBundlePackageType=FMWK \\
+                    CFBundleShortVersionString=1.0 'CFBundleSignature=????' CFBundleVersion=1.0; do
+                  printf '  <key>%s</key><string>%s</string>\\n' "${kv%%=*}" "${kv#*=}"
+                done
+                ios_plist_close
+              } > "$APPF/Versions/A/Resources/Info.plist"
+              (cd "$APPF/Versions" && ln -sfn A Current) && (cd "$APPF" && ln -sfn Versions/Current/App App \\
+                && ln -sfn Versions/Current/Resources Resources) || fail "Can't create App.framework"
+              cp -a "$FW/FlutterMacOS.framework" "$C/Frameworks/" || fail "Can't copy FlutterMacOS.framework"
+              EXE=$(printf '%s' "$MACN" | tr -cd 'A-Za-z0-9 ._-'); [ -n "$EXE" ] || EXE=$PKG
+              cp -f "$store/Runner" "$C/MacOS/$EXE" && chmod +x "$C/MacOS/$EXE" || fail "Can't copy the Runner"
+
+              local ICON_KV=""
+              if mac_icns macos/Runner/Assets.xcassets/AppIcon.appiconset "$C/Resources/AppIcon.icns" 2>/dev/null; then
+                ICON_KV="CFBundleIconFile=AppIcon"
+              fi
+              BID="${ORG:-com.sketchware}.${NAME:-$PKG}"
+              BID=$(printf '%s' "$BID" | tr '_' '-' | tr -cd 'A-Za-z0-9.-')
+              VER=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -1 | tr -d "\\r \\"'")
+              VN=${VER%%+*}; BN=${VER#*+}; [ "$BN" = "$VER" ] && BN=1
+              MACX=$(printf '%s' "$MACN" | sed 's/&/\\&amp;/g; s/</\\&lt;/g; s/>/\\&gt;/g')
+              {
+                printf '<?xml version="1.0" encoding="UTF-8"?>\\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\\n<plist version="1.0">\\n<dict>\\n'
+                for kv in CFBundleDevelopmentRegion=en "CFBundleDisplayName=$MACX" "CFBundleExecutable=$EXE" \\
+                    "CFBundleIdentifier=$BID" CFBundleInfoDictionaryVersion=6.0 "CFBundleName=$MACX" \\
+                    CFBundlePackageType=APPL "CFBundleShortVersionString=${VN:-1.0.0}" 'CFBundleSignature=????' \\
+                    "CFBundleVersion=${BN:-1}" LSMinimumSystemVersion=12.0 NSPrincipalClass=NSApplication \\
+                    LSApplicationCategoryType=public.app-category.utilities $ICON_KV; do
+                  printf '  <key>%s</key><string>%s</string>\\n' "${kv%%=*}" "${kv#*=}"
+                done
+                printf '  <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\\n'
+                printf '  <key>NSHighResolutionCapable</key><true/>\\n'
+                printf '  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>\\n'
+                ios_plist_close
+              } > "$C/Info.plist"
+              printf 'APPL????' > "$C/PkgInfo"
+
+              step "Signing the app (ad-hoc, rcodesign)"
+              "$store/rcodesign" sign "$APP" >/dev/null || fail "Signing the app failed (see the log above)"
+
+              local MAC_OUT="$SRC/.sketchware/macos.zip"
+              rm -f "$MAC_OUT" "$MAC_OUT.tmp"
+              (cd "$base" && zip -qry "$MAC_OUT.tmp" "$MACN.app") && mv -f "$MAC_OUT.tmp" "$MAC_OUT" || fail "Can't write $MAC_OUT"
+              rm -rf "$APP"
+              ok "macOS app ready ($MACN.app, universal arm64 + x86_64, release, ad-hoc signed): $MAC_OUT ($(du -h "$MAC_OUT" | cut -f1))"
+              [ -n "$dropped" ] && echo "! Plugins with native macOS code left out (their features won't work on macOS): $dropped"
+              printf '\\nmacOS 12+ (Apple silicon and Intel). Unzip it on the Mac, then open it with right-click > Open\\n'
+              printf '(macOS 15+: System Settings > Privacy & Security > Open Anyway), or run: xattr -cr "%s.app"\\n' "$MACN"
+              printf 'Go back to Sketchware Arena to save or share it.\\n'
+            }
+            if [ "$TARGET" = macos ]; then
+              mac_build
               exit 0
             fi
 

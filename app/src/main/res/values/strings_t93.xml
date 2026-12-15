@@ -24,7 +24,7 @@
     <string name="build_target_github_windows_desc">Windows x64 app (.zip with the .exe), built on a Windows runner</string>
     <string name="build_target_github_linux_desc">Linux x64 desktop app (.tar.gz)</string>
     <string name="build_target_terminal_note">Web and Linux are Flutter targets built in the Ubuntu terminal. Linux installs clang, cmake and GTK the first time.</string>
-    <string name="build_target_github_note">iOS (macOS) and Windows runners use more GitHub Actions minutes on private repositories: ×10 and ×2.</string>
+    <string name="build_target_github_note">iOS / macOS (macOS runners) and Windows runners use more GitHub Actions minutes on private repositories: ×10 and ×2.</string>
     <string name="build_target_web_done">Web build ready</string>
     <string name="build_target_web_done_message">The Flutter web build is in:\n%1$s\n\nSketchware serves it on this phone (127.0.0.1) while it\'s running.</string>
     <string name="build_target_open_browser">Open in browser</string>
@@ -36,4 +36,8 @@
     <string name="build_target_linux_hint">Extract it on a Linux PC (%1$s) and run the app\'s executable.</string>
     <string name="build_target_notification_ready">%1$s: build ready</string>
     <string name="build_target_terminal_ios_desc">Unsigned iOS app (.ipa, release, experimental): built without a Mac (Dart\'s iOS compiler for Linux + Flutter\'s iOS engine); first time downloads about 130 MB. Sign it to install it</string>
+    <string name="build_target_macos">macOS</string>
+    <string name="build_target_github_macos_desc">Universal macOS app (.app in a .zip, Apple silicon + Intel), built on a macOS runner</string>
+    <string name="build_target_terminal_macos_desc">macOS app (.app in a .zip, universal, release, experimental): built without a Mac (Dart\'s macOS compiler for Linux + Flutter\'s macOS engine); first time downloads about 30 MB</string>
+    <string name="build_target_macos_hint">Unzip it on a Mac (macOS 12+) and open the app with right-click › Open. On macOS 15+: System Settings › Privacy &amp; Security › Open Anyway, or run xattr -cr on the app in Terminal.</string>
 </resources>

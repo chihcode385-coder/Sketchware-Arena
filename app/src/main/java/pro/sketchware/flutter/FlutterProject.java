@@ -44,6 +44,8 @@ public final class FlutterProject {
     public static final String OUTPUT_WINDOWS = ".sketchware/windows-x64.zip";
     /** Unsigned iOS app built in the terminal (Terminal target iOS). */
     public static final String OUTPUT_IOS = ".sketchware/ios-arm64.ipa";
+    /** macOS app built in the terminal (zip of the universal, ad-hoc signed .app). */
+    public static final String OUTPUT_MACOS = ".sketchware/macos.zip";
     /**
      * ProjectSettings key: "true" for an imported Flutter project. Its Dart code, pubspec.yaml, assets and android/
      * folder are kept as they are (edited in the file browser), Sketchware doesn't generate them from the design.
@@ -78,6 +80,10 @@ public final class FlutterProject {
 
     public static File outputIos(String scId) {
         return new File(projectDir(scId), OUTPUT_IOS);
+    }
+
+    public static File outputMacos(String scId) {
+        return new File(projectDir(scId), OUTPUT_MACOS);
     }
 
     /** An imported Flutter project: its sources are kept, not generated from the design. */
