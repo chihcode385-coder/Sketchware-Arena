@@ -2291,6 +2291,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         sheet.note.setVisibility(View.VISIBLE);
         sheet.note.setText(GradleBuildMode.BUILD_SYSTEM_GITHUB.equals(buildSystem)
                 ? R.string.build_target_github_note : R.string.build_target_terminal_note);
+        // the whole list (up to iOS at the end) opened at once, scrollable on small screens
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
         dialog.show();
     }
 
