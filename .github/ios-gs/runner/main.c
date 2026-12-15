@@ -1,5 +1,5 @@
 /* Sketchware Pro: minimal Flutter iOS runner, no Xcode/SDK needed.
- * Built with: zig cc -target aarch64-ios.13.0 (Objective-C runtime via plain C). */
+ * Built on Linux with clang + ld64.lld against .tbd stubs (.github/ios-gs/build_runner.sh); plain C on the ObjC runtime. */
 typedef void *id;
 typedef void *SEL;
 typedef void *Class;

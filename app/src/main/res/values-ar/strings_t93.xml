@@ -35,4 +35,5 @@
     <string name="build_target_windows_hint">فك الضغط على جهاز ويندوز وشغّل ملف ‎.exe.</string>
     <string name="build_target_linux_hint">فك الضغط على جهاز لينكس (%1$s) وشغّل الملف التنفيذي للتطبيق.</string>
     <string name="build_target_notification_ready">%1$s: البناء جاهز</string>
+    <string name="build_target_terminal_ios_desc">تطبيق iOS غير موقّع (‎.ipa، نسخة Release تجريبية): بيتبني من غير Mac (مترجم Dart لـ iOS نسخة Linux مع محرك Flutter لـ iOS)، وأول مرة بينزّل حوالي 130 ميجا. لازم توقّعه عشان يتثبّت</string>
 </resources>

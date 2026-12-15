@@ -1876,6 +1876,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             showBuiltFileDialog(saved, GradleBuildMode.TARGET_WINDOWS, null);
             return;
         }
+        if (flutter && GradleBuildMode.TARGET_IOS.equals(terminalBuildTarget)) {
+            File ipa = pro.sketchware.flutter.FlutterProject.outputIos(sc_id);
+            if (!ipa.isFile() || ipa.lastModified() < terminalBuildStartedAt) return;
+            terminalBuildStartedAt = 0;
+            File saved = ipa;
+            try {
+                File copy = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),
+                        outputBaseName(q.applicationName) + "-ios-unsigned.ipa");
+                java.nio.file.Files.copy(ipa.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                saved = copy;
+            } catch (Exception e) {
+                android.util.Log.w("DesignActivity", "Couldn't copy the iOS app", e);
+            }
+            showBuiltFileDialog(saved, GradleBuildMode.TARGET_IOS, null);
+            return;
+        }
         File apk = flutter ? pro.sketchware.flutter.FlutterProject.outputApk(sc_id) : TerminalBuild.outputApk(sc_id);
         if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
         terminalBuildStartedAt = 0;
@@ -2206,6 +2222,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     R.string.build_target_terminal_windows_desc, R.drawable.ic_mtrl_desktop_windows));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, true, R.string.build_target_windows_release,
                     R.string.build_target_terminal_windows_release_desc, R.drawable.ic_mtrl_desktop_windows));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_IOS, true, R.string.build_target_ios,
+                    R.string.build_target_terminal_ios_desc, R.drawable.ic_mtrl_phone_iphone));
         }
         return options;
     }

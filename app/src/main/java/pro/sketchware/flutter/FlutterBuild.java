@@ -21,6 +21,8 @@ import pro.sketchware.gradle.TerminalBuild;
  * (github.com/ani1nonly/flutter-arm64-artifacts, checksum checked), otherwise Google's x86_64 one through qemu. The terminal also builds the web (opened in the browser by
  * {@link WebPreviewServer}), the Linux desktop (arm64) and, cross-compiled with MinGW-w64, the Windows desktop (x64,
  * official Windows engine + flutter_assets, no Windows needed; release: Windows' gen_snapshot.exe through Wine/box64)
+ * and unsigned iOS .ipa files (Dart's AOT compiler for iOS built as a Linux program by GitHub Actions, Google's
+ * Flutter.framework, App.framework linked with llvm-mc + ld64.lld, a prebuilt Runner: no Mac/Xcode)
  * targets.
  */
 public final class FlutterBuild {
@@ -114,6 +116,8 @@ public final class FlutterBuild {
         new File(flutterDir, FlutterProject.OUTPUT_LINUX).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_WINDOWS).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(flutterDir, FlutterProject.OUTPUT_IOS).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, ".sketchware/windows-x64.mode").delete();
         //noinspection ResultOfMethodCallIgnored
@@ -583,6 +587,216 @@ public final class FlutterBuild {
             }
             if [ "$TARGET" = windows ]; then
               windows_build
+              exit 0
+            fi
+
+            # ---------------------------------------------------------------- iOS (.ipa, unsigned)
+            # iPhones only run AOT-compiled (release) code. Dart's AOT compiler for iOS (gen_snapshot) only ships for Macs:
+            # Sketchware Arena's GitHub Actions builds it as a Linux program for each Flutter release (release
+            # "ios-gs-<version>", with the app-independent iOS Runner executable). The iOS engine is Google's
+            # Flutter.framework; App.framework (the compiled Dart code) is assembled and linked here with LLVM
+            # (llvm-mc + ld64.lld). No Mac, Xcode or iOS SDK. The .ipa is unsigned: sign it to install it.
+            IOS_TOOLCHAIN_REPO=chihcode385-coder/Sketchware-Arena
+            ios_find() {
+              local c
+              for c in "$@"; do
+                command -v "$c" 2>/dev/null && return 0
+                [ -x "$c" ] && { echo "$c"; return 0; }
+              done
+              return 1
+            }
+            ios_llvm() {
+              MC=$(ios_find llvm-mc llvm-mc-{22,21,20,19,18,17,16,15} /usr/lib/llvm-*/bin/llvm-mc)
+              LD64=$(ios_find ld64.lld ld64.lld-{22,21,20,19,18,17,16,15} /usr/lib/llvm-*/bin/ld64.lld)
+              STRIPM=$(ios_find llvm-strip llvm-strip-{22,21,20,19,18,17,16,15} /usr/lib/llvm-*/bin/llvm-strip)
+              [ -n "$MC" ] && [ -n "$LD64" ]
+            }
+            ios_plist_close() { printf '</dict>\\n</plist>\\n'; }
+            ios_build() {
+              local arch E ver store tmp url sum f base APPD APPF FW ASSETS PKG BID VER VN BN GSF=() IOSN dropped=""
+              [ "$MODE" = release ] || echo "iOS runs AOT-compiled (release) code only: building a release app"
+              case "$(uname -m)" in
+                aarch64|arm64) arch=arm64 ;;
+                x86_64|amd64) arch=x64 ;;
+                *) fail "iOS builds need an arm64 or x86_64 Ubuntu" ;;
+              esac
+              local NEED=""
+              ios_llvm || NEED="llvm lld"
+              for t in zip unzip curl python3; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
+              if [ -n "$NEED" ]; then
+                step "Installing LLVM (assembler + Apple linker: $NEED) for iOS builds (first time only)"
+                apt-get update || fail "apt-get update failed (check the internet connection)"
+                apt-get install -y $NEED || fail "apt-get install failed"
+              fi
+              ios_llvm || fail "llvm-mc / ld64.lld not found (apt-get install llvm lld)"
+              add_platform ios
+              step "flutter pub get"
+              flutter pub get || fail "flutter pub get failed (see the log above)"
+
+              E=$(tr -d '[:space:]' < "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
+              [ -n "$E" ] || E=$(tr -d '[:space:]' < "$FLUTTER/bin/internal/engine.version" 2>/dev/null)
+              [ -n "$E" ] || fail "Can't find the Flutter engine version"
+              ver=$(sed -n 's/.*"frameworkVersion"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' \\
+                "$FLUTTER/bin/cache/flutter.version.json" 2>/dev/null | head -1)
+              [ -n "$ver" ] || ver=$(tr -d '[:space:]' < "$FLUTTER/version" 2>/dev/null)
+              [ -n "$ver" ] || ver=$(git -C "$FLUTTER" describe --tags --abbrev=0 2>/dev/null)
+              [ -n "$ver" ] || fail "Can't read the Flutter version"
+
+              # Dart's compiler for iOS (Linux build) + the Runner executable, for this exact engine
+              store="$FLUTTER/bin/cache/artifacts/engine/sketchware-ios-toolchain"
+              if [ "$(tr -d '[:space:]' 2>/dev/null < "$store/engine.version")" != "$E" ] || [ ! -x "$store/gen_snapshot" ]; then
+                step "Downloading Dart's compiler for iOS (Flutter $ver, Linux $arch, about 2 MB, first time only)"
+                f="sketchware-ios-toolchain-$ver-linux-$arch.tar.gz"
+                url="https://github.com/$IOS_TOOLCHAIN_REPO/releases/download/ios-gs-$ver/$f"
+                tmp=$(mktemp -d)
+                if ! curl -fsL --retry 2 -o "$tmp/t.tgz" "$url" || ! curl -fsL --retry 2 -o "$tmp/t.sha256" "$url.sha256"; then
+                  rm -rf "$tmp"
+                  fail "The iOS compiler for Flutter $ver isn't published yet (built daily for the current stable release: github.com/$IOS_TOOLCHAIN_REPO/releases). Try again later or update Flutter (flutter upgrade)"
+                fi
+                sum=$(sha256sum "$tmp/t.tgz" | cut -d' ' -f1)
+                [ "$(tr -d '[:space:]' < "$tmp/t.sha256")" = "$sum" ] || { rm -rf "$tmp"; fail "Checksum of the iOS compiler doesn't match"; }
+                mkdir -p "$tmp/x" && tar xzf "$tmp/t.tgz" -C "$tmp/x" || { rm -rf "$tmp"; fail "Can't unpack the iOS compiler"; }
+                [ "$(tr -d '[:space:]' < "$tmp/x/engine.version")" = "$E" ] \\
+                  || { rm -rf "$tmp"; fail "The iOS compiler is for another Flutter engine (run: flutter upgrade)"; }
+                rm -rf "$store"; mkdir -p "$(dirname "$store")"
+                mv "$tmp/x" "$store" && rm -rf "$tmp" || fail "Can't install the iOS compiler"
+                chmod +x "$store/gen_snapshot" "$store/Runner"
+              fi
+              "$store/gen_snapshot" --version >/dev/null 2>&1
+              case $? in 126|127|132|134|135|139) rm -rf "$store"; fail "Dart's iOS compiler doesn't run on this Ubuntu" ;; esac
+              ok "iOS compiler: gen_snapshot (Flutter $ver, engine ${E:0:10})"
+
+              # Google's iOS engine (Flutter.framework, device slice)
+              FW="$FLUTTER/bin/cache/artifacts/engine/sketchware-ios-release"
+              if [ "$(cat "$FW/engine.version" 2>/dev/null)" != "$E" ]; then
+                step "Downloading the iOS engine of Flutter (engine ${E:0:10}, about 125 MB, first time only)"
+                rm -rf "$FW" "$FW.tmp"; mkdir -p "$FW.tmp"
+                curl -fL --retry 3 -o "$FW.tmp/a.zip" \\
+                  "https://storage.googleapis.com/flutter_infra_release/flutter/$E/ios-release/artifacts.zip" \\
+                  || fail "Download of the iOS engine failed (check the internet connection)"
+                (cd "$FW.tmp" && unzip -q a.zip 'Flutter.xcframework/ios-arm64/Flutter.framework/*' \\
+                  && mv Flutter.xcframework/ios-arm64/Flutter.framework . && rm -rf a.zip Flutter.xcframework) \\
+                  || fail "Can't unpack the iOS engine"
+                rm -rf "$FW.tmp/Flutter.framework/Headers" "$FW.tmp/Flutter.framework/Modules"
+                echo "$E" > "$FW.tmp/engine.version"
+                mv "$FW.tmp" "$FW" || fail "Can't install the iOS engine"
+              fi
+
+              # plugins with native iOS code (Objective-C/Swift) can't be compiled without Xcode
+              if [ -f .flutter-plugins-dependencies ]; then
+                dropped=$(python3 -c '
+            import json,sys
+            d=json.load(open(".flutter-plugins-dependencies"))
+            print(" ".join(p["name"] for p in d.get("plugins",{}).get("ios",[]) if p.get("native_build",True)))' 2>/dev/null)
+              fi
+
+              base="$WORK/build/sketchware-ios"
+              rm -rf "$base"; mkdir -p "$base"
+              ASSETS="$base/flutter_assets"
+              step "Building the assets (flutter build bundle --release --target-platform ios)"
+              flutter build bundle --release --target-platform=ios --asset-dir="$ASSETS" \\
+                || fail "Building the assets failed (see the log above)"
+              rm -f "$ASSETS/kernel_blob.bin" "$ASSETS/isolate_snapshot_data" "$ASSETS/vm_snapshot_data"
+
+              step "Compiling the Dart code for iOS (AOT kernel)"
+              local FS SRCS=() REG=.dart_tool/flutter_build/dart_plugin_registrant.dart
+              FS=$(ls "$FLUTTER"/bin/cache/dart-sdk/bin/snapshots/frontend_server_aot.dart.snapshot 2>/dev/null | head -1)
+              [ -n "$FS" ] || fail "frontend_server_aot.dart.snapshot not found in the Dart SDK"
+              [ -f "$REG" ] && SRCS=(--source "file://$WORK/$REG" --source package:flutter/src/dart_plugin_registrant.dart \\
+                "-Dflutter.dart_plugin_registrant=file://$WORK/$REG")
+              PKG=$(sed -n 's/^name:[[:space:]]*//p' pubspec.yaml | head -1 | tr -d "\\r \\"'")
+              [ -n "$PKG" ] || PKG=${NAME:-app}
+              "$FLUTTER/bin/cache/dart-sdk/bin/dartaotruntime" "$FS" \\
+                --sdk-root "$FLUTTER/bin/cache/artifacts/engine/common/flutter_patched_sdk_product/" \\
+                --target=flutter --no-print-incremental-dependencies -Ddart.vm.profile=false -Ddart.vm.product=true \\
+                --delete-tostring-package-uri=dart:ui --delete-tostring-package-uri=package:flutter \\
+                --aot --tfa --target-os ios "${SRCS[@]}" --packages "$WORK/.dart_tool/package_config.json" \\
+                --output-dill "$base/app.dill" "package:$PKG/main.dart" >/dev/null \\
+                || fail "Compiling the Dart code failed (see the log above)"
+              [ -s "$base/app.dill" ] || fail "Compiling the Dart code failed (see the log above)"
+
+              for f in $(cat sketchware/build_flags 2>/dev/null); do
+                case "$f" in
+                  --obfuscate) GSF+=(--obfuscate) ;;
+                  --split-debug-info=*) mkdir -p "${f#*=}"
+                    GSF+=(--dwarf-stack-traces --resolve-dwarf-paths "--save-debugging-info=${f#*=}/app.ios-arm64.symbols") ;;
+                esac
+              done
+              step "AOT-compiling for iOS arm64 (gen_snapshot) and linking App.framework (llvm-mc + ld64.lld)"
+              "$store/gen_snapshot" --deterministic --snapshot_kind=app-aot-assembly --assembly="$base/snapshot.S" \\
+                "${GSF[@]}" "$base/app.dill" || fail "gen_snapshot failed (see the log above)"
+              "$MC" -triple=arm64-apple-ios15.0 -filetype=obj -o "$base/snapshot.o" "$base/snapshot.S" \\
+                || fail "Assembling the AOT snapshot failed"
+              APPD="$base/Payload/Runner.app"
+              APPF="$APPD/Frameworks/App.framework"
+              mkdir -p "$APPF"
+              "$LD64" -dylib -arch arm64 -platform_version ios 15.0 17.0 -install_name @rpath/App.framework/App \\
+                -o "$APPF/App" "$base/snapshot.o" -adhoc_codesign || fail "Linking App.framework failed"
+              [ -n "$STRIPM" ] && "$STRIPM" -S -x "$APPF/App" 2>/dev/null
+              rm -f "$base/snapshot.S" "$base/snapshot.o"
+              mv "$ASSETS" "$APPF/flutter_assets"
+              {
+                printf '<?xml version="1.0" encoding="UTF-8"?>\\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\\n<plist version="1.0">\\n<dict>\\n'
+                for kv in CFBundleDevelopmentRegion=en CFBundleExecutable=App CFBundleIdentifier=io.flutter.flutter.app \\
+                    CFBundleInfoDictionaryVersion=6.0 CFBundleName=App CFBundlePackageType=FMWK \\
+                    CFBundleShortVersionString=1.0 'CFBundleSignature=????' CFBundleVersion=1.0 MinimumOSVersion=15.0; do
+                  printf '  <key>%s</key><string>%s</string>\\n' "${kv%%=*}" "${kv#*=}"
+                done
+                ios_plist_close
+              } > "$APPF/Info.plist"
+              cp -r "$FW/Flutter.framework" "$APPD/Frameworks/" || fail "Can't copy Flutter.framework"
+              cp -f "$store/Runner" "$APPD/Runner" && chmod +x "$APPD/Runner" || fail "Can't copy the Runner"
+
+              # app icon: the PNGs of the ios/ runner (no asset catalog compiler needed)
+              local ICONS="ios/Runner/Assets.xcassets/AppIcon.appiconset" HAS_ICON=0
+              if [ -f "$ICONS/Icon-App-60x60@2x.png" ]; then
+                cp -f "$ICONS/Icon-App-60x60@2x.png" "$APPD/AppIcon60x60@2x.png"
+                [ -f "$ICONS/Icon-App-60x60@3x.png" ] && cp -f "$ICONS/Icon-App-60x60@3x.png" "$APPD/AppIcon60x60@3x.png"
+                [ -f "$ICONS/Icon-App-76x76@2x.png" ] && cp -f "$ICONS/Icon-App-76x76@2x.png" "$APPD/AppIcon76x76@2x~ipad.png"
+                HAS_ICON=1
+              fi
+              BID="${ORG:-com.sketchware}.${NAME:-$PKG}"
+              BID=$(printf '%s' "$BID" | tr '_' '-' | tr -cd 'A-Za-z0-9.-')
+              VER=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -1 | tr -d "\\r \\"'")
+              VN=${VER%%+*}; BN=${VER#*+}; [ "$BN" = "$VER" ] && BN=1
+              IOSN=$(printf '%s' "$APP_NAME" | sed 's/&/\\&amp;/g; s/</\\&lt;/g; s/>/\\&gt;/g')
+              {
+                printf '<?xml version="1.0" encoding="UTF-8"?>\\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\\n<plist version="1.0">\\n<dict>\\n'
+                for kv in CFBundleDevelopmentRegion=en "CFBundleDisplayName=$IOSN" CFBundleExecutable=Runner \\
+                    "CFBundleIdentifier=$BID" CFBundleInfoDictionaryVersion=6.0 "CFBundleName=$IOSN" \\
+                    CFBundlePackageType=APPL "CFBundleShortVersionString=${VN:-1.0.0}" 'CFBundleSignature=????' \\
+                    "CFBundleVersion=${BN:-1}" DTPlatformName=iphoneos MinimumOSVersion=15.0; do
+                  printf '  <key>%s</key><string>%s</string>\\n' "${kv%%=*}" "${kv#*=}"
+                done
+                printf '  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>\\n'
+                printf '  <key>LSRequiresIPhoneOS</key><true/>\\n'
+                printf '  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\\n'
+                printf '  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>\\n'
+                printf '  <key>UILaunchScreen</key><dict/>\\n'
+                printf '  <key>UIApplicationSupportsIndirectInputEvents</key><true/>\\n'
+                printf '  <key>CADisableMinimumFrameDurationOnPhone</key><true/>\\n'
+                printf '  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>\\n'
+                printf '  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>\\n'
+                if [ $HAS_ICON = 1 ]; then
+                  printf '  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>\\n'
+                  printf '  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string><string>AppIcon76x76</string></array></dict></dict>\\n'
+                fi
+                ios_plist_close
+              } > "$APPD/Info.plist"
+              printf 'APPL????' > "$APPD/PkgInfo"
+
+              local IPA_OUT="$SRC/.sketchware/ios-arm64.ipa"
+              rm -f "$IPA_OUT" "$IPA_OUT.tmp"
+              (cd "$base" && zip -qr -y "$IPA_OUT.tmp" Payload) && mv -f "$IPA_OUT.tmp" "$IPA_OUT" || fail "Can't write $IPA_OUT"
+              rm -rf "$base/Payload"
+              ok "iOS app ready (arm64, release, unsigned): $IPA_OUT ($(du -h "$IPA_OUT" | cut -f1))"
+              [ -n "$dropped" ] && echo "! Plugins with native iOS code left out (their features won't work on iOS): $dropped"
+              printf '\\nUnsigned .ipa: sign it before installing it on an iPhone/iPad (iOS 15+), e.g. with\\n'
+              printf 'AltStore/SideStore, Sideloadly, zsign or ESign, or install it with TrollStore.\\n'
+              printf 'Go back to Sketchware Arena to save or share it.\\n'
+            }
+            if [ "$TARGET" = ios ]; then
+              ios_build
               exit 0
             fi
 
