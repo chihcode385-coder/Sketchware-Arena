@@ -13,6 +13,9 @@
     <string name="build_target_terminal_apk_debug_desc">arm64 JIT build: fast, supports Hot Reload</string>
     <string name="build_target_terminal_apk_release_desc">Optimized arm64 APK. Google\'s release compiler runs through qemu: slower, the first build installs qemu</string>
     <string name="build_target_terminal_web_desc">flutter build web, then Sketchware opens it in the phone\'s browser</string>
+    <string name="build_target_windows_debug">Windows Debug</string>
+    <string name="build_target_windows_release">Windows Release</string>
+    <string name="build_target_terminal_windows_release_desc">Windows x64 app (.zip, release, experimental): the Dart code is compiled by Windows\' compiler through Wine (box64 on ARM); first time downloads about 110 MB</string>
     <string name="build_target_terminal_windows_desc">Windows x64 app (.zip, debug, experimental): cross-compiled without Windows, saved to Download</string>
     <string name="build_target_terminal_linux_desc">Linux desktop app for arm64 (.tar.gz), saved to Download</string>
     <string name="build_target_github_android_debug_desc">Debug APK built on GitHub\'s servers</string>

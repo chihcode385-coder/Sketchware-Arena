@@ -20,7 +20,8 @@ import pro.sketchware.gradle.TerminalBuild;
  * APKs use a native ARM64 Android-target gen_snapshot for the exact engine when one is published
  * (github.com/ani1nonly/flutter-arm64-artifacts, checksum checked), otherwise Google's x86_64 one through qemu. The terminal also builds the web (opened in the browser by
  * {@link WebPreviewServer}), the Linux desktop (arm64) and, cross-compiled with MinGW-w64, the Windows desktop (x64,
- * debug/JIT: the official Windows engine + flutter_assets, no Windows needed) targets.
+ * official Windows engine + flutter_assets, no Windows needed; release: Windows' gen_snapshot.exe through Wine/box64)
+ * targets.
  */
 public final class FlutterBuild {
 
@@ -92,7 +93,7 @@ public final class FlutterBuild {
     /**
      * @param target  {@code android} (APK), {@code web}, {@code linux} or {@code windows} (debug, cross-compiled):
      *                GradleBuildMode.TARGET_*
-     * @param release release APK (Android target only)
+     * @param release release build (Android: APK; Windows: data/app.so compiled by Windows' gen_snapshot through Wine)
      */
     public static String prepareBuild(String scId, String appName, File flutterDir, File aapt2, String target,
                                       boolean release) throws IOException {
@@ -113,6 +114,8 @@ public final class FlutterBuild {
         new File(flutterDir, FlutterProject.OUTPUT_LINUX).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_WINDOWS).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(flutterDir, ".sketchware/windows-x64.mode").delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_WEB + "/.sketchware-built").delete();
         return "clear; bash " + quote(script.getAbsolutePath());
@@ -311,6 +314,95 @@ public final class FlutterBuild {
             PY
             }
 
+            # Release (data/app.so): Dart's AOT compiler for Windows (gen_snapshot) only exists as a Windows program. It
+            # runs through Wine (x86_64 build by Kron4ek; on ARM through box64), the rest is `flutter assemble`, exactly
+            # like `flutter build windows`.
+            WIN_WINE_VER=11.23
+            WIN_WINE_DIR=/opt/sketchware-wine
+            win_setup_wine() {
+              local url tmp sum
+              if [ ! -x "$WIN_WINE_DIR/bin/wine" ]; then
+                step "Downloading Wine $WIN_WINE_VER (runs Windows' release compiler; about 95 MB, first time only)"
+                url="https://github.com/Kron4ek/Wine-Builds/releases/download/$WIN_WINE_VER"
+                tmp=$(mktemp -d)
+                curl -fL --retry 2 -o "$tmp/wine.tar.xz" "$url/wine-$WIN_WINE_VER-amd64-wow64.tar.xz" || { rm -rf "$tmp"; return 1; }
+                sum=$(curl -fsL --retry 2 "$url/sha256sums.txt" | grep "wine-$WIN_WINE_VER-amd64-wow64.tar.xz" | cut -d' ' -f1)
+                if [ -n "$sum" ] && [ "$sum" != "$(sha256sum "$tmp/wine.tar.xz" | cut -d' ' -f1)" ]; then
+                  echo "! The checksum of Wine doesn't match"; rm -rf "$tmp"; return 1
+                fi
+                command -v xz >/dev/null 2>&1 || apt-get install -y xz-utils >/dev/null 2>&1
+                rm -rf "$WIN_WINE_DIR.tmp"; mkdir -p "$WIN_WINE_DIR.tmp"
+                tar xJf "$tmp/wine.tar.xz" -C "$WIN_WINE_DIR.tmp" --strip-components=1 || { rm -rf "$tmp" "$WIN_WINE_DIR.tmp"; return 1; }
+                rm -rf "$tmp" "$WIN_WINE_DIR"; mv "$WIN_WINE_DIR.tmp" "$WIN_WINE_DIR" || return 1
+              fi
+              WINE_RUN=("$WIN_WINE_DIR/bin/wine")
+              case "$(uname -m)" in
+                aarch64|arm64)
+                  if ! command -v box64 >/dev/null 2>&1; then
+                    step "Installing box64 (runs x86_64 Wine on ARM, first time only)"
+                    apt-get install -y box64 || { apt-get update && apt-get install -y box64; } || return 1
+                  fi
+                  WINE_RUN=(box64 "$WIN_WINE_DIR/bin/wine") ;;
+              esac
+              export WINEPREFIX="$FLUTTER/bin/cache/sketchware-wineprefix" WINEDEBUG=-all
+              export WINEDLLOVERRIDES="mscoree=;mshtml=;winemenubuilder.exe=d"
+              if [ ! -f "$WINEPREFIX/system.reg" ]; then
+                step "Preparing Wine (first time only, can take a few minutes)"
+                "${WINE_RUN[@]}" wineboot -i >/dev/null 2>&1
+                "${WINE_RUN[@]/%wine/wineserver}" -w >/dev/null 2>&1
+                [ -f "$WINEPREFIX/system.reg" ] || { echo "! Wine didn't start"; return 1; }
+              fi
+              return 0
+            }
+
+            # win_release_engine ENGINE BASE: release engine + gen_snapshot (through Wine) where flutter assemble looks
+            win_release_engine() {
+              local E="$1" base="$2" tmp R
+              ENGR="$FLUTTER/bin/cache/artifacts/engine/sketchware-windows-x64-release"
+              if [ "$(cat "$ENGR/engine.version" 2>/dev/null)" != "$E" ]; then
+                step "Downloading the release Windows engine of Flutter (engine ${E:0:10}, about 15 MB, first time only)"
+                rm -rf "$ENGR"; tmp="$ENGR.tmp"; rm -rf "$tmp"; mkdir -p "$tmp"
+                win_zipget "$base/windows-x64-release/windows-x64-flutter.zip" "$tmp" 'flutter_windows.dll' \\
+                  'flutter_windows.dll.lib' 'flutter_windows.dll.exp' '*.h' 'gen_snapshot.exe' || return 1
+                [ -f "$tmp/flutter_windows.dll" ] && [ -f "$tmp/gen_snapshot.exe" ] || return 1
+                echo "$E" > "$tmp/engine.version"
+                mv "$tmp" "$ENGR" || return 1
+              fi
+              win_setup_wine || return 1
+              # On Linux, flutter assemble takes engine/windows-x64-release/gen_snapshot (no .exe): a wrapper that
+              # converts the paths to Wine's Z: drive
+              R="$FLUTTER/bin/cache/artifacts/engine/windows-x64-release"
+              mkdir -p "$R"
+              cp -f "$ENGR"/flutter_windows.dll "$ENGR"/flutter_windows.dll.lib "$ENGR"/flutter_windows.dll.exp "$ENGR"/*.h "$R/" \\
+                2>/dev/null
+              [ -f "$R/flutter_windows.dll.pdb" ] || : > "$R/flutter_windows.dll.pdb"
+              { declare -p WINE_RUN; echo "export WINEPREFIX=$(printf '%q' "$WINEPREFIX")"
+                echo "EXE=$(printf '%q' "$ENGR/gen_snapshot.exe")"; } > "$R/gen_snapshot.env"
+              cat > "$R/gen_snapshot" <<'GENSNAPSHOT'
+            #!/bin/bash
+            # Sketchware Arena: Windows' gen_snapshot.exe through Wine (Google ships it for Windows only)
+            . "$(dirname "$0")/gen_snapshot.env"
+            export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winemenubuilder.exe=d"
+            args=()
+            for a in "$@"; do
+              case "$a" in
+                /*) a="Z:${a//\\//\\\\}" ;;
+                --*=/*) v="${a#*=}"; a="${a%%=*}=Z:${v//\\//\\\\}" ;;
+              esac
+              args+=("$a")
+            done
+            exec "${WINE_RUN[@]}" "$EXE" "${args[@]}"
+            GENSNAPSHOT
+              chmod +x "$R/gen_snapshot"
+              # quick check: it must run (prints its version)
+              if ! "$R/gen_snapshot" --version >/dev/null 2>&1 && ! "$R/gen_snapshot" --help >/dev/null 2>&1; then
+                echo "! Windows' gen_snapshot doesn't run through Wine here"
+                return 1
+              fi
+              ok "Release compiler: Windows' gen_snapshot.exe through ${WINE_RUN[0]##*/}"
+              return 0
+            }
+
             windows_build() {
               local cxx=x86_64-w64-mingw32-g++-posix windres=x86_64-w64-mingw32-windres NEED="" t
               command -v "$cxx" >/dev/null 2>&1 || NEED="$NEED g++-mingw-w64-x86-64-posix"
@@ -351,11 +443,39 @@ public final class FlutterBuild {
               # `flutter build bundle --target-platform windows-x64` takes the JIT snapshots of the Windows engine
               mkdir -p "$HOSTENG"
               cp -f "$ENG"/host/* "$HOSTENG/" 2>/dev/null
+              [ -d "$HOSTENG/cpp_client_wrapper" ] || cp -r "$WRAP" "$HOSTENG/" 2>/dev/null
 
-              step "Compiling the Dart code: flutter build bundle --debug --target-platform windows-x64"
-              rm -rf build/flutter_assets
-              flutter build bundle --debug --target-platform windows-x64 || fail "flutter build bundle failed (see the log above)"
-              [ -f build/flutter_assets/kernel_blob.bin ] || fail "No kernel_blob.bin was produced"
+              local WMODE=debug DLL="$ENG/flutter_windows.dll" ASSETS=build/flutter_assets APPSO="" ENGR="" DFLAGS=() f
+              if [ "$MODE" = release ]; then
+                if win_release_engine "$E" "$base"; then
+                  WMODE=release
+                else
+                  printf '\\n\\033[1;33m! The release compiler (Windows gen_snapshot through Wine) is not available here: building\\n'
+                  printf '  a debug app instead. GitHub Actions builds the release one.\\033[0m\\n'
+                fi
+              fi
+              if [ "$WMODE" = release ]; then
+                DLL="$ENGR/flutter_windows.dll"
+                for f in $(cat sketchware/build_flags 2>/dev/null); do
+                  case "$f" in
+                    --obfuscate) DFLAGS+=(-dDartObfuscation=true) ;;
+                    --split-debug-info=*) DFLAGS+=("-dSplitDebugInfo=${f#*=}") ;;
+                  esac
+                done
+                step "Compiling the Dart code for release (AOT, the compiler runs through Wine and takes a while)"
+                rm -rf build/windows-release-assemble
+                flutter assemble --no-version-check --output=build/windows-release-assemble -dTargetPlatform=windows-x64 \\
+                  -dBuildMode=release -dTargetFile=lib/main.dart -dTreeShakeIcons=true -dTrackWidgetCreation=false \\
+                  "${DFLAGS[@]}" release_bundle_windows-x64_assets || fail "The release build of the Dart code failed (see the log above)"
+                ASSETS=build/windows-release-assemble/flutter_assets
+                APPSO=build/windows-release-assemble/windows/app.so
+                [ -s "$APPSO" ] || fail "No app.so was produced"
+              else
+                step "Compiling the Dart code: flutter build bundle --debug --target-platform windows-x64"
+                rm -rf build/flutter_assets
+                flutter build bundle --debug --target-platform windows-x64 || fail "flutter build bundle failed (see the log above)"
+                [ -f build/flutter_assets/kernel_blob.bin ] || fail "No kernel_blob.bin was produced"
+              fi
 
               local OUTD=build/windows-mingw SHIM BIN VER VNUM M m p b objs="" s o
               rm -rf "$OUTD"; mkdir -p "$OUTD/obj" "$OUTD/Release/data" "$OUTD/shim"
@@ -367,7 +487,7 @@ public final class FlutterBuild {
               IFS=. read -r M m p <<< "$VNUM"
               printf '#include <winresrc.h>\\n#ifndef IDC_STATIC\\n#define IDC_STATIC (-1)\\n#endif\\n' > "$SHIM/winres.h"
               printf '#pragma once\\n#ifndef UNICODE_STRING_MAX_CHARS\\n#define UNICODE_STRING_MAX_CHARS 32767\\n#endif\\n' > "$SHIM/compat.h"
-              local CXXFLAGS=(-std=c++17 -O2 -DUNICODE -D_UNICODE -DNOMINMAX
+              local CXXFLAGS=(-std=c++17 -O2 -DNDEBUG -DUNICODE -D_UNICODE -DNOMINMAX
                 "-DFLUTTER_VERSION=\\"$VER\\"" "-DFLUTTER_VERSION_MAJOR=${M:-1}" "-DFLUTTER_VERSION_MINOR=${m:-0}"
                 "-DFLUTTER_VERSION_PATCH=${p:-0}" "-DFLUTTER_VERSION_BUILD=${b:-0}"
                 -include "$SHIM/compat.h" -I"$SHIM" -Iwindows -Iwindows/runner -Iwindows/flutter -I"$ENG" -I"$WRAP/include" -I"$WRAP")
@@ -441,22 +561,24 @@ public final class FlutterBuild {
                 && objs="$objs $OUTD/obj/runner_res.o" || echo "! The icon/version resources didn't compile (the app works without them)"
               rm -f windows/runner/sketchware-runner.rc
               # shellcheck disable=SC2086
-              "$cxx" -o "$OUTD/Release/$BIN.exe" $objs "$ENG/flutter_windows.dll" -municode -mwindows \\
+              "$cxx" -o "$OUTD/Release/$BIN.exe" $objs "$DLL" -municode -mwindows \\
                 -static -static-libgcc -static-libstdc++ -ldwmapi -lshell32 -luser32 -lgdi32 -lole32 -loleaut32 -luuid \\
                 -lshlwapi -ladvapi32 -lcomdlg32 -lversion -lwinmm -lws2_32 -lbcrypt -lcrypt32 -lsetupapi \\
                 || fail "Linking $BIN.exe failed (see the log above)"
               x86_64-w64-mingw32-strip "$OUTD/Release/$BIN.exe" 2>/dev/null
 
-              cp -f "$ENG/flutter_windows.dll" "$OUTD/Release/" || fail "Can't copy flutter_windows.dll"
+              cp -f "$DLL" "$OUTD/Release/" || fail "Can't copy flutter_windows.dll"
               cp -f "$ENG/host/icudtl.dat" "$OUTD/Release/data/" || fail "Can't copy icudtl.dat"
-              cp -r build/flutter_assets "$OUTD/Release/data/flutter_assets" || fail "Can't copy flutter_assets"
+              cp -r "$ASSETS" "$OUTD/Release/data/flutter_assets" || fail "Can't copy flutter_assets"
+              [ -n "$APPSO" ] && { cp -f "$APPSO" "$OUTD/Release/data/app.so" || fail "Can't copy app.so"; }
               WIN_OUT="$SRC/.sketchware/windows-x64.zip"
               rm -f "$WIN_OUT"
+              echo "$WMODE" > "$SRC/.sketchware/windows-x64.mode"
               (cd "$OUTD/Release" && zip -qr -X "$WIN_OUT.tmp" .) && mv -f "$WIN_OUT.tmp" "$WIN_OUT" || fail "Can't write $WIN_OUT"
-              ok "Windows app ready (x64, debug): $WIN_OUT ($(du -h "$WIN_OUT" | cut -f1))"
+              ok "Windows app ready (x64, $WMODE): $WIN_OUT ($(du -h "$WIN_OUT" | cut -f1))"
               [ -n "$dropped" ] && echo "! Plugins left out (their features won't work on Windows):$dropped"
               printf '\\nUnzip it on a Windows 10/11 PC (x64) and run %s.exe.\\n' "$BIN"
-              printf 'Debug build (JIT): it starts a bit slower than a release build; GitHub Actions builds the release one.\\n'
+              [ "$WMODE" = debug ] && printf 'Debug build (JIT): it starts a bit slower than a release build.\\n'
               printf 'Go back to Sketchware Arena to save or share it.\\n'
             }
             if [ "$TARGET" = windows ]; then

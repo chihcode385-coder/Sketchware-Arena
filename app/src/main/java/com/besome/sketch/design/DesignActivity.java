@@ -1857,9 +1857,17 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             if (!zip.isFile() || zip.lastModified() < terminalBuildStartedAt) return;
             terminalBuildStartedAt = 0;
             File saved = zip;
+            String windowsMode = "debug";
+            try {
+                File modeFile = new File(zip.getParentFile(), "windows-x64.mode");
+                if (modeFile.isFile() && new String(java.nio.file.Files.readAllBytes(modeFile.toPath())).trim().equals("release")) {
+                    windowsMode = "release";
+                }
+            } catch (Exception ignored) {
+            }
             try {
                 File copy = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),
-                        outputBaseName(q.applicationName) + "-windows-x64-debug.zip");
+                        outputBaseName(q.applicationName) + "-windows-x64-" + windowsMode + ".zip");
                 java.nio.file.Files.copy(zip.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 saved = copy;
             } catch (Exception e) {
@@ -2194,8 +2202,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     R.string.build_target_terminal_web_desc, R.drawable.ic_mtrl_language));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_LINUX, false, R.string.build_target_linux,
                     R.string.build_target_terminal_linux_desc, R.drawable.ic_mtrl_terminal));
-            options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, false, R.string.build_target_windows,
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, false, R.string.build_target_windows_debug,
                     R.string.build_target_terminal_windows_desc, R.drawable.ic_mtrl_desktop_windows));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, true, R.string.build_target_windows_release,
+                    R.string.build_target_terminal_windows_release_desc, R.drawable.ic_mtrl_desktop_windows));
         }
         return options;
     }
@@ -2203,7 +2213,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private boolean isCurrentBuildTarget(String buildSystem, BuildTargetOption option) {
         String target = GradleBuildMode.getTarget(sc_id, buildSystem);
         if (!option.target.equals(target)) return false;
-        return !GradleBuildMode.TARGET_ANDROID.equals(target) || option.release == GradleBuildMode.isRelease(sc_id, buildSystem);
+        return !targetHasBuildType(buildSystem, target) || option.release == GradleBuildMode.isRelease(sc_id, buildSystem);
+    }
+
+    /** Targets with a Debug and a Release entry: Android, and Windows in the Terminal. */
+    private static boolean targetHasBuildType(String buildSystem, String target) {
+        return GradleBuildMode.TARGET_ANDROID.equals(target) || (GradleBuildMode.TARGET_WINDOWS.equals(target)
+                && GradleBuildMode.BUILD_SYSTEM_TERMINAL.equals(buildSystem));
     }
 
     /** Name of the current target of a build system, e.g. "APK Debug", "Web", "iOS". */
@@ -2245,7 +2261,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             row.setOnClickListener(v -> {
                 dialog.dismiss();
                 GradleBuildMode.setTarget(sc_id, buildSystem, option.target);
-                if (GradleBuildMode.TARGET_ANDROID.equals(option.target)) {
+                if (targetHasBuildType(buildSystem, option.target)) {
                     GradleBuildMode.setBuildType(sc_id, buildSystem,
                             option.release ? GradleBuildMode.BUILD_TYPE_RELEASE : GradleBuildMode.BUILD_TYPE_DEBUG);
                 }
@@ -3120,7 +3136,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 aapt2 = null;
             }
             String target = GradleBuildMode.getTarget(sc_id, GradleBuildMode.BUILD_SYSTEM_TERMINAL);
-            boolean release = GradleBuildMode.TARGET_ANDROID.equals(target)
+            boolean release = (GradleBuildMode.TARGET_ANDROID.equals(target) || GradleBuildMode.TARGET_WINDOWS.equals(target))
                     && GradleBuildMode.isRelease(sc_id, GradleBuildMode.BUILD_SYSTEM_TERMINAL);
             String command = pro.sketchware.flutter.FlutterBuild.prepareBuild(sc_id, q.applicationName, flutterDir, aapt2,
                     target, release);

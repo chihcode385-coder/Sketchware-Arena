@@ -13,6 +13,9 @@
     <string name="build_target_terminal_apk_debug_desc">بناء JIT لمعالج arm64: سريع ويدعم Hot Reload</string>
     <string name="build_target_terminal_apk_release_desc">APK محسّن لمعالج arm64. مترجم Release من جوجل بيشتغل عن طريق qemu: أبطأ، وأول بناء بينزّل qemu</string>
     <string name="build_target_terminal_web_desc">flutter build web وبعدين Sketchware يفتحه في متصفح الموبايل</string>
+    <string name="build_target_windows_debug">ويندوز Debug</string>
+    <string name="build_target_windows_release">ويندوز Release</string>
+    <string name="build_target_terminal_windows_release_desc">تطبيق ويندوز x64 بصيغة (.zip)، نسخة Release تجريبية: كود Dart بيتترجم بمترجم ويندوز عن طريق Wine (وbox64 على ARM)، وأول مرة بينزّل حوالي 110 ميجا</string>
     <string name="build_target_terminal_windows_desc">تطبيق ويندوز x64 بصيغة (.zip)، نسخة Debug تجريبية: بيتبني من غير ويندوز وبيتحفظ في Download</string>
     <string name="build_target_terminal_linux_desc">تطبيق لينكس ديسكتوب لمعالج arm64 بصيغة (.tar.gz)، بيتحفظ في Download</string>
     <string name="build_target_github_android_debug_desc">APK Debug بيتبني على سيرفرات GitHub</string>
