@@ -19,7 +19,8 @@ import pro.sketchware.gradle.TerminalBuild;
  * Google doesn't publish Android AOT compilers for ARM Linux hosts: debug (JIT) APKs build natively, release
  * APKs use a native ARM64 Android-target gen_snapshot for the exact engine when one is published
  * (github.com/ani1nonly/flutter-arm64-artifacts, checksum checked), otherwise Google's x86_64 one through qemu. The terminal also builds the web (opened in the browser by
- * {@link WebPreviewServer}) and the Linux desktop (arm64) targets.
+ * {@link WebPreviewServer}), the Linux desktop (arm64) and, cross-compiled with MinGW-w64, the Windows desktop (x64,
+ * debug/JIT: the official Windows engine + flutter_assets, no Windows needed) targets.
  */
 public final class FlutterBuild {
 
@@ -89,7 +90,8 @@ public final class FlutterBuild {
     }
 
     /**
-     * @param target  {@code android} (APK), {@code web} or {@code linux}: GradleBuildMode.TARGET_*
+     * @param target  {@code android} (APK), {@code web}, {@code linux} or {@code windows} (debug, cross-compiled):
+     *                GradleBuildMode.TARGET_*
      * @param release release APK (Android target only)
      */
     public static String prepareBuild(String scId, String appName, File flutterDir, File aapt2, String target,
@@ -109,6 +111,8 @@ public final class FlutterBuild {
         new File(flutterDir, FlutterProject.OUTPUT_APK).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_LINUX).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(flutterDir, FlutterProject.OUTPUT_WINDOWS).delete();
         //noinspection ResultOfMethodCallIgnored
         new File(flutterDir, FlutterProject.OUTPUT_WEB + "/.sketchware-built").delete();
         return "clear; bash " + quote(script.getAbsolutePath());
@@ -260,6 +264,203 @@ public final class FlutterBuild {
               ok "Linux app ready ($ARCH): $LINUX_OUT"
               printf '\\nRun it on a %s Linux PC: tar xzf linux-bundle.tar.gz && ./%s\\n' "$ARCH" "${NAME:-app}"
               printf 'Go back to Sketchware Arena to save or share it.\\n'
+              exit 0
+            fi
+
+            # ---------------------------------------------------------------- Windows desktop (experimental)
+            # Flutter only builds Windows apps on Windows. Here only the pieces a Windows app needs: the official
+            # Windows engine (flutter_windows.dll, debug = JIT), the C++ runner cross-compiled with MinGW-w64 and
+            # flutter_assets (kernel_blob.bin) from `flutter build bundle`. No Windows, Visual Studio or Windows SDK.
+            # Release (AOT, data/app.so) needs Windows' gen_snapshot: GitHub Actions builds it.
+            win_zipget() {
+              # win_zipget URL DEST MEMBER... : extracts members of a remote zip with HTTP ranges (skips the big .pdb)
+              python3 - "$@" <<'PY'
+            import sys, os, zipfile, fnmatch, urllib.request
+            url, dest, pats = sys.argv[1], sys.argv[2], sys.argv[3:]
+            class Remote:
+                def __init__(self, u):
+                    self.u, self.p, self.bs, self.b = u, 0, 0, b''
+                    self.n = int(urllib.request.urlopen(urllib.request.Request(u, method='HEAD'), timeout=60).headers['Content-Length'])
+                def seekable(self): return True
+                def tell(self): return self.p
+                def seek(self, o, w=0):
+                    self.p = o if w == 0 else (self.p + o if w == 1 else self.n + o)
+                    return self.p
+                def read(self, k=-1):
+                    if k is None or k < 0: k = self.n - self.p
+                    k = min(k, self.n - self.p)
+                    if k <= 0: return b''
+                    if not (self.bs <= self.p and self.p + k <= self.bs + len(self.b)):
+                        end = min(self.n, self.p + max(k, 4 << 20)) - 1
+                        req = urllib.request.Request(self.u, headers={'Range': 'bytes=%d-%d' % (self.p, end)})
+                        for attempt in range(3):
+                            try:
+                                self.b = urllib.request.urlopen(req, timeout=120).read(); break
+                            except Exception:
+                                if attempt == 2: raise
+                        self.bs = self.p
+                    d = self.b[self.p - self.bs:self.p - self.bs + k]
+                    self.p += len(d)
+                    return d
+            z = zipfile.ZipFile(Remote(url))
+            os.makedirs(dest, exist_ok=True)
+            for i in z.infolist():
+                if any(fnmatch.fnmatch(i.filename, p) for p in pats):
+                    z.extract(i, dest)
+                    print('  ' + i.filename)
+            PY
+            }
+
+            windows_build() {
+              local cxx=x86_64-w64-mingw32-g++-posix windres=x86_64-w64-mingw32-windres NEED="" t
+              command -v "$cxx" >/dev/null 2>&1 || NEED="$NEED g++-mingw-w64-x86-64-posix"
+              command -v "$windres" >/dev/null 2>&1 || NEED="$NEED binutils-mingw-w64-x86-64"
+              for t in zip unzip python3 curl; do command -v "$t" >/dev/null 2>&1 || NEED="$NEED $t"; done
+              if [ -n "$NEED" ]; then
+                step "Installing the Windows cross-compiler (MinGW-w64):$NEED (first time only)"
+                apt-get update || fail "apt-get update failed (check the internet connection)"
+                apt-get install -y $NEED || fail "apt-get install failed"
+              fi
+              flutter config --enable-windows-desktop >/dev/null 2>&1
+              add_platform windows
+              step "flutter pub get"
+              flutter pub get || fail "flutter pub get failed (see the log above)"
+
+              local E base ENG WRAP HOSTENG tmp
+              E=$(tr -d '[:space:]' < "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
+              [ -n "$E" ] || E=$(tr -d '[:space:]' < "$FLUTTER/bin/internal/engine.version" 2>/dev/null)
+              [ -n "$E" ] || fail "Can't find the Flutter engine version"
+              base="https://storage.googleapis.com/flutter_infra_release/flutter/$E"
+              ENG="$FLUTTER/bin/cache/artifacts/engine/sketchware-windows-x64-debug"
+              WRAP="$ENG/cpp_client_wrapper"
+              HOSTENG="$FLUTTER/bin/cache/artifacts/engine/windows-x64"
+              if [ "$(cat "$ENG/engine.version" 2>/dev/null)" != "$E" ]; then
+                step "Downloading the Windows engine of Flutter (engine ${E:0:10}, about 25 MB, first time only)"
+                rm -rf "$ENG"; tmp="$ENG.tmp"; rm -rf "$tmp"; mkdir -p "$tmp"
+                win_zipget "$base/windows-x64-debug/windows-x64-flutter.zip" "$tmp" 'flutter_windows.dll' '*.h' \\
+                  || fail "Can't download the Windows engine"
+                win_zipget "$base/windows-x64/artifacts.zip" "$tmp/host" 'icudtl.dat' '*isolate_snapshot*' \\
+                  || fail "Can't download the Windows engine artifacts"
+                curl -fsL --retry 2 -o "$tmp/wrapper.zip" "$base/windows-x64/flutter-cpp-client-wrapper.zip" \\
+                  && unzip -qo "$tmp/wrapper.zip" -d "$tmp" && rm -f "$tmp/wrapper.zip" \\
+                  || fail "Can't download the Flutter C++ wrapper"
+                [ -f "$tmp/flutter_windows.dll" ] && [ -f "$tmp/host/icudtl.dat" ] || fail "The Windows engine is incomplete"
+                echo "$E" > "$tmp/engine.version"
+                mv "$tmp" "$ENG" || fail "Can't install the Windows engine"
+              fi
+              # `flutter build bundle --target-platform windows-x64` takes the JIT snapshots of the Windows engine
+              mkdir -p "$HOSTENG"
+              cp -f "$ENG"/host/* "$HOSTENG/" 2>/dev/null
+
+              step "Compiling the Dart code: flutter build bundle --debug --target-platform windows-x64"
+              rm -rf build/flutter_assets
+              flutter build bundle --debug --target-platform windows-x64 || fail "flutter build bundle failed (see the log above)"
+              [ -f build/flutter_assets/kernel_blob.bin ] || fail "No kernel_blob.bin was produced"
+
+              local OUTD=build/windows-mingw SHIM BIN VER VNUM M m p b objs="" s o
+              rm -rf "$OUTD"; mkdir -p "$OUTD/obj" "$OUTD/Release/data" "$OUTD/shim"
+              SHIM="$OUTD/shim"
+              BIN=$(sed -n 's/^ *set(BINARY_NAME "\\(.*\\)")/\\1/p' windows/CMakeLists.txt | head -1)
+              [ -n "$BIN" ] || BIN="${NAME:-app}"
+              VER=$(sed -n 's/^version: *\\([^ ]*\\).*/\\1/p' pubspec.yaml | head -1); [ -n "$VER" ] || VER=1.0.0+1
+              VNUM=${VER%%+*}; b=${VER#*+}; [ "$b" = "$VER" ] && b=0
+              IFS=. read -r M m p <<< "$VNUM"
+              printf '#include <winresrc.h>\\n#ifndef IDC_STATIC\\n#define IDC_STATIC (-1)\\n#endif\\n' > "$SHIM/winres.h"
+              printf '#pragma once\\n#ifndef UNICODE_STRING_MAX_CHARS\\n#define UNICODE_STRING_MAX_CHARS 32767\\n#endif\\n' > "$SHIM/compat.h"
+              local CXXFLAGS=(-std=c++17 -O2 -DUNICODE -D_UNICODE -DNOMINMAX
+                "-DFLUTTER_VERSION=\\"$VER\\"" "-DFLUTTER_VERSION_MAJOR=${M:-1}" "-DFLUTTER_VERSION_MINOR=${m:-0}"
+                "-DFLUTTER_VERSION_PATCH=${p:-0}" "-DFLUTTER_VERSION_BUILD=${b:-0}"
+                -include "$SHIM/compat.h" -I"$SHIM" -Iwindows -Iwindows/runner -Iwindows/flutter -I"$ENG" -I"$WRAP/include" -I"$WRAP")
+              cc_one() { # cc_one SOURCE OBJECT EXTRA_FLAGS...
+                local src="$1" obj="$2"; shift 2
+                "$cxx" "${CXXFLAGS[@]}" "$@" -c "$src" -o "$obj"
+              }
+
+              # native plugins: each one is compiled with the same flags; one that doesn't build is left out
+              local plugins="" pname ppath inc fn stubs="$OUTD/plugin_stubs.cc" pobjs dropped=""
+              : > "$stubs"
+              plugins=$(python3 - <<'PY'
+            import json
+            try:
+                d = json.load(open('.flutter-plugins-dependencies'))
+                for p in d.get('plugins', {}).get('windows', []):
+                    if p.get('native_build', True) and not p.get('ffi_plugin', False):
+                        print(p['name'] + '\\t' + p['path'])
+            except Exception:
+                pass
+            PY
+            )
+              if [ -n "$plugins" ]; then step "Compiling the Windows code of the plugins"; fi
+              while IFS=$'\\t' read -r pname ppath; do
+                [ -n "$pname" ] || continue
+                CXXFLAGS+=(-I"$ppath/windows/include")
+                pobjs=""; local okp=1
+                while IFS= read -r s; do
+                  o="$OUTD/obj/plugin_${pname}_$(basename "$s").o"
+                  if cc_one "$s" "$o" -DFLUTTER_PLUGIN_IMPL -I"$ppath/windows/include" -I"$ppath/windows" 2>"$OUTD/plugin_$pname.log"; then
+                    pobjs="$pobjs $o"
+                  else okp=0; break; fi
+                done < <(find "$ppath/windows" \\( -name test -o -name tests \\) -prune -o -type f \\( -name '*.cpp' -o -name '*.cc' \\) -print)
+                if [ $okp = 1 ] && [ -n "$pobjs" ]; then
+                  objs="$objs$pobjs"; echo "  $pname"
+                else
+                  echo "! $pname: its Windows code doesn't build with MinGW (left out: $OUTD/plugin_$pname.log)"
+                  dropped="$dropped $pname"
+                  for inc in $(grep -rl 'RegisterWithRegistrar' "$ppath/windows/include" 2>/dev/null); do
+                    for fn in $(grep -o '[A-Za-z0-9_]*RegisterWithRegistrar' "$inc" | sort -u); do
+                      { echo "#define FLUTTER_PLUGIN_IMPL"; echo "#include \\"$inc\\""
+                        echo "void $fn(FlutterDesktopPluginRegistrarRef) {}"; } >> "$stubs"
+                    done
+                  done
+                fi
+              done <<< "$plugins"
+
+              step "Cross-compiling the Windows runner ($BIN.exe) with MinGW-w64"
+              for s in windows/runner/*.cpp windows/flutter/generated_plugin_registrant.cc \\
+                       "$WRAP"/core_implementations.cc "$WRAP"/standard_codec.cc "$WRAP"/plugin_registrar.cc \\
+                       "$WRAP"/flutter_engine.cc "$WRAP"/flutter_view_controller.cc; do
+                [ -f "$s" ] || continue
+                o="$OUTD/obj/$(basename "$s").o"
+                # plugins are linked into the exe (not DLLs): their functions aren't imported
+                cc_one "$s" "$o" -DFLUTTER_PLUGIN_IMPL || fail "Can't compile $s (see the log above)"
+                objs="$objs $o"
+              done
+              if [ -s "$stubs" ]; then
+                cc_one "$stubs" "$OUTD/obj/plugin_stubs.o" || fail "Can't compile the plugin stubs"
+                objs="$objs $OUTD/obj/plugin_stubs.o"
+              fi
+              # resources: icon + version (Runner.rc) and the manifest (DPI awareness), with forward slashes
+              {
+                echo "#define FLUTTER_VERSION \\"$VER\\""
+                echo "#define FLUTTER_VERSION_MAJOR ${M:-1}"; echo "#define FLUTTER_VERSION_MINOR ${m:-0}"
+                echo "#define FLUTTER_VERSION_PATCH ${p:-0}"; echo "#define FLUTTER_VERSION_BUILD ${b:-0}"
+                sed -e 's#\\\\\\\\#/#g' windows/runner/Runner.rc
+                echo '1 24 "runner.exe.manifest"'
+              } > windows/runner/sketchware-runner.rc
+              (cd windows/runner && "$windres" -I"../../$SHIM" -I. -O coff sketchware-runner.rc -o "../../$OUTD/obj/runner_res.o") \\
+                && objs="$objs $OUTD/obj/runner_res.o" || echo "! The icon/version resources didn't compile (the app works without them)"
+              rm -f windows/runner/sketchware-runner.rc
+              # shellcheck disable=SC2086
+              "$cxx" -o "$OUTD/Release/$BIN.exe" $objs "$ENG/flutter_windows.dll" -municode -mwindows \\
+                -static -static-libgcc -static-libstdc++ -ldwmapi -lshell32 -luser32 -lgdi32 -lole32 -loleaut32 -luuid \\
+                -lshlwapi -ladvapi32 -lcomdlg32 -lversion -lwinmm -lws2_32 -lbcrypt -lcrypt32 -lsetupapi \\
+                || fail "Linking $BIN.exe failed (see the log above)"
+              x86_64-w64-mingw32-strip "$OUTD/Release/$BIN.exe" 2>/dev/null
+
+              cp -f "$ENG/flutter_windows.dll" "$OUTD/Release/" || fail "Can't copy flutter_windows.dll"
+              cp -f "$ENG/host/icudtl.dat" "$OUTD/Release/data/" || fail "Can't copy icudtl.dat"
+              cp -r build/flutter_assets "$OUTD/Release/data/flutter_assets" || fail "Can't copy flutter_assets"
+              WIN_OUT="$SRC/.sketchware/windows-x64.zip"
+              rm -f "$WIN_OUT"
+              (cd "$OUTD/Release" && zip -qr -X "$WIN_OUT.tmp" .) && mv -f "$WIN_OUT.tmp" "$WIN_OUT" || fail "Can't write $WIN_OUT"
+              ok "Windows app ready (x64, debug): $WIN_OUT ($(du -h "$WIN_OUT" | cut -f1))"
+              [ -n "$dropped" ] && echo "! Plugins left out (their features won't work on Windows):$dropped"
+              printf '\\nUnzip it on a Windows 10/11 PC (x64) and run %s.exe.\\n' "$BIN"
+              printf 'Debug build (JIT): it starts a bit slower than a release build; GitHub Actions builds the release one.\\n'
+              printf 'Go back to Sketchware Arena to save or share it.\\n'
+            }
+            if [ "$TARGET" = windows ]; then
+              windows_build
               exit 0
             fi
 

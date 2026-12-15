@@ -93,7 +93,7 @@ public final class GradleBuildMode {
         if (BUILD_SYSTEM_GITHUB.equals(buildSystem)) {
             return new String[]{TARGET_ANDROID, TARGET_IOS, TARGET_WINDOWS, TARGET_LINUX};
         }
-        if (BUILD_SYSTEM_TERMINAL.equals(buildSystem)) return new String[]{TARGET_ANDROID, TARGET_WEB, TARGET_LINUX};
+        if (BUILD_SYSTEM_TERMINAL.equals(buildSystem)) return new String[]{TARGET_ANDROID, TARGET_WEB, TARGET_LINUX, TARGET_WINDOWS};
         return new String[]{TARGET_ANDROID};
     }
 

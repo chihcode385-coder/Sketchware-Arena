@@ -40,6 +40,8 @@ public final class FlutterProject {
     public static final String OUTPUT_WEB = ".sketchware/web";
     /** Linux desktop bundle of the terminal (tar.gz of build/linux/arm64/release/bundle). */
     public static final String OUTPUT_LINUX = ".sketchware/linux-bundle.tar.gz";
+    /** Windows desktop app of the terminal (zip of the Release folder: exe, flutter_windows.dll, data/). */
+    public static final String OUTPUT_WINDOWS = ".sketchware/windows-x64.zip";
     /**
      * ProjectSettings key: "true" for an imported Flutter project. Its Dart code, pubspec.yaml, assets and android/
      * folder are kept as they are (edited in the file browser), Sketchware doesn't generate them from the design.
@@ -66,6 +68,10 @@ public final class FlutterProject {
 
     public static File outputLinux(String scId) {
         return new File(projectDir(scId), OUTPUT_LINUX);
+    }
+
+    public static File outputWindows(String scId) {
+        return new File(projectDir(scId), OUTPUT_WINDOWS);
     }
 
     /** An imported Flutter project: its sources are kept, not generated from the design. */

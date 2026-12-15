@@ -1852,6 +1852,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             showBuiltFileDialog(saved, GradleBuildMode.TARGET_LINUX, "arm64");
             return;
         }
+        if (flutter && GradleBuildMode.TARGET_WINDOWS.equals(terminalBuildTarget)) {
+            File zip = pro.sketchware.flutter.FlutterProject.outputWindows(sc_id);
+            if (!zip.isFile() || zip.lastModified() < terminalBuildStartedAt) return;
+            terminalBuildStartedAt = 0;
+            File saved = zip;
+            try {
+                File copy = new File(pro.sketchware.activities.github.GitHubClient.downloadsFolder(),
+                        outputBaseName(q.applicationName) + "-windows-x64-debug.zip");
+                java.nio.file.Files.copy(zip.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                saved = copy;
+            } catch (Exception e) {
+                android.util.Log.w("DesignActivity", "Couldn't copy the Windows app", e);
+            }
+            showBuiltFileDialog(saved, GradleBuildMode.TARGET_WINDOWS, null);
+            return;
+        }
         File apk = flutter ? pro.sketchware.flutter.FlutterProject.outputApk(sc_id) : TerminalBuild.outputApk(sc_id);
         if (!apk.isFile() || apk.lastModified() < terminalBuildStartedAt) return;
         terminalBuildStartedAt = 0;
@@ -2178,6 +2194,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     R.string.build_target_terminal_web_desc, R.drawable.ic_mtrl_language));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_LINUX, false, R.string.build_target_linux,
                     R.string.build_target_terminal_linux_desc, R.drawable.ic_mtrl_terminal));
+            options.add(new BuildTargetOption(GradleBuildMode.TARGET_WINDOWS, false, R.string.build_target_windows,
+                    R.string.build_target_terminal_windows_desc, R.drawable.ic_mtrl_desktop_windows));
         }
         return options;
     }
