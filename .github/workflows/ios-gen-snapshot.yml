@@ -1,0 +1,174 @@
+name: iOS toolchain for the Terminal (gen_snapshot + Runner)
+
+# Builds Dart's AOT compiler (gen_snapshot) targeting iOS arm64 as a Linux program (arm64 and x86_64 hosts) for
+# the exact engine of a Flutter release, plus the app-independent iOS Runner executable, and publishes them as the
+# GitHub release "ios-gs-<flutter version>". Sketchware's Terminal build downloads them to build .ipa files.
+on:
+  schedule:
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+    inputs:
+      flutter_tag:
+        description: 'Flutter version (default: current stable)'
+        required: false
+        default: ''
+      force:
+        description: 'Rebuild even if the release exists'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  FAA_REV: ae9a37c31f7edd1f996f2eb945601f18e1a9f3cd
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.r.outputs.tag }}
+      build: ${{ steps.r.outputs.build }}
+    steps:
+      - id: r
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.flutter_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(curl -fsSL https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin); h=d["current_release"]["stable"]
+          print(next(r["version"] for r in d["releases"] if r["hash"]==h))')
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.force }}" != true ] && gh release view "ios-gs-$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"; echo "ios-gs-$TAG exists"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"; echo "building $TAG"
+          fi
+
+  gen_snapshot:
+    needs: detect
+    if: needs.detect.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [arm64, x64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
+      - name: Host deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git curl python3 ninja-build pkg-config libfreetype6-dev wget xz-utils unzip file llvm >/dev/null
+      - name: ani1nonly build scripts (pinned)
+        run: |
+          git clone -q https://github.com/ani1nonly/flutter-arm64-artifacts faa
+          git -C faa checkout -q "$FAA_REV"
+      - name: Restore depot_tools
+        id: cache-depot
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/depot_tools
+          key: depot-tools-v1
+      - if: steps.cache-depot.outputs.cache-hit != 'true'
+        run: git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+      - if: steps.cache-depot.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/depot_tools
+          key: depot-tools-v1
+      - run: echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+      - name: Restore Flutter checkout
+        id: cache-src
+        uses: actions/cache/restore@v4
+        with:
+          path: faa/flutter-src
+          key: iosgs-flutter-src-${{ env.TAG }}-${{ env.FAA_REV }}
+      - name: Sync Flutter + engine (miss)
+        if: steps.cache-src.outputs.cache-hit != 'true'
+        run: bash faa/scripts/sync.sh "$TAG" glibc
+      - name: Save Flutter checkout
+        if: steps.cache-src.outputs.cache-hit != 'true' && matrix.host == 'arm64' && hashFiles('faa/flutter-src/bin/internal/engine.version') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: faa/flutter-src
+          key: iosgs-flutter-src-${{ env.TAG }}-${{ env.FAA_REV }}
+      - name: Sysroot
+        run: |
+          cd faa/flutter-src/engine/src
+          A=${{ matrix.host }}; [ "$A" = x64 ] && A=amd64
+          [ -d "build/linux/debian_bullseye_$A-sysroot" ] || python3 build/linux/sysroot_scripts/install-sysroot.py --arch=$A
+      - name: Patch (Dart target OS = iOS)
+        run: python3 .github/ios-gs/ios_patch.py faa/flutter-src
+      - name: gn + ninja
+        run: |
+          cd faa/flutter-src
+          SKW_IOS_GS=1 python3 engine/src/flutter/tools/gn \
+            --android --android-cpu arm64 --host-cpu ${{ matrix.host }} \
+            --target-dir ios_gs --no-goma --no-backtrace --clang --lto \
+            --no-enable-unittests --no-build-embedder-examples --no-prebuilt-dart-sdk \
+            --runtime-mode release --gn-args 'dart_target_os_override="ios"'
+          ! grep -q 'dart_use_compressed_pointers = true' engine/src/out/ios_gs/args.gn
+          /usr/bin/ninja -C engine/src/out/ios_gs zip_archives/android-arm64-release/linux-${{ matrix.host }}.zip -j"$(nproc)"
+      - name: Collect
+        run: |
+          mkdir -p dist st
+          unzip -q faa/flutter-src/engine/src/out/ios_gs/zip_archives/android-arm64-release/linux-${{ matrix.host }}.zip -d st
+          cp "$(find st -type f -name gen_snapshot | head -1)" dist/gen_snapshot
+          llvm-strip dist/gen_snapshot || true
+          cp faa/flutter-src/bin/internal/engine.version dist/
+          file dist/gen_snapshot
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gs-${{ matrix.host }}
+          path: dist
+
+  publish:
+    needs: [detect, gen_snapshot]
+    runs-on: ubuntu-24.04-arm
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm >/dev/null
+      - name: Runner + smoke test (arm64 gen_snapshot -> Mach-O)
+        run: |
+          set -ex
+          E=$(cat art/gs-arm64/engine.version)
+          curl -fsSL -o ios.zip "https://storage.googleapis.com/flutter_infra_release/flutter/$E/ios-release/artifacts.zip"
+          unzip -q ios.zip 'Flutter.xcframework/ios-arm64/Flutter.framework/Flutter' -d ios
+          bash .github/ios-gs/build_runner.sh .github/ios-gs/runner ios/Flutter.xcframework/ios-arm64/Flutter.framework/Flutter Runner
+          file Runner
+          chmod +x art/gs-*/gen_snapshot
+          art/gs-arm64/gen_snapshot --version
+      - name: Package + release
+        run: |
+          set -ex
+          for h in arm64 x64; do
+            d=pkg-$h; mkdir -p $d
+            cp art/gs-$h/gen_snapshot art/gs-$h/engine.version $d/
+            cp Runner $d/Runner
+            chmod +x $d/gen_snapshot $d/Runner
+            f=sketchware-ios-toolchain-$TAG-linux-$h.tar.gz
+            tar czf $f -C $d .
+            sha256sum $f | cut -d' ' -f1 > $f.sha256
+          done
+          E=$(cat art/gs-arm64/engine.version)
+          gh release delete "ios-gs-$TAG" -y --cleanup-tag -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create "ios-gs-$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "iOS toolchain for Flutter $TAG" \
+            --notes "gen_snapshot (Dart AOT compiler, target iOS arm64) for Linux arm64/x86_64 hosts, engine $E, plus the Sketchware iOS Runner. Used by Sketchware Arena's Terminal iOS build." \
+            sketchware-ios-toolchain-$TAG-linux-*.tar.gz sketchware-ios-toolchain-$TAG-linux-*.tar.gz.sha256
