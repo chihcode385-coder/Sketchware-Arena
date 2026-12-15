@@ -31,9 +31,18 @@ static id str(const char *s) {
   return ((id (*)(id, SEL, const char *))objc_msgSend)(C("NSString"), S("stringWithUTF8String:"), s);
 }
 
+static id g_name;
+
+/* "APP_NAME" in menu titles -> CFBundleName of the app */
+static id title_str(const char *t) {
+  id s = str(t);
+  return g_name ? ((id (*)(id, SEL, id, id))objc_msgSend)(s, S("stringByReplacingOccurrencesOfString:withString:"),
+      str("APP_NAME"), g_name) : s;
+}
+
 static id menu_item(id menu, const char *title, const char *action, const char *key, long mods) {
   id item = ((id (*)(id, SEL, id, SEL, id))objc_msgSend)(MSG0(id, C("NSMenuItem"), "alloc"),
-      S("initWithTitle:action:keyEquivalent:"), str(title), action ? S(action) : 0, str(key));
+      S("initWithTitle:action:keyEquivalent:"), title_str(title), action ? S(action) : 0, str(key));
   if (mods) MSGL(void, item, "setKeyEquivalentModifierMask:", mods);
   MSG1(void, menu, "addItem:", item);
   return item;
@@ -41,7 +50,7 @@ static id menu_item(id menu, const char *title, const char *action, const char *
 
 static id submenu(id bar, const char *title) {
   id item = menu_item(bar, title, 0, "", 0);
-  id menu = MSG1(id, MSG0(id, C("NSMenu"), "alloc"), "initWithTitle:", str(title));
+  id menu = MSG1(id, MSG0(id, C("NSMenu"), "alloc"), "initWithTitle:", title_str(title));
   MSG1(void, item, "setSubmenu:", menu);
   return menu;
 }
@@ -54,6 +63,7 @@ int main(int argc, char **argv) {
   id app = MSG0(id, C("NSApplication"), "sharedApplication");
   MSGL(void, app, "setActivationPolicy:", 0); /* NSApplicationActivationPolicyRegular */
 
+  g_name = MSG1(id, MSG0(id, C("NSBundle"), "mainBundle"), "objectForInfoDictionaryKey:", str("CFBundleName"));
   g_super = C("FlutterAppDelegate");
   Class cls = objc_allocateClassPair(g_super, "SketchwareAppDelegate", 0);
   class_addMethod(cls, S("applicationShouldTerminateAfterLastWindowClosed:"), (void *)terminate_after_last_window, "c@:@");
@@ -61,7 +71,7 @@ int main(int argc, char **argv) {
   objc_registerClassPair(cls);
   id delegate = MSG0(id, MSG0(id, cls, "alloc"), "init");
 
-  /* menu bar: APP_NAME is replaced with the bundle name by FlutterAppDelegate */
+  /* menu bar */
   id bar = MSG0(id, MSG0(id, C("NSMenu"), "alloc"), "init");
   id appMenu = submenu(bar, "APP_NAME");
   menu_item(appMenu, "About APP_NAME", "orderFrontStandardAboutPanel:", "", 0);
@@ -95,6 +105,8 @@ int main(int argc, char **argv) {
       1 | 2 | 4 | 8 /* titled, closable, miniaturizable, resizable */, 2 /* buffered */, 0);
   MSGB(void, window, "setReleasedWhenClosed:", 0);
   MSG1(void, window, "setContentViewController:", vc);
+  ((void (*)(id, SEL, NSRect, BOOL))objc_msgSend)(window, S("setFrame:display:"), frame, 1);
+  if (g_name) MSG1(void, window, "setTitle:", g_name);
   MSG0(void, window, "center");
   id reg = C("GeneratedPluginRegistrant");
   if (reg) MSG1(void, reg, "registerWithRegistry:", vc);
