@@ -652,7 +652,7 @@ public final class FlutterBuild {
                 tmp=$(mktemp -d)
                 if ! curl -fsL --retry 2 -o "$tmp/t.tgz" "$url" || ! curl -fsL --retry 2 -o "$tmp/t.sha256" "$url.sha256"; then
                   rm -rf "$tmp"
-                  fail "The iOS compiler for Flutter $ver isn't published yet (built daily for the current stable release: github.com/$IOS_TOOLCHAIN_REPO/releases). Try again later or update Flutter (flutter upgrade)"
+                  fail "The iOS compiler for Flutter $ver isn't published yet (built daily for the 3 newest stable releases: github.com/$IOS_TOOLCHAIN_REPO/releases). Try again later or update Flutter (flutter upgrade)"
                 fi
                 sum=$(sha256sum "$tmp/t.tgz" | cut -d' ' -f1)
                 [ "$(tr -d '[:space:]' < "$tmp/t.sha256")" = "$sum" ] || { rm -rf "$tmp"; fail "Checksum of the iOS compiler doesn't match"; }
@@ -868,7 +868,7 @@ public final class FlutterBuild {
                 tmp=$(mktemp -d)
                 if ! curl -fsL --retry 2 -o "$tmp/t.tgz" "$url" || ! curl -fsL --retry 2 -o "$tmp/t.sha256" "$url.sha256"; then
                   rm -rf "$tmp"
-                  fail "The macOS compiler for Flutter $ver isn't published yet (built daily for the current stable release: github.com/$IOS_TOOLCHAIN_REPO/releases). Try again later or update Flutter (flutter upgrade)"
+                  fail "The macOS compiler for Flutter $ver isn't published yet (built daily for the 3 newest stable releases: github.com/$IOS_TOOLCHAIN_REPO/releases). Try again later or update Flutter (flutter upgrade)"
                 fi
                 sum=$(sha256sum "$tmp/t.tgz" | cut -d' ' -f1)
                 [ "$(tr -d '[:space:]' < "$tmp/t.sha256")" = "$sum" ] || { rm -rf "$tmp"; fail "Checksum of the macOS compiler doesn't match"; }
