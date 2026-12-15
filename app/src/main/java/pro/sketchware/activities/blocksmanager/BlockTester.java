@@ -121,6 +121,7 @@ public final class BlockTester {
             if (jar.isFile()) classpath.append(':').append(jar.getAbsolutePath());
         }
         String dependencies = BlockAttachments.dependencies(block);
+        List<String> libraryProblems = new ArrayList<>();
         if (!dependencies.trim().isEmpty()) {
             List<ProjectLibraryDownloader.Coordinate> coordinates = new ArrayList<>();
             Matcher m = COORDINATE.matcher(dependencies);
@@ -133,9 +134,13 @@ public final class BlockTester {
                 } else {
                     out.log("📦 Downloading the block's libraries: " + coordinates);
                     names = ProjectLibraryDownloader.downloadOnly(coordinates, message -> {
-                        if (message.startsWith("!")) out.log("   " + message);
+                        if (message.startsWith("!")) {
+                            out.log("   " + message);
+                            libraryProblems.add(message.substring(1).trim());
+                        }
                     });
-                    rememberLibraries(context, coordinates, names);
+                    // only a complete download is reused (else a missing library would look "downloaded before")
+                    if (libraryProblems.isEmpty()) rememberLibraries(context, coordinates, names);
                 }
                 File localLibs = new File(SketchwarePaths.getRootPath(), "libs/local_libs");
                 for (String name : names) {
@@ -220,6 +225,15 @@ public final class BlockTester {
             }
             deleteRecursively(classes);
             if (xmlErrors.length() > 0) errors = (xmlErrors + errors).trim();
+            if (!libraryProblems.isEmpty()) {
+                // the AI must hear about it: it's often why the imports don't resolve
+                StringBuilder lib = new StringBuilder("ERROR in dependencies (Maven)\n");
+                for (String p : libraryProblems) lib.append(p).append('\n');
+                lib.append("The block's \"dependencies\" couldn't be downloaded. Use Maven coordinates that really exist ")
+                        .append("(Maven Central, Google, JitPack), e.g. one of the available ones listed, and code for that ")
+                        .append("library's real classes and methods.\n----------\n");
+                errors = (lib + errors).trim();
+            }
             if (errors.isEmpty()) {
                 out.log("✅ The block compiles");
                 return new Result(true, false, "", screen);

@@ -87,7 +87,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
 
     private static final String PREFS = "ai_block_chat";
     /** the AI fixes a failing block until it compiles (or the user taps Stop); failed AI calls in a row before giving up */
-    private static final int MAX_FAILED_CALLS = 3;
+    /** Longest pause between two AI calls when its answers can't be used (it keeps trying until the user stops it). */
+    private static final long MAX_RETRY_PAUSE_MS = 30_000L;
 
     /** One block of the chat. */
     private static final class ChatBlock {
@@ -1054,23 +1055,28 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 b.testMessage = result.errors;
                 view.log(indent(shortErrors(result.errors)));
                 HashMap<String, Object> fixed = null;
+                lastFixProblem = null;
                 while (fixed == null) {
                     if (myTurn != turn) return;
                     if (stopFix) {
                         view.log("⏹ " + getString(R.string.ai_block_chat_log_fix_stopped));
                         return;
                     }
-                    view.log("🔧 " + getString(R.string.ai_block_chat_log_fixing_n, attempt + 1));
+                    view.log("🔧 " + (failedCalls == 0 ? getString(R.string.ai_block_chat_log_fixing_n, attempt + 1)
+                            : getString(R.string.ai_block_chat_log_fix_retry, attempt + 1, failedCalls + 1)));
                     fixed = askFix(client, b, result, previous, attempt, view);
                     if (fixed != null) break;
-                    if (++failedCalls >= MAX_FAILED_CALLS) {
-                        view.log("⚠ " + getString(R.string.ai_block_chat_log_gave_up_calls, failedCalls));
-                        break;
-                    }
-                    try {
-                        Thread.sleep(2000L * failedCalls);
-                    } catch (InterruptedException e) {
-                        return;
+                    // no limit: the AI is asked again (with what was wrong) until it answers or the user stops it
+                    failedCalls++;
+                    long pause = Math.min(2000L * failedCalls, MAX_RETRY_PAUSE_MS);
+                    long until = System.currentTimeMillis() + pause;
+                    while (System.currentTimeMillis() < until) {
+                        if (stopFix || myTurn != turn) break;
+                        try {
+                            Thread.sleep(250);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
                     }
                 }
                 if (fixed == null) break;
@@ -1081,6 +1087,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             }
         }
     }
+
+    /** Why the AI's last fix couldn't be used (bad JSON, no block…), told to it on the next try. Worker thread. */
+    @Nullable
+    private volatile String lastFixProblem;
 
     @Nullable
     private HashMap<String, Object> askFix(AiClient client, ChatBlock b, BlockTester.Result result,
@@ -1097,11 +1107,22 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 + (attempt == 0 ? "" : "\n\nThis is fix number " + (attempt + 1) + ": the earlier fixes didn't work"
                 + (previous != null && previous.errors.equals(result.errors) ? " (the errors are the same as before)" : "")
                 + ". Read the errors carefully and try a different approach if needed (other API, simpler code, "
-                + "a helper file, the right imports).");
+                + "a helper file, the right imports).")
+                + (lastFixProblem == null ? "" : "\n\nYour previous answer couldn't be used: " + lastFixProblem
+                + ". Answer with ONE valid JSON object only, no text around it, and check that every string, [ and { "
+                + "is closed.");
         try {
             String answer = client.chat(SYSTEM, java.util.Collections.singletonList(AiClient.Message.user(prompt)));
-            Parsed parsed = parse(answer, BlockLanguages.of(b.block));
+            Parsed parsed;
+            try {
+                parsed = parse(answer, BlockLanguages.of(b.block));
+            } catch (Exception e) {
+                lastFixProblem = "invalid JSON (" + shorten(String.valueOf(e.getMessage()), 160) + ")";
+                view.log("❌ " + getString(R.string.ai_block_chat_log_bad_json, shorten(String.valueOf(e.getMessage()), 160)));
+                return null;
+            }
             if (parsed.blocks.isEmpty()) {
+                lastFixProblem = "the \"blocks\" array was empty or missing";
                 view.log("❌ " + getString(R.string.ai_block_chat_log_no_fix));
                 return null;
             }
@@ -1113,11 +1134,17 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             Object folderPath = fixed.remove("_folder");
             if (folderPath != null) b.folderPath = folderPath.toString();
             if (!parsed.reply.isEmpty()) view.log("   💬 " + parsed.reply);
+            lastFixProblem = null;
             return fixed;
         } catch (Exception e) {
-            view.log("❌ " + e.getMessage());
+            lastFixProblem = null; // the call failed (network, quota…): the same request is sent again
+            view.log("❌ " + shorten(String.valueOf(e.getMessage()), 300));
             return null;
         }
+    }
+
+    private static String shorten(String text, int max) {
+        return text.length() > max ? text.substring(0, max) + "…" : text;
     }
 
     private void retest(ChatBlock b) {
@@ -1460,8 +1487,20 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         String text = answer.trim();
         int start = text.indexOf('{');
         int end = text.lastIndexOf('}');
-        if (start < 0 || end <= start) throw new Exception("no JSON object");
-        JSONObject json = new JSONObject(text.substring(start, end + 1));
+        if (start < 0) throw new Exception("no JSON object");
+        JSONObject json;
+        try {
+            if (end <= start) throw new org.json.JSONException("no closing brace");
+            json = new JSONObject(text.substring(start, end + 1));
+        } catch (org.json.JSONException e) {
+            // models sometimes close an array with "}" or leave the end out: fix the brackets and try again
+            String repaired = repairJson(text.substring(start));
+            try {
+                json = new JSONObject(repaired);
+            } catch (org.json.JSONException again) {
+                throw e;
+            }
+        }
         Parsed parsed = new Parsed();
         parsed.reply = json.optString("reply", json.optString("summary", "")).trim();
         JSONArray array = json.optJSONArray("blocks");
@@ -1473,6 +1512,65 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             if (o != null) parsed.blocks.add(parseBlock(o, defaultLanguage));
         }
         return parsed;
+    }
+
+    /**
+     * Fixes the brackets of almost-JSON: a "}" where a "]" is missing (or the other way round), closers missing at the
+     * end, an unterminated string, text after the object. Strings are kept as they are.
+     */
+    static String repairJson(String text) {
+        StringBuilder out = new StringBuilder(text.length() + 8);
+        java.util.ArrayDeque<Character> open = new java.util.ArrayDeque<>();
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                out.append(c);
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+                out.append(c);
+            } else if (c == '{' || c == '[') {
+                open.push(c == '{' ? '}' : ']');
+                out.append(c);
+            } else if (c == '}' || c == ']') {
+                if (open.isEmpty()) continue; // a closer too many
+                if (open.peek() != c) {
+                    if (!open.contains(c)) continue; // nothing open that it closes: drop it
+                    while (open.peek() != c) out.append(open.pop()); // close what was left open
+                }
+                out.append(open.pop());
+                if (open.isEmpty()) return out.toString(); // the object is complete, drop what follows
+            } else {
+                out.append(c);
+            }
+        }
+        if (inString) {
+            if (escaped) out.setLength(out.length() - 1);
+            out.append('"');
+        }
+        // a value cut off after a comma or a colon
+        String trimmed = out.toString().stripTrailing();
+        out.setLength(0);
+        out.append(trimmed);
+        while (out.length() > 0 && (out.charAt(out.length() - 1) == ',' || out.charAt(out.length() - 1) == ':')) {
+            char last = out.charAt(out.length() - 1);
+            out.setLength(out.length() - 1);
+            if (last == ':') { // drop the key too
+                int quote = out.lastIndexOf("\"", out.length() - 2);
+                if (quote >= 0) out.setLength(quote);
+                String t = out.toString().stripTrailing();
+                out.setLength(0);
+                out.append(t);
+            }
+        }
+        while (!open.isEmpty()) out.append(open.pop());
+        return out.toString();
     }
 
     static HashMap<String, Object> parseBlock(JSONObject json, String defaultLanguage) throws Exception {
