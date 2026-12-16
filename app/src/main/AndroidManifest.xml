@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Project Manager: unlock locked projects with the fingerprint -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Granted by the app itself over Wireless debugging (pm grant): turns Wireless/USB debugging back on -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -477,6 +479,16 @@
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
+        </service>
+
+        <!-- Java debugger: keeps Sketchware from being frozen while the debugged app is in front -->
+        <service
+            android:name="pro.sketchware.debugger.DebugService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Java debugger holding the JDWP connection to the user's own app while that app is in the foreground" />
         </service>
 
         <!-- Project Manager: scheduled auto-backup of the projects to a private GitHub repository -->

@@ -45,4 +45,7 @@
     <string name="debugger_set_value">Set value…</string>
     <string name="debugger_set_value_title">New value of %1$s</string>
     <string name="debugger_copied">Copied</string>
+    <string name="debugger_status_disconnected_reason">Disconnected: %1$s</string>
+    <string name="debugger_notification_title">Debugging %1$s</string>
+    <string name="debugger_notification_text">Sketchware keeps running so the debugger stays connected. Tap to open it.</string>
 </resources>

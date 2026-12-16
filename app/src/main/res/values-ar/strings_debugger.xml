@@ -45,4 +45,7 @@
     <string name="debugger_set_value">غيّر القيمة…</string>
     <string name="debugger_set_value_title">القيمة الجديدة لـ %1$s</string>
     <string name="debugger_copied">اتنسخ</string>
+    <string name="debugger_status_disconnected_reason">مفصول: %1$s</string>
+    <string name="debugger_notification_title">بيعمل Debug لـ %1$s</string>
+    <string name="debugger_notification_text">Sketchware شغال في الخلفية عشان الـ Debugger يفضل متوصل. اضغط عشان تفتحه.</string>
 </resources>

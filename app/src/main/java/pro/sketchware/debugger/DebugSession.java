@@ -40,6 +40,7 @@ public final class DebugSession implements Breakpoints.Listener {
 
     public final String scId;
     public final String packageName;
+    private volatile String disconnectReason;
     private final Context context;
     private volatile JdwpDebugger debugger;
     private volatile String status;
@@ -100,6 +101,8 @@ public final class DebugSession implements Breakpoints.Listener {
         current = session;
         session.log(context.getString(apk != null ? R.string.debugger_log_debugging : R.string.debugger_log_attaching, packageName));
         Breakpoints.get(context).addListener(session);
+        // keep Sketchware from being frozen in the background while the app is in front
+        DebugService.start(context, scId, packageName);
         session.changed();
         return true;
     }
@@ -314,7 +317,9 @@ public final class DebugSession implements Breakpoints.Listener {
                     if (debugger.getState() == JdwpDebugger.State.PAUSED) selectedFrame = 0;
                     if (debugger.getState() == JdwpDebugger.State.DISCONNECTED) {
                         finished = true;
-                        status = context.getString(R.string.debugger_status_disconnected);
+                        status = disconnectReason == null ? context.getString(R.string.debugger_status_disconnected)
+                                : context.getString(R.string.debugger_status_disconnected_reason, disconnectReason);
+                        DebugService.stop(context);
                     }
                     changed();
                 }
@@ -326,6 +331,9 @@ public final class DebugSession implements Breakpoints.Listener {
 
                 @Override
                 public void onMessage(JdwpDebugger debugger, String message) {
+                    if (message.startsWith("Debugger disconnected: ")) {
+                        disconnectReason = message.substring("Debugger disconnected: ".length());
+                    }
                     log(message);
                 }
             });
@@ -405,6 +413,7 @@ public final class DebugSession implements Breakpoints.Listener {
     }
 
     private void end() {
+        DebugService.stop(context);
         Breakpoints.get(context).removeListener(this);
         changed();
     }
