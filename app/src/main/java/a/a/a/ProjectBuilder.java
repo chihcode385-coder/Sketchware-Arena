@@ -553,7 +553,7 @@ public class ProjectBuilder {
         }
 
         D8.run(D8Command.builder()
-                .setMode(CompilationMode.RELEASE)
+                .setMode(pro.sketchware.debugger.DebugBuild.isActive() ? CompilationMode.DEBUG : CompilationMode.RELEASE)
                 .setMinApiLevel(minApiLevel)
                 .addProgramFiles(dexPaths)
                 .setOutput(outputDirectory.toPath(), OutputMode.DexIndexed)
@@ -625,6 +625,11 @@ public class ProjectBuilder {
             args.add("-" + build_settings.getValue(BuildSettings.SETTING_JAVA_VERSION,
                     BuildSettings.SETTING_JAVA_VERSION_1_7));
             args.add("-nowarn");
+            if (pro.sketchware.debugger.DebugBuild.isActive()) {
+                /* Debug build: line numbers, source file and local variable names, no unused locals removed */
+                args.add("-g");
+                args.add("-preserveAllLocals");
+            }
             if (!build_settings.getValue(BuildSettings.SETTING_NO_WARNINGS,
                     BuildSettings.SETTING_GENERIC_VALUE_TRUE).equals(BuildSettings.SETTING_GENERIC_VALUE_TRUE)) {
                 args.add("-deprecation");

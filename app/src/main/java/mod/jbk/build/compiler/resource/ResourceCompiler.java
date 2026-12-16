@@ -164,6 +164,10 @@ public class ResourceCompiler {
             args.add("--auto-add-overlay");
             args.add("--no-version-vectors");
             args.add("--no-version-transitions");
+            if (pro.sketchware.debugger.DebugBuild.isActive()) {
+                /* Debug build: android:debuggable="true", so the debugger can attach */
+                args.add("--debug-mode");
+            }
 
             args.add("--min-sdk-version");
             args.add(String.valueOf(buildHelper.settings.getMinSdkVersion()));

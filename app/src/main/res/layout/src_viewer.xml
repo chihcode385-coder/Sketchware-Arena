@@ -36,7 +36,7 @@
             app:dividerColor="?attr/colorSurfaceContainerHighest" />
     </com.google.android.material.appbar.AppBarLayout>
 
-    <io.github.rosemoe.sora.widget.CodeEditor
+    <pro.sketchware.debugger.DebugCodeEditor
         android:id="@+id/editor"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

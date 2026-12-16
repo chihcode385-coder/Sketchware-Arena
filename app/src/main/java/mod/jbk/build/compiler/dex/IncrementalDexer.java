@@ -76,7 +76,8 @@ public final class IncrementalDexer {
     public static Stats dex(File classesDir, File cacheDir, File outputDir, int minApi, Collection<Path> libraries,
                             @Nullable String desugarConfig) throws CompilationFailedException, IOException {
         Stats stats = new Stats();
-        String settingsKey = "api=" + minApi + ";desugar=" + (desugarConfig == null ? "-" : Integer.toHexString(desugarConfig.hashCode()));
+        String settingsKey = "api=" + minApi + ";desugar=" + (desugarConfig == null ? "-" : Integer.toHexString(desugarConfig.hashCode()))
+                + (pro.sketchware.debugger.DebugBuild.isActive() ? ";debug" : "");
 
         File indexFile = new File(cacheDir, "index.properties");
         Properties index = new Properties();
@@ -129,7 +130,7 @@ public final class IncrementalDexer {
                 programDescriptors.add("L" + rel.substring(0, rel.length() - ".class".length()) + ";");
             }
             D8Command.Builder command = D8Command.builder(QUIET)
-                    .setMode(CompilationMode.RELEASE)
+                    .setMode(pro.sketchware.debugger.DebugBuild.isActive() ? CompilationMode.DEBUG : CompilationMode.RELEASE)
                     .setIntermediate(true)
                     .setMinApiLevel(minApi)
                     .addLibraryFiles(libraries)
@@ -178,7 +179,7 @@ public final class IncrementalDexer {
         outputDir.mkdirs();
         if (!pieces.isEmpty()) {
             D8Command.Builder merge = D8Command.builder(QUIET)
-                    .setMode(CompilationMode.RELEASE)
+                    .setMode(pro.sketchware.debugger.DebugBuild.isActive() ? CompilationMode.DEBUG : CompilationMode.RELEASE)
                     .setIntermediate(true)
                     .setMinApiLevel(minApi)
                     .addLibraryFiles(libraries)

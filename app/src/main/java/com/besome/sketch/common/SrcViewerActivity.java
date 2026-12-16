@@ -50,6 +50,7 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
     private ArrayList<SrcCodeBean> sourceCodeBeans;
 
     private String currentFileName;
+    private pro.sketchware.debugger.BreakpointGutter breakpointGutter;
     private int editorFontSize = 13;
 
     @Override
@@ -171,6 +172,16 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         binding.toolbar.setSubtitle(currentFileName);
         loadLanguage();
         binding.editor.setText(bean.source);
+        // debugger breakpoints in the generated code: tap a line number
+        if (currentFileName.endsWith(".java") && sc_id != null) {
+            if (breakpointGutter == null) {
+                breakpointGutter = pro.sketchware.debugger.BreakpointGutter.attach(binding.editor, sc_id, currentFileName, false);
+            } else {
+                breakpointGutter.setFileName(currentFileName);
+            }
+        } else if (breakpointGutter != null) {
+            breakpointGutter.setFileName("");
+        }
         if (pendingLine > 0) {
             int line = pendingLine;
             pendingLine = 0;

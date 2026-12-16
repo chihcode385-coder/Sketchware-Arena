@@ -37,6 +37,10 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="p">
         <activity
+            android:name="pro.sketchware.debugger.DebuggerActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <activity
             android:name="pro.sketchware.activities.debug.RemoteDebugActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

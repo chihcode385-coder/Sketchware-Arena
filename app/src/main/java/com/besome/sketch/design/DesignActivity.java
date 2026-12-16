@@ -1236,6 +1236,17 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             toRemoteDebug();
             return true;
         });
+        if (!ProjectLanguage.isFlutter(sc_id)) {
+            // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging
+            bottomMenu.add(Menu.NONE, 40, Menu.NONE, R.string.debugger_debug_app).setOnMenuItemClickListener(item -> {
+                debugApp(false);
+                return true;
+            });
+            bottomMenu.add(Menu.NONE, 41, Menu.NONE, R.string.debugger_attach).setOnMenuItemClickListener(item -> {
+                debugApp(true);
+                return true;
+            });
+        }
         bottomMenu.add(Menu.NONE, 1, Menu.NONE, R.string.common_word_build_settings).setOnMenuItemClickListener(item -> {
             BuildSettingsBottomSheet sheet = BuildSettingsBottomSheet.newInstance(sc_id);
             sheet.show(getSupportFragmentManager(), BuildSettingsBottomSheet.TAG);
@@ -2704,6 +2715,63 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         startActivity(intent);
     }
 
+    /** Debug (build a debuggable APK, install, start it waiting for the debugger) or attach to the running app. */
+    private void debugApp(boolean attachOnly) {
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.debugger_build_running));
+            return;
+        }
+        RemoteDeviceTarget target;
+        try {
+            target = new RemoteDebugSettings(this).getTarget();
+        } catch (IllegalArgumentException missingDevice) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.debugger_title)
+                    .setMessage(R.string.debugger_needs_wireless_debugging)
+                    .setPositiveButton(R.string.remote_debug_title, (d, w) -> toRemoteDebug())
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .show();
+            return;
+        }
+        if (RemoteDebugManager.get(this).isBusy()) {
+            SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+            return;
+        }
+        if (attachOnly) {
+            startDebugSession(target, null);
+            return;
+        }
+        if (GradleBuildMode.isGradle(sc_id) || GradleBuildMode.isTerminal(sc_id) || GradleBuildMode.isGitHub(sc_id)) {
+            SketchwareUtil.toast(getString(R.string.debugger_builtin_builder_only));
+            return;
+        }
+        BuildTask buildTask = new BuildTask(this, target);
+        buildTask.debug = true;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
+    /** After a Debug build (apk) or for Attach (null): connect the debugger and show it. */
+    private void startDebugSession(RemoteDeviceTarget target, File apk) {
+        if (target == null) {
+            try {
+                target = new RemoteDebugSettings(this).getTarget();
+            } catch (IllegalArgumentException missingDevice) {
+                SketchwareUtil.toast(getString(R.string.remote_debug_configure));
+                toRemoteDebug();
+                return;
+            }
+        }
+        if (!pro.sketchware.debugger.DebugSession.start(this, sc_id, q.packageName, target, apk)) {
+            SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+            return;
+        }
+        Intent intent = new Intent(this, pro.sketchware.debugger.DebuggerActivity.class);
+        intent.putExtra("sc_id", sc_id);
+        intent.putExtra("package_name", q.packageName);
+        startActivity(intent);
+    }
+
     private void toRemoteDebug() {
         Intent intent = new Intent(this, RemoteDebugActivity.class);
         intent.putExtra("sc_id", sc_id);
@@ -2891,6 +2959,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile boolean aiFixCheck;
         /** Apply Changes ⚡ build (null = normal Run). */
         volatile ApplyChanges.Mode applyMode;
+        /** Debug build: debuggable, with debug info; the debugger attaches after installing. */
+        volatile boolean debug;
         /** Sketchware Arena: silent background build (no APK) that prepares the fast build's caches. */
         volatile boolean prebuild;
         /** The project fingerprint the background build was started for. */
@@ -2990,6 +3060,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 });
                 return;
             }
+            pro.sketchware.debugger.DebugBuild.setActive(false);
             boolean success = false;
             long started = android.os.SystemClock.elapsedRealtime();
             try {
@@ -3247,6 +3318,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 var q = activity.q;
                 var sc_id = DesignActivity.sc_id;
                 boolean applyBuild = applyMode != null && !gradleMode;
+                pro.sketchware.debugger.DebugBuild.setActive(debug && !gradleMode);
                 /* Instant Run to an app that is already installed: only a small patch is built (no full APK, no signing) */
                 boolean instantPatch = applyBuild && applyMode == ApplyChanges.Mode.INSTANT && !fullApkInstall
                         && ApplyChanges.isInstalled(activity.getApplicationContext(), q.packageName);
@@ -3384,7 +3456,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
 
                 /* Fast build: a normal debug build reuses the unchanged resources, classes and DEX files of the previous one */
-                boolean fastBuild = !applyBuild && !gradleMode && q.N != null && q.N.isDebugBuild
+                boolean fastBuild = !applyBuild && !debug && !gradleMode && q.N != null && q.N.isDebugBuild
                         && !"false".equals(new mod.hey.studios.build.BuildSettings(sc_id).getValue(
                         mod.hey.studios.build.BuildSettings.SETTING_INCREMENTAL_BUILD, "true"));
                 builder.incrementalBuild = fastBuild;
@@ -3440,8 +3512,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                if (applyBuild) {
-                    /* Apply Changes is a quick debug deploy: no StringFog, no R8/ProGuard */
+                if (applyBuild || debug) {
+                    /* Apply Changes is a quick debug deploy: no StringFog, no R8/ProGuard (and none when debugging) */
                     builder.shrinkerSkipped = true;
                 } else {
                     StringfogHandler stringfogHandler = new StringfogHandler(sc_id);
@@ -3517,6 +3589,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         activity.openBuiltApkInCloud();
                     } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
+                    } else if (debug) {
+                        activity.startDebugSession(runTarget, new File(q.finalToInstallApkPath));
                     } else {
                         activity.installBuiltApk(runTarget);
                     }

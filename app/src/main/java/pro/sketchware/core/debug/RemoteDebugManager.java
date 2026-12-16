@@ -204,6 +204,76 @@ public final class RemoteDebugManager {
         });
     }
 
+    /** Receives the debugger connection of {@link #debug}. */
+    public interface DebugHandler {
+        /** The app's JDWP stream (on the remote worker thread); it stays open after this returns. */
+        void onJdwp(RemoteAdbCommands.Channel jdwp, int pid) throws Exception;
+
+        void onStatus(String status);
+
+        void onFailed(String reason);
+    }
+
+    /**
+     * Debug: install the APK (unless null), start the app waiting for the debugger, and hand its JDWP stream over.
+     * With a null APK the debugger attaches to the app that is already running.
+     */
+    public boolean debug(RemoteDeviceTarget target, File apk, String packageName, DebugHandler handler) {
+        RemoteAdbCommands.validatePackage(packageName);
+        allowAutoReconnect = true;
+        return execute(240, () -> {
+            try {
+                logPackage = packageName;
+                ensureConnected(target, false);
+                RemoteAdbCommands commands = commands();
+                int user = commands.currentUser();
+                int pid;
+                if (apk != null) {
+                    stopLogsInternal();
+                    clearLogs();
+                    append(context.getString(R.string.remote_debug_deploying, packageName, connectedName));
+                    handler.onStatus(context.getString(R.string.remote_debug_installing, 0));
+                    commands.install(apk, user, percent -> {
+                        String s = context.getString(R.string.remote_debug_installing, percent);
+                        setStatus(s);
+                        handler.onStatus(s);
+                    });
+                    checkCancelled();
+                    append(text(R.string.remote_debug_installed));
+                    int uid = commands.uid(packageName, user);
+                    startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
+                    handler.onStatus(text(R.string.debugger_starting_app));
+                    commands.launch(packageName, user, false, true);
+                    pid = commands.pid(packageName, 15000);
+                    if (pid < 0) throw new IOException(text(R.string.debugger_app_not_started));
+                } else {
+                    pid = commands.pid(packageName, 0);
+                    if (pid < 0) throw new IOException(text(R.string.debugger_app_not_running));
+                    if (logStream == null) {
+                        int uid = commands.uid(packageName, user);
+                        startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
+                    }
+                }
+                checkCancelled();
+                handler.onStatus(text(R.string.debugger_connecting));
+                AdbStream stream = client.openStream("jdwp:" + pid);
+                RemoteAdbCommands.Channel channel = new RemoteAdbCommands.Channel() {
+                    private final java.io.InputStream input = stream.openInputStream();
+                    private final java.io.OutputStream output = stream.openOutputStream();
+                    @Override public java.io.InputStream input() { return input; }
+                    @Override public java.io.OutputStream output() { return output; }
+                    @Override public void close() throws IOException { stream.close(); }
+                };
+                handler.onJdwp(channel, pid);
+                setStatus(context.getString(R.string.debugger_attached, packageName));
+            } catch (Exception e) {
+                String reason = e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
+                handler.onFailed(reason);
+                throw e;
+            }
+        });
+    }
+
     public boolean readLogs(RemoteDeviceTarget target, String packageName) {
         RemoteAdbCommands.validatePackage(packageName);
         allowAutoReconnect = true;

@@ -66,7 +66,7 @@ public class DexCompiler {
         D8Command.Builder command = D8Command.builder();
         if (desugarConfig != null) command.addDesugaredLibraryConfiguration(desugarConfig);
         D8.run(command
-                .setMode(CompilationMode.RELEASE)
+                .setMode(pro.sketchware.debugger.DebugBuild.isActive() ? CompilationMode.DEBUG : CompilationMode.RELEASE)
                 .setIntermediate(true)
                 .setMinApiLevel(minApiLevel)
                 .addLibraryFiles(libraryFiles)

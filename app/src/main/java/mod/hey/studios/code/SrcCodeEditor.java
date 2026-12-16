@@ -465,6 +465,11 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         } else if (title.endsWith(".xml")) {
             pro.sketchware.editor.diagnostics.XmlDiagnostics.attach(binding.editor, problemsButton);
         }
+        // debugger breakpoints: tap a line number
+        if (title.endsWith(".java") && !fromAndroidManifest && scId != null && !scId.isEmpty()) {
+            pro.sketchware.debugger.BreakpointGutter.attach(binding.editor, scId,
+                    title.substring(title.lastIndexOf('/') + 1), true);
+        }
 
         UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
         // This activity is edge-to-edge, so its window is not resized when the soft keyboard

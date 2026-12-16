@@ -79,6 +79,11 @@ public final class RemoteAdbCommands {
 
     /** @param restoreActivity ask the Apply Changes agent to reopen the Activity that was on screen */
     public void launch(String packageName, int user, boolean restoreActivity) throws Exception {
+        launch(packageName, user, restoreActivity, false);
+    }
+
+    /** @param waitForDebugger start it waiting for a debugger (am start -D, the app must be debuggable) */
+    public void launch(String packageName, int user, boolean restoreActivity, boolean waitForDebugger) throws Exception {
         validatePackage(packageName);
         String output = shell("cmd package resolve-activity --brief --user " + user
                 + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " + packageName);
@@ -88,10 +93,28 @@ public final class RemoteAdbCommands {
             if (line.matches("[a-zA-Z0-9_.$]+/[a-zA-Z0-9_.$]+") && line.startsWith(packageName + "/")) component = line;
         }
         if (component == null) throw new IOException("No launcher activity: " + output);
-        String result = shell("am start --user " + user + " -S"
+        String result = shell("am start --user " + user + " -S" + (waitForDebugger ? " -D" : "")
                 + (restoreActivity ? " --ez pro.sketchware.extra.APPLY_RESTORE true" : "")
                 + " -n '" + component + "'");
         if (result.contains("Error:") || result.contains("Exception")) throw new IOException(result);
+    }
+
+    /** The process ID of a running app, waiting up to {@code waitMillis} for it to start; -1 if it isn't running. */
+    public int pid(String packageName, long waitMillis) throws Exception {
+        validatePackage(packageName);
+        long end = System.currentTimeMillis() + waitMillis;
+        while (true) {
+            String output;
+            try {
+                output = shell("pidof " + packageName).trim();
+            } catch (IOException notRunning) {
+                output = ""; // pidof exits with 1 when there is no such process
+            }
+            Matcher m = Pattern.compile("^([0-9]+)").matcher(output);
+            if (m.find()) return Integer.parseInt(m.group(1));
+            if (System.currentTimeMillis() >= end) return -1;
+            Thread.sleep(300);
+        }
     }
 
     public String logService(int uid, String since) {
