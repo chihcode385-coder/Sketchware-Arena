@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jrefactor_find_usages">Find usages</string>
+    <string name="jrefactor_go_to_definition">Go to definition</string>
+    <string name="jrefactor_rename">Rename</string>
+    <string name="jrefactor_rename_symbol">Rename symbol…</string>
+    <string name="jrefactor_searching">Searching the project…</string>
+    <string name="jrefactor_checking">Checking…</string>
+    <string name="jrefactor_working">Working…</string>
+    <string name="jrefactor_no_symbol">Put the cursor on a name (a variable, field, method or class)</string>
+    <string name="jrefactor_no_declaration">The declaration wasn\'t found in the project</string>
+    <string name="jrefactor_in_library">%1$s\n\nThis is declared in a library (Android, AndroidX or a .jar), not in your code.</string>
+    <string name="jrefactor_cant_rename_library">%1$s\n\nThis is declared in a library, so it can\'t be renamed.</string>
+    <string name="jrefactor_cant_rename_override">%1$s\n\nThis method overrides a method of a library class (Android calls it by this name), so it can\'t be renamed.</string>
+    <string name="jrefactor_cant_rename_this_class">%1$s is the class of this file. Rename the file from the Java manager instead.</string>
+    <string name="jrefactor_usages_title">Usages of %1$s</string>
+    <string name="jrefactor_usages_summary">%1$s\n%2$d places in %3$d files</string>
+    <string name="jrefactor_generated_file">%1$s (generated from blocks)</string>
+    <string name="jrefactor_tag_declaration">[declaration]</string>
+    <string name="jrefactor_tag_write">[write]</string>
+    <string name="jrefactor_new_name">New name</string>
+    <string name="jrefactor_invalid_name">Not a valid Java name</string>
+    <string name="jrefactor_nothing_to_rename">All the places are in code generated from blocks. Change it in the blocks instead.</string>
+    <string name="jrefactor_confirm">Rename %1$s to %2$s in %3$d places in %4$d files?</string>
+    <string name="jrefactor_generated_warning">%1$d places are in code generated from blocks and won\'t change: update the blocks that use this name, or the build will fail.</string>
+    <string name="jrefactor_clash_warning">Warning: the new name causes %1$d new errors in this file (it may clash with another name).</string>
+    <string name="jrefactor_done">Renamed %1$d places in %2$d files</string>
+    <string name="jrefactor_failed_files">%1$d files couldn\'t be written</string>
+    <string name="jrefactor_save_reminder">The other files are saved. Save this file to keep the change.</string>
+</resources>

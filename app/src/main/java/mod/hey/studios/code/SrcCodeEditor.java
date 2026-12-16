@@ -77,6 +77,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     public static final String FLAG_FROM_ANDROID_MANIFEST = "from_android_manifest";
     /** Optional int extra: 1-based line to scroll to (build errors). */
     public static final String EXTRA_LINE = "line";
+    private pro.sketchware.editor.refactor.JavaRefactorTools javaRefactor;
     public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = List.of(
             new Pair<>("Default", EditorColorScheme.class),
             new Pair<>("Darcula", SchemeDarcula.class),
@@ -465,6 +466,11 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         } else if (title.endsWith(".xml")) {
             pro.sketchware.editor.diagnostics.XmlDiagnostics.attach(binding.editor, problemsButton);
         }
+        // Find usages / Go to definition / Rename (menu items 15–17)
+        if (title.endsWith(".java") && !fromAndroidManifest && completionFile != null) {
+            javaRefactor = pro.sketchware.editor.refactor.JavaRefactorTools.attach(this, binding.editor, scId, completionFile);
+            if (javaRefactor != null) loadToolbar();
+        }
         // debugger breakpoints: tap a line number
         if (title.endsWith(".java") && !fromAndroidManifest && scId != null && !scId.isEmpty()) {
             pro.sketchware.debugger.BreakpointGutter.attach(binding.editor, scId,
@@ -583,6 +589,12 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             // Sketchware Arena: re-read the file (e.g. an app in the emulator changed it)
             if (!fromAndroidManifest && getIntent().getStringExtra("content") != null) {
                 toolbarMenu.add(Menu.NONE, 14, Menu.NONE, R.string.code_editor_reload).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_refresh)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            }
+            // Sketchware Arena: Find usages / Go to definition / Rename (Java)
+            if (javaRefactor != null) {
+                toolbarMenu.add(Menu.NONE, 15, Menu.NONE, R.string.jrefactor_find_usages);
+                toolbarMenu.add(Menu.NONE, 16, Menu.NONE, R.string.jrefactor_go_to_definition);
+                toolbarMenu.add(Menu.NONE, 17, Menu.NONE, R.string.jrefactor_rename_symbol);
             }
 
             binding.toolbar.setOnMenuItemClickListener(item -> {
@@ -726,6 +738,18 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                         if (aiTools != null) aiTools.setAutoSuggest(item.isChecked());
                         break;
 
+                    case 15: // Find usages
+                        if (javaRefactor != null) javaRefactor.findUsages();
+                        break;
+
+                    case 16: // Go to definition
+                        if (javaRefactor != null) javaRefactor.goToDefinition();
+                        break;
+
+                    case 17: // Rename symbol
+                        if (javaRefactor != null) javaRefactor.rename();
+                        break;
+
                     case 14: // Reload from file
                         if (binding.editor.getText().toString().equals(beforeContent)) {
                             reloadFromFile();
@@ -745,6 +769,12 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                 return true;
             });
         }
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (javaRefactor != null) javaRefactor.shutdown();
     }
 
     @Override

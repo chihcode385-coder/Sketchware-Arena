@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jrefactor_find_usages">البحث عن الاستخدامات</string>
+    <string name="jrefactor_go_to_definition">الذهاب إلى التعريف</string>
+    <string name="jrefactor_rename">إعادة تسمية</string>
+    <string name="jrefactor_rename_symbol">إعادة تسمية الرمز…</string>
+    <string name="jrefactor_searching">جارٍ البحث في المشروع…</string>
+    <string name="jrefactor_checking">جارٍ الفحص…</string>
+    <string name="jrefactor_working">جارٍ العمل…</string>
+    <string name="jrefactor_no_symbol">ضع المؤشر على اسم (متغير أو حقل أو دالة أو كلاس)</string>
+    <string name="jrefactor_no_declaration">لم يتم العثور على التعريف في المشروع</string>
+    <string name="jrefactor_in_library">%1$s\n\nهذا معرَّف في مكتبة (Android أو AndroidX أو ملف ‎.jar) وليس في كودك.</string>
+    <string name="jrefactor_cant_rename_library">%1$s\n\nهذا معرَّف في مكتبة، لذلك لا يمكن إعادة تسميته.</string>
+    <string name="jrefactor_cant_rename_override">%1$s\n\nهذه الدالة تعيد تعريف دالة من كلاس مكتبة (أندرويد يستدعيها بهذا الاسم)، لذلك لا يمكن إعادة تسميتها.</string>
+    <string name="jrefactor_cant_rename_this_class">%1$s هو كلاس هذا الملف. أعد تسمية الملف من مدير ملفات Java بدلًا من ذلك.</string>
+    <string name="jrefactor_usages_title">استخدامات %1$s</string>
+    <string name="jrefactor_usages_summary">%1$s\n%2$d موضع في %3$d ملف</string>
+    <string name="jrefactor_generated_file">%1$s (مولَّد من البلوكات)</string>
+    <string name="jrefactor_tag_declaration">[تعريف]</string>
+    <string name="jrefactor_tag_write">[كتابة]</string>
+    <string name="jrefactor_new_name">الاسم الجديد</string>
+    <string name="jrefactor_invalid_name">ليس اسم Java صالحًا</string>
+    <string name="jrefactor_nothing_to_rename">كل المواضع في كود مولَّد من البلوكات. غيّره من البلوكات بدلًا من ذلك.</string>
+    <string name="jrefactor_confirm">إعادة تسمية %1$s إلى %2$s في %3$d موضع داخل %4$d ملف؟</string>
+    <string name="jrefactor_generated_warning">%1$d موضع في كود مولَّد من البلوكات ولن يتغير: عدّل البلوكات التي تستخدم هذا الاسم وإلا سيفشل البناء.</string>
+    <string name="jrefactor_clash_warning">تحذير: الاسم الجديد يسبب %1$d خطأ جديد في هذا الملف (قد يتعارض مع اسم آخر).</string>
+    <string name="jrefactor_done">تمت إعادة تسمية %1$d موضع في %2$d ملف</string>
+    <string name="jrefactor_failed_files">تعذرت كتابة %1$d ملف</string>
+    <string name="jrefactor_save_reminder">تم حفظ الملفات الأخرى. احفظ هذا الملف للاحتفاظ بالتغيير.</string>
+</resources>
