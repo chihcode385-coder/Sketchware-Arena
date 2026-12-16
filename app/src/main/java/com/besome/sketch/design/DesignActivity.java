@@ -2245,6 +2245,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_MACOS, true, R.string.build_target_macos,
                     R.string.build_target_terminal_macos_desc, R.drawable.ic_mtrl_laptop_mac));
         }
+        // the platforms chosen on the Create project page (the current target always stays)
+        java.util.List<String> platforms = pro.sketchware.projects.create.NewProjectOptions.flutterPlatforms(sc_id);
+        if (platforms != null) {
+            String current = GradleBuildMode.getTarget(sc_id, buildSystem);
+            java.util.List<BuildTargetOption> chosen = new java.util.ArrayList<>();
+            for (BuildTargetOption option : options) {
+                if (platforms.contains(option.target) || option.target.equals(current)) chosen.add(option);
+            }
+            if (!chosen.isEmpty()) return chosen;
+        }
         return options;
     }
 

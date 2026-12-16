@@ -106,11 +106,29 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
             if (data != null) {
                 String sc_id = data.getStringExtra("sc_id");
                 if (data.getBooleanExtra("is_new", false)) {
-                    String targetFolder = pendingNewProjectFolderId;
+                    // the Create project page can choose another folder
+                    String chosenFolder = data.getStringExtra(pro.sketchware.projects.create.NewProjectOptions.EXTRA_FOLDER);
+                    String targetFolder = chosenFolder != null && (ProjectFoldersManager.isRoot(chosenFolder)
+                            || foldersManager.folderExists(chosenFolder)) ? chosenFolder : pendingNewProjectFolderId;
                     if (sc_id != null) {
                         foldersManager.setProjectFolder(sc_id, targetFolder);
                     }
-                    toDesignActivity(sc_id);
+                    String aiIdea = data.getStringExtra(pro.sketchware.projects.create.NewProjectOptions.EXTRA_AI_IDEA);
+                    if (aiIdea != null && sc_id != null && isAdded()) {
+                        Intent design = new Intent(requireContext(), DesignActivity.class);
+                        ProjectTracker.setScId(sc_id);
+                        design.putExtra("sc_id", sc_id);
+                        design.putExtra(DesignActivity.EXTRA_AI_BUILD_IDEA, aiIdea);
+                        design.putExtra(DesignActivity.EXTRA_AI_BUILD_ROUNDS,
+                                data.getIntExtra(pro.sketchware.projects.create.NewProjectOptions.EXTRA_AI_ROUNDS, 3));
+                        design.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        requireActivity().startActivity(design);
+                    } else {
+                        toDesignActivity(sc_id);
+                    }
+                    if (sc_id != null && isAdded()) {
+                        pro.sketchware.projects.create.NewProjectJobs.start(requireActivity(), sc_id, data);
+                    }
                     if (targetFolder.equals(currentFolderId)) {
                         addProject(sc_id);
                     } else {
@@ -191,6 +209,7 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         // Remember where the user was when they started creating the project
         pendingNewProjectFolderId = currentFolderId;
         Intent intent = new Intent(getActivity(), MyProjectSettingActivity.class);
+        intent.putExtra(pro.sketchware.projects.create.NewProjectOptions.EXTRA_CURRENT_FOLDER, currentFolderId);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         openProjectSettings.launch(intent);
     }

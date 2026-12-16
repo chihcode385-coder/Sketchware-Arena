@@ -60,6 +60,8 @@ public final class AgentWorkspace {
     public final File dir;
     /** layouts/*.xml and blocks/*.java ↔ the Designer and the blocks (Sketchware mode). */
     private final AgentDesignBridge design;
+    /** no history versions ({@link #prepareQuiet}) */
+    private boolean quiet;
 
     private AgentWorkspace(String scId, Mode mode, File dir) {
         this.scId = scId;
@@ -110,6 +112,17 @@ public final class AgentWorkspace {
     }
 
     public static AgentWorkspace prepare(Context context, String scId, Mode mode) throws IOException {
+        return prepare(context, scId, mode, true);
+    }
+
+    /** A workspace without the history versions (a brand-new project, see {@link ProjectSeeder}). */
+    static AgentWorkspace prepareQuiet(Context context, String scId) throws IOException {
+        AgentWorkspace ws = prepare(context, scId, Mode.SKETCHWARE, false);
+        ws.quiet = true;
+        return ws;
+    }
+
+    private static AgentWorkspace prepare(Context context, String scId, Mode mode, boolean snapshot) throws IOException {
         if (mode == Mode.GRADLE) {
             File d = gradleDir(scId);
             if (!gradleProjectExists(scId)) throw new IOException("No Gradle project in " + d);
@@ -142,9 +155,11 @@ public final class AgentWorkspace {
         write(new File(d, "README.md"), ws.readme());
         // A version in the history: the files of the Java / Resource managers are edited in place
         // (waits for an "AI Agent: …" version that is still being written: the agent edits these files in place)
-        try {
-            snapshotLater(context, scId, "Before AI Agent", false).get(3, TimeUnit.MINUTES);
-        } catch (Exception ignored) {
+        if (snapshot) {
+            try {
+                snapshotLater(context, scId, "Before AI Agent", false).get(3, TimeUnit.MINUTES);
+            } catch (Exception ignored) {
+            }
         }
         return ws;
     }
@@ -409,7 +424,7 @@ public final class AgentWorkspace {
         design.applyRoots();
         // unsaved editor copies would be loaded over the new files
         deleteRecursive(new File(wq.a(scId)));
-        snapshotLater(context, scId, "AI Agent: " + String.join(", ", changed), true);
+        if (!quiet) snapshotLater(context, scId, "AI Agent: " + String.join(", ", changed), true);
         return changed;
     }
 

@@ -60,6 +60,8 @@ import pro.sketchware.lib.validator.AppNameValidator;
 import pro.sketchware.lib.validator.PackageNameValidator;
 import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.project.ProjectLanguageSheet;
+import pro.sketchware.projects.create.IconMaker;
+import pro.sketchware.projects.create.NewProjectOptions;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 
@@ -85,6 +87,13 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
     private boolean isIconAdaptive;
     private Bitmap icon;
 
+    /** The extra sections of the page when creating a project (null when editing one). */
+    private NewProjectOptions newProjectOptions;
+    /** The choices of {@link #newProjectOptions}, taken when "Create" is tapped. */
+    private NewProjectOptions.Choices pendingChoices;
+    private java.io.File pendingSavedTemplate;
+    private String seedProblems;
+
     private final ActivityResultLauncher<Intent> createIconLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 Intent data = result.getData();
@@ -94,6 +103,7 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                         isIconAdaptive = data.getBooleanExtra("isIconAdaptive", false);
                         binding.appIcon.setImageBitmap(icon);
                         projectHasCustomIcon = true;
+                        if (newProjectOptions != null) newProjectOptions.refreshPreview();
                     }
                 }
             });
@@ -226,21 +236,88 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
             }
         }
         syncThemeColors();
+        if (!updatingExistingProject) setUpNewProjectOptions();
     }
 
+    private void setUpNewProjectOptions() {
+        ViewGroup content = (ViewGroup) binding.tilAppName.getParent();
+        View versionCard = (View) binding.verCodeHolder.getParent().getParent();
+        newProjectOptions = new NewProjectOptions(this, new NewProjectOptions.Host() {
+            @Override
+            public String language() {
+                return projectLanguage;
+            }
 
+            @Override
+            public void setLanguage(String language) {
+                projectLanguage = language;
+                refreshProjectLanguage();
+                if (ProjectLanguage.FLUTTER.equals(language) && !FlutterBuild.isReady(MyProjectSettingActivity.this)) {
+                    showFlutterSetupDialog();
+                }
+            }
+
+            @Override
+            public int[] themeColors() {
+                return projectThemeColors;
+            }
+
+            @Override
+            public void setThemeColors(int accent, int primary, int primaryDark) {
+                projectThemeColors[0] = accent;
+                projectThemeColors[1] = primary;
+                projectThemeColors[2] = primaryDark;
+                if (themePresetAdapter != null) themePresetAdapter.unselectThePreviousTheme(-1);
+                syncThemeColors();
+            }
+
+            @Override
+            public Bitmap icon() {
+                return projectHasCustomIcon ? icon : null;
+            }
+        }, content, binding.tilProjectLanguage, versionCard, binding.etAppName, binding.etPackageName,
+                binding.tilPackageName, binding.etProjectName);
+    }
+
+    private void showIconOptions() {
+        IconMaker.show(this, Helper.getText(binding.etAppName), projectThemeColors[1], projectHasCustomIcon, new IconMaker.Callback() {
+            @Override
+            public void onIcon(Bitmap generated) {
+                icon = generated;
+                isIconAdaptive = false;
+                projectHasCustomIcon = true;
+                binding.appIcon.setImageBitmap(generated);
+                IconMaker.writeMipmaps(sc_id, generated);
+                if (newProjectOptions != null) newProjectOptions.refreshPreview();
+            }
+
+            @Override
+            public void openIconCreator() {
+                Intent intent = new Intent();
+                intent.setClass(getApplicationContext(), IconCreatorActivity.class);
+                intent.putExtra("sc_id", sc_id);
+                createIconLauncher.launch(intent);
+            }
+
+            @Override
+            public void resetIcon() {
+                showResetIconConfirmation();
+            }
+        });
+    }
 
     @Override
     public void onClick(View v) {
         int id = v.getId();
         if (id == R.id.app_icon_layout) {
-            Intent intent = new Intent();
-            intent.setClass(getApplicationContext(), IconCreatorActivity.class);
-            intent.putExtra("sc_id", sc_id);
-            createIconLauncher.launch(intent);
+            showIconOptions();
         } else if (id == R.id.ok_button) {
             UiUtils.a(v);
-            if (isInputValid()) {
+            if (isInputValid() && (newProjectOptions == null || newProjectOptions.validate())) {
+                if (newProjectOptions != null) {
+                    pendingChoices = newProjectOptions.choices();
+                    pendingSavedTemplate = newProjectOptions.savedTemplateFile();
+                }
                 new SaveProjectAsyncTask(this).execute();
                 if (icon != null) saveBitmapTo(icon, getCustomIconPath());
             }
@@ -361,6 +438,7 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
         binding.tilProjectLanguage.setHelperText(updatingExistingProject
                 ? getString(R.string.project_language_locked)
                 : getString(ProjectLanguage.getDescription(projectLanguage)));
+        if (newProjectOptions != null) newProjectOptions.onLanguageChanged(projectLanguage);
     }
 
     private void showOldVersionControlDialog() {
@@ -450,6 +528,7 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
         for (int i = 0; i < projectThemeColors.length; i++) {
             ((ThemeColorView) binding.layoutThemeColors.getChildAt(i)).color.setBackgroundColor(projectThemeColors[i]);
         }
+        if (newProjectOptions != null) newProjectOptions.refreshPreview();
     }
 
     private void parseVersion(String toParse) {
@@ -489,6 +568,9 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
         dialog.setPositiveButton(R.string.common_word_reset, (v, which) -> {
             binding.appIcon.setImageResource(R.drawable.default_icon);
             projectHasCustomIcon = false;
+            icon = null;
+            FileUtil.deleteFile(getTempIconsFolderPath("temp_icons" + File.separator));
+            if (newProjectOptions != null) newProjectOptions.refreshPreview();
             v.dismiss();
         });
         dialog.setNegativeButton(R.string.common_word_cancel, null);
@@ -614,6 +696,11 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                 intent.putExtra("sc_id", activity.sc_id);
                 intent.putExtra("is_new", !activity.updatingExistingProject);
                 intent.putExtra("index", intent.getIntExtra("index", -1));
+                if (activity.pendingChoices != null) activity.pendingChoices.putResultExtras(intent);
+                if (activity.seedProblems != null) {
+                    mod.jbk.util.LogUtil.w("MyProjectSettingActivity", "New project options: " + activity.seedProblems);
+                    SketchwareUtil.toast(activity.getString(R.string.np_seed_problems));
+                }
                 activity.setResult(RESULT_OK, intent);
                 activity.finish();
             }
@@ -653,14 +740,40 @@ public class MyProjectSettingActivity extends BaseAppCompatActivity implements V
                 for (int i = 0; i < activity.themeColorKeys.length; i++) {
                     data.put(activity.themeColorKeys[i], activity.projectThemeColors[i]);
                 }
-                lC.a(activity.sc_id, data);
+                // Create project page: "Start from" → one of the user's saved templates
+                boolean restored = false;
+                if (activity.pendingSavedTemplate != null) {
+                    String error = pro.sketchware.projects.manager.ProjectFiles.restoreSwb(activity.pendingSavedTemplate, activity.sc_id);
+                    HashMap<String, Object> restoredData = error == null ? lC.b(activity.sc_id) : null;
+                    if (restoredData != null) {
+                        // the template's own icon stays unless the user chose one
+                        if (!activity.projectHasCustomIcon) {
+                            data.remove("custom_icon");
+                            data.remove("isIconAdaptive");
+                        }
+                        restoredData.putAll(data);
+                        lC.b(activity.sc_id, restoredData);
+                        restored = true;
+                    } else {
+                        activity.seedProblems = "Template: " + (error == null ? "the project couldn't be read" : error);
+                    }
+                }
+                if (!restored) lC.a(activity.sc_id, data);
                 updateProjectResourcesContents(activity, data);
                 wq.a(activity.getApplicationContext(), activity.sc_id);
-                new oB().b(wq.b(activity.sc_id));
+                if (!restored) new oB().b(wq.b(activity.sc_id));
                 ProjectSettings projectSettings = new ProjectSettings(activity.sc_id);
-                projectSettings.setValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
-                projectSettings.setValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
+                if (!restored) {
+                    projectSettings.setValue(ProjectSettings.SETTING_NEW_XML_COMMAND, ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
+                    projectSettings.setValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
+                }
                 projectSettings.setValue(ProjectLanguage.KEY, activity.projectLanguage);
+                if (activity.pendingChoices != null) {
+                    String problems = NewProjectOptions.applyAfterCreate(activity.getApplicationContext(), activity.sc_id, activity.pendingChoices);
+                    if (problems != null) {
+                        activity.seedProblems = activity.seedProblems == null ? problems : activity.seedProblems + "\n" + problems;
+                    }
+                }
             }
             try {
                 FileUtil.deleteFile(activity.getTempIconsFolderPath("mipmaps" + File.separator));
