@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inspector_title">فاحص التخطيط</string>
+    <string name="inspector_open_app">فتح التطبيق</string>
+    <string name="inspector_capture">التقاط الشاشة</string>
+    <string name="inspector_3d">عرض ثلاثي الأبعاد</string>
+    <string name="inspector_live">تحديث مباشر</string>
+    <string name="inspector_live_hint">تُلتقط الشاشة كل 1.5 ثانية: استخدم تقسيم الشاشة لترى التطبيق والفاحص معًا</string>
+    <string name="inspector_bounds">إظهار حدود العناصر</string>
+    <string name="inspector_components">العناصر</string>
+    <string name="inspector_attributes">الخصائص</string>
+    <string name="inspector_hint">شغّل التطبيق (بناء debug)، وافتح الشاشة التي تريد فحصها، ثم ارجع هنا.</string>
+    <string name="inspector_status">%1$d عنصر · %2$d نافذة · اضغط على عنصر، واسحب في العرض الثلاثي لتدويره</string>
+    <string name="inspector_truncated">(أول 4000 عنصر فقط)</string>
+    <string name="inspector_no_agent">لا يمكن فحص التطبيق المثبت بعد: شغّل المشروع مرة (بناء debug بالمُنشئ المدمج).</string>
+    <string name="inspector_no_screen">لا توجد شاشة مفتوحة في التطبيق: افتح التطبيق واذهب للشاشة المطلوبة ثم ارجع.</string>
+    <string name="inspector_error">تعذّر التقاط الشاشة: %1$s</string>
+    <string name="inspector_not_installed">التطبيق غير مثبت: شغّل المشروع أولًا</string>
+    <string name="inspector_apply">تطبيق</string>
+    <string name="inspector_copied">تم النسخ</string>
+    <string name="inspector_show_in_layout">إظهار في %1$s (سطر %2$d)</string>
+    <string name="inspector_show_activity">إظهار %1$s</string>
+    <string name="inspector_select_parent">تحديد العنصر الأب (%1$s)</string>
+    <string name="inspector_hint_sides">dp: قيمة واحدة لكل الجهات، أو \"8, 4\" (يمين/يسار، أعلى/أسفل)، أو \"8 4 8 4\". التغيير في التطبيق الشغال فقط.</string>
+    <string name="inspector_hint_size">match_parent أو wrap_content أو قيمة بالـ dp. التغيير في التطبيق الشغال فقط.</string>
+    <string name="inspector_hint_color">#RRGGBB أو #AARRGGBB. التغيير في التطبيق الشغال فقط.</string>
+    <string name="inspector_hint_sp">sp. التغيير في التطبيق الشغال فقط.</string>
+    <string name="inspector_hint_dp">dp. التغيير في التطبيق الشغال فقط.</string>
+    <string name="inspector_hint_temporary">التغيير في التطبيق الشغال فقط، وليس في المشروع.</string>
+</resources>

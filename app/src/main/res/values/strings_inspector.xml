@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inspector_title">Layout Inspector</string>
+    <string name="inspector_open_app">Open the app</string>
+    <string name="inspector_capture">Capture the screen</string>
+    <string name="inspector_3d">3D view</string>
+    <string name="inspector_live">Live updates</string>
+    <string name="inspector_live_hint">The screen is captured every 1.5 s: use split screen to see the app and the inspector together</string>
+    <string name="inspector_bounds">Show view bounds</string>
+    <string name="inspector_components">Components</string>
+    <string name="inspector_attributes">Attributes</string>
+    <string name="inspector_hint">Run the app (debug build), open the screen to inspect, then come back here.</string>
+    <string name="inspector_status">%1$d views · %2$d windows · tap a view, drag in 3D to turn it</string>
+    <string name="inspector_truncated">(only the first 4000 views)</string>
+    <string name="inspector_no_agent">The installed app can\'t be inspected yet: Run the project once (a debug build of the built-in builder).</string>
+    <string name="inspector_no_screen">The app has no screen open: open the app, go to the screen to inspect, then come back.</string>
+    <string name="inspector_error">Couldn\'t capture the screen: %1$s</string>
+    <string name="inspector_not_installed">The app isn\'t installed: Run the project first</string>
+    <string name="inspector_apply">Apply</string>
+    <string name="inspector_copied">Copied</string>
+    <string name="inspector_show_in_layout">Show in %1$s (line %2$d)</string>
+    <string name="inspector_show_activity">Show %1$s</string>
+    <string name="inspector_select_parent">Select the parent (%1$s)</string>
+    <string name="inspector_hint_sides">dp: one value for all sides, \"8, 4\" (left/right, top/bottom) or \"8 4 8 4\". Changes only the running app.</string>
+    <string name="inspector_hint_size">match_parent, wrap_content or dp. Changes only the running app.</string>
+    <string name="inspector_hint_color">#RRGGBB or #AARRGGBB. Changes only the running app.</string>
+    <string name="inspector_hint_sp">sp. Changes only the running app.</string>
+    <string name="inspector_hint_dp">dp. Changes only the running app.</string>
+    <string name="inspector_hint_temporary">Changes only the running app, not the project.</string>
+</resources>

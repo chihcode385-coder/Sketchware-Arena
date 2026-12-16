@@ -1242,6 +1242,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 openComposePreview(false);
                 return true;
             });
+            // Sketchware Arena: Layout Inspector (views, attributes, 3D) of the running debug app
+            bottomMenu.add(Menu.NONE, 43, Menu.NONE, R.string.inspector_title).setOnMenuItemClickListener(item -> {
+                if (q != null) {
+                    startActivity(pro.sketchware.inspector.LayoutInspectorActivity.intent(this, sc_id, q.packageName,
+                            q.layoutFilesPath));
+                }
+                return true;
+            });
             // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging
             bottomMenu.add(Menu.NONE, 40, Menu.NONE, R.string.debugger_debug_app).setOnMenuItemClickListener(item -> {
                 debugApp(false);
@@ -3502,6 +3510,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 if (applyBuild) {
                     ApplyChanges.injectAgent(activity.getApplicationContext(), q);
                     builder.applyChangesBuild = true;
+                }
+                /* Sketchware Arena: debug builds can be looked at with the Layout Inspector */
+                try {
+                    if (releaseBuild) {
+                        pro.sketchware.inspector.LayoutInspector.removeAgent(q);
+                    } else {
+                        pro.sketchware.inspector.LayoutInspector.injectAgent(activity.getApplicationContext(), q);
+                    }
+                } catch (Exception e) {
+                    LogUtil.e("DesignActivity$BuildTask", "Layout Inspector agent", e);
                 }
 
                 if (gradleMode) {
