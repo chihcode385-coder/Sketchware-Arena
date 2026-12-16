@@ -52,6 +52,18 @@
             android:name="pro.sketchware.profiler.ProfileResultActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
+        <activity
+            android:name="pro.sketchware.datainspector.DataInspectorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+        <activity
+            android:name="pro.sketchware.datainspector.DbTableActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+        <activity
+            android:name="pro.sketchware.datainspector.NetworkCallActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
         <!-- Sketchware Arena: Compose Preview, in its own process (it runs the app's code) -->
         <activity
             android:name="pro.sketchware.compose.ComposePreviewActivity"

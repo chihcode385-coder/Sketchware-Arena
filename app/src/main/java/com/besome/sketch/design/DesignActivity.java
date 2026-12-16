@@ -1257,6 +1257,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 return true;
             });
+            // Sketchware Arena: Database & Network Inspector (SQLite, SharedPreferences, requests, files) of the debug app
+            bottomMenu.add(Menu.NONE, 45, Menu.NONE, R.string.data_title).setOnMenuItemClickListener(item -> {
+                if (q != null) {
+                    startActivity(pro.sketchware.datainspector.DataInspectorActivity.intent(this, sc_id, q.packageName));
+                }
+                return true;
+            });
             // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging
             bottomMenu.add(Menu.NONE, 40, Menu.NONE, R.string.debugger_debug_app).setOnMenuItemClickListener(item -> {
                 debugApp(false);
@@ -3537,6 +3544,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     }
                 } catch (Exception e) {
                     LogUtil.e("DesignActivity$BuildTask", "Profiler agent", e);
+                }
+                /* Sketchware Arena: debug builds can be looked at with the Database & Network Inspector */
+                try {
+                    if (releaseBuild) {
+                        pro.sketchware.datainspector.DataInspector.removeAgent(q);
+                    } else {
+                        pro.sketchware.datainspector.DataInspector.injectAgent(activity.getApplicationContext(), q);
+                    }
+                } catch (Exception e) {
+                    LogUtil.e("DesignActivity$BuildTask", "Data Inspector agent", e);
                 }
 
                 if (gradleMode) {

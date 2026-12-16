@@ -96,6 +96,12 @@ public final class AppProfiler {
      */
     public static void send(Activity activity, String packageName, String command, @Nullable Bundle extras,
                             File target, long timeout, boolean foreground, Callback callback) {
+        sendTo(activity, packageName, AGENT, ACTION, command, extras, target, timeout, foreground, callback);
+    }
+
+    /** Sends {@code command} to one of the agents of debug builds (its class name and action). */
+    public static void sendTo(Activity activity, String packageName, String agent, String action, String command,
+                              @Nullable Bundle extras, File target, long timeout, boolean foreground, Callback callback) {
         Handler handler = new Handler(Looper.getMainLooper());
         Uri uri;
         try {
@@ -118,8 +124,8 @@ public final class AppProfiler {
         int flags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_INCLUDE_STOPPED_PACKAGES;
         if (foreground) flags |= Intent.FLAG_RECEIVER_FOREGROUND;
-        Intent intent = new Intent(ACTION)
-                .setComponent(new ComponentName(packageName, packageName + "." + AGENT + "$Receiver"))
+        Intent intent = new Intent(action)
+                .setComponent(new ComponentName(packageName, packageName + "." + agent + "$Receiver"))
                 .setData(uri)
                 .addFlags(flags)
                 .putExtra("command", command);
