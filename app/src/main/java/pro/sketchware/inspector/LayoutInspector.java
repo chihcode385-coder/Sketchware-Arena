@@ -54,7 +54,8 @@ public final class LayoutInspector {
             source = new String(readAll(in), StandardCharsets.UTF_8);
         }
         source = source.replace("<?package_name?>", q.packageName)
-                .replace("<?host_authority?>", context.getPackageName() + ".provider");
+                .replace("<?host_authority?>", context.getPackageName() + ".provider")
+                .replace("<?in_app_overlay?>", String.valueOf(isInAppEnabled(context, q.sc_id)));
         File out = new File(q.javaFilesPath + File.separator + q.packageNameAsFolders, AGENT + ".java");
         File parent = out.getParentFile();
         if (parent != null) parent.mkdirs();
@@ -72,6 +73,19 @@ public final class LayoutInspector {
                 + "            android:exported=\"true\" />\n    ";
         FileUtil.writeFile(q.androidManifestPath, manifest.substring(0, end) + entries + manifest.substring(end));
     }
+
+    /** The inspector bubble inside the app (debug builds), per project; on unless turned off. */
+    public static boolean isInAppEnabled(Context context, @Nullable String scId) {
+        return context.getSharedPreferences("layout_inspector", Context.MODE_PRIVATE).getBoolean("in_app:" + scId, true);
+    }
+
+    public static void setInAppEnabled(Context context, @Nullable String scId, boolean enabled) {
+        context.getSharedPreferences("layout_inspector", Context.MODE_PRIVATE).edit()
+                .putBoolean("in_app:" + scId, enabled).apply();
+    }
+
+    /** {@link #capture} with this "property" shows ("true") or hides the bubble in the running app. */
+    public static final String IN_APP_PROPERTY = "@in_app_overlay";
 
     /** Removes the agent's source from a release build's generated sources (left from a debug build). */
     public static void removeAgent(yq q) {
@@ -120,7 +134,10 @@ public final class LayoutInspector {
                 .setData(uri)
                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND);
-        if (property != null) {
+        if (IN_APP_PROPERTY.equals(property)) {
+            intent.putExtra("command", "overlay");
+            intent.putExtra("show", "true".equals(value));
+        } else if (property != null) {
             intent.putExtra("command", "set");
             intent.putExtra("view", view);
             intent.putExtra("property", property);

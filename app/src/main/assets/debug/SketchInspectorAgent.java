@@ -13,6 +13,10 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Picture;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -23,12 +27,17 @@ import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -49,7 +58,8 @@ import java.util.zip.ZipOutputStream;
 /**
  * Sketchware "Layout Inspector" agent. It is only added to debug builds of the built-in builder.
  * Sketchware asks for a snapshot of the screen on display (views, their attributes, a picture) and can change
- * some attributes of a view while the app runs. Nothing runs until Sketchware asks.
+ * some attributes of a view while the app runs. Nothing runs until Sketchware asks, except the optional
+ * inspector bubble inside the app ({@code Overlay}).
  */
 public class SketchInspectorAgent extends ContentProvider {
 
@@ -111,14 +121,23 @@ public class SketchInspectorAgent extends ContentProvider {
             final Bitmap picture;
             try {
                 List<View> roots = roots(activity);
-                if ("set".equals(intent.getStringExtra("command"))) {
+                if ("overlay".equals(intent.getStringExtra("command"))) {
+                    overlayEnabled = intent.getBooleanExtra("show", true);
+                    overlayHidden = false;
+                    updateOverlay(activity);
+                } else if ("set".equals(intent.getStringExtra("command"))) {
                     message = edit(roots, intent.getIntExtra("view", 0), intent.getStringExtra("property"),
                             intent.getStringExtra("value"));
                     for (View root : roots) relayout(root);
                 }
                 Capture capture = new Capture(activity);
                 json = capture.json(roots).toString().getBytes("UTF-8");
-                picture = capture.picture(roots);
+                hideOverlays(roots, true);
+                try {
+                    picture = capture.picture(roots);
+                } finally {
+                    hideOverlays(roots, false);
+                }
             } catch (Throwable t) {
                 Log.e(TAG, "Snapshot failed", t);
                 closeQuietly(out);
@@ -490,6 +509,7 @@ public class SketchInspectorAgent extends ContentProvider {
             if (view instanceof ViewGroup && count < MAX_NODES) {
                 ViewGroup group = (ViewGroup) view;
                 for (int i = 0; i < group.getChildCount() && count < MAX_NODES; i++) {
+                    if (isOverlay(group.getChildAt(i))) continue;
                     children.put(node(group.getChildAt(i), shown));
                 }
             }
@@ -736,6 +756,948 @@ public class SketchInspectorAgent extends ContentProvider {
         return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 
+    // ------------------------------------------------------------------ the inspector inside the app
+
+    /** Tag of the inspector's own views: never inspected, never captured. */
+    static final String OVERLAY_TAG = "sketchware.inspector.overlay";
+    /** Set when the app is built (Layout Inspector ▸ "Inspector bubble in the app"); Sketchware can change it live. */
+    private static boolean overlayEnabled = <?in_app_overlay?>;
+    /** The bubble was long-pressed: hidden until the app starts again. */
+    private static boolean overlayHidden;
+    private static float bubbleX = -1;
+    private static float bubbleY = -1;
+
+    static boolean isOverlay(View view) {
+        return OVERLAY_TAG.equals(view.getTag());
+    }
+
+    private static String tr(String en, String ar) {
+        return "ar".equals(Locale.getDefault().getLanguage()) ? ar : en;
+    }
+
+    /** Adds the bubble to the Activity on screen (or removes it). */
+    static void updateOverlay(Activity activity) {
+        if (activity == null || activity.getWindow() == null) return;
+        View decor = activity.getWindow().getDecorView();
+        if (!(decor instanceof ViewGroup)) return;
+        View existing = decor.findViewWithTag(OVERLAY_TAG);
+        if (!overlayEnabled || overlayHidden) {
+            if (existing != null && existing.getParent() instanceof ViewGroup) {
+                ((ViewGroup) existing.getParent()).removeView(existing);
+            }
+            return;
+        }
+        if (existing == null) {
+            ((ViewGroup) decor).addView(new Overlay(activity), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            existing.bringToFront();
+        }
+    }
+
+    /** Hides the inspector while Sketchware takes a picture of the screen. */
+    static void hideOverlays(List<View> roots, boolean hide) {
+        for (View root : roots) {
+            View overlay = root.findViewWithTag(OVERLAY_TAG);
+            if (overlay != null) overlay.setVisibility(hide ? View.INVISIBLE : View.VISIBLE);
+        }
+    }
+
+    private static final class Row {
+        String name;
+        String value;
+        String property;
+        int depth;
+        boolean header;
+        boolean dim;
+        boolean current;
+        WeakReference<View> view;
+    }
+
+    /**
+     * A bubble over the app. Tap it, then tap any view: it is outlined with its padding (green) and margins (orange),
+     * and a panel shows its attributes (tap a blue one to change it while the app runs) or the view tree.
+     * Long-press a second view to measure the distance to it.
+     */
+    private static final class Overlay extends FrameLayout {
+        private static final int BLUE = 0xFF4C8DF6;
+        private static final int ORANGE = 0x66F6B26B;
+        private static final int GREEN = 0x6693C47D;
+        private static final int PURPLE = 0xFFC158DC;
+        private static final int PANEL = 0xF2202124;
+
+        private final Activity activity;
+        private final float dp;
+        private final Layer layer;
+        private final TextView bubble;
+        private final LinearLayout panel;
+        private final TextView title;
+        private final TextView subtitle;
+        private final TextView propsTab;
+        private final TextView treeTab;
+        private final TextView boundsButton;
+        private final ListView list;
+        private final RowAdapter adapter = new RowAdapter();
+        private final int[] location = new int[2];
+        private boolean inspecting;
+        private boolean showBounds;
+        private boolean panelTop;
+        private boolean treeMode;
+        private WeakReference<View> selected = new WeakReference<View>(null);
+        private WeakReference<View> measured = new WeakReference<View>(null);
+
+        private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                if (!inspecting) return;
+                layer.invalidate();
+                updateTitle();
+            }
+        };
+        private final ViewTreeObserver.OnScrollChangedListener scrollListener = new ViewTreeObserver.OnScrollChangedListener() {
+            @Override
+            public void onScrollChanged() {
+                if (inspecting) layer.invalidate();
+            }
+        };
+
+        Overlay(Activity activity) {
+            super(activity);
+            this.activity = activity;
+            setTag(OVERLAY_TAG);
+            setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            dp = getResources().getDisplayMetrics().density;
+            setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                    setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                    return insets;
+                }
+            });
+
+            layer = new Layer(activity);
+            layer.setTag(OVERLAY_TAG);
+            addView(layer, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            // ---- panel
+            panel = new LinearLayout(activity);
+            panel.setTag(OVERLAY_TAG);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setClickable(true);
+            GradientDrawable panelBackground = new GradientDrawable();
+            panelBackground.setColor(PANEL);
+            panelBackground.setCornerRadius(14 * dp);
+            panel.setBackground(panelBackground);
+            panel.setElevation(12 * dp);
+            int pad = (int) (10 * dp);
+            panel.setPadding(pad, (int) (8 * dp), pad, (int) (6 * dp));
+            panel.setVisibility(GONE);
+
+            title = text(15, Color.WHITE);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            panel.addView(title);
+            subtitle = text(12, 0xFFBDC1C6);
+            subtitle.setMaxLines(2);
+            panel.addView(subtitle);
+
+            LinearLayout buttons = new LinearLayout(activity);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            propsTab = button(tr("Attributes", "الخصائص"));
+            treeTab = button(tr("Tree", "الشجرة"));
+            TextView parent = button(tr("Parent ↑", "الأب ↑"));
+            boundsButton = button(tr("Bounds", "الحدود"));
+            TextView move = button("⇅");
+            TextView close = button("✕");
+            buttons.addView(propsTab);
+            buttons.addView(treeTab);
+            buttons.addView(parent);
+            buttons.addView(boundsButton);
+            View space = new View(activity);
+            buttons.addView(space, new LinearLayout.LayoutParams(0, 1, 1));
+            buttons.addView(move);
+            buttons.addView(close);
+            HorizontalScrollView buttonScroll = new HorizontalScrollView(activity);
+            buttonScroll.setHorizontalScrollBarEnabled(false);
+            buttonScroll.setFillViewport(true);
+            buttonScroll.addView(buttons, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams buttonsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            buttonsParams.topMargin = (int) (4 * dp);
+            panel.addView(buttonScroll, buttonsParams);
+
+            list = new ListView(activity);
+            list.setTag(OVERLAY_TAG);
+            list.setDivider(null);
+            list.setCacheColorHint(Color.TRANSPARENT);
+            list.setSelector(new ColorDrawable(0x22FFFFFF));
+            list.setAdapter(adapter);
+            panel.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (220 * dp)));
+
+            propsTab.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    treeMode = false;
+                    refreshPanel(false);
+                }
+            });
+            treeTab.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    treeMode = true;
+                    refreshPanel(true);
+                }
+            });
+            parent.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    View view = selected.get();
+                    if (view != null && view.getParent() instanceof View) select((View) view.getParent());
+                }
+            });
+            boundsButton.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showBounds = !showBounds;
+                    updateButtons();
+                    layer.invalidate();
+                }
+            });
+            move.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    panelTop = !panelTop;
+                    placePanel();
+                }
+            });
+            close.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setInspecting(false);
+                }
+            });
+            list.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+                @Override
+                public void onItemClick(android.widget.AdapterView<?> parent, View row, int position, long id) {
+                    Row item = adapter.getItem(position);
+                    if (item.view != null && item.view.get() != null) {
+                        select(item.view.get());
+                    } else if (item.property != null) {
+                        editValue(item);
+                    }
+                }
+            });
+            list.setOnItemLongClickListener(new android.widget.AdapterView.OnItemLongClickListener() {
+                @Override
+                public boolean onItemLongClick(android.widget.AdapterView<?> parent, View row, int position, long id) {
+                    Row item = adapter.getItem(position);
+                    String text = item.value != null ? item.value : item.name;
+                    android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                            getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null && text != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("value", text));
+                        toast(tr("Copied", "اتنسخ"));
+                    }
+                    return true;
+                }
+            });
+            LayoutParams panelParams = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM);
+            int margin = (int) (8 * dp);
+            panelParams.setMargins(margin, margin, margin, margin);
+            addView(panel, panelParams);
+
+            // ---- bubble
+            bubble = new TextView(activity);
+            bubble.setTag(OVERLAY_TAG);
+            bubble.setGravity(Gravity.CENTER);
+            bubble.setTextColor(Color.WHITE);
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            bubble.setElevation(8 * dp);
+            bubble.setContentDescription(tr("Layout Inspector", "فاحص الواجهة"));
+            int size = (int) (46 * dp);
+            addView(bubble, new LayoutParams(size, size, Gravity.TOP | Gravity.LEFT));
+            bubble.setOnTouchListener(new BubbleTouch());
+            updateBubble();
+            updateButtons();
+        }
+
+        private TextView text(int sp, int color) {
+            TextView view = new TextView(getContext());
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+            view.setTextColor(color);
+            return view;
+        }
+
+        private TextView button(String label) {
+            TextView view = text(13, Color.WHITE);
+            view.setText(label);
+            view.setSingleLine(true);
+            view.setGravity(Gravity.CENTER);
+            view.setMinHeight((int) (34 * dp));
+            view.setPadding((int) (10 * dp), 0, (int) (10 * dp), 0);
+            view.setClickable(true);
+            return view;
+        }
+
+        private void toast(String text) {
+            android.widget.Toast.makeText(getContext(), text, android.widget.Toast.LENGTH_SHORT).show();
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
+            getViewTreeObserver().addOnScrollChangedListener(scrollListener);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            getViewTreeObserver().removeOnGlobalLayoutListener(layoutListener);
+            getViewTreeObserver().removeOnScrollChangedListener(scrollListener);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (Build.VERSION.SDK_INT >= 23) {
+                // the content may have used the insets up already: read the window's own
+                android.view.WindowInsets insets = getRootWindowInsets();
+                if (insets != null && (insets.getSystemWindowInsetTop() != getPaddingTop()
+                        || insets.getSystemWindowInsetBottom() != getPaddingBottom()
+                        || insets.getSystemWindowInsetLeft() != getPaddingLeft()
+                        || insets.getSystemWindowInsetRight() != getPaddingRight())) {
+                    final android.view.WindowInsets update = insets;
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            setPadding(update.getSystemWindowInsetLeft(), update.getSystemWindowInsetTop(),
+                                    update.getSystemWindowInsetRight(), update.getSystemWindowInsetBottom());
+                        }
+                    });
+                }
+            }
+            int width = right - left - getPaddingLeft() - getPaddingRight();
+            int height = bottom - top - getPaddingTop() - getPaddingBottom();
+            if (width <= 0 || height <= 0) return;
+            if (bubbleX < 0) {
+                bubbleX = width - bubble.getWidth() - 6 * dp;
+                bubbleY = height * 0.62f;
+            }
+            bubble.setTranslationX(clamp(bubbleX, 0, width - bubble.getWidth()));
+            bubble.setTranslationY(clamp(bubbleY, 0, height - bubble.getHeight()));
+            int listHeight = (int) (height * 0.34f);
+            ViewGroup.LayoutParams lp = list.getLayoutParams();
+            if (Math.abs(lp.height - listHeight) > dp) {
+                lp.height = listHeight;
+                final ViewGroup.LayoutParams update = lp;
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        list.setLayoutParams(update);
+                    }
+                });
+            }
+        }
+
+        private static float clamp(float value, float min, float max) {
+            return Math.max(min, Math.min(value, Math.max(min, max)));
+        }
+
+        private void updateBubble() {
+            GradientDrawable background = new GradientDrawable();
+            background.setShape(GradientDrawable.OVAL);
+            background.setColor(inspecting ? 0xEEE8710A : 0xDD1A73E8);
+            background.setStroke((int) (2 * dp), 0x99FFFFFF);
+            bubble.setBackground(background);
+            bubble.setText(inspecting ? "✕" : "⌖");
+        }
+
+        private void updateButtons() {
+            propsTab.setTextColor(treeMode ? 0xFFBDC1C6 : 0xFF8AB4F8);
+            treeTab.setTextColor(treeMode ? 0xFF8AB4F8 : 0xFFBDC1C6);
+            boundsButton.setTextColor(showBounds ? 0xFF8AB4F8 : 0xFFBDC1C6);
+        }
+
+        void setInspecting(boolean on) {
+            inspecting = on;
+            if (!on) {
+                selected = new WeakReference<View>(null);
+                measured = new WeakReference<View>(null);
+            }
+            panel.setVisibility(on ? VISIBLE : GONE);
+            updateBubble();
+            refreshPanel(true);
+            layer.invalidate();
+            if (on) toast(tr("Tap a view. Long-press another view to measure the distance.",
+                    "اضغط على أي View. ضغطة طويلة على View تاني لقياس المسافة."));
+        }
+
+        private void placePanel() {
+            LayoutParams lp = (LayoutParams) panel.getLayoutParams();
+            lp.gravity = panelTop ? Gravity.TOP : Gravity.BOTTOM;
+            panel.setLayoutParams(lp);
+        }
+
+        // ---------------------------------------------------------- picking
+
+        private View content() {
+            return activity.getWindow().getDecorView();
+        }
+
+        private View hit(View view, int x, int y) {
+            if (view.getVisibility() != VISIBLE || isOverlay(view)) return null;
+            view.getLocationOnScreen(location);
+            if (x < location[0] || y < location[1] || x >= location[0] + view.getWidth()
+                    || y >= location[1] + view.getHeight()) return null;
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                    View found = hit(group.getChildAt(i), x, y);
+                    if (found != null) return found;
+                }
+            }
+            return view;
+        }
+
+        void pick(float rawX, float rawY, boolean measure) {
+            View found = hit(content(), Math.round(rawX), Math.round(rawY));
+            if (found == null) return;
+            if (measure && selected.get() != null && found != selected.get()) {
+                measured = new WeakReference<View>(found);
+                updateTitle();
+                layer.invalidate();
+            } else {
+                select(found);
+            }
+        }
+
+        void select(View view) {
+            selected = new WeakReference<View>(view);
+            measured = new WeakReference<View>(null);
+            // keep the panel away from the view
+            view.getLocationOnScreen(location);
+            getLocationOnScreen(tmp);
+            float middle = location[1] - tmp[1] + view.getHeight() / 2f;
+            boolean top = middle > getHeight() * 0.55f;
+            if (view.getHeight() < getHeight() * 0.6f && top != panelTop) {
+                panelTop = top;
+                placePanel();
+            }
+            refreshPanel(true);
+            layer.invalidate();
+        }
+
+        private final int[] tmp = new int[2];
+
+        private String dpText(float px) {
+            float value = px / dp;
+            if (Math.abs(value - Math.round(value)) < 0.05f) return Math.round(value) + "dp";
+            return String.format(Locale.US, "%.1fdp", value);
+        }
+
+        private String idOf(View view) {
+            int id = view.getId();
+            if (id == View.NO_ID || (id >>> 24) == 0) return null;
+            try {
+                return getResources().getResourceEntryName(id);
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+
+        private String label(View view) {
+            String id = idOf(view);
+            return view.getClass().getSimpleName() + (id == null ? "" : "  #" + id);
+        }
+
+        private void updateTitle() {
+            View view = selected.get();
+            if (view == null) {
+                title.setText(tr("Layout Inspector", "فاحص الواجهة"));
+                subtitle.setText(tr("Tap any view on the screen. Long-press a second one to measure the distance.",
+                        "اضغط على أي View في الشاشة. ضغطة طويلة على View تاني لقياس المسافة."));
+                return;
+            }
+            title.setText(label(view));
+            StringBuilder info = new StringBuilder();
+            info.append(dpText(view.getWidth())).append(" × ").append(dpText(view.getHeight()));
+            if (view.getParent() instanceof View) {
+                info.append("  ·  ").append(tr("in ", "جوه ")).append(label((View) view.getParent()));
+            }
+            View other = measured.get();
+            if (other != null) {
+                RectF a = rect(view);
+                RectF b = rect(other);
+                info.append("\n").append(tr("to ", "لـ ")).append(label(other)).append(":  ↔ ")
+                        .append(dpText(gap(a.left, a.right, b.left, b.right))).append("  ↕ ")
+                        .append(dpText(gap(a.top, a.bottom, b.top, b.bottom)));
+            }
+            subtitle.setText(info);
+        }
+
+        /** The empty space between two ranges (0 when they overlap). */
+        private float gap(float start1, float end1, float start2, float end2) {
+            if (start2 >= end1) return start2 - end1;
+            if (start1 >= end2) return start1 - end2;
+            return 0;
+        }
+
+        // ---------------------------------------------------------- the panel
+
+        void refreshPanel(boolean scrollToCurrent) {
+            updateButtons();
+            updateTitle();
+            List<Row> rows = new ArrayList<Row>();
+            View view = selected.get();
+            int current = -1;
+            if (treeMode) {
+                current = tree(content(), 0, rows, view);
+            } else if (view != null) {
+                try {
+                    Capture capture = new Capture(activity);
+                    view.getLocationOnScreen(capture.location);
+                    JSONArray attrs = capture.attributes(view, capture.idName(view.getId()));
+                    String group = null;
+                    for (int i = 0; i < attrs.length(); i++) {
+                        JSONArray a = attrs.getJSONArray(i);
+                        if (!a.getString(0).equals(group)) {
+                            group = a.getString(0);
+                            Row header = new Row();
+                            header.name = group;
+                            header.header = true;
+                            rows.add(header);
+                        }
+                        Row row = new Row();
+                        row.name = a.getString(1);
+                        row.value = a.getString(2);
+                        String editable = a.optString(3);
+                        row.property = editable.isEmpty() ? null : editable;
+                        rows.add(row);
+                    }
+                    ViewGroup.LayoutParams lp = view.getLayoutParams();
+                    if (lp != null) {
+                        Row header = new Row();
+                        header.name = "Layout";
+                        header.header = true;
+                        rows.add(header);
+                        rows.add(attrRow("layout_width", capture.size(lp.width), "width"));
+                        rows.add(attrRow("layout_height", capture.size(lp.height), "height"));
+                        if (lp instanceof ViewGroup.MarginLayoutParams) {
+                            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) lp;
+                            rows.add(attrRow("margin", dpText(m.leftMargin) + ", " + dpText(m.topMargin) + ", "
+                                    + dpText(m.rightMargin) + ", " + dpText(m.bottomMargin), "margin"));
+                        }
+                        if (lp instanceof LinearLayout.LayoutParams) {
+                            rows.add(attrRow("layout_weight", String.valueOf(((LinearLayout.LayoutParams) lp).weight), "weight"));
+                        }
+                    }
+                } catch (Throwable t) {
+                    Row row = new Row();
+                    row.name = String.valueOf(t);
+                    rows.add(row);
+                }
+            }
+            adapter.set(rows);
+            if (scrollToCurrent && current >= 0) list.setSelection(Math.max(0, current - 3));
+        }
+
+        private Row attrRow(String name, String value, String property) {
+            Row row = new Row();
+            row.name = name;
+            row.value = value;
+            row.property = property;
+            return row;
+        }
+
+        private int tree(View view, int depth, List<Row> rows, View current) {
+            if (isOverlay(view) || rows.size() > 3000) return -1;
+            int found = -1;
+            Row row = new Row();
+            row.name = label(view);
+            if (view instanceof TextView) {
+                CharSequence text = ((TextView) view).getText();
+                if (text != null && text.length() > 0) row.value = "\"" + ellipsize(text.toString().replace('\n', ' '), 30) + "\"";
+            }
+            row.depth = depth;
+            row.dim = view.getVisibility() != VISIBLE;
+            row.current = view == current;
+            row.view = new WeakReference<View>(view);
+            if (row.current) found = rows.size();
+            rows.add(row);
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    int child = tree(group.getChildAt(i), depth + 1, rows, current);
+                    if (child >= 0) found = child;
+                }
+            }
+            return found;
+        }
+
+        private void editValue(final Row row) {
+            final View view = selected.get();
+            if (view == null) return;
+            android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(activity);
+            builder.setTitle(row.name);
+            final String[] choices = row.property.equals("visibility") ? new String[]{"visible", "invisible", "gone"}
+                    : row.property.equals("enabled") || row.property.equals("checked") ? new String[]{"true", "false"}
+                    : row.property.equals("width") || row.property.equals("height")
+                    ? new String[]{"match_parent", "wrap_content", tr("Number (dp)…", "رقم (dp)…")} : null;
+            if (choices != null) {
+                builder.setItems(choices, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (which == 2 && choices.length == 3 && (row.property.equals("width") || row.property.equals("height"))) {
+                            textDialog(row, view, "");
+                        } else {
+                            apply(view, row.property, choices[which]);
+                        }
+                    }
+                });
+                builder.show();
+            } else {
+                textDialog(row, view, row.value);
+            }
+        }
+
+        private void textDialog(final Row row, final View view, String value) {
+            final EditText input = new EditText(activity);
+            String start = value == null ? "" : value;
+            if (row.property.equals("backgroundColor") && !start.startsWith("#")) start = "#";
+            input.setText(start);
+            input.setSelection(input.getText().length());
+            input.setSingleLine(!row.property.equals("text"));
+            FrameLayout box = new FrameLayout(activity);
+            int pad = (int) (20 * dp);
+            box.setPadding(pad, (int) (8 * dp), pad, 0);
+            box.addView(input);
+            String hint = row.property.equals("padding") || row.property.equals("margin")
+                    ? tr("8  or  8, 4  or  left, top, right, bottom (dp)", "8 أو 8, 4 أو يسار, فوق, يمين, تحت (dp)")
+                    : row.property.endsWith("Color") ? "#RRGGBB / #AARRGGBB" : null;
+            new android.app.AlertDialog.Builder(activity)
+                    .setTitle(row.name)
+                    .setMessage(hint)
+                    .setView(box)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok, new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface dialog, int which) {
+                            apply(view, row.property, input.getText().toString());
+                        }
+                    })
+                    .show();
+        }
+
+        private void apply(View view, String property, String value) {
+            String message = edit(java.util.Collections.singletonList(content()), System.identityHashCode(view), property, value);
+            if (message != null) toast(message);
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    refreshPanel(false);
+                    layer.invalidate();
+                }
+            });
+        }
+
+        private final class RowAdapter extends android.widget.BaseAdapter {
+            private List<Row> rows = new ArrayList<Row>();
+
+            void set(List<Row> rows) {
+                this.rows = rows;
+                notifyDataSetChanged();
+            }
+
+            @Override
+            public int getCount() {
+                return rows.size();
+            }
+
+            @Override
+            public Row getItem(int position) {
+                return rows.get(position);
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView view = convertView instanceof TextView ? (TextView) convertView : text(13, Color.WHITE);
+                view.setTag(OVERLAY_TAG);
+                Row row = rows.get(position);
+                android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder();
+                if (row.header) {
+                    text.append(row.name);
+                    text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, text.length(), 0);
+                    view.setTextColor(0xFF8AB4F8);
+                    view.setPadding((int) (4 * dp), (int) (8 * dp), (int) (4 * dp), (int) (2 * dp));
+                    view.setBackground(null);
+                } else {
+                    view.setTextColor(row.dim ? 0xFF80868B : Color.WHITE);
+                    view.setPadding((int) ((4 + row.depth * 10) * dp), (int) (5 * dp), (int) (4 * dp), (int) (5 * dp));
+                    text.append(row.name);
+                    if (row.view == null) {
+                        text.setSpan(new android.text.style.ForegroundColorSpan(0xFFBDC1C6), 0, text.length(), 0);
+                    }
+                    if (row.value != null) {
+                        text.append(row.view == null ? "   " : "  ");
+                        int start = text.length();
+                        text.append(row.value);
+                        int color = row.property != null ? 0xFF8AB4F8 : row.view != null ? 0xFF9AA0A6 : Color.WHITE;
+                        text.setSpan(new android.text.style.ForegroundColorSpan(color), start, text.length(), 0);
+                    }
+                    view.setBackground(row.current ? new ColorDrawable(0x553C78D8) : null);
+                }
+                view.setText(text);
+                return view;
+            }
+        }
+
+        // ---------------------------------------------------------- the bubble
+
+        private final class BubbleTouch implements View.OnTouchListener {
+            private float downX;
+            private float downY;
+            private float startX;
+            private float startY;
+            private boolean dragging;
+            private boolean longPressed;
+            private final Runnable longPress = new Runnable() {
+                @Override
+                public void run() {
+                    longPressed = true;
+                    overlayHidden = true;
+                    toast(tr("Inspector bubble hidden until the app starts again",
+                            "فقاعة الفحص اتخفت لحد ما التطبيق يفتح تاني"));
+                    updateOverlay(activity);
+                }
+            };
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        startX = bubble.getTranslationX();
+                        startY = bubble.getTranslationY();
+                        dragging = false;
+                        longPressed = false;
+                        bubble.postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout() + 300);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - downX;
+                        float dy = event.getRawY() - downY;
+                        if (!dragging && Math.hypot(dx, dy) > android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                            dragging = true;
+                            bubble.removeCallbacks(longPress);
+                        }
+                        if (dragging) {
+                            int width = getWidth() - getPaddingLeft() - getPaddingRight();
+                            int height = getHeight() - getPaddingTop() - getPaddingBottom();
+                            bubbleX = clamp(startX + dx, 0, width - bubble.getWidth());
+                            bubbleY = clamp(startY + dy, 0, height - bubble.getHeight());
+                            bubble.setTranslationX(bubbleX);
+                            bubble.setTranslationY(bubbleY);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        bubble.removeCallbacks(longPress);
+                        if (dragging) {
+                            // stick to the nearest side
+                            int width = getWidth() - getPaddingLeft() - getPaddingRight();
+                            bubbleX = bubbleX + bubble.getWidth() / 2f < width / 2f ? 6 * dp : width - bubble.getWidth() - 6 * dp;
+                            bubble.animate().translationX(bubbleX).setDuration(150).start();
+                        } else if (!longPressed) {
+                            setInspecting(!inspecting);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        bubble.removeCallbacks(longPress);
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        // ---------------------------------------------------------- drawing over the app
+
+        private RectF rect(View view) {
+            view.getLocationOnScreen(location);
+            layer.getLocationOnScreen(tmp);
+            float left = location[0] - tmp[0];
+            float top = location[1] - tmp[1];
+            return new RectF(left, top, left + view.getWidth(), top + view.getHeight());
+        }
+
+        private final class Layer extends View {
+            private final Paint fill = new Paint();
+            private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint thin = new Paint();
+            private final Paint dashed = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint labelBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final android.view.GestureDetector detector;
+
+            Layer(Context context) {
+                super(context);
+                stroke.setStyle(Paint.Style.STROKE);
+                stroke.setStrokeWidth(2 * dp);
+                thin.setStyle(Paint.Style.STROKE);
+                thin.setStrokeWidth(Math.max(1, dp));
+                thin.setColor(0xB3FF4081);
+                dashed.setStyle(Paint.Style.STROKE);
+                dashed.setStrokeWidth(1.5f * dp);
+                dashed.setColor(0xCCBDC1C6);
+                dashed.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * dp, 4 * dp}, 0));
+                label.setColor(Color.WHITE);
+                label.setTextSize(11 * getResources().getDisplayMetrics().scaledDensity);
+                label.setTypeface(Typeface.DEFAULT_BOLD);
+                detector = new android.view.GestureDetector(context, new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDown(MotionEvent e) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onSingleTapUp(MotionEvent e) {
+                        pick(e.getRawX(), e.getRawY(), false);
+                        return true;
+                    }
+
+                    @Override
+                    public void onLongPress(MotionEvent e) {
+                        pick(e.getRawX(), e.getRawY(), true);
+                    }
+                });
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                if (!inspecting) return false;
+                detector.onTouchEvent(event);
+                return true;
+            }
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                if (!inspecting) return;
+                canvas.drawColor(0x14000000);
+                if (showBounds) bounds(canvas, content(), 0);
+                View view = selected.get();
+                if (view == null || view.getWindowToken() == null) return;
+                if (view.getParent() instanceof View) canvas.drawRect(rect((View) view.getParent()), dashed);
+                RectF r = rect(view);
+                ViewGroup.LayoutParams lp = view.getLayoutParams();
+                if (lp instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) lp;
+                    fill.setColor(ORANGE);
+                    ring(canvas, new RectF(r.left - m.leftMargin, r.top - m.topMargin, r.right + m.rightMargin,
+                            r.bottom + m.bottomMargin), r);
+                }
+                RectF inner = new RectF(r.left + view.getPaddingLeft(), r.top + view.getPaddingTop(),
+                        r.right - view.getPaddingRight(), r.bottom - view.getPaddingBottom());
+                if (inner.width() > 0 && inner.height() > 0) {
+                    fill.setColor(GREEN);
+                    ring(canvas, r, inner);
+                    fill.setColor(0x338AB4F8);
+                    canvas.drawRect(inner, fill);
+                }
+                stroke.setColor(BLUE);
+                canvas.drawRect(r, stroke);
+                String size = dpText(view.getWidth()) + " × " + dpText(view.getHeight());
+                pill(canvas, size, r.centerX(), r.top >= 22 * dp ? r.top - 12 * dp : r.bottom + 12 * dp, BLUE);
+
+                View other = measured.get();
+                if (other != null && other.getWindowToken() != null) {
+                    RectF b = rect(other);
+                    stroke.setColor(PURPLE);
+                    canvas.drawRect(b, stroke);
+                    distances(canvas, r, b);
+                }
+            }
+
+            private void bounds(Canvas canvas, View view, int depth) {
+                if (view.getVisibility() != VISIBLE || isOverlay(view) || depth > 60) return;
+                canvas.drawRect(rect(view), thin);
+                if (view instanceof ViewGroup) {
+                    ViewGroup group = (ViewGroup) view;
+                    for (int i = 0; i < group.getChildCount(); i++) bounds(canvas, group.getChildAt(i), depth + 1);
+                }
+            }
+
+            /** Fills outer minus inner. */
+            private void ring(Canvas canvas, RectF outer, RectF inner) {
+                canvas.drawRect(outer.left, outer.top, outer.right, inner.top, fill);
+                canvas.drawRect(outer.left, inner.bottom, outer.right, outer.bottom, fill);
+                canvas.drawRect(outer.left, inner.top, inner.left, inner.bottom, fill);
+                canvas.drawRect(inner.right, inner.top, outer.right, inner.bottom, fill);
+            }
+
+            private void pill(Canvas canvas, String text, float centerX, float centerY, int color) {
+                float width = label.measureText(text) + 10 * dp;
+                float height = 18 * dp;
+                float left = Math.max(2 * dp, Math.min(centerX - width / 2, getWidth() - width - 2 * dp));
+                float top = centerY - height / 2;
+                labelBackground.setColor(color);
+                canvas.drawRoundRect(new RectF(left, top, left + width, top + height), 4 * dp, 4 * dp, labelBackground);
+                Paint.FontMetrics metrics = label.getFontMetrics();
+                canvas.drawText(text, left + 5 * dp, top + height / 2 - (metrics.ascent + metrics.descent) / 2, label);
+            }
+
+            private void hLine(Canvas canvas, float x1, float x2, float y) {
+                if (Math.abs(x2 - x1) < 1) return;
+                stroke.setColor(PURPLE);
+                canvas.drawLine(x1, y, x2, y, stroke);
+                canvas.drawLine(x1, y - 4 * dp, x1, y + 4 * dp, stroke);
+                canvas.drawLine(x2, y - 4 * dp, x2, y + 4 * dp, stroke);
+                pill(canvas, dpText(Math.abs(x2 - x1)), (x1 + x2) / 2, y - 12 * dp, PURPLE);
+            }
+
+            private void vLine(Canvas canvas, float x, float y1, float y2) {
+                if (Math.abs(y2 - y1) < 1) return;
+                stroke.setColor(PURPLE);
+                canvas.drawLine(x, y1, x, y2, stroke);
+                canvas.drawLine(x - 4 * dp, y1, x + 4 * dp, y1, stroke);
+                canvas.drawLine(x - 4 * dp, y2, x + 4 * dp, y2, stroke);
+                pill(canvas, dpText(Math.abs(y2 - y1)), x + 26 * dp, (y1 + y2) / 2, PURPLE);
+            }
+
+            private void distances(Canvas canvas, RectF a, RectF b) {
+                if (b.contains(a) || a.contains(b)) {
+                    RectF in = b.contains(a) ? a : b;
+                    RectF out = in == a ? b : a;
+                    hLine(canvas, out.left, in.left, in.centerY());
+                    hLine(canvas, in.right, out.right, in.centerY());
+                    vLine(canvas, in.centerX(), out.top, in.top);
+                    vLine(canvas, in.centerX(), in.bottom, out.bottom);
+                    return;
+                }
+                float y = Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom)
+                        ? (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2 : a.centerY();
+                float x = Math.max(a.left, b.left) < Math.min(a.right, b.right)
+                        ? (Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2 : a.centerX();
+                if (b.left >= a.right) hLine(canvas, a.right, b.left, y);
+                else if (a.left >= b.right) hLine(canvas, b.right, a.left, y);
+                if (b.top >= a.bottom) vLine(canvas, x, a.bottom, b.top);
+                else if (a.top >= b.bottom) vLine(canvas, x, b.bottom, a.top);
+                if (b.left < a.right && a.left < b.right && b.top < a.bottom && a.top < b.bottom) {
+                    // overlapping: how far apart the edges are
+                    hLine(canvas, Math.min(a.left, b.left), Math.max(a.left, b.left), Math.max(a.top, b.top) + 10 * dp);
+                    vLine(canvas, Math.max(a.left, b.left) + 10 * dp, Math.min(a.top, b.top), Math.max(a.top, b.top));
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ the Activity on screen
 
     private static class Tracker implements Application.ActivityLifecycleCallbacks {
@@ -750,6 +1712,11 @@ public class SketchInspectorAgent extends ContentProvider {
         @Override
         public void onActivityResumed(Activity activity) {
             current = new WeakReference<Activity>(activity);
+            try {
+                updateOverlay(activity);
+            } catch (Throwable t) {
+                Log.w(TAG, "Inspector bubble: " + t);
+            }
         }
 
         @Override

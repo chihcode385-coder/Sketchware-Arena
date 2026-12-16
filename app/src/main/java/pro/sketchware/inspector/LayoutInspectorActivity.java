@@ -58,6 +58,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     private static final int MENU_LIVE = 3;
     private static final int MENU_BOUNDS = 4;
     private static final int MENU_OPEN_APP = 5;
+    private static final int MENU_IN_APP = 6;
     private static final long LIVE_INTERVAL = 1500;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -204,6 +205,8 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         menu.add(Menu.NONE, MENU_LIVE, Menu.NONE, R.string.inspector_live).setCheckable(true).setChecked(live);
         menu.add(Menu.NONE, MENU_BOUNDS, Menu.NONE, R.string.inspector_bounds).setCheckable(true).setChecked(true);
         menu.add(Menu.NONE, MENU_OPEN_APP, Menu.NONE, R.string.inspector_open_app);
+        menu.add(Menu.NONE, MENU_IN_APP, Menu.NONE, R.string.inspector_in_app).setCheckable(true)
+                .setChecked(LayoutInspector.isInAppEnabled(this, scId));
         return true;
     }
 
@@ -236,6 +239,14 @@ public class LayoutInspectorActivity extends AppCompatActivity {
             }
             case MENU_OPEN_APP -> {
                 openApp();
+                return true;
+            }
+            case MENU_IN_APP -> {
+                item.setChecked(!item.isChecked());
+                LayoutInspector.setInAppEnabled(this, scId, item.isChecked());
+                SketchwareUtil.toast(getString(item.isChecked() ? R.string.inspector_in_app_on : R.string.inspector_in_app_off));
+                // the running app changes right away; the next build keeps the choice
+                capture(0, LayoutInspector.IN_APP_PROPERTY, String.valueOf(item.isChecked()));
                 return true;
             }
         }

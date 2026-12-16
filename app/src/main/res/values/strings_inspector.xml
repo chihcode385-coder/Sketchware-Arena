@@ -27,4 +27,7 @@
     <string name="inspector_hint_sp">sp. Changes only the running app.</string>
     <string name="inspector_hint_dp">dp. Changes only the running app.</string>
     <string name="inspector_hint_temporary">Changes only the running app, not the project.</string>
+    <string name="inspector_in_app">Inspector bubble in the app</string>
+    <string name="inspector_in_app_on">The debug app shows a bubble: tap it, then tap any view to see and change its attributes, or long-press a second view to measure the distance</string>
+    <string name="inspector_in_app_off">The bubble is hidden in the app</string>
 </resources>

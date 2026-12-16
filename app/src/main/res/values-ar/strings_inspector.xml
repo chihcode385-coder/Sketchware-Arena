@@ -27,4 +27,7 @@
     <string name="inspector_hint_sp">sp. التغيير في التطبيق الشغال فقط.</string>
     <string name="inspector_hint_dp">dp. التغيير في التطبيق الشغال فقط.</string>
     <string name="inspector_hint_temporary">التغيير في التطبيق الشغال فقط، وليس في المشروع.</string>
+    <string name="inspector_in_app">فقاعة الفحص جوه التطبيق</string>
+    <string name="inspector_in_app_on">نسخة الـ debug هتظهر فيها فقاعة: اضغط عليها وبعدين على أي View عشان تشوف خصايصه وتعدّلها، أو ضغطة طويلة على View تاني لقياس المسافة</string>
+    <string name="inspector_in_app_off">الفقاعة اتخفت من التطبيق</string>
 </resources>
