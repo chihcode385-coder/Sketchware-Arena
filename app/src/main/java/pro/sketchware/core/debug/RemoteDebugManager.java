@@ -286,7 +286,7 @@ public final class RemoteDebugManager {
                     }
                     AdbStream stream = client.openStream("jdwp:" + pid);
                     RemoteAdbCommands.Channel channel = new RemoteAdbCommands.Channel() {
-                        private final java.io.InputStream input = stream.openInputStream();
+                        private final java.io.InputStream input = new UnsignedInputStream(stream.openInputStream());
                         private final java.io.OutputStream output = stream.openOutputStream();
                         @Override public java.io.InputStream input() { return input; }
                         @Override public java.io.OutputStream output() { return output; }
@@ -650,12 +650,33 @@ public final class RemoteDebugManager {
         return lower.contains("unauthori") || lower.contains("pair");
     }
 
+    /**
+     * libadb's AdbInputStream.read() returns the byte signed (-128..127), so a byte of 0x80 or more looks like
+     * the end of the stream (-1 is not the only negative it gives). JDWP replies start with the flag 0x80, which
+     * made every debugger connection "disconnect" right after the handshake.
+     */
+    static final class UnsignedInputStream extends java.io.FilterInputStream {
+        UnsignedInputStream(java.io.InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            while (true) {
+                int n = in.read(one, 0, 1);
+                if (n < 0) return -1;
+                if (n == 1) return one[0] & 0xFF;
+            }
+        }
+    }
+
     private RemoteAdbCommands commands() {
         return new RemoteAdbCommands(service -> {
             checkCancelled();
             AdbStream stream = client.openStream(service);
             return new RemoteAdbCommands.Channel() {
-                private final java.io.InputStream input = stream.openInputStream();
+                private final java.io.InputStream input = new UnsignedInputStream(stream.openInputStream());
                 private final java.io.OutputStream output = stream.openOutputStream();
                 @Override public java.io.InputStream input() { return input; }
                 @Override public java.io.OutputStream output() { return output; }

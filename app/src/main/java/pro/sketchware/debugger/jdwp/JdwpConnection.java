@@ -66,7 +66,8 @@ public final class JdwpConnection implements Closeable {
     }
 
     public JdwpConnection(InputStream input, OutputStream output, Closeable closeable, EventSink sink) {
-        this.input = input;
+        // buffered: read() of the buffer is always unsigned (and far fewer tiny reads over ADB)
+        this.input = new java.io.BufferedInputStream(input, 64 * 1024);
         this.output = output;
         this.closeable = closeable;
         this.sink = sink;
