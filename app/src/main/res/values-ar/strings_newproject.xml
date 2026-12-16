@@ -36,10 +36,10 @@
     <string name="np_preview_title">معاينة</string>
     <string name="np_preview_app">تطبيقي</string>
     <string name="np_android_title">أندرويد</string>
-    <string name="np_min_sdk">أقل SDK: API %1$d (أندرويد %2$s)</string>
-    <string name="np_target_sdk">Target SDK: API %1$d (أندرويد %2$s)</string>
-    <string name="np_min_sdk_title">أقل SDK</string>
-    <string name="np_target_sdk_title">Target SDK</string>
+    <string name="np_min_sdk">أقل إصدار: أندرويد %2$s (API %1$s)</string>
+    <string name="np_target_sdk">الإصدار المستهدف: أندرويد %2$s (API %1$s)</string>
+    <string name="np_min_sdk_title">أقل إصدار أندرويد</string>
+    <string name="np_target_sdk_title">الإصدار المستهدف (Target SDK)</string>
     <string name="np_material3">Material 3 (Material You)</string>
     <string name="np_dynamic_colors">ألوان ديناميكية (من الخلفية، أندرويد 12+)</string>
     <string name="np_theme_label">الوضع الداكن</string>

@@ -199,17 +199,13 @@ public final class NewProjectOptions {
         String current = activity.getIntent().getStringExtra(EXTRA_CURRENT_FOLDER);
         folderId = current == null ? ProjectFoldersManager.ROOT : current;
 
-        // order on the page: icon, [start from], [AI], names, language, [platforms], colors, theme presets,
-        // [preview], version, [Android], [permissions], [libraries], [organize], [GitHub]
-        content.addView(buildStartCard(), 1);
-        content.addView(buildAiCard(), 2);
+        // order on the page: icon, names, language, [platforms], colors, theme presets, [preview], version,
+        // [Android], [organize]. (Start from / AI / permissions / libraries / GitHub were removed from the page:
+        // the user found it too crowded; their code stays for the AI "New app" sheet and later use.)
         content.addView(buildPlatformCard(), content.indexOfChild(afterLanguage) + 1);
         content.addView(buildPreviewCard(), content.indexOfChild(beforeVersion));
         content.addView(buildAndroidCard());
-        content.addView(buildPermissionsCard());
-        content.addView(buildLibrariesCard());
         content.addView(buildOrganizeCard());
-        content.addView(buildGitHubCard());
 
         attachNameHelpers();
         onLanguageChanged(host.language());
@@ -580,25 +576,11 @@ public final class NewProjectOptions {
         box.addView(material3);
         dynamicColors = materialSwitch(R.string.np_dynamic_colors);
         box.addView(dynamicColors);
-        TextView themeLabel = PmUi.secondary(activity, activity.getString(R.string.np_theme_label));
-        box.addView(themeLabel);
-        themeChips = new ChipGroup(activity);
-        themeChips.setSingleSelection(true);
-        themeChips.setSelectionRequired(true);
-        for (int i = 0; i < THEMES.length; i++) {
-            Chip chip = choiceChip(activity.getString(THEME_TITLES[i]));
-            chip.setTag(THEMES[i]);
-            chip.setChecked(i == 0);
-            chip.setOnClickListener(v -> refreshPreview());
-            themeChips.addView(chip);
-        }
-        box.addView(themeChips);
         TextView hint = PmUi.secondary(activity, activity.getString(R.string.np_material3_hint));
         box.addView(hint);
         Runnable sync = () -> {
             boolean on = material3.isChecked();
             dynamicColors.setEnabled(on);
-            for (int i = 0; i < themeChips.getChildCount(); i++) themeChips.getChildAt(i).setEnabled(on);
             hint.setVisibility(on ? View.GONE : View.VISIBLE);
             refreshPreview();
         };
@@ -714,7 +696,9 @@ public final class NewProjectOptions {
         for (ProjectMeta.Tag tag : ProjectMeta.tags()) tagChips.addView(tagChip(tag));
         Chip add = new Chip(activity);
         add.setText(R.string.np_tag_new);
+        colorChip(add);
         add.setChipIconResource(R.drawable.ic_mtrl_add);
+        add.setChipIconVisible(true);
         add.setOnClickListener(v -> newTag(add));
         tagChips.addView(add);
         box.addView(tagChips);
@@ -862,7 +846,28 @@ public final class NewProjectOptions {
         chip.setId(View.generateViewId());
         chip.setText(text);
         chip.setCheckable(true);
+        colorChip(chip);
         return chip;
+    }
+
+    /**
+     * Explicit colors: a chip made in code doesn't get the theme's text colors on every device (the text was
+     * white on a white chip).
+     */
+    private void colorChip(Chip chip) {
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        int onSurface = PmUi.attrColor(activity, com.google.android.material.R.attr.colorOnSurface);
+        int onSecondaryContainer = PmUi.attrColor(activity, com.google.android.material.R.attr.colorOnSecondaryContainer);
+        int secondaryContainer = PmUi.attrColor(activity, com.google.android.material.R.attr.colorSecondaryContainer);
+        int surface = PmUi.attrColor(activity, com.google.android.material.R.attr.colorSurface);
+        int outline = PmUi.attrColor(activity, com.google.android.material.R.attr.colorOutline);
+        chip.setTextColor(new ColorStateList(states, new int[]{onSecondaryContainer, onSurface}));
+        chip.setChipBackgroundColor(new ColorStateList(states, new int[]{secondaryContainer, surface}));
+        chip.setChipStrokeColor(new ColorStateList(states, new int[]{secondaryContainer, outline}));
+        chip.setChipStrokeWidth(PmUi.dp(activity, 1));
+        chip.setCheckedIconTint(ColorStateList.valueOf(onSecondaryContainer));
+        chip.setChipIconTint(ColorStateList.valueOf(onSurface));
+        chip.setCloseIconTint(ColorStateList.valueOf(onSurface));
     }
 
     private Chip filterChip(String text) {
@@ -873,6 +878,7 @@ public final class NewProjectOptions {
         chip.setText(text);
         chip.setCheckable(true);
         chip.setCheckedIconVisible(true);
+        colorChip(chip);
         return chip;
     }
 
@@ -1152,7 +1158,7 @@ public final class NewProjectOptions {
                 return false;
             }
         }
-        if (github.isChecked() && PmUi.value(githubRepo).isEmpty()) {
+        if (github != null && github.isChecked() && PmUi.value(githubRepo).isEmpty()) {
             githubRepo.setError(activity.getString(R.string.project_upload_github_repo));
             return false;
         }
@@ -1179,13 +1185,15 @@ public final class NewProjectOptions {
             c.material3 = material3.isChecked();
             c.dynamicColors = dynamicColors.isChecked();
             c.theme = selectedTheme();
-            c.firebase = libraries[0].isChecked();
+            if (libraries[0] != null) c.firebase = libraries[0].isChecked();
             for (int i = 1; i < LIBRARY_IDS.length; i++) {
-                if (libraries[i].isChecked()) for (String coordinate : LIBRARY_COORDINATES[i]) c.libraries.add(coordinate);
+                if (libraries[i] != null && libraries[i].isChecked()) {
+                    for (String coordinate : LIBRARY_COORDINATES[i]) c.libraries.add(coordinate);
+                }
             }
         }
         for (int i = 0; i < PERMISSION_IDS.length; i++) {
-            if (permissions[i].isChecked()) for (String p : PERMISSIONS[i]) c.permissions.add(p);
+            if (permissions[i] != null && permissions[i].isChecked()) for (String p : PERMISSIONS[i]) c.permissions.add(p);
         }
         for (int i = 0; i < tagChips.getChildCount(); i++) {
             View v = tagChips.getChildAt(i);
@@ -1193,13 +1201,13 @@ public final class NewProjectOptions {
         }
         c.note = PmUi.value(note);
         c.folderId = folderId;
-        String idea = PmUi.value(aiIdea);
-        if (aiBuild.isChecked() && idea.length() >= 8) {
+        String idea = aiIdea == null ? "" : PmUi.value(aiIdea);
+        if (aiBuild != null && aiBuild.isChecked() && idea.length() >= 8) {
             c.aiIdea = idea;
             View checked = aiRounds.findViewById(aiRounds.getCheckedChipId());
             c.aiRounds = checked != null && checked.getTag() instanceof Integer n ? n : 3;
         }
-        if (github.isChecked()) {
+        if (github != null && github.isChecked()) {
             c.githubRepo = PmUi.value(githubRepo);
             c.githubPrivate = githubPrivate.isChecked();
         }

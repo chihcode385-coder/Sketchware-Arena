@@ -345,7 +345,7 @@ public final class AiImageGenerator {
     }
 
     /** The description as a launcher-icon request. */
-    static String iconPrompt(String description) {
+    public static String iconPrompt(String description) {
         return "An app launcher icon: " + description + ". Square 1:1 image, one simple centered subject that fills"
                 + " most of the canvas, bold modern flat design, clean solid or gradient background that reaches all"
                 + " edges, no text or letters unless asked, no rounded-corner frame, no device mockup, no border.";

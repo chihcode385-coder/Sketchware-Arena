@@ -720,6 +720,13 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                 intent.putExtra(DesignActivity.EXTRA_AI_BUILD_ROUNDS, featureRounds);
                 intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 requireActivity().startActivity(intent);
+                // the app icon is made by AI too, in the background
+                java.util.HashMap<String, Object> created = lC.b(scId);
+                String createdName = created == null ? "" : MapUtils.c(created, "my_app_name");
+                pro.sketchware.projects.create.AutoAppIcon.createAsync(requireContext(), scId,
+                        createdName == null || createdName.isEmpty() ? "App" : createdName, idea, saved -> {
+                            if (saved && isAdded()) refreshProjectsList();
+                        });
                 if (targetFolder.equals(currentFolderId)) {
                     addProject(scId);
                 } else {

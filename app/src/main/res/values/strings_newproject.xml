@@ -36,8 +36,8 @@
     <string name="np_preview_title">Preview</string>
     <string name="np_preview_app">My App</string>
     <string name="np_android_title">Android</string>
-    <string name="np_min_sdk">Minimum SDK: API %1$d (Android %2$s)</string>
-    <string name="np_target_sdk">Target SDK: API %1$d (Android %2$s)</string>
+    <string name="np_min_sdk">Minimum SDK: API %1$s (Android %2$s)</string>
+    <string name="np_target_sdk">Target SDK: API %1$s (Android %2$s)</string>
     <string name="np_min_sdk_title">Minimum SDK</string>
     <string name="np_target_sdk_title">Target SDK</string>
     <string name="np_material3">Material 3 (Material You)</string>

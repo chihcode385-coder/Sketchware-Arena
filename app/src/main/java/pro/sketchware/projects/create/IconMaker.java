@@ -166,7 +166,7 @@ public final class IconMaker {
                 .show();
     }
 
-    static String firstLetters(@Nullable String appName) {
+    public static String firstLetters(@Nullable String appName) {
         if (appName == null || appName.trim().isEmpty()) return "A";
         String[] words = appName.trim().split("\\s+");
         StringBuilder sb = new StringBuilder();
@@ -217,7 +217,11 @@ public final class IconMaker {
      * mipmaps when it's saved). Old adaptive layers are removed: this icon is a normal one.
      */
     public static void writeMipmaps(String scId, Bitmap icon) {
-        String base = wq.e() + File.separator + scId + File.separator + "temp_icons";
+        writeMipmapsTo(wq.e() + File.separator + scId + File.separator + "temp_icons", icon);
+    }
+
+    /** The launcher icons as {@code base/mipmap-<density>/ic_launcher.png} (old files there are removed). */
+    static void writeMipmapsTo(String base, Bitmap icon) {
         FileUtil.deleteFile(base);
         for (int[] m : MIPMAPS) {
             File dir = new File(base, MIPMAP_DIRS[m[1]]);
