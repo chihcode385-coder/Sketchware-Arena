@@ -1250,6 +1250,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 return true;
             });
+            // Sketchware Arena: Profiler (CPU, memory, network, frames, CPU recordings, heap dumps) of the running debug app
+            bottomMenu.add(Menu.NONE, 44, Menu.NONE, R.string.profiler_title).setOnMenuItemClickListener(item -> {
+                if (q != null) {
+                    startActivity(pro.sketchware.profiler.ProfilerActivity.intent(this, sc_id, q.packageName));
+                }
+                return true;
+            });
             // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging
             bottomMenu.add(Menu.NONE, 40, Menu.NONE, R.string.debugger_debug_app).setOnMenuItemClickListener(item -> {
                 debugApp(false);
@@ -3520,6 +3527,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     }
                 } catch (Exception e) {
                     LogUtil.e("DesignActivity$BuildTask", "Layout Inspector agent", e);
+                }
+                /* Sketchware Arena: debug builds can be watched with the Profiler */
+                try {
+                    if (releaseBuild) {
+                        pro.sketchware.profiler.AppProfiler.removeAgent(q);
+                    } else {
+                        pro.sketchware.profiler.AppProfiler.injectAgent(activity.getApplicationContext(), q);
+                    }
+                } catch (Exception e) {
+                    LogUtil.e("DesignActivity$BuildTask", "Profiler agent", e);
                 }
 
                 if (gradleMode) {
