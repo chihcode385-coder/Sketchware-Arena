@@ -4,6 +4,8 @@ import a.a.a.ProjectBuilder
 import mod.hey.studios.build.BuildSettings
 import mod.hey.studios.compiler.kotlin.KotlinCompilerUtil.*
 import mod.jbk.util.LogUtil
+import pro.sketchware.SketchApplication
+import pro.sketchware.compose.ComposeSupport
 import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.config.Services
@@ -46,7 +48,7 @@ class KotlinCompiler(
 
         val compiler = K2JVMCompiler()
         val collector = DiagnosticCollector()
-        val plugins = getCompilerPlugins(workspace).map(File::getAbsolutePath).toTypedArray()
+        val plugins = compilerPlugins(classpath)
 
         val args = K2JVMCompilerArguments().apply {
             compileJava = false
@@ -60,6 +62,7 @@ class KotlinCompiler(
             pluginClasspaths = plugins
             this.classpath = classpath
             freeArgs = sources
+            applyCompose(this, plugins)
         }
 
         LogUtil.d(TAG, "Running kotlinc: classpath=$classpath, sources=$sources, destination=${args.destination}")
@@ -95,7 +98,8 @@ class KotlinCompiler(
         destination.mkdirs()
         val compiler = K2JVMCompiler()
         val collector = DiagnosticCollector()
-        val plugins = getCompilerPlugins(workspace).map(File::getAbsolutePath).toTypedArray()
+        val classpath = destination.absolutePath + ":" + builder.getClasspath()
+        val plugins = compilerPlugins(classpath)
         val args = K2JVMCompilerArguments().apply {
             compileJava = false
             includeRuntime = false
@@ -105,13 +109,39 @@ class KotlinCompiler(
             kotlinHome = mKotlinHome.absolutePath
             this.destination = destination.absolutePath
             pluginClasspaths = plugins
-            this.classpath = destination.absolutePath + ":" + builder.getClasspath()
+            this.classpath = classpath
             freeArgs = sources.map { it.absolutePath }
+            applyCompose(this, plugins)
         }
         compiler.exec(collector, Services.EMPTY, args)
         File(destination, "META-INF").deleteRecursively()
         if (collector.hasErrors()) {
             throw Exception(collector.getDiagnostics(areWarningsEnabled()))
+        }
+    }
+
+    /**
+     * The project's compiler plugins, plus the Jetpack Compose compiler plugin when the Compose runtime is on the
+     * classpath (Compose code can't be compiled without it).
+     */
+    private fun compilerPlugins(classpath: String): Array<String> {
+        val plugins = getCompilerPlugins(workspace).map(File::getAbsolutePath).toMutableList()
+        val userHasCompose = plugins.any { File(it).name.contains("compose", ignoreCase = true) }
+        if (!userHasCompose && ComposeSupport.classpathHasComposeRuntime(classpath)) {
+            try {
+                plugins.add(ComposeSupport.compilerPluginJar(SketchApplication.getContext()).absolutePath)
+                LogUtil.d(TAG, "Compose runtime found, using the Compose compiler plugin")
+            } catch (e: Exception) {
+                LogUtil.e(TAG, "Couldn't prepare the Compose compiler plugin", e)
+            }
+        }
+        return plugins.toTypedArray()
+    }
+
+    /** Compose (and the AndroidX libraries it needs) inline bytecode built for JVM 11. */
+    private fun applyCompose(args: K2JVMCompilerArguments, plugins: Array<String>) {
+        if (plugins.any { File(it).name.contains("compose", ignoreCase = true) }) {
+            args.jvmTarget = "11"
         }
     }
 

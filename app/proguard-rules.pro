@@ -220,6 +220,8 @@
 # Keep the whole compiler instead of chasing single members.
 # ----------------------------------------------------------------------------
 -keep class org.jetbrains.kotlin.** { *; }
+# Jetpack Compose compiler plugin for kotlinc (pro.sketchware.compose.ComposeSupport), found through service files
+-keep class androidx.compose.compiler.plugins.** { *; }
 -keep interface org.jetbrains.kotlin.** { *; }
 -keep enum org.jetbrains.kotlin.** { *; }
 -keep class com.intellij.** { *; }

@@ -40,6 +40,13 @@
             android:name="pro.sketchware.debugger.DebuggerActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <!-- Sketchware Arena: Compose Preview, in its own process (it runs the app's code) -->
+        <activity
+            android:name="pro.sketchware.compose.ComposePreviewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:process=":compose_preview"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar" />
         <activity
             android:name="pro.sketchware.activities.debug.RemoteDebugActivity"
             android:exported="false"

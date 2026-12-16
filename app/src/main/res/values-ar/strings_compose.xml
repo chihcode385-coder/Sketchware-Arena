@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="compose_preview_title">معاينة Compose</string>
+    <string name="compose_setup_title">Jetpack Compose</string>
+    <string name="compose_setup_action">إعداد Compose</string>
+    <string name="compose_setup_message">هذا المشروع لا يستخدم Jetpack Compose بعد.\n\nعند الإعداد تُنزَّل مكتبات Compose (UI وFoundation وMaterial 3 وActivity Compose) داخل المشروع، ويُضاف ComposeActivity.kt بشاشة مثال ودالتَي @Preview. المُنشئ المدمج يترجم كود Compose بإضافة مترجم Compose.</string>
+    <string name="compose_setup_done">Jetpack Compose جاهز. اكتب دوال @Composable في ملفات .kt (مدير Java/Kotlin)، وأضف @Preview لتراها في معاينة Compose (القائمة السفلية).</string>
+    <string name="compose_preview_builtin_only">معاينة Compose تبني بالمُنشئ المدمج: اختره من نافذة البناء.</string>
+    <string name="compose_preview_build">بناء وتحديث</string>
+    <string name="compose_preview_loading">جارٍ تحميل المعاينات…</string>
+    <string name="compose_preview_status">%1$d معاينة · APK الساعة %2$s</string>
+    <string name="compose_preview_no_apk">لم يُبنَ بعد: اضغط بناء وتحديث</string>
+    <string name="compose_preview_stale">ملفات Kotlin تغيّرت بعد آخر بناء: اضغط بناء وتحديث لرؤية التغييرات.</string>
+    <string name="compose_preview_none">لا توجد دوال @Preview.\n\nأضف واحدة إلى ملف .kt في المشروع:\n\n@Preview(showBackground = true)\n@Composable\nfun GreetingPreview() {\n    Greeting(\"Android\")\n}</string>
+    <string name="compose_preview_load_failed">لا يمكن عرض آخر APK (%1$s). اضغط بناء وتحديث.</string>
+    <string name="compose_preview_missing_host">بُني الـ APK قبل معاينة Compose أو باستخدام R8</string>
+    <string name="compose_preview_not_rendered">ابنِ المشروع لرؤية هذه المعاينة</string>
+    <string name="compose_preview_failed">فشلت هذه المعاينة:\n%1$s</string>
+    <string name="compose_preview_failed_before">تعطلت هذه المعاينة، راجع الخطأ بالأعلى. أصلحه ثم اضغط بناء وتحديث.</string>
+    <string name="compose_preview_crashed">تعطلت معاينة:\n%1$s</string>
+    <string name="compose_preview_open_source">فتح الكود</string>
+    <string name="compose_screen_chip">شاشة Compose</string>
+</resources>

@@ -576,8 +576,9 @@ public final class LibraryTools {
 
     private static final String AI_SYSTEM = "You are an Android library expert helping a Sketchware Pro user. Sketchware "
             + "projects are Java (or Kotlin) apps with classic Views and XML layouts, AppCompat and Material Components "
-            + "built in. There is no Gradle: no Gradle plugins, no Jetpack Compose, no kapt/KSP (Java annotation processors "
-            + "can be configured separately). Libraries are downloaded from Maven Central, Google Maven and JitPack.\n"
+            + "built in. There is no Gradle: no Gradle plugins, no kapt/KSP (Java annotation processors "
+            + "can be configured separately). Jetpack Compose works in Kotlin files (the Compose compiler plugin is built in, "
+            + "set up from Compose Preview). Libraries are downloaded from Maven Central, Google Maven and JitPack.\n"
             + "Pick the best, well maintained library (or none if the Android SDK already does it) and answer ONLY with JSON:\n"
             + "{\"explanation\": \"short explanation in LANGUAGE\", \"libraries\": [\"group:artifact:version\"], "
             + "\"processors\": [\"group:artifact:version\"], \"code\": \"ready-to-use Java code for an Activity's onCreate "

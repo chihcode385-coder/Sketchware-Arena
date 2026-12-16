@@ -827,8 +827,8 @@ public final class LibraryResolver {
             }
         }
         if (compose) {
-            r.warnings.add("Jetpack Compose libraries need the Compose compiler plugin: they don't work in Sketchware's "
-                    + "View-based screens.");
+            r.warnings.add("Jetpack Compose: write @Composable functions in Kotlin files (the built-in builder compiles them "
+                    + "with the Compose compiler plugin) and see them in Compose Preview (bottom menu of the editor).");
         }
         if (kotlinRequested != null) {
             String compiler = kotlinCompilerVersion();

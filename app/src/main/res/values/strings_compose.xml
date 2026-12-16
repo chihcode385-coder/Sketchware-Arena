@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="compose_preview_title">Compose Preview</string>
+    <string name="compose_setup_title">Jetpack Compose</string>
+    <string name="compose_setup_action">Set up Compose</string>
+    <string name="compose_setup_message">This project doesn\'t use Jetpack Compose yet.\n\nSet it up: the Compose libraries (UI, Foundation, Material 3, Activity Compose) are downloaded into the project, and ComposeActivity.kt is added with a sample screen and two @Preview functions. The built-in builder compiles Compose code with the Compose compiler plugin.</string>
+    <string name="compose_setup_done">Jetpack Compose is ready. Write @Composable functions in .kt files (Java/Kotlin manager), add @Preview to see them in Compose Preview (bottom menu).</string>
+    <string name="compose_preview_builtin_only">Compose Preview builds with the built-in builder: choose it in the build sheet.</string>
+    <string name="compose_preview_build">Build &amp; refresh</string>
+    <string name="compose_preview_loading">Loading the previews…</string>
+    <string name="compose_preview_status">%1$d previews · APK of %2$s</string>
+    <string name="compose_preview_no_apk">Not built yet: tap Build &amp; refresh</string>
+    <string name="compose_preview_stale">The Kotlin files changed after the last build: tap Build &amp; refresh to see the changes.</string>
+    <string name="compose_preview_none">No @Preview functions found.\n\nAdd one to a .kt file of the project:\n\n@Preview(showBackground = true)\n@Composable\nfun GreetingPreview() {\n    Greeting(\"Android\")\n}</string>
+    <string name="compose_preview_load_failed">The last APK can\'t be shown (%1$s). Tap Build &amp; refresh.</string>
+    <string name="compose_preview_missing_host">the APK was built before Compose Preview, or with R8</string>
+    <string name="compose_preview_not_rendered">Build to see this preview</string>
+    <string name="compose_preview_failed">This preview failed:\n%1$s</string>
+    <string name="compose_preview_failed_before">This preview crashed, see the error above. Fix it, then Build &amp; refresh.</string>
+    <string name="compose_preview_crashed">A preview crashed:\n%1$s</string>
+    <string name="compose_preview_open_source">open the code</string>
+    <string name="compose_screen_chip">Compose screen</string>
+</resources>

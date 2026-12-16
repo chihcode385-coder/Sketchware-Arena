@@ -80,6 +80,7 @@ public final class EmbeddedBlackBox {
     /** @return true for the processes of the engine (guest apps and the virtual system server) */
     public static boolean isEngineProcess(Context context) {
         String name = currentProcessName();
+        if (name.endsWith(pro.sketchware.compose.ComposePreviewActivity.PROCESS_SUFFIX)) return false; // Compose Preview
         return !name.isEmpty() && !name.equals(context.getPackageName()) && name.startsWith(context.getPackageName() + ":");
     }
 

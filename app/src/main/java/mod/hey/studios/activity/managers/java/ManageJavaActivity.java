@@ -103,6 +103,35 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             }
             """;
 
+    /** Sketchware Arena: a @Composable function with a @Preview (projects using Jetpack Compose) */
+    private static final String KT_COMPOSE_TEMPLATE = """
+            package %1$s
+            
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.tooling.preview.Preview
+            import androidx.compose.ui.unit.dp
+            
+            @Composable
+            fun %2$s(modifier: Modifier = Modifier) {
+                Column(modifier.padding(16.dp)) {
+                    Text("%2$s", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            
+            @Preview(showBackground = true)
+            @Composable
+            fun %2$sPreview() {
+                MaterialTheme {
+                    %2$s()
+                }
+            }
+            """;
+
     private final ArrayList<String> currentTree = new ArrayList<>();
     private pro.sketchware.utility.PhoneImporter phoneImporter;
     /** Sketchware Arena: multi-selection (long press) with move and delete */
@@ -339,6 +368,9 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
                 } else if (checkedChipId == R.id.chip_kotlin_activity) {
                     newFileContent = String.format(KT_ACTIVITY_TEMPLATE, packageName, name);
                     extension = ".kt";
+                } else if (checkedChipId == R.id.chip_compose_screen) {
+                    newFileContent = String.format(KT_COMPOSE_TEMPLATE, packageName, name);
+                    extension = ".kt";
                 } else if (checkedChipId == R.id.chip_folder) {
                     isFolder = true;
                     extension = "";
@@ -385,6 +417,9 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
                 dialogBinding.chipJavaActivity.setVisibility(View.VISIBLE);
                 dialogBinding.chipKotlinClass.setVisibility(View.VISIBLE);
                 dialogBinding.chipKotlinActivity.setVisibility(View.VISIBLE);
+                if (pro.sketchware.compose.ComposeSupport.projectUsesCompose(sc_id)) {
+                    dialogBinding.chipComposeScreen.setVisibility(View.VISIBLE);
+                }
             }
         });
 

@@ -1237,6 +1237,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             return true;
         });
         if (!ProjectLanguage.isFlutter(sc_id)) {
+            // Sketchware Arena: Jetpack Compose @Preview functions (and setting Compose up)
+            bottomMenu.add(Menu.NONE, 42, Menu.NONE, R.string.compose_preview_title).setOnMenuItemClickListener(item -> {
+                openComposePreview(false);
+                return true;
+            });
             // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging
             bottomMenu.add(Menu.NONE, 40, Menu.NONE, R.string.debugger_debug_app).setOnMenuItemClickListener(item -> {
                 debugApp(false);
@@ -2751,6 +2756,65 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         buildTask.execute();
     }
 
+    /**
+     * Compose Preview: without Compose in the project, offers to set it up; otherwise shows the @Preview functions
+     * of the last built APK ({@code afterBuild}: right after a Compose Preview build).
+     */
+    void openComposePreview(boolean afterBuild) {
+        if (q == null) return;
+        if (!pro.sketchware.compose.ComposeSupport.projectUsesCompose(sc_id)) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.compose_preview_title)
+                    .setMessage(R.string.compose_setup_message)
+                    .setPositiveButton(R.string.compose_setup_action, (d, w) ->
+                            pro.sketchware.compose.ComposeSupport.setUp(this, sc_id, q.packageName, null))
+                    .setNegativeButton(R.string.common_word_cancel, null)
+                    .show();
+            return;
+        }
+        Intent intent = pro.sketchware.compose.ComposePreviewActivity.intent(this, sc_id,
+                new File(q.finalToInstallApkPath), afterBuild);
+        composePreviewLauncher.launch(intent);
+    }
+
+    /** The Compose Preview screen asked for a new build. */
+    private void buildForComposePreview() {
+        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
+            SketchwareUtil.toast(getString(R.string.debugger_build_running));
+            return;
+        }
+        if (GradleBuildMode.isGradle(sc_id) || GradleBuildMode.isTerminal(sc_id) || GradleBuildMode.isGitHub(sc_id)) {
+            SketchwareUtil.toast(getString(R.string.compose_preview_builtin_only));
+            return;
+        }
+        BuildTask buildTask = new BuildTask(this, null);
+        buildTask.composePreview = true;
+        currentBuildTask = buildTask;
+        buildTask.execute();
+    }
+
+    private final androidx.activity.result.ActivityResultLauncher<Intent> composePreviewLauncher = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == pro.sketchware.compose.ComposePreviewActivity.RESULT_BUILD) {
+                    buildForComposePreview();
+                } else if (result.getResultCode() == pro.sketchware.compose.ComposePreviewActivity.RESULT_OPEN_FILE
+                        && result.getData() != null) {
+                    openComposeSource(result.getData().getStringExtra("file"), result.getData().getIntExtra("line", 0));
+                }
+            });
+
+    /** Opens a Kotlin file of the project at a line (the @Preview function). */
+    private void openComposeSource(String path, int line) {
+        if (path == null) return;
+        Intent intent = new Intent(this, mod.hey.studios.code.SrcCodeEditor.class);
+        intent.putExtra("title", new File(path).getName());
+        intent.putExtra("content", path);
+        intent.putExtra(mod.hey.studios.code.SrcCodeEditor.EXTRA_LINE, line);
+        intent.putExtra("java", "");
+        intent.putExtra("sc_id", sc_id);
+        startActivity(intent);
+    }
+
     /** After a Debug build (apk) or for Attach (null): connect the debugger and show it. */
     private void startDebugSession(RemoteDeviceTarget target, File apk) {
         if (target == null) {
@@ -2963,6 +3027,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile boolean debug;
         /** Sketchware Arena: silent background build (no APK) that prepares the fast build's caches. */
         volatile boolean prebuild;
+        /** Compose Preview build: a debug APK (no R8) whose @Preview functions are shown afterwards. */
+        volatile boolean composePreview;
         /** The project fingerprint the background build was started for. */
         volatile String prebuildSignature;
         /** Apply Changes build that must produce and install a full APK (Instant Run fallback). */
@@ -3375,6 +3441,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
                 q.f();
                 q.e();
+                /* Sketchware Arena: Compose apps get the small class that shows their @Preview functions */
+                pro.sketchware.compose.ComposeSupport.updatePreviewHost(sc_id, q.javaFilesPath);
 
                 if (terminalMode && applyMode == null) {
                     onProgress(Helper.getResString(R.string.build_system_terminal_preparing), 3);
@@ -3512,7 +3580,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                if (applyBuild || debug) {
+                if (applyBuild || debug || composePreview) {
                     /* Apply Changes is a quick debug deploy: no StringFog, no R8/ProGuard (and none when debugging) */
                     builder.shrinkerSkipped = true;
                 } else {
@@ -3576,7 +3644,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     activity.onBuildSucceeded(aiFixCheck);
-                    if (applyMode == null && activity.cloudTestsToRun == null) {
+                    if (applyMode == null && activity.cloudTestsToRun == null && !composePreview) {
                         // Sketchware Arena: the recorded UI tests after every build (when enabled), on several API levels
                         pro.sketchware.tests.MultiApiTests.runAfterBuild(activity, activity.sc_id, q.packageName,
                                 new File(q.finalToInstallApkPath));
@@ -3591,6 +3659,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         activity.openBuiltApkInEmulator();
                     } else if (debug) {
                         activity.startDebugSession(runTarget, new File(q.finalToInstallApkPath));
+                    } else if (composePreview) {
+                        activity.openComposePreview(true);
                     } else {
                         activity.installBuiltApk(runTarget);
                     }

@@ -80,8 +80,11 @@ public class Lx {
                 ExcludeBuiltInLibrariesActivity.isExcludingEnabled(metadata.sc_id)
                         ? ExcludeBuiltInLibrariesActivity.getExcludedLibraries(metadata.sc_id)
                         : Collections.emptyList();
+        /* Sketchware Arena: Jetpack Compose (AGP's built-in Kotlin + the Compose compiler plugin) */
+        boolean compose = pro.sketchware.compose.ComposeSupport.projectUsesCompose(metadata.sc_id);
         StringBuilder content = new StringBuilder("plugins {\r\n" +
                 "id 'com.android.application'\r\n" +
+                (compose ? "id 'org.jetbrains.kotlin.plugin.compose'\r\n" : "") +
                 "}\r\n" +
                 "\r\n" +
                 "android {\r\n" +
@@ -129,16 +132,21 @@ public class Lx {
                 .append("}\r\n")
                 .append("}\r\n");
 
-        if (isViewBindingEnabled) {
-            content.append("buildFeatures {\r\n viewBinding true\r\n}\r\n");
+        if (isViewBindingEnabled || compose) {
+            content.append("buildFeatures {\r\n");
+            if (isViewBindingEnabled) content.append(" viewBinding true\r\n");
+            if (compose) content.append(" compose true\r\n");
+            content.append("}\r\n");
         }
         boolean desugaring = "true".equals(new BuildSettings(metadata.sc_id)
                 .getValue(BuildSettings.SETTING_CORE_LIBRARY_DESUGARING, "false"));
-        if (desugaring) {
-            content.append("compileOptions {\r\n")
-                    .append("coreLibraryDesugaringEnabled true\r\n")
-                    .append("sourceCompatibility JavaVersion.VERSION_1_8\r\n")
-                    .append("targetCompatibility JavaVersion.VERSION_1_8\r\n")
+        if (desugaring || compose) {
+            // Compose inlines code built for Java 11
+            String javaVersion = compose ? "JavaVersion.VERSION_11" : "JavaVersion.VERSION_1_8";
+            content.append("compileOptions {\r\n");
+            if (desugaring) content.append("coreLibraryDesugaringEnabled true\r\n");
+            content.append("sourceCompatibility ").append(javaVersion).append("\r\n")
+                    .append("targetCompatibility ").append(javaVersion).append("\r\n")
                     .append("}\r\n");
         }
 
