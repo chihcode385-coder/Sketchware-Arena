@@ -215,6 +215,10 @@ public final class RemoteDebugManager {
         void onStatus(String status);
 
         void onFailed(String reason);
+
+        /** A line for the debugger's console (retries, why the app closed the connection). */
+        default void onLog(String line) {
+        }
     }
 
     /**
@@ -231,6 +235,7 @@ public final class RemoteDebugManager {
                 RemoteAdbCommands commands = commands();
                 int user = commands.currentUser();
                 int pid;
+                int uid = -1;
                 if (apk != null) {
                     stopLogsInternal();
                     clearLogs();
@@ -243,31 +248,76 @@ public final class RemoteDebugManager {
                     });
                     checkCancelled();
                     append(text(R.string.remote_debug_installed));
-                    int uid = commands.uid(packageName, user);
+                    uid = commands.uid(packageName, user);
                     startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
                     handler.onStatus(text(R.string.debugger_starting_app));
+                    // an old process of the app may still be dying after "am start -S": never attach to it
+                    int oldPid = commands.pid(packageName, 0);
                     commands.launch(packageName, user, false, true);
-                    pid = commands.pid(packageName, 15000);
+                    pid = newPid(commands, packageName, oldPid, 15000);
                     if (pid < 0) throw new IOException(text(R.string.debugger_app_not_started));
                 } else {
                     pid = commands.pid(packageName, 0);
                     if (pid < 0) throw new IOException(text(R.string.debugger_app_not_running));
+                    uid = commands.uid(packageName, user);
                     if (logStream == null) {
-                        int uid = commands.uid(packageName, user);
                         startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
                     }
                 }
                 checkCancelled();
                 handler.onStatus(text(R.string.debugger_connecting));
-                AdbStream stream = client.openStream("jdwp:" + pid);
-                RemoteAdbCommands.Channel channel = new RemoteAdbCommands.Channel() {
-                    private final java.io.InputStream input = stream.openInputStream();
-                    private final java.io.OutputStream output = stream.openOutputStream();
-                    @Override public java.io.InputStream input() { return input; }
-                    @Override public java.io.OutputStream output() { return output; }
-                    @Override public void close() throws IOException { stream.close(); }
-                };
-                handler.onJdwp(channel, pid);
+                // Sketchware Arena: the app's runtime can drop the first connection (loading its debugger agent, an
+                // old process that was still dying...), so try a few times before giving up
+                Exception last = null;
+                final int attempts = 4;
+                for (int attempt = 1; attempt <= attempts; attempt++) {
+                    checkCancelled();
+                    if (attempt > 1) {
+                        Thread.sleep(attempt == 2 ? 800 : 1500);
+                        int now = commands.pid(packageName, 3000);
+                        if (now < 0) {
+                            handler.onLog(text(R.string.debugger_log_app_gone));
+                            break;
+                        }
+                        if (now != pid) handler.onLog(context.getString(R.string.debugger_log_new_pid, pid, now));
+                        pid = now;
+                        handler.onStatus(context.getString(R.string.debugger_retrying, attempt, attempts));
+                        handler.onLog(context.getString(R.string.debugger_retrying, attempt, attempts));
+                    }
+                    AdbStream stream = client.openStream("jdwp:" + pid);
+                    RemoteAdbCommands.Channel channel = new RemoteAdbCommands.Channel() {
+                        private final java.io.InputStream input = stream.openInputStream();
+                        private final java.io.OutputStream output = stream.openOutputStream();
+                        @Override public java.io.InputStream input() { return input; }
+                        @Override public java.io.OutputStream output() { return output; }
+                        @Override public void close() throws IOException { stream.close(); }
+                    };
+                    try {
+                        handler.onJdwp(channel, pid);
+                        last = null;
+                        break;
+                    } catch (IOException e) {
+                        last = e;
+                        try {
+                            stream.close();
+                        } catch (Exception ignored) {
+                        }
+                        handler.onLog("⚠ " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())
+                                + (e.getCause() != null && e.getCause().getMessage() != null ? " (" + e.getCause().getMessage() + ")" : ""));
+                    }
+                }
+                if (last != null) {
+                    explainDebugFailure(commands, packageName, uid, pid, handler);
+                    if (apk != null) {
+                        // don't leave the app stuck on "Waiting For Debugger"
+                        try {
+                            commands.launch(packageName, user, false, false);
+                            handler.onLog(text(R.string.debugger_log_started_without));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    throw last;
+                }
                 setStatus(context.getString(R.string.debugger_attached, packageName));
             } catch (Exception e) {
                 String reason = e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
@@ -275,6 +325,41 @@ public final class RemoteDebugManager {
                 throw e;
             }
         });
+    }
+
+    /** A process of the app that isn't {@code oldPid} (which may still be dying), waiting up to {@code waitMillis}. */
+    private int newPid(RemoteAdbCommands commands, String packageName, int oldPid, long waitMillis) throws Exception {
+        long end = SystemClock.uptimeMillis() + waitMillis;
+        while (true) {
+            checkCancelled();
+            int pid = commands.pid(packageName, 0);
+            if (pid >= 0 && pid != oldPid) return pid;
+            if (SystemClock.uptimeMillis() >= end) return pid == oldPid ? -1 : pid;
+            Thread.sleep(250);
+        }
+    }
+
+    /** Puts the app's own log lines about the debugger connection (ART adbconnection, the JDWP agent, crashes) in the console. */
+    private void explainDebugFailure(RemoteAdbCommands commands, String packageName, int uid, int pid, DebugHandler handler) {
+        try {
+            int now = commands.pid(packageName, 0);
+            handler.onLog(now < 0 ? text(R.string.debugger_log_app_gone)
+                    : context.getString(R.string.debugger_log_app_alive, now));
+            String filter = uid >= 0 ? " --uid=" + uid : " --pid=" + pid;
+            String out = commands.shell("logcat -d -b main -b system -b crash -v brief -t 400" + filter);
+            int shown = 0;
+            for (String line : out.split("\\r?\\n")) {
+                String l = line.toLowerCase(Locale.ROOT);
+                if (l.contains("adbconnection") || l.contains("jdwp") || l.contains("jvmti") || l.contains("debugger")
+                        || l.contains("handshake") || l.contains("connection") || l.contains("socket") || l.contains("fatal") || l.contains("androidruntime") || l.contains("libc ") || l.contains("agent")) {
+                    handler.onLog("  " + line.trim());
+                    if (++shown >= 40) break;
+                }
+            }
+            if (shown == 0) handler.onLog(text(R.string.debugger_log_no_device_lines));
+        } catch (Exception e) {
+            handler.onLog("⚠ logcat: " + e.getMessage());
+        }
     }
 
     public boolean readLogs(RemoteDeviceTarget target, String packageName) {

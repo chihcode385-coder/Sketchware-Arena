@@ -48,4 +48,10 @@
     <string name="debugger_status_disconnected_reason">Disconnected: %1$s</string>
     <string name="debugger_notification_title">Debugging %1$s</string>
     <string name="debugger_notification_text">Sketchware keeps running so the debugger stays connected. Tap to open it.</string>
+    <string name="debugger_retrying">Connecting again (try %1$d of %2$d)…</string>
+    <string name="debugger_log_new_pid">The app\'s process changed (%1$d → %2$d).</string>
+    <string name="debugger_log_app_gone">The app\'s process isn\'t running anymore.</string>
+    <string name="debugger_log_app_alive">The app is still running (process %1$d). The device log says:</string>
+    <string name="debugger_log_no_device_lines">The device log has nothing about the debugger connection.</string>
+    <string name="debugger_log_started_without">Started the app again without the debugger so it isn\'t stuck on \"Waiting For Debugger\".</string>
 </resources>

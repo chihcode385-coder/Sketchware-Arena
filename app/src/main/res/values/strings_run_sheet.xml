@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="run_sheet_title">Run &amp; tools</string>
+    <string name="run_sheet_search">Search options</string>
+    <string name="run_sheet_section_run">Run</string>
+    <string name="run_sheet_section_debug">Debug &amp; inspect</string>
+    <string name="run_sheet_section_build">Build &amp; publish</string>
+    <string name="run_sheet_section_code">Code &amp; design</string>
+    <string name="run_sheet_section_ai">AI</string>
+    <string name="run_sheet_section_more">More</string>
+    <string name="run_sheet_no_results">No option matches.</string>
+    <string name="run_sheet_section_recent">Recently used</string>
+</resources>

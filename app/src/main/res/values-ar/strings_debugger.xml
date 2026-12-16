@@ -48,4 +48,10 @@
     <string name="debugger_status_disconnected_reason">مفصول: %1$s</string>
     <string name="debugger_notification_title">بيعمل Debug لـ %1$s</string>
     <string name="debugger_notification_text">Sketchware شغال في الخلفية عشان الـ Debugger يفضل متوصل. اضغط عشان تفتحه.</string>
+    <string name="debugger_retrying">بيحاول يتوصل تاني (محاولة %1$d من %2$d)…</string>
+    <string name="debugger_log_new_pid">عملية التطبيق اتغيرت (%1$d ← %2$d).</string>
+    <string name="debugger_log_app_gone">عملية التطبيق مبقتش شغالة.</string>
+    <string name="debugger_log_app_alive">التطبيق لسه شغال (العملية %1$d). سجل الجهاز بيقول:</string>
+    <string name="debugger_log_no_device_lines">سجل الجهاز مفيهوش حاجة عن اتصال الـ Debugger.</string>
+    <string name="debugger_log_started_without">شغّل التطبيق تاني من غير Debugger عشان ميفضلش واقف على \"Waiting For Debugger\".</string>
 </resources>

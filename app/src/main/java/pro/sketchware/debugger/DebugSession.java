@@ -96,6 +96,11 @@ public final class DebugSession implements Breakpoints.Listener {
             public void onFailed(String reason) {
                 session.fail(reason);
             }
+
+            @Override
+            public void onLog(String line) {
+                session.log(line);
+            }
         });
         if (!started) return false;
         current = session;
@@ -310,12 +315,15 @@ public final class DebugSession implements Breakpoints.Listener {
 
     private void connect(RemoteAdbCommands.Channel jdwp, int pid) throws IOException {
         JdwpDebugger d;
+        // while connecting, a dropped connection is retried by RemoteDebugManager: don't end the session for it
+        connecting = true;
         try {
             d = JdwpDebugger.connect(jdwp.input(), jdwp.output(), jdwp::close, new JdwpDebugger.Listener() {
                 @Override
                 public void onStateChanged(JdwpDebugger debugger) {
                     if (debugger.getState() == JdwpDebugger.State.PAUSED) selectedFrame = 0;
                     if (debugger.getState() == JdwpDebugger.State.DISCONNECTED) {
+                        if (connecting || DebugSession.this.debugger != debugger) return;
                         finished = true;
                         status = disconnectReason == null ? context.getString(R.string.debugger_status_disconnected)
                                 : context.getString(R.string.debugger_status_disconnected_reason, disconnectReason);
@@ -338,13 +346,23 @@ public final class DebugSession implements Breakpoints.Listener {
                 }
             });
         } catch (EOFException e) {
+            connecting = false;
             throw new IOException(context.getString(R.string.debugger_not_debuggable));
+        } catch (IOException e) {
+            connecting = false;
+            throw e;
         }
         if (finished) {
             d.post(d::detach);
             return;
         }
         debugger = d;
+        connecting = false;
+        if (d.getState() == JdwpDebugger.State.DISCONNECTED && !finished) {
+            // it dropped between connecting and here: let the caller retry
+            debugger = null;
+            throw new IOException("Debugger disconnected");
+        }
         log(context.getString(R.string.debugger_log_connected, pid, d.getVmDescription()));
         // breakpoints and exception stops before the app goes on
         d.post(() -> {
@@ -404,6 +422,8 @@ public final class DebugSession implements Breakpoints.Listener {
             }
         });
     }
+
+    private volatile boolean connecting;
 
     private void fail(String reason) {
         finished = true;

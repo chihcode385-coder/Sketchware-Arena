@@ -107,16 +107,19 @@ public final class JdwpConnection implements Closeable {
         Pending p = new Pending();
         pending.put(id, p);
         byte[] body = data.toByteArray();
-        byte[] header = new byte[11];
-        putInt(header, 0, 11 + body.length);
-        putInt(header, 4, id);
-        header[8] = 0;
-        header[9] = (byte) set;
-        header[10] = (byte) command;
+        // Sketchware Arena: header and body in ONE write. Over ADB every write() is its own packet and an empty
+        // write still uses up the stream's "ready" turn, which left later commands stuck.
+        byte[] packet = new byte[11 + body.length];
+        putInt(packet, 0, 11 + body.length);
+        putInt(packet, 4, id);
+        packet[8] = 0;
+        packet[9] = (byte) set;
+        packet[10] = (byte) command;
+        System.arraycopy(body, 0, packet, 11, body.length);
         try {
             synchronized (writeLock) {
-                output.write(header);
-                output.write(body);
+                if (closed) throw new IOException("Debugger disconnected", closeReason);
+                output.write(packet, 0, packet.length);
                 output.flush();
             }
             if (!p.done.await(20, TimeUnit.SECONDS)) throw new IOException("The app didn't answer the debugger (" + set + "." + command + ")");

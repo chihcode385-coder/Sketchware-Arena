@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="run_sheet_title">التشغيل والأدوات</string>
+    <string name="run_sheet_search">دوّر في الاختيارات</string>
+    <string name="run_sheet_section_run">تشغيل</string>
+    <string name="run_sheet_section_debug">Debug وفحص</string>
+    <string name="run_sheet_section_build">البناء والنشر</string>
+    <string name="run_sheet_section_code">الكود والتصميم</string>
+    <string name="run_sheet_section_ai">الذكاء الاصطناعي</string>
+    <string name="run_sheet_section_more">حاجات تانية</string>
+    <string name="run_sheet_no_results">مفيش اختيار بالاسم ده.</string>
+    <string name="run_sheet_section_recent">استخدمتها قريب</string>
+</resources>

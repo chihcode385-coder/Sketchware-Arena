@@ -1211,7 +1211,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             if (stopHotReload != null) {
                 stopHotReload.setVisible(pro.sketchware.flutter.FlutterHotReload.isRunning(sc_id));
             }
-            bottomPopupMenu.show();
+            // Sketchware Arena: a bottom sheet with big, grouped options instead of the long drop-down menu
+            btnOptions.setChecked(true);
+            new pro.sketchware.menu.RunOptionsSheet(this, bottomMenu, sc_id).show(() -> btnOptions.setChecked(false));
         });
 
         bottomPopupMenu = new PopupMenu(this, btnOptions);
