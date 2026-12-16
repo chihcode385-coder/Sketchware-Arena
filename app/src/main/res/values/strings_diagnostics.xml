@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_problems_title">Problems</string>
+    <string name="diag_no_problems">No errors or warnings in this file.</string>
+    <string name="diag_line">Line %1$s</string>
+    <string name="diag_build_once">" (build the project once so its generated classes are known)"</string>
+    <string name="diag_fix_import">Import %1$s</string>
+    <string name="diag_fix_qualify">Use %1$s</string>
+    <string name="diag_fix_remove_import">Remove unused import</string>
+    <string name="diag_fix_insert">Insert “%1$s”</string>
+    <string name="diag_fix_try_catch">Surround with try/catch</string>
+    <string name="diag_fix_throws">Add “throws %1$s” to the method</string>
+</resources>

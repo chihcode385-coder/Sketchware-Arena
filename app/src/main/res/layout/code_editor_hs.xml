@@ -49,6 +49,21 @@
             android:layout_height="40dp"
             android:orientation="horizontal">
 
+            <!-- Live problems: counts of errors / warnings, tap for the list -->
+            <TextView
+                android:id="@+id/problems_button"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:minWidth="44dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/diag_problems_title"
+                android:gravity="center"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <!-- Shows the completion list on demand (like Ctrl+Space) -->
             <TextView
                 android:id="@+id/complete_button"

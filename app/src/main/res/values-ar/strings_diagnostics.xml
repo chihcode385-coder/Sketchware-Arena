@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_problems_title">المشاكل</string>
+    <string name="diag_no_problems">مفيش أخطاء ولا تحذيرات في الملف ده.</string>
+    <string name="diag_line">سطر %1$s</string>
+    <string name="diag_build_once">" (ابني المشروع مرة عشان الكلاسات المتولدة تتعرف)"</string>
+    <string name="diag_fix_import">استيراد %1$s</string>
+    <string name="diag_fix_qualify">استخدم %1$s</string>
+    <string name="diag_fix_remove_import">شيل الـ import اللي مش مستخدم</string>
+    <string name="diag_fix_insert">ضيف “%1$s”</string>
+    <string name="diag_fix_try_catch">حطه جوه try/catch</string>
+    <string name="diag_fix_throws">ضيف “throws %1$s” للدالة</string>
+</resources>

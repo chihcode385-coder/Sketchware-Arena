@@ -50,7 +50,10 @@ public class AsdDialog extends Dialog implements DialogInterface.OnDismissListen
         binding.editor.setText(content);
         binding.editor.setWordwrap(false);
 
-        EditorUtils.loadJavaConfig(binding.editor, act.getIntent() != null ? act.getIntent().getStringExtra("sc_id") : null, null, true);
+        String asdScId = act.getIntent() != null ? act.getIntent().getStringExtra("sc_id") : null;
+        EditorUtils.loadJavaConfig(binding.editor, asdScId, null, true);
+        // live syntax / type errors in the block's code (the project's own names aren't checked here)
+        pro.sketchware.editor.codeassist.java.JavaDiagnostics.attach(binding.editor, asdScId, null, true, null);
         SrcCodeEditor.loadCESettings(act, binding.editor, "dlg");
         pref = SrcCodeEditor.pref;
 

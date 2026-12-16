@@ -46,12 +46,12 @@ public final class JavaCompletionEngine implements CompletionEngine {
             "private", "protected", "public", "return", "short", "static", "super", "switch", "synchronized",
             "this", "throw", "throws", "transient", "true", "false", "try", "var", "void", "volatile", "while"
     };
-    private static final String SNIPPET_CLASS = "__CodeAssistSnippet";
-    private static final String SNIPPET_HEADER = "import android.app.*; import android.content.*; import android.os.*; "
+    static final String SNIPPET_CLASS = "__CodeAssistSnippet";
+    static final String SNIPPET_HEADER = "import android.app.*; import android.content.*; import android.os.*; "
             + "import android.view.*; import android.widget.*; import android.graphics.*; import android.net.*; "
             + "import android.util.*; import java.util.*; import java.io.*; "
             + "public class " + SNIPPET_CLASS + " extends Activity { public void __snippet() {\n";
-    private static final String SNIPPET_FOOTER = "\n} }";
+    static final String SNIPPET_FOOTER = "\n} }";
 
     private final CodeAssistProject project;
     private final File file;

@@ -196,16 +196,23 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             case 0:
                 ed.setEditorLanguage(CodeAssistLanguages.java(completionScId, completionFile, false));
                 languageId = 0;
+                if (pro.sketchware.editor.diagnostics.EditorDiagnostics.of(ed) != null) {
+                    pro.sketchware.editor.codeassist.java.JavaDiagnostics.attach(ed, completionScId, completionFile, false, null);
+                }
                 break;
 
             case 1:
                 ed.setEditorLanguage(CodeAssistLanguages.kotlin(completionScId, completionFile));
                 languageId = 1;
+                pro.sketchware.editor.diagnostics.EditorDiagnostics.detach(ed);
                 break;
 
             case 2:
                 ed.setEditorLanguage(CodeAssistLanguages.xml(completionScId, completionFile));
                 languageId = 2;
+                if (pro.sketchware.editor.diagnostics.EditorDiagnostics.of(ed) != null) {
+                    pro.sketchware.editor.diagnostics.XmlDiagnostics.attach(ed, null);
+                }
                 break;
         }
         CodeAssistCompletion.attach(ed);
@@ -450,6 +457,14 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         loadToolbar();
         setupSymbolBar();
         CodeAssistCompletion.attach(binding.editor);
+        // live problems (red / yellow underlines, quick fixes, the ✕ ⚠ counter in the symbol bar)
+        android.widget.TextView problemsButton = binding.getRoot().findViewById(R.id.problems_button);
+        if (title.endsWith(".java") && !fromAndroidManifest) {
+            pro.sketchware.editor.codeassist.java.JavaDiagnostics.attach(binding.editor, scId, completionFile, false,
+                    problemsButton);
+        } else if (title.endsWith(".xml")) {
+            pro.sketchware.editor.diagnostics.XmlDiagnostics.attach(binding.editor, problemsButton);
+        }
 
         UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
         // This activity is edge-to-edge, so its window is not resized when the soft keyboard
