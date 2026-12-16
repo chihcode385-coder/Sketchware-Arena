@@ -3,12 +3,18 @@ package pro.sketchware.activities.debug;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.divider.MaterialDivider;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +24,7 @@ import pro.sketchware.R;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import mod.khaled.logcat.LogReaderActivity;
 import pro.sketchware.core.debug.DiscoveredAdbService;
+import pro.sketchware.core.debug.LocalAdb;
 import pro.sketchware.core.debug.RemoteDebugManager;
 import pro.sketchware.core.debug.RemoteDebugSettings;
 import pro.sketchware.core.debug.RemoteDeviceTarget;
@@ -41,6 +48,9 @@ public class RemoteDebugActivity extends BaseAppCompatActivity {
     private String deviceRows = "";
     private String displayedAddress;
     private final Runnable observer = this::refresh;
+    private MaterialSwitch localSwitch;
+    private TextView localHelp;
+    private boolean updatingLocal;
 
     @Override public void onCreate(Bundle state) {
         enableEdgeToEdgeNoContrast();
@@ -96,7 +106,66 @@ public class RemoteDebugActivity extends BaseAppCompatActivity {
         binding.openLogs.setOnClickListener(v -> startActivity(new Intent(this, LogReaderActivity.class)
                 .putExtra(LogReaderActivity.EXTRA_REMOTE, true).putExtra("sc_id", projectId)
                 .putExtra("package_name", packageName)));
+        addLocalAdbOption();
         refresh();
+    }
+
+    /** "ADB without Wi-Fi": added under the remote target switch, styled like it. */
+    private void addLocalAdbOption() {
+        if (!(binding.remoteTarget.getParent() instanceof LinearLayout card)) return;
+        int index = card.indexOfChild(binding.remoteTarget);
+        TextView targetHelp = index + 1 < card.getChildCount() && card.getChildAt(index + 1) instanceof TextView help
+                ? help : null;
+        float dp = getResources().getDisplayMetrics().density;
+        MaterialDivider divider = new MaterialDivider(this);
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        dividerParams.topMargin = (int) (16 * dp);
+        dividerParams.bottomMargin = (int) (10 * dp);
+        card.addView(divider, dividerParams);
+        localSwitch = new MaterialSwitch(this);
+        localSwitch.setText(R.string.local_adb_title);
+        localSwitch.setMinHeight((int) (48 * dp));
+        localSwitch.setPaddingRelative(0, 0, (int) (4 * dp), 0);
+        localSwitch.setTextSize(TypedValue.COMPLEX_UNIT_PX, binding.remoteTarget.getTextSize());
+        localSwitch.setTypeface(binding.remoteTarget.getTypeface());
+        localSwitch.setTextColor(binding.remoteTarget.getTextColors());
+        localSwitch.setChecked(LocalAdb.isEnabled(this));
+        localSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingLocal) return;
+            LocalAdb.setEnabled(this, checked);
+            if (!checked) {
+                if (manager.isLocalConnection()) accepted(manager.closeLocal());
+                else SketchwareUtil.toast(getString(R.string.local_adb_close_later));
+            }
+            refresh();
+        });
+        card.addView(localSwitch, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        localHelp = new TextView(this);
+        if (targetHelp != null) {
+            localHelp.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetHelp.getTextSize());
+            localHelp.setTextColor(targetHelp.getTextColors());
+        }
+        LinearLayout.LayoutParams helpParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        helpParams.topMargin = (int) (2 * dp);
+        card.addView(localHelp, helpParams);
+    }
+
+    private void refreshLocalAdb(boolean busy) {
+        if (localSwitch == null) return;
+        boolean enabled = LocalAdb.isEnabled(this);
+        updatingLocal = true;
+        localSwitch.setChecked(enabled);
+        updatingLocal = false;
+        localSwitch.setEnabled(!busy);
+        String help;
+        if (!enabled) help = getString(R.string.local_adb_help_off);
+        else if (manager.isLocalConnection()) help = getString(R.string.local_adb_help_connected);
+        else help = getString(R.string.local_adb_help_on);
+        if (enabled && LocalAdb.hasSecureSettings(this)) help += "\n" + getString(R.string.local_adb_auto_wifi);
+        localHelp.setText(help);
     }
 
     private RemoteDeviceTarget target() {
@@ -248,6 +317,7 @@ public class RemoteDebugActivity extends BaseAppCompatActivity {
         binding.disconnect.setText(busy ? R.string.common_word_cancel : R.string.remote_debug_disconnect);
         binding.disconnect.setEnabled(busy || manager.isConnected());
         binding.disconnect.setVisibility(busy || manager.isConnected() ? View.VISIBLE : View.GONE);
+        refreshLocalAdb(busy);
     }
 
     @Override protected void onStart() {

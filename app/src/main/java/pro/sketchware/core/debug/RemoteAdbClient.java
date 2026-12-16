@@ -73,6 +73,15 @@ final class RemoteAdbClient extends AbsAdbConnectionManager {
         setThrowOnUnauthorised(true);
     }
 
+    /**
+     * For the plain TCP connection inside the phone (port 5555), which uses the old RSA authorisation: send the
+     * public key so the phone can show "Allow debugging?", and wait for the user's answer.
+     */
+    void allowConfirmation(int seconds) {
+        setThrowOnUnauthorised(false);
+        setTimeout(seconds, TimeUnit.SECONDS);
+    }
+
     /** Throws if the certificate's dates can't be read (and makes sure they are parsed now, not during pairing). */
     private static void checkCertificate(Certificate certificate) throws Exception {
         java.security.cert.X509Certificate x509 = (java.security.cert.X509Certificate) certificate;

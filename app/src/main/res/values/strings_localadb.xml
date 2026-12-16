@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_adb_title">ADB without Wi-Fi (this phone)</string>
+    <string name="local_adb_help_off">Off: this phone is reached only through Wireless debugging, which needs Wi-Fi.</string>
+    <string name="local_adb_help_on">After the first connection to this phone over Wireless debugging, the app keeps ADB open inside the phone (127.0.0.1:5555, like adb tcpip), so it works without Wi-Fi, even in airplane mode, until the phone restarts. It also keeps USB debugging on. The first time, tick \"Always allow\" if \"Allow debugging?\" appears.</string>
+    <string name="local_adb_help_connected">Connected inside the phone: works without Wi-Fi until the phone restarts.</string>
+    <string name="local_adb_auto_wifi">After a restart, Wireless debugging is turned on by itself as soon as there is Wi-Fi.</string>
+    <string name="local_adb_connecting">Connecting inside the phone (no Wi-Fi needed)… If \"Allow debugging?\" appears, tick \"Always allow\" and tap Allow.</string>
+    <string name="local_adb_starting">Keeping ADB open inside the phone…</string>
+    <string name="local_adb_enabling_wifi">Turning on Wireless debugging…</string>
+    <string name="local_adb_no_wifi">No Wi-Fi, and ADB inside the phone isn\'t open (it closes when the phone restarts). Connect to Wi-Fi once.</string>
+    <string name="local_adb_closed">ADB inside the phone was closed</string>
+    <string name="local_adb_close_later">It stays open until the phone restarts. Connect and turn this off to close it now.</string>
+</resources>

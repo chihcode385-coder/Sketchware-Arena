@@ -55,7 +55,8 @@ public final class RemoteDebugManager {
             if (connected && !busy.get()) worker.execute(() -> {
                 if (busy.get() || client == null || activeTarget == null) return;
                 DiscoveredAdbService current = AdbServiceSelector.connectionFor(discovery.snapshot(), activeTarget);
-                if (!client.isConnected() || current != null && !current.endpoint.equals(endpoint)) {
+                if (!client.isConnected() || current != null && !current.endpoint.equals(endpoint)
+                        && !LocalAdb.isLocal(endpoint)) {
                     closeConnection();
                     setStatus(text(R.string.remote_debug_finding_connection));
                     main.post(RemoteDebugManager.this::maybeReconnect);
@@ -80,6 +81,8 @@ public final class RemoteDebugManager {
 
     public boolean isBusy() { return busy.get(); }
     public boolean isConnected() { return connected; }
+    /** Connected to this phone through 127.0.0.1:5555 (works without Wi-Fi). */
+    public boolean isLocalConnection() { return connected && LocalAdb.isLocal(endpoint); }
     public boolean hasFailed() { return failed; }
     public boolean isLogging() { return logStream != null; }
     public String getStatus() { return status; }
@@ -113,7 +116,7 @@ public final class RemoteDebugManager {
     public boolean pairAndConnect(DiscoveredAdbService service, String code, String projectId) {
         if (code == null || !code.matches("[0-9]{6}")) throw new IllegalArgumentException("Invalid pairing code");
         allowAutoReconnect = true;
-        return execute(90, () -> {
+        return execute(150, () -> {
             closeConnection();
             setStatus(text(R.string.remote_debug_pairing));
             try (AdbDiscovery.Scan ignored = discovery.acquire()) {
@@ -166,7 +169,7 @@ public final class RemoteDebugManager {
     }
 
     private boolean connectTargetInternal(RemoteDeviceTarget target, String projectId, boolean select) {
-        return execute(45, () -> {
+        return execute(100, () -> {
             ensureConnected(target, select);
             allowAutoReconnect = true;
             settings.setRemote(projectId, true);
@@ -277,7 +280,7 @@ public final class RemoteDebugManager {
     public boolean readLogs(RemoteDeviceTarget target, String packageName) {
         RemoteAdbCommands.validatePackage(packageName);
         allowAutoReconnect = true;
-        return execute(40, () -> {
+        return execute(100, () -> {
             stopLogsInternal();
             if (!packageName.equals(logPackage)) clearLogs();
             logPackage = packageName;
@@ -367,14 +370,103 @@ public final class RemoteDebugManager {
                 probeTimeout.cancel(false);
             }
         }
+        boolean self = LocalAdb.isSelf(context, target);
+        if (self && LocalAdb.isEnabled(context) && tryLocal(target, select)) return;
         DiscoveredAdbService found = null;
-        if (target.automatic) {
-            setStatus(text(R.string.remote_debug_finding_connection));
-            try (AdbDiscovery.Scan ignored = discovery.acquire()) { found = awaitConnection(target, 8000); }
+        if (target.automatic || self) {
+            long wait = 8000;
+            if (self && LocalAdb.enableWifiDebugging(context)) {
+                setStatus(text(R.string.local_adb_enabling_wifi));
+                wait = 15000;
+            } else {
+                setStatus(text(R.string.remote_debug_finding_connection));
+            }
+            try (AdbDiscovery.Scan ignored = discovery.acquire()) { found = awaitConnection(target, wait); }
             checkCancelled();
+        }
+        if (found == null && self && (LocalAdb.isLocal(target.lastEndpoint()) || !LocalAdb.isWifiConnected(context))) {
+            throw new IOException(text(R.string.local_adb_no_wifi));
         }
         if (found == null && target.lastEndpoint() == null) throw new IOException(text(R.string.remote_debug_no_device));
         connectResolved(target, found, select);
+    }
+
+    /** Connects to adbd inside this phone (127.0.0.1:5555) when it listens there. */
+    private boolean tryLocal(RemoteDeviceTarget target, boolean select) throws Exception {
+        if (LocalAdb.recentlyFailed(context) || !LocalAdb.isPortOpen()) return false;
+        checkCancelled();
+        try {
+            connectResolved(new RemoteDeviceTarget(LocalAdb.HOST, LocalAdb.PORT, target.serviceName, target.serial,
+                    target.guid, target.label, true), null, select);
+            return true;
+        } catch (Exception error) {
+            checkCancelled();
+            closeConnection();
+            if (text(R.string.remote_debug_wrong_device).equals(error.getMessage())) throw error;
+            LocalAdb.markFailed(context); // e.g. "Allow debugging?" refused: don't wait for it on every connection
+            android.util.Log.w("RemoteDebugManager", "No ADB inside the phone", error);
+            return false;
+        }
+    }
+
+    /**
+     * Connected to this phone over Wireless debugging: grant WRITE_SECURE_SETTINGS (so Wireless debugging can be
+     * switched on automatically later), keep USB debugging on (adbd keeps running when Wi-Fi goes) and make adbd
+     * listen on port 5555 too, then move to 127.0.0.1:5555, which needs no Wi-Fi until the phone restarts.
+     */
+    private void setUpLocal(RemoteDeviceTarget target, boolean select) throws Exception {
+        RemoteAdbCommands commands = commands();
+        String pkg = context.getPackageName();
+        if (!LocalAdb.hasSecureSettings(context)) {
+            try { commands.shell("pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS"); }
+            catch (Exception e) { android.util.Log.w("RemoteDebugManager", "pm grant", e); }
+        }
+        if (!LocalAdb.isEnabled(context) || LocalAdb.recentlyFailed(context) || LocalAdb.isPortOpen()) return;
+        setStatus(text(R.string.local_adb_starting));
+        try { commands.shell("settings put global adb_enabled 1"); }
+        catch (Exception e) { android.util.Log.w("RemoteDebugManager", "adb_enabled", e); }
+        LocalAdb.markFailed(context); // cleared below once 127.0.0.1:5555 answers
+        try {
+            AdbStream stream = client.openStream("tcpip:" + LocalAdb.PORT);
+            try {
+                byte[] reply = new byte[256];
+                stream.openInputStream().read(reply);
+            } catch (IOException ignored) {
+                // adbd restarts and drops the connection
+            } finally {
+                try { stream.close(); } catch (IOException ignored) { }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("RemoteDebugManager", "tcpip", e);
+        }
+        closeConnection();
+        RemoteDeviceTarget wifi = target;
+        boolean open = false;
+        for (int i = 0; i < 24 && !(open = LocalAdb.isPortOpen()); i++) {
+            checkCancelled();
+            Thread.sleep(250);
+        }
+        if (open) {
+            setStatus(text(R.string.local_adb_connecting));
+            try {
+                connectResolved(new RemoteDeviceTarget(LocalAdb.HOST, LocalAdb.PORT, wifi.serviceName, wifi.serial,
+                        wifi.guid, wifi.label, true), null, select);
+                LocalAdb.clearFailed(context);
+                return;
+            } catch (Exception error) {
+                checkCancelled();
+                closeConnection();
+                if (text(R.string.remote_debug_wrong_device).equals(error.getMessage())) throw error;
+                android.util.Log.w("RemoteDebugManager", "No ADB inside the phone", error);
+            }
+        }
+        // Back to Wireless debugging (adbd restarted, so its port changed)
+        setStatus(text(R.string.remote_debug_finding_connection));
+        DiscoveredAdbService found;
+        try (AdbDiscovery.Scan ignored = discovery.acquire()) { found = awaitConnection(wifi, 15000); }
+        checkCancelled();
+        if (found == null) throw new IOException(text(R.string.remote_debug_no_device));
+        connectResolved(wifi, found, select);
     }
 
     private void connectResolved(RemoteDeviceTarget target, DiscoveredAdbService service, boolean select) throws Exception {
@@ -382,6 +474,11 @@ public final class RemoteDebugManager {
         setStatus(context.getString(R.string.remote_debug_connecting, address.toString()));
         closeConnection();
         client = new RemoteAdbClient(context);
+        boolean local = LocalAdb.isLocal(address);
+        if (local) {
+            client.allowConfirmation(35);
+            setStatus(text(R.string.local_adb_connecting));
+        }
         openBridge(address);
         if (!client.connect("127.0.0.1", bridge.getPort())) throw new IOException(text(R.string.remote_debug_timeout));
         checkCancelled();
@@ -399,6 +496,28 @@ public final class RemoteDebugManager {
                 service == null ? target.serviceName : service.name, serial, guid, connectedName, true);
         settings.remember(activeTarget, target, select);
         connected = true;
+        if (!local && LocalAdb.isLocalAddress(address.host)) {
+            LocalAdb.rememberSelf(context, guid);
+            setUpLocal(activeTarget, select);
+        }
+    }
+
+    /** Turns the connection inside the phone off now (adbd goes back to USB/Wireless debugging only). */
+    public boolean closeLocal() {
+        return execute(30, () -> {
+            if (client != null && client.isConnected()) {
+                try {
+                    AdbStream stream = client.openStream("usb:");
+                    try { stream.openInputStream().read(new byte[256]); }
+                    catch (IOException ignored) { }
+                    finally { try { stream.close(); } catch (IOException ignored) { } }
+                } catch (Exception e) {
+                    android.util.Log.w("RemoteDebugManager", "usb", e);
+                }
+            }
+            closeConnection();
+            setStatus(text(R.string.local_adb_closed));
+        });
     }
 
     private DiscoveredAdbService awaitConnection(RemoteDeviceTarget target, long timeout) throws InterruptedException {
@@ -418,7 +537,21 @@ public final class RemoteDebugManager {
                 || SystemClock.elapsedRealtime() < nextAutoAttempt) return;
         try {
             RemoteDeviceTarget target = settings.getTarget();
-            if (AdbServiceSelector.connectionFor(discovery.snapshot(), target) == null) return;
+            if (AdbServiceSelector.connectionFor(discovery.snapshot(), target) == null) {
+                // This phone: switch Wireless debugging on, or reach adbd inside the phone (no Wi-Fi needed)
+                if (!LocalAdb.isSelf(context, target)) return;
+                LocalAdb.enableWifiDebugging(context);
+                if (!LocalAdb.isEnabled(context)) return;
+                nextAutoAttempt = SystemClock.elapsedRealtime() + 15000;
+                timer.execute(() -> {
+                    if (LocalAdb.isPortOpen()) main.post(() -> {
+                        if (discoveryScreens > 0 && !busy.get() && !connected && allowAutoReconnect) {
+                            connectTargetInternal(target, null, false);
+                        }
+                    });
+                });
+                return;
+            }
             nextAutoAttempt = SystemClock.elapsedRealtime() + 15000;
             connectTargetInternal(target, null, false);
         } catch (IllegalArgumentException ignored) { }

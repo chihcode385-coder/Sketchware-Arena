@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_adb_title">ADB من غير واي فاي (الموبايل ده)</string>
+    <string name="local_adb_help_off">مقفول: الموبايل ده بيتوصل بس عن طريق Wireless debugging، وده محتاج واي فاي.</string>
+    <string name="local_adb_help_on">بعد أول اتصال بالموبايل ده عن طريق Wireless debugging، التطبيق بيسيب الـ ADB مفتوح جوه الموبايل (127.0.0.1:5555 زي adb tcpip)، فيشتغل من غير واي فاي حتى في وضع الطيران لحد ما الموبايل يعمل ريستارت. وبيسيب \"تصحيح USB\" شغال. أول مرة لو ظهر \"السماح بالتصحيح؟\" علّم \"السماح دائمًا\".</string>
+    <string name="local_adb_help_connected">متوصل من جوه الموبايل: شغال من غير واي فاي لحد ما الموبايل يعمل ريستارت.</string>
+    <string name="local_adb_auto_wifi">بعد الريستارت، Wireless debugging بيشتغل لوحده أول ما يبقى فيه واي فاي.</string>
+    <string name="local_adb_connecting">بيتوصل من جوه الموبايل (من غير واي فاي)… لو ظهر \"السماح بالتصحيح؟\" علّم \"السماح دائمًا\" واضغط سماح.</string>
+    <string name="local_adb_starting">بيفتح الـ ADB جوه الموبايل…</string>
+    <string name="local_adb_enabling_wifi">بيشغّل Wireless debugging…</string>
+    <string name="local_adb_no_wifi">مفيش واي فاي، والـ ADB جوه الموبايل مش مفتوح (بيتقفل مع الريستارت). اتصل بواي فاي مرة واحدة.</string>
+    <string name="local_adb_closed">الـ ADB جوه الموبايل اتقفل</string>
+    <string name="local_adb_close_later">هيفضل مفتوح لحد الريستارت. اتوصل واقفل الاختيار ده عشان يتقفل دلوقتي.</string>
+</resources>
