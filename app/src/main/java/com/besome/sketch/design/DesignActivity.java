@@ -193,6 +193,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             if (tests != null && tests.length > 0) runRecordedTests(tests);
         }
     });
+    /** Runs once after the next Save finishes (e.g. opening Git with the saved project). */
+    private Runnable afterSave;
     private final ActivityResultLauncher<Intent> openVersionHistory = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK && result.getData() != null
                 && result.getData().getBooleanExtra(pro.sketchware.history.ProjectHistoryActivity.RESULT_RESTORED, false)) {
@@ -1323,6 +1325,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             openVersionHistory.launch(pro.sketchware.history.ProjectHistoryActivity.intent(this, sc_id,
                     getSupportActionBar() != null && getSupportActionBar().getTitle() != null
                             ? getSupportActionBar().getTitle().toString() : null, true));
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 47, Menu.NONE, R.string.git_title).setOnMenuItemClickListener(item -> {
+            // save first so the commit has the latest changes; the editor reloads if Git changes the project
+            String title = getSupportActionBar() != null && getSupportActionBar().getTitle() != null
+                    ? getSupportActionBar().getTitle().toString() : null;
+            afterSave = () -> openVersionHistory.launch(pro.sketchware.git.GitActivity.intent(this, sc_id, title));
+            saveProject();
             return true;
         });
         bottomMenu.add(Menu.NONE, 2, Menu.NONE, R.string.design_clean_temp_files).setVisible(false).setOnMenuItemClickListener(item -> {
@@ -4086,6 +4096,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.h();
                     activity.hotReloadAfterSave();
+                    Runnable then = activity.afterSave;
+                    activity.afterSave = null;
+                    if (then != null) then.run();
                 });
             }
         }

@@ -259,6 +259,13 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                 if (isAdded()) refreshProjectsList();
             }).show();
         });
+        sheetBinding.importGit.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!ensureStoragePermission()) return;
+            pro.sketchware.git.GitCloneDialog.show(requireActivity(), currentFolderId, scId -> {
+                if (isAdded()) refreshProjectsList();
+            });
+        });
         dialog.show();
     }
 

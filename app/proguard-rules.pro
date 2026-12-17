@@ -265,3 +265,12 @@
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
+
+# Sketchware Arena: Git (JGit) - message bundles and transports are looked up by reflection
+-keep class org.eclipse.jgit.** { *; }
+-dontwarn org.eclipse.jgit.**
+-dontwarn com.googlecode.javaewah.**
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.management.**
+-dontwarn java.lang.management.**

@@ -290,7 +290,7 @@ public final class BuildVariants {
                 .append("    public static final String FLAVOR = ").append(javaString(f == null ? "" : f.name)).append(";\n")
                 .append("    public static final int VERSION_CODE = ").append(versionCode.matches("\\d+") ? versionCode : "1").append(";\n")
                 .append("    public static final String VERSION_NAME = ").append(javaString(versionName)).append(";\n");
-        List<String> declared = new ArrayList<>(List.of("DEBUG", "APPLICATION_ID", "BUILD_TYPE", "FLAVOR", "VERSION_CODE", "VERSION_NAME"));
+        List<String> declared = new ArrayList<>(java.util.Arrays.asList("DEBUG", "APPLICATION_ID", "BUILD_TYPE", "FLAVOR", "VERSION_CODE", "VERSION_NAME"));
         List<Field> fields = new ArrayList<>((debug ? config.debug : config.release).fields);
         if (f != null) fields.addAll(f.fields);
         for (Field field : fields) {

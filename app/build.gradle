@@ -45,6 +45,8 @@ android {
         resources.excludes += "license/*"
         resources.excludes += "META-INF/DEPENDENCIES"
         resources.pickFirsts += "api_database/*"
+        resources.pickFirsts += "plugin.properties"
+        resources.pickFirsts += "about.html"
     }
 
     compileOptions {
@@ -154,6 +156,8 @@ dependencies {
     implementation libs.shizuku.api
     implementation libs.shizuku.provider
     implementation libs.insetter
+    // Git inside the app (Design → Git): 5.13 is the last JGit line that runs on Java 8 / Android
+    implementation libs.jgit
 
     implementation(libs.javaparser.symbol.solver) {
         exclude group: "com.google.guava", module: "guava"

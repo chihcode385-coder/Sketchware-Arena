@@ -373,6 +373,7 @@
         <activity android:name="pro.sketchware.refactor.BlockRefactorActivity" />
         <activity android:name="pro.sketchware.apk.ApkAnalyzerActivity" />
         <activity android:name="pro.sketchware.variants.BuildVariantsActivity" />
+        <activity android:name="pro.sketchware.git.GitActivity" />
         <activity android:name="pro.sketchware.firebase.FirebaseWizardActivity" />
         <activity
             android:name="pro.sketchware.ai.agent.AiAgentActivity"
