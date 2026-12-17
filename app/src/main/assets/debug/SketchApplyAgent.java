@@ -129,9 +129,53 @@ public class SketchApplyAgent extends ContentProvider {
 
         File optimized = new File(dir, "opt");
         optimized.mkdirs();
-        ClassLoader patchLoader = new dalvik.system.DexClassLoader(apk.getAbsolutePath(),
-                optimized.getAbsolutePath(), null, loader.getParent());
-        Object[] patched = (Object[]) elementsField.get(pathListField.get(patchLoader));
+
+        // The patch dex must be opened with the app's own class loader as its defining
+        // context. Opening it through a separate DexClassLoader and borrowing its elements
+        // makes ART (Android 11+) register the dex with that other loader, and the first
+        // class defined from it by the app loader then fails with
+        // "Attempt to register dex file ... with multiple class loaders".
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                java.lang.reflect.Method add = pathList.getClass().getDeclaredMethod("addDexPath", String.class, File.class);
+                add.setAccessible(true);
+                add.invoke(pathList, apk.getAbsolutePath(), optimized);
+                Object[] all = (Object[]) elementsField.get(pathList);
+                int added = all.length - original.length;
+                if (added > 0) {
+                    Object[] merged = (Object[]) Array.newInstance(all.getClass().getComponentType(), all.length);
+                    System.arraycopy(all, original.length, merged, 0, added);
+                    System.arraycopy(all, 0, merged, added, original.length);
+                    elementsField.set(pathList, merged);
+                    return;
+                }
+                Log.w(TAG, "addDexPath added no elements");
+            } catch (Throwable t) {
+                Log.w(TAG, "addDexPath failed, trying makePathElements", t);
+                elementsField.set(pathList, original);
+            }
+        }
+
+        Object[] patched = null;
+        try {
+            // API 23+: static makePathElements(List<File>, File, List<IOException>) - no foreign loader.
+            java.lang.reflect.Method make = pathList.getClass().getDeclaredMethod("makePathElements",
+                    java.util.List.class, File.class, java.util.List.class);
+            make.setAccessible(true);
+            java.util.ArrayList<File> files = new java.util.ArrayList<>();
+            files.add(apk);
+            java.util.ArrayList<java.io.IOException> errors = new java.util.ArrayList<>();
+            patched = (Object[]) make.invoke(null, files, optimized, errors);
+            if (!errors.isEmpty()) Log.w(TAG, "makePathElements", errors.get(0));
+        } catch (Throwable t) {
+            Log.w(TAG, "makePathElements failed", t);
+        }
+        if (patched == null || patched.length == 0) {
+            if (Build.VERSION.SDK_INT >= 30) throw new IllegalStateException("Cannot load patch dex safely");
+            ClassLoader patchLoader = new dalvik.system.DexClassLoader(apk.getAbsolutePath(),
+                    optimized.getAbsolutePath(), null, loader.getParent());
+            patched = (Object[]) elementsField.get(pathListField.get(patchLoader));
+        }
 
         Object[] merged = (Object[]) Array.newInstance(original.getClass().getComponentType(),
                 patched.length + original.length);
@@ -249,7 +293,8 @@ public class SketchApplyAgent extends ContentProvider {
                             data = reason;
                         } else {
                             incoming.setReadOnly();
-                        delete(new File(dir, "oat"));
+                            delete(new File(dir, "oat"));
+                            delete(new File(dir, "opt"));
                             write(new File(dir, "stamp"), baseStamp(context));
                             write(new File(dir, "current"), name);
                             code = RESULT_APPLIED;
