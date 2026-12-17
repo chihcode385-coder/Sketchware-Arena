@@ -31,7 +31,19 @@ public class DebugService extends Service {
     private static final int NOTIFICATION_ID = 0x5D3B;
     private PowerManager.WakeLock wakeLock;
 
+    /*
+     * Android crashes the app ("did not then call Service.startForeground()") when a service started with
+     * startForegroundService() is stopped before its onStartCommand() called startForeground() — which happened when
+     * debugging failed right away. So stop() never calls stopService(): it asks the running service to stop itself
+     * once it is in the foreground (or marks the stop for onStartCommand()).
+     */
+    private static volatile DebugService instance;
+    private static volatile boolean stopRequested;
+    private volatile boolean inForeground;
+    private volatile int lastStartId;
+
     static void start(Context context, String scId, String packageName) {
+        stopRequested = false;
         Intent intent = new Intent(context, DebugService.class).putExtra("sc_id", scId).putExtra("package_name", packageName);
         try {
             ContextCompat.startForegroundService(context.getApplicationContext(), intent);
@@ -41,10 +53,18 @@ public class DebugService extends Service {
     }
 
     static void stop(Context context) {
+        stopRequested = true;
+        DebugService service = instance;
+        if (service != null && service.inForeground) service.finish();
+    }
+
+    /** Leaves the foreground and stops — unless a newer start() is already on its way (stopSelf(startId)). */
+    private void finish() {
         try {
-            context.getApplicationContext().stopService(new Intent(context, DebugService.class));
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         } catch (Exception ignored) {
         }
+        stopSelf(lastStartId);
     }
 
     private static final String STOP_CHANNEL = "debugger_stops";
@@ -99,6 +119,7 @@ public class DebugService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
         String scId = intent == null ? null : intent.getStringExtra("sc_id");
         String packageName = intent == null ? "" : intent.getStringExtra("package_name");
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -124,9 +145,11 @@ public class DebugService extends Service {
                     Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
         } catch (Exception e) {
             LogUtil.e("DebugService", "startForeground", e);
-            stopSelf();
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
+        instance = this;
+        inForeground = true;
         if (wakeLock == null) {
             PowerManager power = getSystemService(PowerManager.class);
             if (power != null) {
@@ -135,12 +158,14 @@ public class DebugService extends Service {
             }
         }
         DebugSession session = DebugSession.current();
-        if (session == null || session.isFinished()) stopSelf();
+        if (stopRequested || session == null || session.isFinished()) finish();
         return START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
+        inForeground = false;
         clearStopped(this);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         wakeLock = null;

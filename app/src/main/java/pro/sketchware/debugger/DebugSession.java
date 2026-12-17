@@ -351,7 +351,7 @@ public final class DebugSession implements Breakpoints.Listener {
                         finished = true;
                         status = disconnectReason == null ? context.getString(R.string.debugger_status_disconnected)
                                 : context.getString(R.string.debugger_status_disconnected_reason, disconnectReason);
-                        DebugService.stop(context);
+                        stopForegroundService();
                         stopLogMirror();
                     }
                     changed();
@@ -459,9 +459,15 @@ public final class DebugSession implements Breakpoints.Listener {
         end();
     }
 
+    /** Only the current session owns the service (an old one disconnecting late must not stop the new one's). */
+    private void stopForegroundService() {
+        DebugSession now = current;
+        if (now == null || now == this) DebugService.stop(context);
+    }
+
     private void end() {
         stopLogMirror();
-        DebugService.stop(context);
+        stopForegroundService();
         Breakpoints.get(context).removeListener(this);
         changed();
     }
