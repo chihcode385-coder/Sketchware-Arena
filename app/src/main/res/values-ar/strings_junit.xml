@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="junit_build_failed">المشروع ما اتبناش</string>
+    <string name="junit_building">جاري بناء المشروع…</string>
+    <string name="junit_class_name">اسم كلاس الاختبار</string>
+    <string name="junit_compile_failed">الاختبارات فيها أخطاء</string>
+    <string name="junit_create">إنشاء</string>
+    <string name="junit_delete">حذف</string>
+    <string name="junit_delete_confirm">حذف %1$s؟</string>
+    <string name="junit_edit">تعديل</string>
+    <string name="junit_empty">اكتب اختبارات صغيرة لكودك بتشتغل في ثواني: بعد كل تعديل شغّلها وهتعرف على طول لو حاجة باظت.\n\nالاختبارات جزء من المشروع (files/test/java)، بتتحفظ مع الباك أب و Git والتصدير لـ Gradle (‎./gradlew test)، وبتشتغل هنا على الموبايل في عملية منفصلة.</string>
+    <string name="junit_empty_title">لسه مفيش اختبارات</string>
+    <string name="junit_hint">دوس على اختبار تشوف فشل ليه (واللي طبعه)، وعلى اسم الكلاس عشان تعدّله.</string>
+    <string name="junit_intro_short">اختبارات JUnit 4 بتشتغل على الموبايل ده</string>
+    <string name="junit_invalid_name">اسم مش صالح</string>
+    <string name="junit_junit_header">اختبارات JUnit</string>
+    <string name="junit_new">اختبار جديد</string>
+    <string name="junit_no_test_methods">فيه %1$d ملف في files/test/java بس مفيهمش دوال @Test.</string>
+    <string name="junit_output">المخرجات:</string>
+    <string name="junit_package">الباكدج</string>
+    <string name="junit_process_crashed">عملية الاختبار وقفت فجأة (System.exit أو كراش في thread تاني أو كراش native)</string>
+    <string name="junit_run">تشغيل</string>
+    <string name="junit_run_all">تشغيل الكل</string>
+    <string name="junit_running">جاري تشغيل الاختبارات…</string>
+    <string name="junit_running_one">جاري تشغيل %1$s…</string>
+    <string name="junit_status">النتيجة: %1$s</string>
+    <string name="junit_stop">إيقاف</string>
+    <string name="junit_stopped">اتوقف</string>
+    <string name="junit_stopping">هيقف بعد الخطوة دي…</string>
+    <string name="junit_summary_failed">✘ %1$d من %2$d فشلوا (%3$d ms)</string>
+    <string name="junit_summary_ignored">%1$d متجاهل</string>
+    <string name="junit_summary_ok">✔ الـ %1$d نجحوا كلهم (%2$d ms)</string>
+    <string name="junit_title">اختبارات الوحدة (JUnit)</string>
+</resources>

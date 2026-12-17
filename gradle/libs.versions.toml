@@ -1,4 +1,5 @@
 [versions]
+junit = "4.13.2"
 jgit = "5.13.3.202401111512-r"
 activity = "1.13.0"
 appcompat = "1.8.0"
@@ -53,6 +54,7 @@ conscrypt = "2.7.0"
 androidsvg = "1.4"
 
 [libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
 jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "jgit" }
 androidx-activity = { module = "androidx.activity:activity", version.ref = "activity" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }

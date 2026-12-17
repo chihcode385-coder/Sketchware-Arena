@@ -314,6 +314,13 @@ public class yq {
                 android.useAndroidX=true
                 """.trim() + "\n");
 
+        /* Sketchware Arena: the project's tests (app/src/test, app/src/androidTest) */
+        try {
+            pro.sketchware.tests.junit.UnitTests.addToGradleProject(SketchwarePaths.getRoot(), sc_id, new File(projectMyscPath));
+        } catch (Exception e) {
+            android.util.Log.w("yq", "Couldn't add the tests to the Gradle project", e);
+        }
+
         /* Android modules of the project: real Gradle subprojects next to :app */
         try {
             pro.sketchware.modules.AndroidModules.writeIntoGradleProject(

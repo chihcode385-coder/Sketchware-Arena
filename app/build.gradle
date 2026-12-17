@@ -158,6 +158,8 @@ dependencies {
     implementation libs.insetter
     // Git inside the app (Design → Git): 5.13 is the last JGit line that runs on Java 8 / Android
     implementation libs.jgit
+    // runs the projects' unit tests (Run options → Unit tests) in the :junit process
+    implementation libs.junit
 
     implementation(libs.javaparser.symbol.solver) {
         exclude group: "com.google.guava", module: "guava"

@@ -1294,6 +1294,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             runOnCloudEmulator();
             return true;
         });
+        bottomMenu.add(Menu.NONE, 48, Menu.NONE, R.string.junit_title).setOnMenuItemClickListener(item -> {
+            startActivity(pro.sketchware.tests.junit.UnitTestsActivity.intent(this, sc_id,
+                    getSupportActionBar() != null && getSupportActionBar().getTitle() != null
+                            ? getSupportActionBar().getTitle().toString() : null));
+            return true;
+        });
         bottomMenu.add(Menu.NONE, 25, Menu.NONE, R.string.tests_menu).setOnMenuItemClickListener(item -> {
             if (q == null) return true;
             openRecordedTests.launch(pro.sketchware.tests.RecordedTestsActivity.intent(this, sc_id, q.packageName));

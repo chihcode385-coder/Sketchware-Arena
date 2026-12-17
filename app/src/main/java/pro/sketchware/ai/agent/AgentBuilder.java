@@ -202,6 +202,14 @@ public final class AgentBuilder {
 
     /** Generates the Sketchware project's sources (the first half of Sketchware's build). */
     private ProjectBuilder generate(yq q, BuildProgressReceiver receiver) throws Exception {
+        return generateSources(app, scId, q, receiver);
+    }
+
+    /**
+     * Generates the Sketchware project's sources from the loaded project data (the first half of Sketchware's
+     * build); also used by the project's tests.
+     */
+    public static ProjectBuilder generateSources(Context app, String scId, yq q, BuildProgressReceiver receiver) throws Exception {
         receiver.onProgress("Generating the source code", 2);
         FileUtil.deleteFile(q.projectMyscPath);
         q.c(app);

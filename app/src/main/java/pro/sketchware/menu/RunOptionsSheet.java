@@ -185,7 +185,7 @@ public final class RunOptionsSheet {
             case 10: case 29: case 18: case 26: case 27: case 28: case 9: case 11: case 12: case 13: case 14:
             case 15: case 4:
                 return SECTION_RUN;
-            case 40: case 41: case 42: case 43: case 44: case 45: case 25: case 3:
+            case 40: case 41: case 42: case 43: case 44: case 45: case 48: case 25: case 3:
                 return SECTION_DEBUG;
             case 1: case 19: case 6: case 46: case 23: case 2:
                 return SECTION_BUILD;
@@ -218,6 +218,7 @@ public final class RunOptionsSheet {
             case 43: return R.drawable.ic_mtrl_target;
             case 44: return R.drawable.ic_mtrl_insights;
             case 45: return R.drawable.ic_mtrl_database_edit;
+            case 48: return R.drawable.ic_mtrl_science;
             case 25: return R.drawable.ic_mtrl_checklist;
             case 3: return R.drawable.ic_mtrl_warning;
             case 1: return R.drawable.ic_mtrl_settings;

@@ -703,6 +703,20 @@ public class ProjectBuilder {
         }
     }
 
+    /**
+     * Sketchware Arena: the DEX files the app is made of, after {@link #getDexFilesReady()} (without building the
+     * APK), e.g. for loading the project's classes to run its tests.
+     */
+    public List<File> runtimeDexFiles() {
+        List<File> out = new ArrayList<>();
+        if (!dexesToAddButNotMerge.isEmpty()) {
+            out.addAll(dexesToAddButNotMerge);
+        } else {
+            for (String dex : FileUtil.listFiles(yq.binDirectoryPath, "dex")) out.add(new File(dex));
+        }
+        return out;
+    }
+
     public void buildApk() throws By {
         String firstDexPath = dexesToAddButNotMerge.isEmpty() ? yq.classesDexPath : dexesToAddButNotMerge.remove(0).getAbsolutePath();
         try {

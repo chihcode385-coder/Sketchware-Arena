@@ -274,3 +274,10 @@
 -dontwarn org.ietf.jgss.**
 -dontwarn javax.management.**
 -dontwarn java.lang.management.**
+
+# Sketchware Arena: unit tests - the projects' test classes are compiled against JUnit's real names
+-keep class org.junit.** { *; }
+-keep class junit.** { *; }
+-keep class org.hamcrest.** { *; }
+-dontwarn org.junit.**
+-dontwarn junit.**

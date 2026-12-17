@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="junit_build_failed">The project didn\'t build</string>
+    <string name="junit_building">Building the project…</string>
+    <string name="junit_class_name">Test class name</string>
+    <string name="junit_compile_failed">The tests don\'t compile</string>
+    <string name="junit_create">Create</string>
+    <string name="junit_delete">Delete</string>
+    <string name="junit_delete_confirm">Delete %1$s?</string>
+    <string name="junit_edit">Edit</string>
+    <string name="junit_empty">Write small checks of your code that run in seconds: after every change, run them and you know right away whether something broke.\n\nTests live in the project (files/test/java), go with backups, Git and the Gradle export (./gradlew test), and run here on the phone in a separate process.</string>
+    <string name="junit_empty_title">No unit tests yet</string>
+    <string name="junit_hint">Tap a test to see why it failed (and what it printed), the class name to edit it.</string>
+    <string name="junit_intro_short">JUnit 4 tests, run on this phone</string>
+    <string name="junit_invalid_name">Invalid name</string>
+    <string name="junit_junit_header">JUnit tests</string>
+    <string name="junit_new">New test</string>
+    <string name="junit_no_test_methods">%1$d files in files/test/java, but no @Test methods in them.</string>
+    <string name="junit_output">Output:</string>
+    <string name="junit_package">Package</string>
+    <string name="junit_process_crashed">The test process ended unexpectedly (System.exit, a crash on another thread or a native crash)</string>
+    <string name="junit_run">Run</string>
+    <string name="junit_run_all">Run all</string>
+    <string name="junit_running">Running the tests…</string>
+    <string name="junit_running_one">Running %1$s…</string>
+    <string name="junit_status">Result: %1$s</string>
+    <string name="junit_stop">Stop</string>
+    <string name="junit_stopped">Stopped</string>
+    <string name="junit_stopping">Stopping after this step…</string>
+    <string name="junit_summary_failed">✘ %1$d of %2$d failed (%3$d ms)</string>
+    <string name="junit_summary_ignored">%1$d ignored</string>
+    <string name="junit_summary_ok">✔ All %1$d passed (%2$d ms)</string>
+    <string name="junit_title">Unit tests (JUnit)</string>
+</resources>
