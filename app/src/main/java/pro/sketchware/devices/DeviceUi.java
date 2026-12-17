@@ -23,16 +23,16 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.io.File;
 
 /** Small view helpers shared by the Device Manager screens (views built in code). */
-final class DeviceUi {
+public final class DeviceUi {
 
     private DeviceUi() {
     }
 
-    static int dp(Context c, int value) {
+    public static int dp(Context c, int value) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, c.getResources().getDisplayMetrics());
     }
 
-    static TextView text(Context c, CharSequence s, int sp, boolean bold) {
+    public static TextView text(Context c, CharSequence s, int sp, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
@@ -41,13 +41,13 @@ final class DeviceUi {
         return t;
     }
 
-    static TextView secondary(Context c, CharSequence s) {
+    public static TextView secondary(Context c, CharSequence s) {
         TextView t = text(c, s, 13, false);
         t.setAlpha(0.75f);
         return t;
     }
 
-    static TextView header(Context c, CharSequence title) {
+    public static TextView header(Context c, CharSequence title) {
         TextView t = text(c, title, 14, true);
         t.setPadding(dp(c, 4), dp(c, 16), dp(c, 4), dp(c, 6));
         TypedValue color = new TypedValue();
@@ -55,14 +55,14 @@ final class DeviceUi {
         return t;
     }
 
-    static LinearLayout box(Context c) {
+    public static LinearLayout box(Context c) {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(c, 14), dp(c, 12), dp(c, 10), dp(c, 10));
         return box;
     }
 
-    static MaterialCardView card(Context c, View content) {
+    public static MaterialCardView card(Context c, View content) {
         MaterialCardView card = new MaterialCardView(c);
         card.addView(content);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -73,7 +73,7 @@ final class DeviceUi {
     }
 
     /** An icon + title + subtitle row. */
-    static LinearLayout row(Context c, int icon, CharSequence title, @Nullable CharSequence subtitle) {
+    public static LinearLayout row(Context c, int icon, CharSequence title, @Nullable CharSequence subtitle) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(c, 52));
@@ -94,28 +94,28 @@ final class DeviceUi {
         return row;
     }
 
-    static void clickable(View v) {
+    public static void clickable(View v) {
         TypedValue ripple = new TypedValue();
         if (v.getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
             v.setBackgroundResource(ripple.resourceId);
         }
     }
 
-    static MaterialButton textButton(Context c, int text, View.OnClickListener click) {
+    public static MaterialButton textButton(Context c, int text, View.OnClickListener click) {
         MaterialButton b = new MaterialButton(c, null, androidx.appcompat.R.attr.borderlessButtonStyle);
         b.setText(text);
         b.setOnClickListener(click);
         return b;
     }
 
-    static LinearLayout buttons(Context c) {
+    public static LinearLayout buttons(Context c) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         return row;
     }
 
     /** A label / value pair in a table-like row. */
-    static LinearLayout pair(Context c, String label, String value) {
+    public static LinearLayout pair(Context c, String label, String value) {
         LinearLayout row = new LinearLayout(c);
         row.setPadding(0, dp(c, 3), 0, dp(c, 3));
         TextView l = secondary(c, label);
@@ -126,7 +126,7 @@ final class DeviceUi {
         return row;
     }
 
-    static void showText(Activity a, CharSequence title, CharSequence body) {
+    public static void showText(Activity a, CharSequence title, CharSequence body) {
         TextView t = new TextView(a);
         t.setText(body);
         t.setTypeface(Typeface.MONOSPACE);
@@ -141,7 +141,7 @@ final class DeviceUi {
     }
 
     /** Where downloads from devices go: Download/Sketchware Arena (or the app's own folder if that fails). */
-    static File downloadDir(Context c, String sub) {
+    public static File downloadDir(Context c, String sub) {
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Sketchware Arena/" + sub);
         if (dir.isDirectory() || dir.mkdirs()) return dir;
         File fallback = new File(c.getExternalFilesDir(null), sub);
@@ -150,7 +150,7 @@ final class DeviceUi {
         return fallback;
     }
 
-    static String safeName(String name) {
+    public static String safeName(String name) {
         String s = name.replaceAll("[^A-Za-z0-9._ -]", "_").trim();
         return s.isEmpty() ? "file" : s;
     }

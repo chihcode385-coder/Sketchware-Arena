@@ -1,0 +1,252 @@
+package pro.sketchware.apk.module;
+
+import android.app.Service;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.Process;
+import android.os.RemoteException;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.util.List;
+
+import pro.sketchware.modules.AndroidModules;
+
+/**
+ * APK → Module / ZIP in the separate {@code :apkdecompile} process: jadx needs a lot of memory on big APKs, and
+ * running out of it there only ends that process (the screen sees the binder die and says so) instead of the IDE.
+ * The process is killed when the screen unbinds (done or cancelled), so every run starts with a clean heap.
+ */
+public class ApkDecompileService extends Service {
+
+    public static final int MSG_RUN = 1;
+
+    public static final int EV_STAGE = 10;
+    public static final int EV_PROGRESS = 11;
+    public static final int EV_DONE = 12;
+    public static final int EV_ERROR = 13;
+
+    public static final String MODE_MODULE = "module";
+    public static final String MODE_ZIP = "zip";
+
+    public static final String KEY_APK = "apk";
+    public static final String KEY_MODE = "mode";
+    public static final String KEY_MODULES_DIR = "modules_dir";
+    public static final String KEY_ZIP = "zip";
+    public static final String KEY_NAME = "name";
+    public static final String KEY_PACKAGE = "package";
+
+    public static final String KEY_STAGE = "stage";
+    public static final String KEY_DONE = "done";
+    public static final String KEY_TOTAL = "total";
+    public static final String KEY_MESSAGE = "message";
+    public static final String KEY_TRACE = "trace";
+    public static final String KEY_OOM = "oom";
+
+    public static final String KEY_CLASSES = "classes";
+    public static final String KEY_ERRORS = "errors";
+    public static final String KEY_WARNINGS = "warnings";
+    public static final String KEY_MILLIS = "millis";
+    public static final String KEY_NINE_PATCHES = "nine_patches";
+    public static final String KEY_NINE_PATCH_FAILURES = "nine_patch_failures";
+    public static final String KEY_NATIVE_LIBS = "native_libs";
+    public static final String KEY_ABIS = "abis";
+    public static final String KEY_DEX_FILES = "dex_files";
+    public static final String KEY_OBFUSCATION = "obfuscation";
+    public static final String KEY_FLUTTER = "flutter";
+    public static final String KEY_REACT_NATIVE = "react_native";
+    public static final String KEY_UNITY = "unity";
+    public static final String KEY_XAMARIN = "xamarin";
+    public static final String KEY_KOTLIN = "kotlin";
+    public static final String KEY_COMPOSE = "compose";
+    public static final String KEY_APPLICATION_CLASS = "application_class";
+    public static final String KEY_RESULT = "result";
+    public static final String KEY_JAVA_FILES = "java_files";
+
+    private Messenger messenger;
+    private HandlerThread thread;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        thread = new HandlerThread("apk-decompile-ipc");
+        thread.start();
+        messenger = new Messenger(new Handler(thread.getLooper()) {
+            @Override
+            public void handleMessage(Message msg) {
+                if (msg.what == MSG_RUN && msg.replyTo != null) {
+                    Bundle data = new Bundle(msg.getData());
+                    Messenger replyTo = msg.replyTo;
+                    /* jadx recurses deeply on big methods: a thread with a big stack */
+                    new Thread(null, () -> run(data, replyTo), "apk-decompile", 64L << 20).start();
+                }
+            }
+        });
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return messenger.getBinder();
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        /* done or cancelled: end the process (stops jadx's threads, frees the heap) */
+        new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 100);
+        return false;
+    }
+
+    private void run(Bundle data, Messenger replyTo) {
+        File apk = new File(data.getString(KEY_APK, ""));
+        String mode = data.getString(KEY_MODE, MODE_ZIP);
+        File base = new File(getCacheDir(), "apk_module");
+        File out = new File(base, "out");
+        try {
+            stage(replyTo, "inspect");
+            ApkProjects.Info info = ApkProjects.inspect(apk);
+            if (info.dexFiles == 0) throw new IllegalArgumentException(info.splitApk ? "split" : "nodex");
+
+            ApkDecompiler.Result result = ApkDecompiler.decompile(apk, out, new File(base, "work"), threads(),
+                    ApkDecompileService::toSourceNinePatch, new ApkDecompiler.Listener() {
+                        @Override
+                        public void stage(String stage) {
+                            ApkDecompileService.stage(replyTo, stage);
+                        }
+
+                        @Override
+                        public void progress(long done, long total) {
+                            Bundle b = new Bundle();
+                            b.putLong(KEY_DONE, done);
+                            b.putLong(KEY_TOTAL, total);
+                            send(replyTo, EV_PROGRESS, b);
+                        }
+                    });
+
+            stage(replyTo, "fix");
+            ApkProjects.Fixes fixes = ApkProjects.fixSourceSet(result.appDir);
+            File javaDir = new File(result.appDir, "src/main/java");
+            Bundle done = new Bundle();
+            done.putInt(KEY_CLASSES, result.classes);
+            done.putInt(KEY_ERRORS, result.errors);
+            done.putInt(KEY_WARNINGS, result.warnings);
+            done.putInt(KEY_NINE_PATCHES, result.ninePatches);
+            done.putInt(KEY_NINE_PATCH_FAILURES, result.ninePatchFailures);
+            done.putInt(KEY_NATIVE_LIBS, info.nativeLibraries);
+            done.putString(KEY_ABIS, String.join(", ", info.abis));
+            done.putInt(KEY_DEX_FILES, info.dexFiles);
+            done.putFloat(KEY_OBFUSCATION, ApkProjects.obfuscation(javaDir));
+            done.putBoolean(KEY_FLUTTER, info.flutter);
+            done.putBoolean(KEY_REACT_NATIVE, info.reactNative);
+            done.putBoolean(KEY_UNITY, info.unity);
+            done.putBoolean(KEY_XAMARIN, info.xamarin);
+            done.putBoolean(KEY_KOTLIN, info.kotlin);
+            done.putBoolean(KEY_COMPOSE, info.compose);
+            done.putString(KEY_APPLICATION_CLASS, ApkProjects.applicationClass(new File(result.appDir, "src/main/AndroidManifest.xml")));
+            done.putInt(KEY_JAVA_FILES, countJava(javaDir));
+
+            if (MODE_MODULE.equals(mode)) {
+                stage(replyTo, "module");
+                File modulesDir = new File(data.getString(KEY_MODULES_DIR, ""));
+                AndroidModules.Module module = ApkProjects.toModule(result.appDir, modulesDir,
+                        data.getString(KEY_NAME, "decompiled"), data.getString(KEY_PACKAGE));
+                done.putString(KEY_RESULT, module.name);
+            } else {
+                stage(replyTo, "zip");
+                File zip = new File(data.getString(KEY_ZIP, ""));
+                ApkProjects.zip(result.projectDir, zip, data.getString(KEY_NAME, "decompiled"));
+                done.putString(KEY_RESULT, zip.getAbsolutePath());
+            }
+            done.putLong(KEY_MILLIS, result.millis);
+            send(replyTo, EV_DONE, done);
+        } catch (Throwable t) {
+            Bundle b = new Bundle();
+            b.putString(KEY_MESSAGE, t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            b.putBoolean(KEY_OOM, t instanceof OutOfMemoryError);
+            StringWriter w = new StringWriter();
+            t.printStackTrace(new PrintWriter(w));
+            String trace = w.toString();
+            b.putString(KEY_TRACE, trace.length() > 20_000 ? trace.substring(0, 20_000) : trace);
+            send(replyTo, EV_ERROR, b);
+        } finally {
+            ApkDecompiler.deleteRecursively(out);
+        }
+    }
+
+    /** Decompiler threads for this device's heap (each holds methods being decompiled). */
+    private static int threads() {
+        long max = Runtime.getRuntime().maxMemory();
+        int cores = Runtime.getRuntime().availableProcessors();
+        if (max >= 500L << 20) return Math.max(1, Math.min(cores, 4));
+        if (max >= 250L << 20) return Math.min(cores, 2);
+        return 1;
+    }
+
+    private static int countJava(File dir) {
+        File[] children = dir.listFiles();
+        if (children == null) return 0;
+        int n = 0;
+        for (File c : children) n += c.isDirectory() ? countJava(c) : c.getName().endsWith(".java") ? 1 : 0;
+        return n;
+    }
+
+    /** Compiled 9-patch → source 9-patch: the image in a 1px border with the stretch / content lines in black. */
+    static byte[] toSourceNinePatch(byte[] png, ApkDecompiler.NinePatch chunk) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        o.inScaled = false;
+        Bitmap image = BitmapFactory.decodeByteArray(png, 0, png.length, o);
+        if (image == null) return null;
+        int w = image.getWidth();
+        int h = image.getHeight();
+        Bitmap out = Bitmap.createBitmap(w + 2, h + 2, Bitmap.Config.ARGB_8888);
+        try {
+            int[] pixels = new int[w * h];
+            image.getPixels(pixels, 0, w, 0, 0, w, h);
+            out.setPixels(pixels, 0, w, 1, 1, w, h);
+            final int black = 0xFF000000;
+            List<List<int[]>> border = chunk.border(w, h);
+            for (int[] r : border.get(0)) for (int x = r[0]; x < r[1]; x++) out.setPixel(x + 1, 0, black);
+            for (int[] r : border.get(1)) for (int y = r[0]; y < r[1]; y++) out.setPixel(0, y + 1, black);
+            for (int[] r : border.get(2)) for (int x = r[0]; x < r[1]; x++) out.setPixel(x + 1, h + 1, black);
+            for (int[] r : border.get(3)) for (int y = r[0]; y < r[1]; y++) out.setPixel(w + 1, y + 1, black);
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(png.length + 1024);
+            if (!out.compress(Bitmap.CompressFormat.PNG, 100, bytes)) return null;
+            return bytes.toByteArray();
+        } finally {
+            image.recycle();
+            out.recycle();
+        }
+    }
+
+    private static void stage(Messenger to, String stage) {
+        Bundle b = new Bundle();
+        b.putString(KEY_STAGE, stage);
+        send(to, EV_STAGE, b);
+    }
+
+    private static void send(Messenger to, int what, Bundle data) {
+        Message m = Message.obtain(null, what);
+        m.setData(data);
+        try {
+            to.send(m);
+        } catch (RemoteException ignored) {
+            /* the screen is gone: the unbind ends this process */
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        thread.quitSafely();
+        super.onDestroy();
+    }
+}

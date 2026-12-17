@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- APK → Module: list the installed apps to decompile one -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission
         android:name="android.permission.READ_LOGS"
         tools:ignore="ProtectedPermissions" />
@@ -378,6 +382,14 @@
         <activity android:name="pro.sketchware.devices.DeviceManagerActivity" />
         <activity android:name="pro.sketchware.devices.DeviceActivity" />
         <activity android:name="pro.sketchware.devices.DeviceFilesActivity" />
+        <activity
+            android:name="pro.sketchware.apk.module.ApkToModuleActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+        <!-- APK → Module: jadx in its own process (running out of memory on a big APK ends only that process) -->
+        <service
+            android:name="pro.sketchware.apk.module.ApkDecompileService"
+            android:exported="false"
+            android:process=":apkdecompile" />
         <service
             android:name="pro.sketchware.tests.junit.UnitTestService"
             android:exported="false"

@@ -281,3 +281,10 @@
 -keep class org.hamcrest.** { *; }
 -dontwarn org.junit.**
 -dontwarn junit.**
+
+# Sketchware Arena: APK → Module (jadx) - passes / plugin options / export templates use reflection and
+# getResource; its 9-patch decoder uses java.awt (replaced by an Android one before it is ever reached)
+-keep class jadx.** { *; }
+-dontwarn jadx.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**

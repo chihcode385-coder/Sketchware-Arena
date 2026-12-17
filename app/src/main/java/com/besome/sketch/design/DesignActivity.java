@@ -3078,6 +3078,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     /** Drawer → Android modules: the Gradle modules of the project, each with its file browser. */
+    /** Design drawer → APK → Module (decompile an APK into a module of this project or a ZIP). */
+    void toApkToModule() {
+        startActivity(pro.sketchware.apk.module.ApkToModuleActivity.intent(this, sc_id));
+    }
+
     void toAndroidModules() {
         Intent intent = new Intent(getApplicationContext(), pro.sketchware.modules.AndroidModulesActivity.class);
         intent.putExtra(pro.sketchware.modules.AndroidModulesActivity.EXTRA_SC_ID, sc_id);
