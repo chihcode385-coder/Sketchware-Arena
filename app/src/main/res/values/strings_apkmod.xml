@@ -52,7 +52,7 @@
     <string name="apkmod_warn_compose">Jetpack Compose app: the code comes out as Java and is hard to read.</string>
     <string name="apkmod_warn_flutter">Flutter app: its Dart code is compiled into libapp.so and can\'t be decompiled. You get the Android part and the assets only.</string>
     <string name="apkmod_warn_hermes">React Native with Hermes: the JavaScript is bytecode (assets/index.android.bundle) and stays unreadable.</string>
-    <string name="apkmod_warn_kotlin">Kotlin app: the code comes out as Java.</string>
+    <string name="apkmod_warn_kotlin">Kotlin app: names come back from its Kotlin metadata. Choose Kotlin below for .kt files.</string>
     <string name="apkmod_warn_native">%1$d native libraries (%2$s): copied as they are (jniLibs), C/C++ can\'t be decompiled.</string>
     <string name="apkmod_warn_no_code">This APK has no code (classes.dex).</string>
     <string name="apkmod_warn_react_native">React Native app: the JavaScript stays as it is in assets/index.android.bundle.</string>
@@ -92,4 +92,17 @@
     <string name="apkmod_continue">Continue</string>
     <string name="apkmod_failed_classes">%1$d classes couldn\'t be decompiled at all (listed in the log).</string>
     <string name="apkmod_parts_used">Decompiled in %1$d parts so it fits in the phone\'s memory.</string>
+    <string name="apkmod_language">Language of the code</string>
+    <string name="apkmod_language_java">Java</string>
+    <string name="apkmod_language_kotlin">Kotlin</string>
+    <string name="apkmod_language_java_help">The code jadx restores, as Java (.java).</string>
+    <string name="apkmod_language_kotlin_help">Converted to Kotlin (.kt) offline, with the names Kotlin metadata keeps. Files the converter can\'t handle stay Java next to them; some code may need manual fixes.</string>
+    <string name="apkmod_kotlin_libraries">Convert the libraries too (androidx, com.google…): slower</string>
+    <string name="apkmod_output">Output</string>
+    <string name="apkmod_step_kotlin">Convert to Kotlin</string>
+    <string name="apkmod_stage_kotlin">Converting the code to Kotlin…</string>
+    <string name="apkmod_stage_kotlin_scan">Reading the project: %1$d / %2$d files</string>
+    <string name="apkmod_stage_kotlin_n">Kotlin: %1$d / %2$d files (%3$d converted, %4$d stay Java)</string>
+    <string name="apkmod_kotlin_summary">Kotlin: %1$d files converted, %2$d stay Java, %3$d library files stay Java.</string>
+    <string name="apkmod_kotlin_notes">The Kotlin files are in src/main/kotlin, the rest in src/main/java (Kotlin and Java compile together).</string>
 </resources>

@@ -52,7 +52,7 @@
     <string name="apkmod_warn_compose">تطبيق Jetpack Compose: الكود هيطلع Java وصعب يتقري.</string>
     <string name="apkmod_warn_flutter">تطبيق Flutter: كود Dart متحوّل لـ libapp.so ومينفعش يتفك. هتاخد جزء الأندرويد والـ assets بس.</string>
     <string name="apkmod_warn_hermes">React Native بـ Hermes: الـ JavaScript متحوّل لـ bytecode (assets/index.android.bundle) وهيفضل مش مقروء.</string>
-    <string name="apkmod_warn_kotlin">تطبيق Kotlin: الكود هيطلع Java.</string>
+    <string name="apkmod_warn_kotlin">تطبيق Kotlin: الأسماء بترجع من Kotlin metadata. اختار Kotlin تحت عشان ملفات .kt.</string>
     <string name="apkmod_warn_native">%1$d مكتبات native (%2$s): هتتنسخ زي ما هي (jniLibs)، وكود C/C++ مينفعش يتفك.</string>
     <string name="apkmod_warn_no_code">الـ APK ده مفيهوش كود (classes.dex).</string>
     <string name="apkmod_warn_react_native">تطبيق React Native: الـ JavaScript هيفضل زي ما هو في assets/index.android.bundle.</string>
@@ -92,4 +92,17 @@
     <string name="apkmod_continue">كمّل</string>
     <string name="apkmod_failed_classes">%1$d كلاس ماتفكش خالص (موجودين في السجل).</string>
     <string name="apkmod_parts_used">اتفك على %1$d أجزاء عشان يكفي في ذاكرة الموبايل.</string>
+    <string name="apkmod_language">لغة الكود</string>
+    <string name="apkmod_language_java">Java</string>
+    <string name="apkmod_language_kotlin">Kotlin</string>
+    <string name="apkmod_language_java_help">الكود اللي jadx بيرجّعه، بـ Java (.java).</string>
+    <string name="apkmod_language_kotlin_help">بيتحوّل لـ Kotlin (.kt) من غير نت، بالأسماء اللي محفوظة في Kotlin metadata. الملفات اللي المحوّل مايقدرش عليها بتفضل Java جنبها، وممكن شوية كود يحتاج تعديل بإيدك.</string>
+    <string name="apkmod_kotlin_libraries">حوّل المكتبات كمان (androidx، com.google…): أبطأ</string>
+    <string name="apkmod_output">الناتج</string>
+    <string name="apkmod_step_kotlin">التحويل لـ Kotlin</string>
+    <string name="apkmod_stage_kotlin">بيحوّل الكود لـ Kotlin…</string>
+    <string name="apkmod_stage_kotlin_scan">بيقرا المشروع: %1$d / %2$d ملف</string>
+    <string name="apkmod_stage_kotlin_n">Kotlin: %1$d / %2$d ملف (%3$d اتحوّل، %4$d فضل Java)</string>
+    <string name="apkmod_kotlin_summary">Kotlin: %1$d ملف اتحوّل، %2$d فضل Java، و%3$d ملف مكتبات فضل Java.</string>
+    <string name="apkmod_kotlin_notes">ملفات Kotlin في src/main/kotlin والباقي في src/main/java (Kotlin وJava بيتبنوا مع بعض).</string>
 </resources>

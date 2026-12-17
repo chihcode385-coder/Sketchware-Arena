@@ -185,6 +185,44 @@ public final class ApkProjects {
         return false;
     }
 
+    /** Is the folder {@code dir} (a/b/c) a library package or inside one? */
+    static boolean inLibraryPackage(String dir) {
+        for (String p : LIBRARY_PACKAGES) if (dir.equals(p) || dir.startsWith(p + "/")) return true;
+        return false;
+    }
+
+    /** Kotlin Gradle plugin of the Android Studio project jadx writes (AGP 8: Kotlin is a separate plugin there). */
+    static final String KOTLIN_GRADLE_PLUGIN = "2.1.21";
+
+    /**
+     * The Android Studio project jadx wrote now has Kotlin sources: the Kotlin plugin in both build scripts
+     * (the plugin adds the standard library itself).
+     */
+    public static void enableKotlin(File projectDir, File appDir) throws IOException {
+        File root = new File(projectDir, "build.gradle");
+        if (root.isFile()) {
+            String g = read(root);
+            if (!g.contains("kotlin-gradle-plugin")) {
+                String withKotlin = g.replaceFirst("(classpath\\s+['\"]com\\.android\\.tools\\.build:gradle:[^'\"]+['\"])",
+                        "$1\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:" + KOTLIN_GRADLE_PLUGIN + "'");
+                if (!withKotlin.equals(g)) write(root, withKotlin);
+            }
+        }
+        File app = new File(appDir, "build.gradle");
+        if (app.isFile()) write(app, withKotlinPlugin(read(app), "kotlin-android"));
+    }
+
+    /** A build script with the Kotlin Android plugin and JVM target 1.8 (as the Java options). */
+    static String withKotlinPlugin(String gradle, String pluginId) {
+        if (gradle.contains("kotlin-android") || gradle.contains("org.jetbrains.kotlin.android")) return gradle;
+        String g = gradle.replaceFirst("(id\\s+['\"]com\\.android\\.(?:application|library)['\"])", "$1\n    id '" + pluginId + "'");
+        Matcher m = Pattern.compile("(?m)^android\\s*\\{").matcher(g);
+        if (m.find()) {
+            g = g.substring(0, m.end()) + "\n    kotlinOptions {\n        jvmTarget = '1.8'\n    }\n" + g.substring(m.end());
+        }
+        return g;
+    }
+
     // ------------------------------------------------------------------ ZIP (Android Studio project)
 
     /** Zips the project folder with {@code rootName}/ as its top folder. @return files written */
@@ -248,6 +286,8 @@ public final class ApkProjects {
             /* fixed IDs (0x7f…) of the APK: wrong once merged into another app */
             File publicXml = new File(staging, "src/main/res/values/public.xml");
             if (publicXml.isFile()) Files.delete(publicXml.toPath());
+            /* Kotlin sources (src/main/kotlin) need no plugin: the in-app build runs kotlinc for the modules, and
+             * Sketchware's Gradle project (AGP 9) has Kotlin built in */
             write(new File(staging, "build.gradle"), libraryBuildScript(appGradle, pkg));
             write(new File(staging, "proguard-rules.pro"), "# rules of the decompiled app\n");
             if (!staging.renameTo(dir)) throw new IOException("Can't create " + dir);

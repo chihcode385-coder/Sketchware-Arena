@@ -43,6 +43,7 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.TextInputEditText;
@@ -78,6 +79,10 @@ import pro.sketchware.utility.SketchwareUtil;
 public class ApkToModuleActivity extends BaseAppCompatActivity {
 
     public static final String EXTRA_SC_ID = "sc_id";
+
+    private static final String PREFS = "apk_module";
+    private static final String PREF_KOTLIN = "kotlin";
+    private static final String PREF_KOTLIN_LIBRARIES = "kotlin_libraries";
 
     private static final int MODE_FILES = 0;
     private static final int MODE_APPS = 1;
@@ -550,6 +555,42 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             content.addView(DeviceUi.card(this, box));
         }
 
+        /* output language: Java (jadx) or Kotlin (jadx + the built-in converter) */
+        content.addView(DeviceUi.header(this, getString(R.string.apkmod_language)));
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        MaterialButtonToggleGroup language = new MaterialButtonToggleGroup(this);
+        language.setSingleSelection(true);
+        language.setSelectionRequired(true);
+        MaterialButton java = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        java.setId(View.generateViewId());
+        java.setText(R.string.apkmod_language_java);
+        MaterialButton kotlin = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        kotlin.setId(View.generateViewId());
+        kotlin.setText(R.string.apkmod_language_kotlin);
+        language.addView(java, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        language.addView(kotlin, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        language.check(prefs.getBoolean(PREF_KOTLIN, false) ? kotlin.getId() : java.getId());
+        content.addView(language);
+        TextView languageHelp = DeviceUi.secondary(this, "");
+        content.addView(languageHelp);
+        MaterialCheckBox libraries = new MaterialCheckBox(this);
+        libraries.setText(R.string.apkmod_kotlin_libraries);
+        libraries.setChecked(prefs.getBoolean(PREF_KOTLIN_LIBRARIES, false));
+        libraries.setOnCheckedChangeListener((b, checked) -> prefs.edit().putBoolean(PREF_KOTLIN_LIBRARIES, checked).apply());
+        content.addView(libraries);
+        Runnable showLanguage = () -> {
+            boolean k = language.getCheckedButtonId() == kotlin.getId();
+            languageHelp.setText(k ? R.string.apkmod_language_kotlin_help : R.string.apkmod_language_java_help);
+            libraries.setVisibility(k ? View.VISIBLE : View.GONE);
+        };
+        showLanguage.run();
+        language.addOnButtonCheckedListener((g, id, checked) -> {
+            if (!checked) return;
+            prefs.edit().putBoolean(PREF_KOTLIN, id == kotlin.getId()).apply();
+            showLanguage.run();
+        });
+        content.addView(DeviceUi.header(this, getString(R.string.apkmod_output)));
+
         boolean canRun = info.dexFiles > 0;
         LinearLayout module = DeviceUi.row(this, R.drawable.ic_mtrl_category, getString(R.string.apkmod_option_module),
                 getString(R.string.apkmod_option_module_help));
@@ -603,6 +644,10 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         data.putString(ApkDecompileService.KEY_APK, d.apk.getAbsolutePath());
         data.putString(ApkDecompileService.KEY_MODE, jobMode);
         data.putString(ApkDecompileService.KEY_PACKAGE, d.packageName);
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean kotlin = prefs.getBoolean(PREF_KOTLIN, false);
+        data.putBoolean(ApkDecompileService.KEY_KOTLIN_OUTPUT, kotlin);
+        data.putBoolean(ApkDecompileService.KEY_KOTLIN_LIBRARIES, prefs.getBoolean(PREF_KOTLIN_LIBRARIES, false));
         if (ApkDecompileService.MODE_MODULE.equals(jobMode)) {
             data.putString(ApkDecompileService.KEY_MODULES_DIR, ModuleBuildMerger.modulesDir(scId).getAbsolutePath());
             data.putString(ApkDecompileService.KEY_NAME, d.label);
@@ -615,6 +660,8 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         finished = false;
         showPanel(d, jobMode, ApkDecompileService.MODE_MODULE.equals(jobMode) ? d.label
                 : data.getString(ApkDecompileService.KEY_ZIP));
+        panel.setKotlinStep(kotlin);
+        if (kotlin) panel.log(getString(R.string.apkmod_language_kotlin));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         Messenger incoming = new Messenger(new Handler(Looper.getMainLooper()) {
@@ -724,6 +771,10 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                         panel.step(ApkJobPanel.STEP_FIX);
                         panel.stage(R.string.apkmod_stage_fix);
                     }
+                    case "kotlin" -> {
+                        panel.step(ApkJobPanel.STEP_KOTLIN);
+                        panel.stage(R.string.apkmod_stage_kotlin);
+                    }
                     case "module" -> {
                         panel.step(ApkJobPanel.STEP_FINAL);
                         panel.stage(R.string.apkmod_stage_module);
@@ -748,6 +799,9 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             case ApkDecompileService.EV_CHUNK -> panel.part(b.getInt(ApkDecompileService.KEY_INDEX),
                     b.getInt(ApkDecompileService.KEY_COUNT), b.getInt(ApkDecompileService.KEY_CLASSES));
             case ApkDecompileService.EV_CLASS -> panel.current(b.getString(ApkDecompileService.KEY_CLASS, ""));
+            case ApkDecompileService.EV_KOTLIN -> panel.kotlin(b.getString(ApkDecompileService.KEY_PHASE, ""),
+                    b.getInt(ApkDecompileService.KEY_DONE), b.getInt(ApkDecompileService.KEY_TOTAL),
+                    b.getInt(ApkDecompileService.KEY_CONVERTED), b.getInt(ApkDecompileService.KEY_KEPT));
             case ApkDecompileService.EV_MEMORY -> panel.memory(b.getLong(ApkDecompileService.KEY_USED),
                     b.getLong(ApkDecompileService.KEY_MAX));
             case ApkDecompileService.EV_LOG -> panel.log(b.getString(ApkDecompileService.KEY_MESSAGE, ""));
@@ -816,7 +870,14 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                     b.getString(ApkDecompileService.KEY_ABIS, ""))).append('\n');
         }
         if (b.getBoolean(ApkDecompileService.KEY_FLUTTER)) s.append(getString(R.string.apkmod_warn_flutter)).append('\n');
-        if (b.getBoolean(ApkDecompileService.KEY_KOTLIN)) s.append(getString(R.string.apkmod_kotlin_as_java)).append('\n');
+        boolean kotlinOutput = b.getBoolean(ApkDecompileService.KEY_KOTLIN_OUTPUT);
+        if (kotlinOutput) {
+            s.append(getString(R.string.apkmod_kotlin_summary, b.getInt(ApkDecompileService.KEY_KT_FILES),
+                    b.getInt(ApkDecompileService.KEY_KT_KEPT), b.getInt(ApkDecompileService.KEY_KT_LIBRARIES))).append('\n');
+            s.append(getString(R.string.apkmod_kotlin_notes)).append('\n');
+        } else if (b.getBoolean(ApkDecompileService.KEY_KOTLIN)) {
+            s.append(getString(R.string.apkmod_kotlin_as_java)).append('\n');
+        }
         String app = b.getString(ApkDecompileService.KEY_APPLICATION_CLASS, "");
         if (module) {
             s.append('\n').append(getString(R.string.apkmod_module_notes));

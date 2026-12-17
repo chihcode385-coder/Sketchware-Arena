@@ -286,5 +286,8 @@
 # getResource; its 9-patch decoder uses java.awt (replaced by an Android one before it is ever reached)
 -keep class jadx.** { *; }
 -dontwarn jadx.**
+# jadx-kotlin-metadata reads @Metadata through kotlin-metadata-jvm (protobuf readers looked up by class)
+-keep class kotlin.metadata.** { *; }
+-dontwarn kotlin.metadata.**
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**

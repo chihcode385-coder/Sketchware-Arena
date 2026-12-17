@@ -166,6 +166,11 @@ dependencies {
     implementation("io.github.skylot:jadx-dex-input:1.5.6") { transitive = false }
     implementation("io.github.skylot:jadx-input-api:1.5.6") { transitive = false }
     implementation "org.slf4j:slf4j-api:2.0.18"
+    // APK → Module: original Kotlin names (classes, functions and their arguments, fields, companions) from the
+    // @Metadata of Kotlin classes. Its compile deps (jadx-core) come from libs/; kotlin-metadata-jvm is the
+    // compiler's own version line (2.3.21)
+    implementation("io.github.skylot:jadx-kotlin-metadata:1.5.6") { transitive = false }
+    implementation "org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.21"
 
     implementation(libs.javaparser.symbol.solver) {
         exclude group: "com.google.guava", module: "guava"

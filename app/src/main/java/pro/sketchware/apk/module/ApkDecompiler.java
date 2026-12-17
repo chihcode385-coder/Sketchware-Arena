@@ -42,6 +42,7 @@ import jadx.core.export.ExportGradleType;
 import jadx.core.plugins.files.IJadxFilesGetter;
 import jadx.core.xmlgen.ResContainer;
 import jadx.plugins.input.dex.DexInputPlugin;
+import jadx.plugins.kotlin.metadata.KotlinMetadataPlugin;
 
 /**
  * APK → Android Studio project with jadx: Java sources from the DEX files, decoded resources (binary XML,
@@ -442,9 +443,11 @@ public final class ApkDecompiler {
         Set<JadxSecurityFlag> flags = EnumSet.allOf(JadxSecurityFlag.class);
         flags.remove(JadxSecurityFlag.SECURE_XML_PARSER);
         args.setSecurity(new JadxSecurity(flags));
-        /* no ServiceLoader (R8 / Android): the DEX input is the only plugin */
+        /* no ServiceLoader (R8 / Android): the DEX input, and Kotlin metadata (original names of Kotlin classes,
+         * fields, functions and their arguments, companion objects, data classes) */
         List<JadxPlugin> plugins = new ArrayList<>();
         plugins.add(new DexInputPlugin());
+        plugins.add(new KotlinMetadataPlugin());
         args.setPluginLoader(new JadxPluginLoader() {
             @Override
             public List<JadxPlugin> load() {

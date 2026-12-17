@@ -38,7 +38,10 @@ final class ApkJobPanel {
     static final int STEP_RESOURCES = 1;
     static final int STEP_SOURCES = 2;
     static final int STEP_FIX = 3;
-    static final int STEP_FINAL = 4;
+    /** Java → Kotlin (only shown for Kotlin output) */
+    static final int STEP_KOTLIN = 4;
+    static final int STEP_FINAL = 5;
+    private static final int STEPS = 6;
 
     private static final int LOG_LIMIT = 60_000;
 
@@ -57,8 +60,9 @@ final class ApkJobPanel {
     private final TextView percent;
     private final TextView time;
     private final TextView current;
-    private final TextView[] stepIcons = new TextView[5];
-    private final TextView[] stepTexts = new TextView[5];
+    private final TextView[] stepIcons = new TextView[STEPS];
+    private final TextView[] stepTexts = new TextView[STEPS];
+    private final View[] stepRows = new View[STEPS];
 
     private final TextView statClasses;
     private final TextView statErrors;
@@ -75,6 +79,10 @@ final class ApkJobPanel {
     private long startedAt;
     private long sourcesStartedAt;
     private int sourcesStartDone;
+    /** the Kotlin step's own speed (for its remaining time) */
+    private long kotlinStartedAt;
+    private int kotlinDone;
+    private int kotlinTotal;
     private int done;
     private int total;
     private int currentStep = -1;
@@ -146,8 +154,8 @@ final class ApkJobPanel {
         content.addView(DeviceUi.header(c, c.getString(R.string.apkmod_steps)));
         LinearLayout sbox = DeviceUi.box(c);
         int[] labels = {R.string.apkmod_step_inspect, R.string.apkmod_step_resources, R.string.apkmod_step_sources,
-                R.string.apkmod_step_fix, R.string.apkmod_step_module};
-        for (int i = 0; i < 5; i++) {
+                R.string.apkmod_step_fix, R.string.apkmod_step_kotlin, R.string.apkmod_step_module};
+        for (int i = 0; i < STEPS; i++) {
             LinearLayout row = new LinearLayout(c);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, DeviceUi.dp(c, 3), 0, DeviceUi.dp(c, 3));
@@ -159,6 +167,8 @@ final class ApkJobPanel {
             row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             stepIcons[i] = icon;
             stepTexts[i] = text;
+            stepRows[i] = row;
+            if (i == STEP_KOTLIN) row.setVisibility(View.GONE);
             sbox.addView(row);
         }
         content.addView(DeviceUi.card(c, sbox));
@@ -217,6 +227,8 @@ final class ApkJobPanel {
         running = true;
         startedAt = SystemClock.elapsedRealtime();
         sourcesStartedAt = 0;
+        kotlinStartedAt = 0;
+        kotlinDone = kotlinTotal = 0;
         done = total = 0;
         currentStep = -1;
         resultCard.setVisibility(View.GONE);
@@ -227,7 +239,7 @@ final class ApkJobPanel {
         indeterminate(true);
         percent.setText("");
         time.setText("");
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < STEPS; i++) {
             stepIcons[i].setText("○");
             stepIcons[i].setTextColor(stepTexts[i].getCurrentTextColor());
             stepTexts[i].setAlpha(0.6f);
@@ -252,8 +264,32 @@ final class ApkJobPanel {
         stepTexts[STEP_FINAL].setText(module ? R.string.apkmod_step_module : R.string.apkmod_step_zip);
     }
 
+    /** Shows the Java → Kotlin step (Kotlin output). */
+    void setKotlinStep(boolean shown) {
+        stepRows[STEP_KOTLIN].setVisibility(shown ? View.VISIBLE : View.GONE);
+    }
+
+    /** Progress of the Java → Kotlin step: first what the project declares ("scan"), then the files ("convert"). */
+    void kotlin(String phase, int doneFiles, int totalFiles, int converted, int keptJava) {
+        if (totalFiles <= 0) return;
+        boolean scan = "scan".equals(phase);
+        if (!scan && kotlinStartedAt == 0) kotlinStartedAt = SystemClock.elapsedRealtime();
+        if (!scan) {
+            kotlinDone = doneFiles;
+            kotlinTotal = totalFiles;
+        }
+        indeterminate(false);
+        /* the scan is quick: the first 15% of the bar */
+        int permille = scan ? (int) (doneFiles * 150L / totalFiles) : 150 + (int) (doneFiles * 850L / totalFiles);
+        bar.setProgressCompat(permille, true);
+        percent.setText(String.format(Locale.US, "%d%%", permille / 10));
+        stage.setText(scan ? context.getString(R.string.apkmod_stage_kotlin_scan, doneFiles, totalFiles)
+                : context.getString(R.string.apkmod_stage_kotlin_n, doneFiles, totalFiles, converted, keptJava));
+        tick();
+    }
+
     void step(int step) {
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < STEPS; i++) {
             if (i < step) {
                 stepIcons[i].setText("✓");
                 stepIcons[i].setTextColor(colorOk);
@@ -273,6 +309,7 @@ final class ApkJobPanel {
                 current.setVisibility(View.GONE);
                 indeterminate(true);
             }
+            if (step == STEP_KOTLIN) stepRows[STEP_KOTLIN].setVisibility(View.VISIBLE);
         }
     }
 
@@ -336,6 +373,11 @@ final class ApkJobPanel {
             long left = spent * (total - done) / doneHere;
             text += " · " + context.getString(R.string.apkmod_remaining, duration(left));
         }
+        long kotlinSpent = now - kotlinStartedAt;
+        if (currentStep == STEP_KOTLIN && kotlinStartedAt > 0 && kotlinDone >= 30 && kotlinSpent > 5000 && kotlinTotal > kotlinDone) {
+            long left = kotlinSpent * (kotlinTotal - kotlinDone) / kotlinDone;
+            text += " · " + context.getString(R.string.apkmod_remaining, duration(left));
+        }
         time.setText(text);
     }
 
@@ -383,7 +425,7 @@ final class ApkJobPanel {
     /** Done: every step ticked, the summary on top. */
     void success(String summary) {
         running = false;
-        step(5);
+        step(STEPS);
         indeterminate(false);
         bar.setProgressCompat(1000, true);
         percent.setText("100%");
@@ -397,7 +439,7 @@ final class ApkJobPanel {
     /** Failed or cancelled: the step it stopped at is crossed out, the reason on top. */
     void failure(String heading, String message, @Nullable String trace) {
         running = false;
-        if (currentStep >= 0 && currentStep < 5) {
+        if (currentStep >= 0 && currentStep < STEPS) {
             stepIcons[currentStep].setText("✗");
             stepIcons[currentStep].setTextColor(colorError);
         }

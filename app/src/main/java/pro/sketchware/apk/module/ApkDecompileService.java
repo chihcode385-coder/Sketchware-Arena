@@ -43,6 +43,7 @@ public class ApkDecompileService extends Service {
     public static final int EV_CLASS = 16;
     public static final int EV_MEMORY = 17;
     public static final int EV_LOG = 18;
+    public static final int EV_KOTLIN = 19;
 
     public static final String MODE_MODULE = "module";
     public static final String MODE_ZIP = "zip";
@@ -53,6 +54,15 @@ public class ApkDecompileService extends Service {
     public static final String KEY_ZIP = "zip";
     public static final String KEY_NAME = "name";
     public static final String KEY_PACKAGE = "package";
+    /** request: write Kotlin (src/main/kotlin) instead of Java, and convert the libraries too */
+    public static final String KEY_KOTLIN_OUTPUT = "kotlin_output";
+    public static final String KEY_KOTLIN_LIBRARIES = "kotlin_libraries";
+    public static final String KEY_PHASE = "phase";
+    public static final String KEY_CONVERTED = "converted";
+    public static final String KEY_KEPT = "kept";
+    public static final String KEY_KT_FILES = "kt_files";
+    public static final String KEY_KT_KEPT = "kt_kept";
+    public static final String KEY_KT_LIBRARIES = "kt_libraries";
 
     public static final String KEY_STAGE = "stage";
     public static final String KEY_DONE = "done";
@@ -234,9 +244,47 @@ public class ApkDecompileService extends Service {
             done.putBoolean(KEY_KOTLIN, info.kotlin);
             done.putBoolean(KEY_COMPOSE, info.compose);
             done.putString(KEY_APPLICATION_CLASS, ApkProjects.applicationClass(new File(result.appDir, "src/main/AndroidManifest.xml")));
-            done.putInt(KEY_JAVA_FILES, countJava(javaDir));
             log(replyTo, "jniLibs: " + fixes.nativeLibraries + ", Java resources: " + fixes.javaResources
                     + ", signature files removed: " + fixes.signatureFiles);
+
+            boolean kotlin = data.getBoolean(KEY_KOTLIN_OUTPUT, false);
+            if (kotlin) {
+                stage(replyTo, "kotlin");
+                /* jadx is done: its memory is free for the converter */
+                System.gc();
+                KotlinSources.Result kt = KotlinSources.convert(result.appDir, data.getBoolean(KEY_KOTLIN_LIBRARIES, false),
+                        threads, new KotlinSources.Listener() {
+                            @Override
+                            public void progress(String phase, int doneFiles, int total, int converted, int keptJava) {
+                                Bundle b = new Bundle();
+                                b.putString(KEY_PHASE, phase);
+                                b.putInt(KEY_DONE, doneFiles);
+                                b.putInt(KEY_TOTAL, total);
+                                b.putInt(KEY_CONVERTED, converted);
+                                b.putInt(KEY_KEPT, keptJava);
+                                send(replyTo, EV_KOTLIN, b);
+                                memory(replyTo);
+                            }
+
+                            @Override
+                            public void current(String file) {
+                                Bundle b = new Bundle();
+                                b.putString(KEY_CLASS, file);
+                                send(replyTo, EV_CLASS, b);
+                            }
+
+                            @Override
+                            public void log(String line) {
+                                ApkDecompileService.log(replyTo, line);
+                            }
+                        });
+                done.putInt(KEY_KT_FILES, kt.converted);
+                done.putInt(KEY_KT_KEPT, kt.keptJava);
+                done.putInt(KEY_KT_LIBRARIES, kt.libraries);
+                if (!MODE_MODULE.equals(mode)) ApkProjects.enableKotlin(result.projectDir, result.appDir);
+            }
+            done.putBoolean(KEY_KOTLIN_OUTPUT, kotlin);
+            done.putInt(KEY_JAVA_FILES, countJava(javaDir));
 
             if (MODE_MODULE.equals(mode)) {
                 stage(replyTo, "module");
@@ -325,6 +373,19 @@ public class ApkDecompileService extends Service {
             image.recycle();
             out.recycle();
         }
+    }
+
+    private static long lastMemory;
+
+    private static void memory(Messenger to) {
+        long now = System.currentTimeMillis();
+        if (now - lastMemory < 1000) return;
+        lastMemory = now;
+        Runtime r = Runtime.getRuntime();
+        Bundle b = new Bundle();
+        b.putLong(KEY_USED, r.totalMemory() - r.freeMemory());
+        b.putLong(KEY_MAX, r.maxMemory());
+        send(to, EV_MEMORY, b);
     }
 
     private static void log(Messenger to, String line) {
