@@ -113,6 +113,20 @@ public final class ProjectLibraryDownloader {
      * @return the repositories that were new
      */
     public static List<String> addGradleRepositories(File projectRoot, File moduleDir, Logger logger) {
+        Set<String> urls = gradleRepositoryUrls(projectRoot, moduleDir);
+        if (urls.isEmpty()) return new ArrayList<>();
+        try {
+            List<String> added = DependencyResolver.addRepositories(new ArrayList<>(urls));
+            for (String url : added) logger.log("Maven repository of the project added: " + url);
+            return added;
+        } catch (Throwable t) {
+            logger.log("! Couldn't add the project's Maven repositories: " + t.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /** The maven { url } repositories of the project's settings / build scripts. */
+    static Set<String> gradleRepositoryUrls(File projectRoot, File moduleDir) {
         Set<String> urls = new LinkedHashSet<>();
         List<File> scripts = new ArrayList<>();
         for (String name : new String[]{"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"}) {
@@ -132,15 +146,7 @@ public final class ProjectLibraryDownloader {
             } catch (IOException ignored) {
             }
         }
-        if (urls.isEmpty()) return new ArrayList<>();
-        try {
-            List<String> added = DependencyResolver.addRepositories(new ArrayList<>(urls));
-            for (String url : added) logger.log("Maven repository of the project added: " + url);
-            return added;
-        } catch (Throwable t) {
-            logger.log("! Couldn't add the project's Maven repositories: " + t.getMessage());
-            return new ArrayList<>();
-        }
+        return urls;
     }
 
     /**
@@ -152,7 +158,32 @@ public final class ProjectLibraryDownloader {
         Map<String, String> variables = gradleVariables(projectRoot, moduleDir);
         Catalog catalog = Catalog.read(new File(projectRoot, "gradle/libs.versions.toml"));
         Map<String, Coordinate> out = new LinkedHashMap<>();
+        /* platform(...) BOMs first: they give the versions of the versionless dependencies */
+        Map<String, String> bom = new HashMap<>();
+        List<String> repositories = null;
         for (String dependency : dependencies) {
+            String d = dependency.trim();
+            if (!d.startsWith("platform ")) continue;
+            String value = d.substring("platform ".length()).trim();
+            List<String> raw = new ArrayList<>();
+            if (value.startsWith("libs.")) raw.addAll(catalog.resolve(value.replaceAll("[)\\s{].*$", "")));
+            else raw.add(value);
+            for (String r : raw) {
+                Coordinate c = parse(r, variables);
+                if (c == null) {
+                    logger.log("BOM without a version skipped: " + r);
+                    continue;
+                }
+                if (repositories == null) repositories = new ArrayList<>(gradleRepositoryUrls(projectRoot, moduleDir));
+                Map<String, String> versions = pro.sketchware.importer.GradleBom.fetch(c.group, c.artifact, c.version,
+                        repositories, logger::log);
+                if (!versions.isEmpty()) logger.log("BOM " + c + ": versions of " + versions.size() + " libraries");
+                for (Map.Entry<String, String> e : versions.entrySet()) bom.putIfAbsent(e.getKey(), e.getValue());
+            }
+        }
+        boolean compose = false;
+        for (String dependency : dependencies) {
+            if (dependency.trim().startsWith("platform ")) continue;
             String d = dependency.trim();
             int space = d.indexOf(' ');
             if (space < 0) continue;
@@ -179,17 +210,87 @@ public final class ProjectLibraryDownloader {
                 }
             }
             for (String r : raw) {
-                Coordinate c = parse(r, variables);
+                String withVersion = withBomVersion(r, bom);
+                Coordinate c = parse(withVersion, variables);
                 if (c == null) {
                     logger.log("Library without a version (BOM / dynamic), add it from Local libraries: " + r);
                     continue;
                 }
-                if (isBuiltIn(c.group)) {
+                if (c.group.startsWith("androidx.compose.")) {
+                    compose = true;
+                    c = composeCoordinate(c, bom);
+                }
+                if (isBuiltIn(c)) {
                     logger.log("Library built into Sketchware: " + c);
                     continue;
                 }
                 out.putIfAbsent(c.group + ":" + c.artifact, c);
             }
+        }
+        List<Coordinate> result = new ArrayList<>(out.values());
+        return compose ? withCompose(result) : result;
+    }
+
+    /** "group:artifact" → "group:artifact:version" when a BOM manages it; anything else unchanged. */
+    static String withBomVersion(String raw, Map<String, String> bom) {
+        if (bom.isEmpty()) return raw;
+        String value = raw.replace("\"", "").replace("'", "").trim();
+        int at = value.indexOf('@');
+        String suffix = "";
+        if (at > 0) {
+            suffix = value.substring(at);
+            value = value.substring(0, at);
+        }
+        String[] parts = value.split(":");
+        if (parts.length == 2) {
+            String version = bom.get(parts[0] + ":" + parts[1]);
+            if (version != null) return parts[0] + ":" + parts[1] + ":" + version + suffix;
+        }
+        return raw;
+    }
+
+    /** Groups released together with Compose UI (same version as ComposeSupport.COMPOSE_VERSION). */
+    private static final Set<String> COMPOSE_LOCKSTEP_GROUPS = Set.of("androidx.compose.runtime", "androidx.compose.ui",
+            "androidx.compose.foundation", "androidx.compose.animation", "androidx.compose.material");
+
+    /**
+     * Compose libraries of an imported project get the versions the built-in builder's Compose compiler plugin is set
+     * up for (mixed versions of the same Compose library would end up twice in the app), and the Android artifact of
+     * Kotlin Multiplatform libraries ("ui" → "ui-android", like ComposeSupport).
+     */
+    static Coordinate composeCoordinate(Coordinate c, Map<String, String> bom) {
+        String artifact = c.artifact;
+        String version = c.version;
+        if (COMPOSE_LOCKSTEP_GROUPS.contains(c.group) && !artifact.startsWith("material-icons")) {
+            version = pro.sketchware.compose.ComposeSupport.COMPOSE_VERSION;
+        } else if (c.group.equals("androidx.compose.material3") && (artifact.equals("material3")
+                || artifact.equals("material3-android") || artifact.startsWith("material3-window-size-class"))) {
+            version = pro.sketchware.compose.ComposeSupport.MATERIAL3_VERSION;
+        }
+        if (!artifact.endsWith("-android")) {
+            boolean kmp = bom.containsKey(c.group + ":" + artifact + "-android");
+            if (!kmp) {
+                for (Coordinate known : pro.sketchware.compose.ComposeSupport.libraries()) {
+                    if (known.group.equals(c.group) && known.artifact.equals(artifact + "-android")) {
+                        kmp = true;
+                        break;
+                    }
+                }
+            }
+            if (kmp) artifact = artifact + "-android";
+        }
+        return new Coordinate(c.group, artifact, version);
+    }
+
+    /** The libraries plus Sketchware's Compose set (ComposeSupport.libraries()), each library once. */
+    public static List<Coordinate> withCompose(List<Coordinate> libraries) {
+        Map<String, Coordinate> out = new LinkedHashMap<>();
+        for (Coordinate c : pro.sketchware.compose.ComposeSupport.libraries()) out.put(c.group + ":" + c.artifact, c);
+        for (Coordinate c : libraries) {
+            String key = c.group + ":" + c.artifact;
+            String alt = c.artifact.endsWith("-android") ? null : key + "-android";
+            if (out.containsKey(key) || (alt != null && out.containsKey(alt))) continue;
+            out.put(key, c);
         }
         return new ArrayList<>(out.values());
     }
@@ -219,6 +320,12 @@ public final class ProjectLibraryDownloader {
             return null;
         }
         return new Coordinate(m.group(1), m.group(2), version);
+    }
+
+    /** Built in, except the Compose artifacts of built-in groups (activity-compose, lifecycle-*-compose, ...). */
+    static boolean isBuiltIn(Coordinate c) {
+        if (c.artifact.contains("compose")) return false;
+        return isBuiltIn(c.group);
     }
 
     static boolean isBuiltIn(String group) {

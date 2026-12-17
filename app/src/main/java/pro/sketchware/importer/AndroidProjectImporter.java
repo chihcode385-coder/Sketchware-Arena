@@ -482,6 +482,15 @@ public class AndroidProjectImporter {
         listener.onProgress(82, "resources");
         if (options.copyResources) {
             copyResources(info, sc, parsedLayouts, layoutRenames, rawLayouts);
+            try {
+                int fixed = AppCompatThemes.fix(info.manifestFile, info.activities, new File(dataDir, "files/resource"));
+                if (fixed > 0) {
+                    log("Theme: " + fixed + " style(s) based on a framework theme (android:Theme.*) now extend"
+                            + " Theme.AppCompat - Sketchware's screens are AppCompat activities");
+                }
+            } catch (Exception e) {
+                warn("Couldn't check the app theme: " + e.getMessage());
+            }
         }
 
         // ------------------------------------------------ 7. manifest
@@ -527,6 +536,12 @@ public class AndroidProjectImporter {
             ProjectLibraryDownloader.addGradleRepositories(info.projectRoot, info.moduleDir, this::log);
             List<ProjectLibraryDownloader.Coordinate> libraries = ProjectLibraryDownloader.fromGradle(
                     dependencies, info.projectRoot, info.moduleDir, this::log);
+            if (info.usesCompose && !flutterProject) {
+                log("Jetpack Compose project: Compose " + pro.sketchware.compose.ComposeSupport.COMPOSE_VERSION
+                        + " (Material 3 " + pro.sketchware.compose.ComposeSupport.MATERIAL3_VERSION
+                        + ") is added - the versions the built-in builder's Compose compiler is set up for");
+                libraries = ProjectLibraryDownloader.withCompose(libraries);
+            }
             if (!libraries.isEmpty()) {
                 log("Downloading " + libraries.size() + " libraries of build.gradle (Library Manager → Local libraries)");
                 report.libraries = ProjectLibraryDownloader.downloadAndEnable(sc, libraries, message -> {
@@ -1043,7 +1058,8 @@ public class AndroidProjectImporter {
                         "usesCleartextTraffic", "dataExtractionRules", "fullBackupContent", "supportsRtl").contains(local)) {
                     continue;
                 }
-                attributes.add(attr("_application_attrs", name + "=\"" + escapeAttr(a.getNodeValue()) + "\""));
+                String value = local.equals("theme") ? AppCompatThemes.manifestTheme(a.getNodeValue()) : a.getNodeValue();
+                attributes.add(attr("_application_attrs", name + "=\"" + escapeAttr(value) + "\""));
             }
             if (application.hasAttributeNS(ANDROID_NS, "supportsRtl")) {
                 attributes.add(attr("_application_attrs", "android:supportsRtl=\"" + application.getAttributeNS(ANDROID_NS, "supportsRtl") + "\""));
@@ -1079,11 +1095,15 @@ public class AndroidProjectImporter {
                         if (attrName.equals("android:screenOrientation") && plan.bean.orientation != ProjectFileBean.ORIENTATION_BOTH) {
                             continue;
                         }
-                        if (attrName.equals("android:theme")) hasTheme = true;
-                        attributes.add(attr(plan.newClassName, attrName + "=\"" + escapeAttr(a.getNodeValue()) + "\""));
+                        String attrValue = a.getNodeValue();
+                        if (attrName.equals("android:theme")) {
+                            hasTheme = true;
+                            attrValue = AppCompatThemes.manifestTheme(attrValue);
+                        }
+                        attributes.add(attr(plan.newClassName, attrName + "=\"" + escapeAttr(attrValue) + "\""));
                     }
                     if (!hasTheme && !appTheme.isEmpty()) {
-                        attributes.add(attr(plan.newClassName, "android:theme=\"" + escapeAttr(appTheme) + "\""));
+                        attributes.add(attr(plan.newClassName, "android:theme=\"" + escapeAttr(AppCompatThemes.manifestTheme(appTheme)) + "\""));
                     }
                     // intent-filters (except the launcher one), meta-data, ...
                     StringBuilder inner = new StringBuilder();

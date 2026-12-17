@@ -86,6 +86,8 @@ public class AndroidProjectScanner {
         public int targetSdk = 0;
         public boolean viewBinding;
         public boolean usesKotlin;
+        /** Jetpack Compose is enabled in the module (the Compose libraries are added on import) */
+        public boolean usesCompose;
 
         public final List<ActivityInfo> activities = new ArrayList<>();
         public final List<String> services = new ArrayList<>();
@@ -280,8 +282,18 @@ public class AndroidProjectScanner {
         info.viewBinding = Pattern.compile("viewBinding\\s*(?:\\{[^\\}]*enabled\\s*=?\\s*true|=\\s*true|true)").matcher(gradle).find()
                 || gradle.contains("viewBinding = true") || gradle.contains("viewBinding true");
         info.usesKotlin = gradle.contains("kotlin");
+        info.usesCompose = usesCompose(gradle);
 
         info.dependencies.addAll(parseDependencies(gradle));
+    }
+
+    /** Jetpack Compose is enabled in a module build script (build feature, compiler plugin or Compose libraries). */
+    public static boolean usesCompose(String gradleText) {
+        String g = stripComments(gradleText == null ? "" : gradleText);
+        return Pattern.compile("\\bcompose\\s*=?\\s*true").matcher(g).find()
+                || g.contains("plugin.compose") || g.contains("plugins.kotlin.compose") || g.contains("plugins.compose.compiler")
+                || g.contains("androidx.compose") || g.contains("compose.bom") || g.contains("compose-bom")
+                || g.contains("activity.compose") || g.contains("activity-compose");
     }
 
     /** "implementation x:y:1" lines of a build script (project / file / platform dependencies skipped). */
@@ -293,6 +305,19 @@ public class AndroidProjectScanner {
             String value = dep.group(2).trim();
             if (value.endsWith(")")) value = value.substring(0, value.length() - 1).trim();
             value = value.replace("\"", "").replace("'", "");
+            // platform(...) / enforcedPlatform(...): a BOM giving the versions of the versionless dependencies
+            for (String prefix : new String[]{"platform(", "enforcedPlatform("}) {
+                if (value.startsWith(prefix)) {
+                    String inner = value.substring(prefix.length());
+                    int close = inner.lastIndexOf(')');
+                    if (close >= 0) inner = inner.substring(0, close);
+                    inner = inner.trim();
+                    if (!inner.isEmpty() && !inner.startsWith("project(")) out.add("platform " + inner);
+                    value = "";
+                    break;
+                }
+            }
+            if (value.isEmpty()) continue;
             if (value.startsWith("fileTree") || value.startsWith("project(") || value.startsWith("platform(")
                     || value.startsWith("projects.") || value.startsWith("files(")) {
                 continue;
