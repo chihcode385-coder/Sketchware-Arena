@@ -57,4 +57,6 @@
     <string name="debugger_stop_channel">وقفات الـ Debugger</string>
     <string name="debugger_stop_title">%1$s وقف في الـ Debugger</string>
     <string name="debugger_auto_run">بيشغّل مع الـ Debugger…</string>
+    <string name="debugger_pick_file">اختار ملف</string>
+    <string name="debugger_no_project_source">كود الـ Java بتاع المشروع لسه مش موجود. شغّل المشروع مرة.</string>
 </resources>

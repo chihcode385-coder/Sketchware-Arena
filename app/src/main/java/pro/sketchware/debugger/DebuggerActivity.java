@@ -109,6 +109,9 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
         binding.debugSource.setWordwrap(false);
         EditorUtils.loadJavaConfig(binding.debugSource, scId, null, false);
         gutter = BreakpointGutter.attach(binding.debugSource, scId, null, false);
+        // Sketchware Arena: the code is there before the app stops (to put breakpoints), any file of the project
+        binding.debugSourceTitle.setOnClickListener(v -> pickSource());
+        binding.debugSourceTitle.setBackgroundResource(selectableBackground());
 
         binding.debugResume.setOnClickListener(v -> withSession(DebugSession::resume));
         binding.debugPause.setOnClickListener(v -> withSession(DebugSession::pause));
@@ -232,6 +235,7 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
 
         JdwpDebugger.Frame frame = s == null ? null : s.selectedFrame();
         if (frame != null) showSource(frame.sourcePath, frame.line, frame.methodName);
+        else if (shownSource == null) showDefaultSource();
         else gutter.refresh();
 
         // variables of the selected frame of this stop
@@ -277,7 +281,7 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
             binding.debugSource.setText(text);
             gutter.setFileName(sourcePath.substring(sourcePath.lastIndexOf('/') + 1));
         }
-        binding.debugSourceTitle.setText(sourcePath + (line > 0 ? ":" + line : "") + (method != null ? "  ·  " + method + "()" : ""));
+        binding.debugSourceTitle.setText("▾  " + sourcePath + (line > 0 ? ":" + line : "") + (method != null ? "  ·  " + method + "()" : ""));
         gutter.refresh();
         if (line > 0) {
             int target = Math.min(line - 1, binding.debugSource.getText().getLineCount() - 1);
@@ -288,6 +292,106 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
                 }
             });
         }
+    }
+
+    /** Before the app stops anywhere: the main Activity (or the first Activity) of the project. */
+    private void showDefaultSource() {
+        List<String> sources = projectSources();
+        if (sources.isEmpty()) {
+            binding.debugSourceTitle.setText(R.string.debugger_pick_file);
+            binding.debugSource.setText("// " + getString(R.string.debugger_no_project_source));
+            return;
+        }
+        String pkg = packageName().replace('.', '/') + "/";
+        String chosen = null;
+        for (String s : sources) {
+            if (s.equals(pkg + "MainActivity.java")) chosen = s;
+        }
+        if (chosen == null) chosen = sources.get(0);
+        showSource(chosen, 0, null);
+    }
+
+    private String packageName() {
+        DebugSession s = DebugSession.current();
+        String pkg = s != null ? s.packageName : getIntent().getStringExtra("package_name");
+        return pkg == null ? "" : pkg;
+    }
+
+    /** The project's Java files (relative paths), Activities of the app's package first. */
+    private List<String> projectSources() {
+        java.util.TreeSet<String> all = new java.util.TreeSet<>();
+        try {
+            for (File root : CodeAssistProject.get(scId, null).sourceRoots) collectSources(root, root, all, 0);
+        } catch (Exception ignored) {
+        }
+        String pkg = packageName().replace('.', '/') + "/";
+        List<String> result = new ArrayList<>(all);
+        result.sort((a, b) -> {
+            int ra = rank(a, pkg), rb = rank(b, pkg);
+            if (ra != rb) return Integer.compare(ra, rb);
+            return a.compareToIgnoreCase(b);
+        });
+        return result;
+    }
+
+    private static int rank(String path, String pkg) {
+        boolean own = path.startsWith(pkg);
+        boolean activity = path.endsWith("Activity.java");
+        return own ? (activity ? 0 : 1) : (activity ? 2 : 3);
+    }
+
+    private static void collectSources(File root, File dir, java.util.Set<String> out, int depth) {
+        File[] files = dir.listFiles();
+        if (files == null || depth > 12) return;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                collectSources(root, f, out, depth + 1);
+                continue;
+            }
+            String name = f.getName();
+            if (!name.endsWith(".java") || name.equals("R.java") || name.equals("BuildConfig.java")
+                    || name.startsWith("Sketch") && (name.contains("Agent") || name.contains("Interceptor"))) {
+                continue;
+            }
+            out.add(root.toURI().relativize(f.toURI()).getPath());
+        }
+    }
+
+    private void pickSource() {
+        List<String> sources = projectSources();
+        if (sources.isEmpty()) {
+            SketchwareUtil.toast(getString(R.string.debugger_no_project_source));
+            return;
+        }
+        CharSequence[] items = new CharSequence[sources.size()];
+        int checked = -1;
+        for (int i = 0; i < sources.size(); i++) {
+            String path = sources.get(i);
+            int slash = path.lastIndexOf('/');
+            SpannableStringBuilder sb = new SpannableStringBuilder(path.substring(slash + 1));
+            if (slash > 0) {
+                int start = sb.length();
+                sb.append("\n").append(path.substring(0, slash).replace('/', '.'));
+                sb.setSpan(new RelativeSizeSpan(0.8f), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(secondary()), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            items[i] = sb;
+            if (path.equals(shownSource)) checked = i;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.debugger_pick_file)
+                .setSingleChoiceItems(items, checked, (d, which) -> {
+                    d.dismiss();
+                    showSource(sources.get(which), 0, null);
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    private int selectableBackground() {
+        TypedValue value = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true);
+        return value.resourceId;
     }
 
     private File findSource(String sourcePath) {

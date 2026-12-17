@@ -119,6 +119,7 @@ public final class DebugSession implements Breakpoints.Listener {
         });
         if (!started) return false;
         current = session;
+        session.startLogMirror();
         session.log(context.getString(apk != null ? R.string.debugger_log_debugging : R.string.debugger_log_attaching, packageName));
         Breakpoints.get(context).addListener(session);
         // keep Sketchware from being frozen in the background while the app is in front
@@ -351,6 +352,7 @@ public final class DebugSession implements Breakpoints.Listener {
                         status = disconnectReason == null ? context.getString(R.string.debugger_status_disconnected)
                                 : context.getString(R.string.debugger_status_disconnected_reason, disconnectReason);
                         DebugService.stop(context);
+                        stopLogMirror();
                     }
                     changed();
                 }
@@ -458,9 +460,43 @@ public final class DebugSession implements Breakpoints.Listener {
     }
 
     private void end() {
+        stopLogMirror();
         DebugService.stop(context);
         Breakpoints.get(context).removeListener(this);
         changed();
+    }
+
+    // ------------------------------------------------------------------ the app's own log in the Console
+
+    private Runnable logMirror;
+    private long logSequence = -1, logGeneration = -1;
+    private static final java.util.regex.Pattern LOG_PREFIX =
+            java.util.regex.Pattern.compile("^\\d\\d-\\d\\d\\s+\\d\\d:\\d\\d:\\d\\d\\.\\d+\\s+\\d+\\s+\\d+\\s+");
+
+    /** Sketchware Arena: the app's logcat (System.out, Log.d, crashes) shows in the debugger's Console too. */
+    private void startLogMirror() {
+        RemoteDebugManager manager = RemoteDebugManager.get(context);
+        var first = manager.getLogs(Long.MAX_VALUE, -1);
+        logSequence = first.lastSequence();
+        logGeneration = first.generation();
+        logMirror = () -> {
+            if (finished) return;
+            var snapshot = manager.getLogs(logSequence, logGeneration);
+            logSequence = snapshot.lastSequence();
+            logGeneration = snapshot.generation();
+            for (var entry : snapshot.entries()) {
+                if (!packageName.equals(entry.packageName())) continue;
+                String line = LOG_PREFIX.matcher(entry.line()).replaceFirst("");
+                if (!line.trim().isEmpty()) log("› " + line);
+            }
+        };
+        manager.addListener(logMirror);
+    }
+
+    private void stopLogMirror() {
+        Runnable mirror = logMirror;
+        logMirror = null;
+        if (mirror != null) RemoteDebugManager.get(context).removeListener(mirror);
     }
 
     private void log(String line) {

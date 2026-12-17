@@ -57,4 +57,6 @@
     <string name="debugger_stop_channel">Debugger stops</string>
     <string name="debugger_stop_title">%1$s stopped in the debugger</string>
     <string name="debugger_auto_run">Running with the debugger…</string>
+    <string name="debugger_pick_file">Choose a file</string>
+    <string name="debugger_no_project_source">The project\'s Java code isn\'t there yet. Run the project once.</string>
 </resources>
