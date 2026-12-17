@@ -57,6 +57,7 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
     private final RowAdapter adapter = new RowAdapter();
     private int tab = TAB_VARIABLES;
     private String shownSource;
+    private long defaultSourceTried = -10000;
     private Object variablesKey;
     private final List<VarNode> variables = new ArrayList<>();
     private boolean variablesLoading;
@@ -235,7 +236,10 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
 
         JdwpDebugger.Frame frame = s == null ? null : s.selectedFrame();
         if (frame != null) showSource(frame.sourcePath, frame.line, frame.methodName);
-        else if (shownSource == null) showDefaultSource();
+        else if (shownSource == null && android.os.SystemClock.uptimeMillis() - defaultSourceTried > 3000) {
+            defaultSourceTried = android.os.SystemClock.uptimeMillis();
+            showDefaultSource();
+        }
         else gutter.refresh();
 
         // variables of the selected frame of this stop
@@ -320,10 +324,7 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
     /** The project's Java files (relative paths), Activities of the app's package first. */
     private List<String> projectSources() {
         java.util.TreeSet<String> all = new java.util.TreeSet<>();
-        try {
-            for (File root : CodeAssistProject.get(scId, null).sourceRoots) collectSources(root, root, all, 0);
-        } catch (Exception ignored) {
-        }
+        for (File root : sourceRoots()) collectSources(root, root, all, 0);
         String pkg = packageName().replace('.', '/') + "/";
         List<String> result = new ArrayList<>(all);
         result.sort((a, b) -> {
@@ -395,14 +396,33 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
     }
 
     private File findSource(String sourcePath) {
-        try {
-            for (File root : CodeAssistProject.get(scId, null).sourceRoots) {
-                File f = new File(root, sourcePath);
-                if (f.isFile()) return f;
-            }
-        } catch (Exception ignored) {
+        for (File root : sourceRoots()) {
+            File f = new File(root, sourcePath);
+            if (f.isFile()) return f;
         }
         return null;
+    }
+
+    /**
+     * Where the project's Java code is. Not only CodeAssistProject's (cached) roots: those leave out folders that
+     * didn't exist yet when it was first made, e.g. the generated code before the first build.
+     */
+    private List<File> sourceRoots() {
+        java.util.LinkedHashSet<File> roots = new java.util.LinkedHashSet<>();
+        try {
+            String mysc = a.a.a.wq.d(scId);
+            roots.add(new File(mysc, "app/src/main/java"));
+            roots.add(new File(pro.sketchware.utility.SketchwarePaths.getRootPath(), "data/" + scId + "/files/java"));
+            roots.add(new File(mysc, "gen"));
+        } catch (Throwable ignored) {
+        }
+        try {
+            roots.addAll(CodeAssistProject.get(scId, null).sourceRoots);
+        } catch (Throwable ignored) {
+        }
+        List<File> result = new ArrayList<>();
+        for (File root : roots) if (root.isDirectory()) result.add(root);
+        return result;
     }
 
     // ------------------------------------------------------------------ the tabs

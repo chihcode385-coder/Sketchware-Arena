@@ -368,10 +368,21 @@ public final class JdwpDebugger {
         }
         for (Integer line : now) {
             if (!before.contains(line)) {
-                for (Long cls : classesOf(fqcn)) install(fqcn, line, cls);
+                Set<Long> loaded = classesOf(fqcn);
+                int placed = 0;
+                for (Long cls : loaded) placed += install(fqcn, line, cls);
+                // Sketchware Arena: say in the Console what happened to each breakpoint
+                String name = shortName(fqcn) + ":" + line;
+                if (placed > 0) message("✓ Breakpoint " + name);
+                else if (loaded.isEmpty()) message("… Breakpoint " + name + " — waiting for " + shortName(fqcn) + " to load");
+                else message("… Breakpoint " + name + " — not in the loaded code yet: it is set when that code loads (if it never shows ✓, the line has no code: pick a line with a statement)");
             }
         }
         publishVerified();
+    }
+
+    private static String shortName(String fqcn) {
+        return fqcn.substring(fqcn.lastIndexOf('.') + 1);
     }
 
     public void resume() throws IOException {
@@ -742,7 +753,9 @@ public final class JdwpDebugger {
         }
         classesOf(top).add(type);
         if (lines == null) return;
-        for (Integer line : lines) install(top, line, type);
+        for (Integer line : lines) {
+            if (install(top, line, type) > 0) message("✓ Breakpoint " + shortName(top) + ":" + line + " (" + shortName(binary) + " loaded)");
+        }
         publishVerified();
     }
 
@@ -830,7 +843,9 @@ public final class JdwpDebugger {
         }
     }
 
-    private void install(String top, int line, long classId) throws IOException {
+    /** @return how many places got the breakpoint */
+    private int install(String top, int line, long classId) throws IOException {
+        int placed = 0;
         ClassInfo cls = classInfo(classId);
         String key = top + ":" + line;
         for (MethodInfo m : methods(cls)) {
@@ -851,7 +866,9 @@ public final class JdwpDebugger {
             }
             ids.add(id);
             verifiedNow.add(key);
+            placed++;
         }
+        return placed;
     }
 
     private void uninstall(String top, int line) throws IOException {
