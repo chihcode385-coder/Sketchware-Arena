@@ -30,5 +30,24 @@
     <string name="junit_summary_failed">✘ %1$d من %2$d فشلوا (%3$d ms)</string>
     <string name="junit_summary_ignored">%1$d متجاهل</string>
     <string name="junit_summary_ok">✔ الـ %1$d نجحوا كلهم (%2$d ms)</string>
-    <string name="junit_title">اختبارات الوحدة (JUnit)</string>
+    <string name="junit_title">الاختبارات (JUnit / Espresso)</string>
+    <string name="junit_kind_unit">وحدات (JUnit)</string>
+    <string name="junit_kind_instrumented">واجهة (Espresso)</string>
+    <string name="junit_intro_instrumented">اختبارات Espresso، بتشتغل على جهاز متوصل بـ Wireless debugging</string>
+    <string name="junit_empty_title_instrumented">لسه مفيش اختبارات Espresso</string>
+    <string name="junit_empty_instrumented">اختبارات Espresso بتستخدم شاشات التطبيق الحقيقية: بتدوس على الزراير وتكتب نص وتتأكد من اللي ظاهر، زي المستخدم بالظبط.\n\nبتتحفظ في files/androidTest/java، وبتدخل في النسخ الاحتياطي وGit وتصدير Gradle (./gradlew connectedAndroidTest)، وبتشتغل على جهاز متوصل بـ Wireless debugging (ممكن يكون الموبايل ده). أول تشغيل بينزّل AndroidX Test (محتاج إنترنت).</string>
+    <string name="junit_espresso_header">اختبارات Espresso</string>
+    <string name="junit_hint_instrumented">نسخة الاختبار بتحل محل التطبيق على الجهاز. دوس على أي اختبار عشان تعرف فشل ليه؛ سجل الجهاز في خيارات التشغيل ← السجلات.</string>
+    <string name="junit_from_recording">تحويل تسجيل واجهة لـ Espresso</string>
+    <string name="junit_no_recordings">لسه مفيش تسجيلات واجهة (خيارات التشغيل ← اختبارات الواجهة)</string>
+    <string name="junit_recording_unreadable">مش قادر أقرا التسجيل ده</string>
+    <string name="junit_converted">اتعمل %1$s</string>
+    <string name="junit_device">جهاز الاختبار</string>
+    <string name="junit_device_needed">اختبارات Espresso بتشتغل على جهاز متوصل بـ Wireless debugging (ممكن يكون الموبايل ده). جهّز الجهاز الأول.</string>
+    <string name="junit_device_setup">تجهيز</string>
+    <string name="junit_device_busy">الجهاز مشغول بعملية تانية، جرّب كمان شوية</string>
+    <string name="junit_device_failed">الجهاز ماقدرش يشغّل الاختبارات</string>
+    <string name="junit_instrument_failed">الاختبارات ماشتغلتش على الجهاز</string>
+    <string name="junit_instrument_hint">لو التطبيق وقع، السجل بتاعه في خيارات التشغيل ← السجلات.</string>
+    <string name="junit_no_results">التشغيل خلص من غير نتايج اختبارات</string>
 </resources>

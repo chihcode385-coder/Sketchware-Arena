@@ -118,6 +118,8 @@ public class ProjectBuilder {
     private long timestampResourceCompilationStarted;
     /** Set when the shrinker could not run, so D8 and local-library DEX files take over. */
     public boolean shrinkerSkipped;
+    /** Sketchware Arena: more source folders compiled with the app (the androidTest sources of a test build) */
+    public final List<File> extraSourceDirs = new ArrayList<>();
     /** "Apply Changes" build: reuse cached compiled resources of local libraries. */
     public boolean applyChangesBuild;
     /** Normal debug build with the "Fast build" setting: unchanged parts of the previous build are reused. */
@@ -677,6 +679,11 @@ public class ProjectBuilder {
             /* Sources of the active build variant flavor */
             for (File variantSources : pro.sketchware.variants.BuildVariants.sourceDirs(yq.sc_id)) {
                 args.add(variantSources.getAbsolutePath());
+            }
+
+            /* Sketchware Arena: extra sources of this build (instrumented tests) */
+            for (File extra : extraSourceDirs) {
+                if (extra.isDirectory()) args.add(extra.getAbsolutePath());
             }
 
             /* Avoid "package ;" line in that file causing issues while compiling */

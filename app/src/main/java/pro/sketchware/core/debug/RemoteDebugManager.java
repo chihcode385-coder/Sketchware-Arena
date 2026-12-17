@@ -207,6 +207,77 @@ public final class RemoteDebugManager {
         });
     }
 
+    /** Receives the progress and output of {@link #instrument}. */
+    public interface InstrumentHandler {
+        void onStatus(String status);
+
+        /** A line of am instrument's output (on the remote worker thread). */
+        void onLine(String line);
+
+        void onFailed(String reason);
+
+        /** am instrument ended (its output is complete). */
+        void onFinished();
+    }
+
+    /**
+     * Instrumented tests (Espresso): installs the test build of the app (the app with its androidTest classes and
+     * an {@code <instrumentation>} for itself) and runs {@code am instrument -w -r}, streaming the raw output.
+     *
+     * @param testClass null: every test; else a class or {@code Class#method}
+     */
+    public boolean instrument(RemoteDeviceTarget target, File apk, String packageName, String runner,
+                              @androidx.annotation.Nullable String testClass, InstrumentHandler handler) {
+        RemoteAdbCommands.validatePackage(packageName);
+        if (!runner.matches("[A-Za-z0-9_.$]+")) throw new IllegalArgumentException("Invalid runner");
+        if (testClass != null && !testClass.matches("[A-Za-z0-9_.$#,]+")) throw new IllegalArgumentException("Invalid test");
+        allowAutoReconnect = true;
+        return execute(1800, () -> {
+            try {
+                stopLogsInternal();
+                clearLogs();
+                logPackage = packageName;
+                handler.onStatus(text(R.string.remote_debug_finding_connection));
+                ensureConnected(target, false);
+                RemoteAdbCommands commands = commands();
+                int user = commands.currentUser();
+                append(context.getString(R.string.remote_debug_deploying, packageName, connectedName));
+                commands.install(apk, user, percent -> {
+                    String s = context.getString(R.string.remote_debug_installing, percent);
+                    setStatus(s);
+                    handler.onStatus(s);
+                });
+                checkCancelled();
+                append(text(R.string.remote_debug_installed));
+                int uid = commands.uid(packageName, user);
+                startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
+                handler.onStatus(text(R.string.remote_debug_starting));
+                String command = "am instrument -w -r --user " + user
+                        + (testClass == null ? "" : " -e class '" + testClass + "'")
+                        + " " + packageName + "/" + runner;
+                append("$ " + command);
+                commands.shellLines(command, handler::onLine);
+                checkCancelled();
+                setStatus(context.getString(R.string.remote_debug_running, packageName));
+                handler.onFinished();
+            } catch (Exception e) {
+                String reason = timedOut ? text(R.string.remote_debug_timeout)
+                        : cancelled ? text(R.string.remote_debug_cancelled)
+                        : e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
+                handler.onFailed(reason);
+                throw e;
+            }
+        });
+    }
+
+    /** Stops the running operation (e.g. tests) without forgetting the device. */
+    public void cancelOperation() {
+        if (!busy.get()) return;
+        cancelled = true;
+        AdbSocketBridge active = bridge;
+        if (active != null) active.close();
+    }
+
     /** Receives the debugger connection of {@link #debug}. */
     public interface DebugHandler {
         /** The app's JDWP stream (on the remote worker thread); it stays open after this returns. */

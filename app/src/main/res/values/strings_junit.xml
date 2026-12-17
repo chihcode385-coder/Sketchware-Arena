@@ -30,5 +30,24 @@
     <string name="junit_summary_failed">✘ %1$d of %2$d failed (%3$d ms)</string>
     <string name="junit_summary_ignored">%1$d ignored</string>
     <string name="junit_summary_ok">✔ All %1$d passed (%2$d ms)</string>
-    <string name="junit_title">Unit tests (JUnit)</string>
+    <string name="junit_title">Tests (JUnit / Espresso)</string>
+    <string name="junit_kind_unit">Unit (JUnit)</string>
+    <string name="junit_kind_instrumented">Instrumented (Espresso)</string>
+    <string name="junit_intro_instrumented">Espresso tests, run on a device over Wireless debugging</string>
+    <string name="junit_empty_title_instrumented">No Espresso tests yet</string>
+    <string name="junit_empty_instrumented">Espresso tests use the app\'s real screens: they tap buttons, type text and check what is shown, like a user.\n\nThey live in files/androidTest/java, go with backups, Git and the Gradle export (./gradlew connectedAndroidTest), and run on a device connected with Wireless debugging (this phone works too). The first run downloads AndroidX Test (internet needed).</string>
+    <string name="junit_espresso_header">Espresso tests</string>
+    <string name="junit_hint_instrumented">The test build replaces the app on the device. Tap a test to see why it failed; the device\'s log is in Run options → Logs.</string>
+    <string name="junit_from_recording">Convert a UI recording to Espresso</string>
+    <string name="junit_no_recordings">No UI recordings yet (Run options → UI tests)</string>
+    <string name="junit_recording_unreadable">Couldn\'t read this recording</string>
+    <string name="junit_converted">Created %1$s</string>
+    <string name="junit_device">Test device</string>
+    <string name="junit_device_needed">Espresso tests run on a device connected with Wireless debugging (it can be this phone). Set up the device first.</string>
+    <string name="junit_device_setup">Set up</string>
+    <string name="junit_device_busy">The device is busy with another operation, try again in a moment</string>
+    <string name="junit_device_failed">The device couldn\'t run the tests</string>
+    <string name="junit_instrument_failed">The tests couldn\'t run on the device</string>
+    <string name="junit_instrument_hint">If the app crashed, its log is in Run options → Logs.</string>
+    <string name="junit_no_results">The run ended without test results</string>
 </resources>

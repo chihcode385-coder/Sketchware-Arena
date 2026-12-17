@@ -140,6 +140,15 @@ public final class RemoteAdbCommands {
         }
     }
 
+    /** Streams a long-running command's output line by line (e.g. am instrument), until the device closes it. */
+    public void shellLines(String command, java.util.function.Consumer<String> lines) throws Exception {
+        try (Channel channel = transport.open("shell:" + command)) {
+            BufferedReader reader = reader(channel.input());
+            String line;
+            while ((line = reader.readLine()) != null) lines.accept(line);
+        }
+    }
+
     public static void validatePackage(String packageName) {
         if (packageName == null || !packageName.matches("[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)+")) {
             throw new IllegalArgumentException("Invalid application ID");

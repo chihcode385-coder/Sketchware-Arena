@@ -30,6 +30,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -49,12 +50,18 @@ import java.util.concurrent.Executors;
 import a.a.a.lC;
 import mod.hey.studios.code.SrcCodeEditor;
 import pro.sketchware.R;
+import pro.sketchware.activities.debug.RemoteDebugActivity;
+import pro.sketchware.core.debug.RemoteDebugManager;
+import pro.sketchware.core.debug.RemoteDebugSettings;
+import pro.sketchware.core.debug.RemoteDeviceTarget;
+import pro.sketchware.tests.RecordedTests;
 import pro.sketchware.utility.SketchwarePaths;
 import pro.sketchware.utility.SketchwareUtil;
 
 /**
  * Run options → Tests: the project's JUnit tests (files/test/java), run on this phone in a separate process,
- * with a result per test (passed / failed with the stack trace and what the test printed).
+ * with a result per test (passed / failed with the stack trace and what the test printed); and its instrumented
+ * Espresso tests (files/androidTest/java), run on a device over ADB / Wireless debugging with am instrument.
  */
 public class UnitTestsActivity extends BaseAppCompatActivity {
 
@@ -63,6 +70,8 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
 
     private static final int MENU_RUN_ALL = 1;
     private static final int MENU_NEW = 2;
+    private static final int MENU_FROM_RECORDING = 3;
+    private static final int MENU_DEVICE = 4;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     /** "class#method" → result */
@@ -83,6 +92,12 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
     private int pid;
     private ServiceConnection connection;
     private String summary;
+    private UnitTests.Kind kind = UnitTests.Kind.UNIT;
+    private MaterialButtonToggleGroup kinds;
+    /** an instrumented run is on the device (stop = cancel the ADB operation) */
+    private boolean remoteRunning;
+    private final Map<String, Long> startedAt = new HashMap<>();
+    private long runStartedAt;
 
     public static Intent intent(Context context, String scId, @Nullable String projectName) {
         return new Intent(context, UnitTestsActivity.class).putExtra(EXTRA_SC_ID, scId).putExtra(EXTRA_NAME, projectName);
@@ -118,13 +133,46 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
                 .setIcon(R.drawable.ic_mtrl_circle_play).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(Menu.NONE, MENU_NEW, Menu.NONE, R.string.junit_new)
                 .setIcon(R.drawable.ic_mtrl_add).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        menu.add(Menu.NONE, MENU_FROM_RECORDING, Menu.NONE, R.string.junit_from_recording);
+        menu.add(Menu.NONE, MENU_DEVICE, Menu.NONE, R.string.junit_device);
         toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_RUN_ALL) run(null);
             else if (item.getItemId() == MENU_NEW) newTestDialog();
+            else if (item.getItemId() == MENU_FROM_RECORDING) fromRecording();
+            else if (item.getItemId() == MENU_DEVICE) openDeviceSetup();
             else return false;
             return true;
         });
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        kinds = new MaterialButtonToggleGroup(this);
+        kinds.setSingleSelection(true);
+        kinds.setSelectionRequired(true);
+        MaterialButton unitButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        unitButton.setId(View.generateViewId());
+        unitButton.setText(R.string.junit_kind_unit);
+        MaterialButton espressoButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        espressoButton.setId(View.generateViewId());
+        espressoButton.setText(R.string.junit_kind_instrumented);
+        kinds.addView(unitButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        kinds.addView(espressoButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        kinds.check(unitButton.getId());
+        kinds.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            UnitTests.Kind k = checkedId == espressoButton.getId() ? UnitTests.Kind.INSTRUMENTED : UnitTests.Kind.UNIT;
+            if (k == kind) return;
+            if (busy) {
+                group.check(kind == UnitTests.Kind.UNIT ? unitButton.getId() : espressoButton.getId());
+                return;
+            }
+            kind = k;
+            results.clear();
+            summary = null;
+            status.setText(kind == UnitTests.Kind.UNIT ? R.string.junit_intro_short : R.string.junit_intro_instrumented);
+            reload();
+        });
+        LinearLayout.LayoutParams kindsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        kindsLp.setMargins(dp(12), 0, dp(12), 0);
+        root.addView(kinds, kindsLp);
         progress = new LinearProgressIndicator(this);
         progress.setIndeterminate(true);
         progress.setVisibility(View.INVISIBLE);
@@ -161,12 +209,13 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
     public void onDestroy() {
         super.onDestroy();
         canceled = true;
+        if (remoteRunning) RemoteDebugManager.get(this).cancelOperation();
         disconnect();
         executor.shutdown();
     }
 
     private File sourceDir() {
-        return UnitTests.sourceDir(SketchwarePaths.getRoot(), scId, UnitTests.Kind.UNIT);
+        return UnitTests.sourceDir(SketchwarePaths.getRoot(), scId, kind);
     }
 
     private void reload() {
@@ -192,17 +241,24 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
         }
         if (classes.isEmpty()) {
             LinearLayout box = cardBox();
-            box.addView(text(getString(R.string.junit_empty_title), 17, true));
-            box.addView(text(getString(R.string.junit_empty), 14, false));
+            boolean unit = kind == UnitTests.Kind.UNIT;
+            box.addView(text(getString(unit ? R.string.junit_empty_title : R.string.junit_empty_title_instrumented), 17, true));
+            box.addView(text(getString(unit ? R.string.junit_empty : R.string.junit_empty_instrumented), 14, false));
             if (sourceFiles > 0) box.addView(text(getString(R.string.junit_no_test_methods, sourceFiles), 13, false));
             MaterialButton create = new MaterialButton(this);
             create.setText(R.string.junit_new);
             create.setOnClickListener(v -> newTestDialog());
             box.addView(create);
+            if (!unit && RecordedTests.count(scId) > 0) {
+                MaterialButton convert = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+                convert.setText(R.string.junit_from_recording);
+                convert.setOnClickListener(v -> fromRecording());
+                box.addView(convert);
+            }
             content.addView(card(box));
             return;
         }
-        content.addView(header(getString(R.string.junit_junit_header)));
+        content.addView(header(getString(kind == UnitTests.Kind.UNIT ? R.string.junit_junit_header : R.string.junit_espresso_header)));
         for (UnitTests.TestClass c : classes) {
             LinearLayout box = cardBox();
             LinearLayout titleRow = new LinearLayout(this);
@@ -233,7 +289,7 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
             for (String method : shown) box.addView(methodRow(c.className, method));
             content.addView(card(box));
         }
-        TextView hint = text(getString(R.string.junit_hint), 12, false);
+        TextView hint = text(getString(kind == UnitTests.Kind.UNIT ? R.string.junit_hint : R.string.junit_hint_instrumented), 12, false);
         content.addView(hint);
     }
 
@@ -362,7 +418,9 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), 0);
-        TextInputEditText name = input(form, getString(R.string.junit_class_name), classes.isEmpty() ? "ExampleUnitTest" : "");
+        boolean unit = kind == UnitTests.Kind.UNIT;
+        TextInputEditText name = input(form, getString(R.string.junit_class_name),
+                classes.isEmpty() ? (unit ? "ExampleUnitTest" : "ExampleInstrumentedTest") : "");
         TextInputEditText pkg = input(form, getString(R.string.junit_package), packageName);
         AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.junit_new)
@@ -382,7 +440,8 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
                 return;
             }
             try {
-                File file = UnitTests.create(SketchwarePaths.getRoot(), scId, UnitTests.Kind.UNIT, p, n, UnitTests.TEMPLATE_UNIT);
+                File file = UnitTests.create(SketchwarePaths.getRoot(), scId, kind, p, n,
+                        unit ? UnitTests.TEMPLATE_UNIT : UnitTests.TEMPLATE_INSTRUMENTED);
                 dialog.dismiss();
                 openEditor(file);
             } catch (Exception e) {
@@ -403,6 +462,10 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
         if (busy) return;
         if (classes.isEmpty()) {
             newTestDialog();
+            return;
+        }
+        if (kind == UnitTests.Kind.INSTRUMENTED) {
+            runInstrumented(only);
             return;
         }
         setBusy(true);
@@ -544,6 +607,7 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
 
     private void finishRun(String text) {
         running = null;
+        remoteRunning = false;
         disconnect();
         setBusy(false);
         status.setText(text);
@@ -562,6 +626,11 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
 
     private void stopRun() {
         canceled = true;
+        if (remoteRunning) {
+            RemoteDebugManager.get(this).cancelOperation();
+            status.setText(R.string.junit_stopping);
+            return;
+        }
         if (connection != null) {
             if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid);
             pid = 0;
@@ -586,6 +655,248 @@ public class UnitTestsActivity extends BaseAppCompatActivity {
                 .setTitle(title)
                 .setView(v)
                 .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ instrumented (Espresso) tests
+
+    @Nullable
+    private RemoteDeviceTarget deviceTarget() {
+        try {
+            return new RemoteDebugSettings(this).getTarget();
+        } catch (IllegalArgumentException missing) {
+            return null;
+        }
+    }
+
+    private void openDeviceSetup() {
+        Intent intent = new Intent(this, RemoteDebugActivity.class);
+        intent.putExtra("sc_id", scId);
+        intent.putExtra("package_name", packageName);
+        startActivity(intent);
+    }
+
+    private void runInstrumented(@Nullable List<String> only) {
+        RemoteDeviceTarget target = deviceTarget();
+        if (target == null) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.junit_device)
+                    .setMessage(R.string.junit_device_needed)
+                    .setPositiveButton(R.string.junit_device_setup, (d, w) -> openDeviceSetup())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+        if (RemoteDebugManager.get(this).isBusy()) {
+            status.setText(R.string.junit_device_busy);
+            return;
+        }
+        setBusy(true);
+        canceled = false;
+        summary = null;
+        if (only == null) {
+            results.clear();
+        } else {
+            for (String c : only) results.keySet().removeIf(k -> k.startsWith(c + "#"));
+        }
+        render(classes.size());
+        status.setText(R.string.junit_building);
+        StringBuilder buildLog = new StringBuilder();
+        executor.execute(() -> {
+            EspressoBuilder.Built built = null;
+            Throwable error = null;
+            try {
+                built = EspressoBuilder.build(this, scId, (message, step) -> {
+                    if (canceled) throw new java.util.concurrent.CancellationException();
+                    runOnUiThread(() -> status.setText(message));
+                }, line -> {
+                    synchronized (buildLog) {
+                        if (buildLog.length() < 50_000) buildLog.append(line).append('\n');
+                    }
+                    if (line.startsWith("Downloading") || line.startsWith("Dexing")) runOnUiThread(() -> status.setText(line));
+                });
+            } catch (Throwable t) {
+                error = t;
+            }
+            EspressoBuilder.Built b = built;
+            Throwable e = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (canceled) {
+                    setBusy(false);
+                    status.setText(R.string.junit_stopped);
+                    return;
+                }
+                if (e != null) {
+                    setBusy(false);
+                    boolean compile = e instanceof UnitTestBuilder.CompileError;
+                    String title = getString(compile ? R.string.junit_compile_failed : R.string.junit_build_failed);
+                    status.setText(title);
+                    String details = describe(e);
+                    synchronized (buildLog) {
+                        if (!compile && buildLog.length() > 0) details += "\n\n" + buildLog;
+                    }
+                    showText(title, details);
+                    return;
+                }
+                startInstrumentation(target, b, only);
+            });
+        });
+    }
+
+    private void startInstrumentation(RemoteDeviceTarget target, EspressoBuilder.Built built, @Nullable List<String> only) {
+        remoteRunning = true;
+        runStartedAt = System.currentTimeMillis();
+        startedAt.clear();
+        StringBuilder raw = new StringBuilder();
+        InstrumentationParser parser = new InstrumentationParser(new InstrumentationParser.Listener() {
+            @Override
+            public void testStarted(String className, String method) {
+                long now = System.currentTimeMillis();
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    running = className + "#" + method;
+                    startedAt.put(running, now);
+                    status.setText(getString(R.string.junit_running_one, method));
+                    scheduleRender();
+                });
+            }
+
+            @Override
+            public void testFinished(String className, String method, String testStatus, String trace) {
+                long now = System.currentTimeMillis();
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String key = className + "#" + method;
+                    Bundle b = new Bundle();
+                    b.putString(UnitTestService.KEY_CLASS, className);
+                    b.putString(UnitTestService.KEY_METHOD, method);
+                    b.putString(UnitTestService.KEY_STATUS, testStatus);
+                    if (!trace.isEmpty()) {
+                        b.putString(UnitTestService.KEY_TRACE, trace);
+                        b.putString(UnitTestService.KEY_MESSAGE, trace.split("\n", 2)[0]);
+                    }
+                    Long start = startedAt.get(key);
+                    if (start != null) b.putLong(UnitTestService.KEY_MILLIS, now - start);
+                    results.put(key, b);
+                    if (key.equals(running)) running = null;
+                    scheduleRender();
+                });
+            }
+
+            @Override
+            public void runFinished(int tests, String error, String output) {
+                long ms = System.currentTimeMillis() - runStartedAt;
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        if (running != null) {
+                            Bundle b = new Bundle();
+                            b.putString(UnitTestService.KEY_STATUS, "failed");
+                            b.putString(UnitTestService.KEY_MESSAGE, error);
+                            results.put(running, b);
+                        }
+                        finishRun(getString(R.string.junit_instrument_failed));
+                        String details;
+                        synchronized (raw) {
+                            details = error + (output.isEmpty() ? "" : "\n\n" + output);
+                        }
+                        showText(getString(R.string.junit_instrument_failed), details + "\n\n" + getString(R.string.junit_instrument_hint));
+                        return;
+                    }
+                    finishRun(instrumentedSummary(ms));
+                });
+            }
+        });
+        boolean started = RemoteDebugManager.get(this).instrument(target, built.apk, built.packageName, EspressoBuilder.RUNNER,
+                only == null ? null : String.join(",", only), new RemoteDebugManager.InstrumentHandler() {
+                    @Override
+                    public void onStatus(String s) {
+                        main.post(() -> {
+                            if (!isFinishing() && remoteRunning) status.setText(s);
+                        });
+                    }
+
+                    @Override
+                    public void onLine(String line) {
+                        synchronized (raw) {
+                            if (raw.length() < 200_000) raw.append(line).append('\n');
+                        }
+                        parser.line(line);
+                    }
+
+                    @Override
+                    public void onFailed(String reason) {
+                        main.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            boolean stopped = canceled;
+                            finishRun(getString(stopped ? R.string.junit_stopped : R.string.junit_device_failed));
+                            if (!stopped) showText(getString(R.string.junit_device_failed), reason);
+                        });
+                    }
+
+                    @Override
+                    public void onFinished() {
+                        parser.end();
+                    }
+                });
+        if (!started) finishRun(getString(R.string.junit_device_busy));
+    }
+
+    private String instrumentedSummary(long ms) {
+        int passed = 0, failed = 0, ignored = 0;
+        for (Bundle b : results.values()) {
+            String s = b.getString(UnitTestService.KEY_STATUS, "");
+            if (s.equals("passed")) passed++;
+            else if (s.equals("failed")) failed++;
+            else ignored++;
+        }
+        int run = passed + failed;
+        String text = failed == 0 ? getString(R.string.junit_summary_ok, passed, ms)
+                : getString(R.string.junit_summary_failed, failed, run, ms);
+        if (ignored > 0) text += "  ·  " + getString(R.string.junit_summary_ignored, ignored);
+        if (run == 0 && ignored == 0) text = getString(R.string.junit_no_results);
+        summary = text;
+        return text;
+    }
+
+    /** Converts a UI test recording (Run options → UI tests) into an Espresso test class. */
+    private void fromRecording() {
+        if (busy) return;
+        List<File> recordings = RecordedTests.list(scId);
+        if (recordings.isEmpty()) {
+            SketchwareUtil.toast(getString(R.string.junit_no_recordings));
+            return;
+        }
+        String[] names = new String[recordings.size()];
+        for (int i = 0; i < names.length; i++) names[i] = RecordedTests.nameOf(recordings.get(i));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.junit_from_recording)
+                .setItems(names, (d, which) -> {
+                    File file = recordings.get(which);
+                    org.json.JSONObject test = RecordedTests.load(file);
+                    if (test == null) {
+                        SketchwareUtil.toastError(getString(R.string.junit_recording_unreadable));
+                        return;
+                    }
+                    String base = EspressoRecording.className(names[which]);
+                    File dir = new File(UnitTests.sourceDir(SketchwarePaths.getRoot(), scId, UnitTests.Kind.INSTRUMENTED),
+                            packageName.replace('.', '/'));
+                    String cls = base;
+                    for (int n = 2; new File(dir, cls + ".java").exists(); n++) cls = base.replaceFirst("Test$", "") + n + "Test";
+                    try {
+                        String source = EspressoRecording.generate(test, packageName, cls);
+                        File created = new File(dir, cls + ".java");
+                        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("Couldn't create " + dir);
+                        java.nio.file.Files.write(created.toPath(), source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        if (kind != UnitTests.Kind.INSTRUMENTED && kinds.getChildCount() > 1) kinds.check(kinds.getChildAt(1).getId());
+                        SketchwareUtil.toast(getString(R.string.junit_converted, created.getName()));
+                        openEditor(created);
+                    } catch (Exception e) {
+                        SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
