@@ -183,7 +183,7 @@ public final class RunOptionsSheet {
     private static int section(int id) {
         switch (id) {
             case 10: case 29: case 18: case 26: case 27: case 28: case 9: case 11: case 12: case 13: case 14:
-            case 15: case 4:
+            case 15: case 4: case 49:
                 return SECTION_RUN;
             case 40: case 41: case 42: case 43: case 44: case 45: case 48: case 25: case 3:
                 return SECTION_DEBUG;
@@ -207,6 +207,7 @@ public final class RunOptionsSheet {
             case 27: return R.drawable.ic_mtrl_reset;
             case 28: return R.drawable.ic_mtrl_stop;
             case 9: return R.drawable.ic_mtrl_wifi;
+            case 49: return R.drawable.ic_mtrl_devices;
             case 12: return R.drawable.ic_mtrl_sync;
             case 13: return R.drawable.ic_mtrl_devices;
             case 14: return R.drawable.ic_mtrl_link;

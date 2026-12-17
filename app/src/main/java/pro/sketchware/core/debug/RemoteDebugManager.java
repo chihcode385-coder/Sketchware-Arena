@@ -270,6 +270,50 @@ public final class RemoteDebugManager {
         });
     }
 
+    /** Work on the device for {@link #run}: on the remote worker thread, with the connected device. */
+    public interface DeviceTask<T> {
+        T run(RemoteAdbCommands commands, int user) throws Exception;
+    }
+
+    /** The result of {@link #run}, on the main thread. */
+    public interface DeviceCallback<T> {
+        void onResult(T result);
+
+        void onError(String reason);
+    }
+
+    /**
+     * Device Manager tools: connects to the device (if needed) and runs {@code task}. A failing command (e.g. a
+     * permission error) is reported to the callback and keeps the connection; a lost connection fails like the
+     * other operations. Returns false when another operation is running.
+     */
+    public <T> boolean run(RemoteDeviceTarget target, int timeoutSeconds, DeviceTask<T> task, DeviceCallback<T> callback) {
+        allowAutoReconnect = true;
+        return execute(timeoutSeconds, () -> {
+            T result;
+            try {
+                ensureConnected(target, false);
+                RemoteAdbCommands commands = commands();
+                int user = commands.currentUser();
+                result = task.run(commands, user);
+            } catch (Exception e) {
+                String reason = timedOut ? text(R.string.remote_debug_timeout)
+                        : cancelled ? text(R.string.remote_debug_cancelled)
+                        : e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
+                main.post(() -> callback.onError(reason));
+                if (cancelled || timedOut || client == null || !client.isConnected()) throw e;
+                return;
+            }
+            main.post(() -> callback.onResult(result));
+        });
+    }
+
+    /** The device the manager is connected to (null when not connected). */
+    @androidx.annotation.Nullable
+    public RemoteDeviceTarget getActiveTarget() {
+        return connected ? activeTarget : null;
+    }
+
     /** Stops the running operation (e.g. tests) without forgetting the device. */
     public void cancelOperation() {
         if (!busy.get()) return;

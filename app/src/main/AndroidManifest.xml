@@ -375,6 +375,9 @@
         <activity android:name="pro.sketchware.variants.BuildVariantsActivity" />
         <activity android:name="pro.sketchware.git.GitActivity" />
         <activity android:name="pro.sketchware.tests.junit.UnitTestsActivity" />
+        <activity android:name="pro.sketchware.devices.DeviceManagerActivity" />
+        <activity android:name="pro.sketchware.devices.DeviceActivity" />
+        <activity android:name="pro.sketchware.devices.DeviceFilesActivity" />
         <service
             android:name="pro.sketchware.tests.junit.UnitTestService"
             android:exported="false"

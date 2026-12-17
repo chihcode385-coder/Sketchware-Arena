@@ -149,6 +149,57 @@ public final class RemoteAdbCommands {
         }
     }
 
+    /** Runs a command without a terminal and returns its raw output (screenshots, files). */
+    public byte[] exec(String command, long maxBytes) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        execTo(command, out, maxBytes, null);
+        return out.toByteArray();
+    }
+
+    /** Streams a command's raw output into {@code out}; returns the number of bytes. */
+    public long execTo(String command, java.io.OutputStream out, long maxBytes, java.util.function.LongConsumer progress)
+            throws Exception {
+        try (Channel channel = transport.open("exec:" + command)) {
+            InputStream input = channel.input();
+            byte[] buffer = new byte[65536];
+            long total = 0;
+            int n;
+            while ((n = input.read(buffer, 0, buffer.length)) != -1) {
+                if (n == 0) continue;
+                total += n;
+                if (total > maxBytes) throw new IOException("Too large (over " + (maxBytes >> 20) + " MB)");
+                out.write(buffer, 0, n);
+                if (progress != null) progress.accept(total);
+            }
+            return total;
+        }
+    }
+
+    /**
+     * Writes {@code size} bytes to a command's standard input; the command must read exactly that much and exit
+     * (e.g. {@code head -c <size> > file}). Returns what it printed.
+     */
+    public String execWithInput(String command, InputStream data, long size, java.util.function.LongConsumer progress)
+            throws Exception {
+        try (Channel channel = transport.open("exec:" + command)) {
+            byte[] buffer = new byte[16384];
+            long sent = 0;
+            while (sent < size) {
+                int count = data.read(buffer, 0, (int) Math.min(buffer.length, size - sent));
+                if (count < 0) throw new IOException("The file changed while uploading");
+                channel.output().write(buffer, 0, count);
+                channel.output().flush();
+                sent += count;
+                if (progress != null) progress.accept(sent);
+            }
+            BufferedReader reader = reader(channel.input());
+            StringBuilder response = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null && response.length() < 16384) response.append(line).append('\n');
+            return response.toString().trim();
+        }
+    }
+
     public static void validatePackage(String packageName) {
         if (packageName == null || !packageName.matches("[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)+")) {
             throw new IllegalArgumentException("Invalid application ID");

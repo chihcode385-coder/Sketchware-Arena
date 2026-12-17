@@ -193,6 +193,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             if (tests != null && tests.length > 0) runRecordedTests(tests);
         }
     });
+    private final ActivityResultLauncher<Intent> openDeviceManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+        if (result.getResultCode() == RESULT_OK && result.getData() != null
+                && pro.sketchware.devices.DeviceManagerActivity.ACTION_CLOUD.equals(
+                result.getData().getStringExtra(pro.sketchware.devices.DeviceManagerActivity.RESULT_ACTION))) {
+            runOnCloudEmulator();
+        }
+    });
     /** Runs once after the next Save finishes (e.g. opening Git with the saved project). */
     private Runnable afterSave;
     private final ActivityResultLauncher<Intent> openVersionHistory = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -1240,6 +1247,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
         bottomMenu.add(Menu.NONE, 9, Menu.NONE, getString(R.string.remote_debug_title)).setOnMenuItemClickListener(item -> {
             toRemoteDebug();
+            return true;
+        });
+        // Sketchware Arena: Device Manager (default device, saved / nearby devices, device tools)
+        bottomMenu.add(Menu.NONE, 49, Menu.NONE, R.string.devices_title).setOnMenuItemClickListener(item -> {
+            if (q == null) return true;
+            openDeviceManager.launch(pro.sketchware.devices.DeviceManagerActivity.intent(this, sc_id, q.packageName,
+                    getSupportActionBar() != null && getSupportActionBar().getTitle() != null
+                            ? getSupportActionBar().getTitle().toString() : null));
             return true;
         });
         if (!ProjectLanguage.isFlutter(sc_id)) {
