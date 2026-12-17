@@ -6,20 +6,38 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
+import jadx.api.ICodeInfo;
 import jadx.api.JadxArgs;
 import jadx.api.JadxDecompiler;
+import jadx.api.JavaClass;
 import jadx.api.ResourceFile;
+import jadx.api.impl.NoOpCodeCache;
 import jadx.api.plugins.JadxPlugin;
 import jadx.api.plugins.loader.JadxPluginLoader;
 import jadx.api.security.JadxSecurityFlag;
 import jadx.api.security.impl.JadxSecurity;
+import jadx.api.usage.impl.EmptyUsageInfoCache;
+import jadx.core.dex.attributes.AFlag;
+import jadx.core.dex.nodes.ClassNode;
+import jadx.core.dex.nodes.ProcessState;
+import jadx.core.dex.visitors.SaveCode;
 import jadx.core.export.ExportGradleType;
 import jadx.core.plugins.files.IJadxFilesGetter;
 import jadx.core.xmlgen.ResContainer;
@@ -36,11 +54,25 @@ import jadx.plugins.input.dex.DexInputPlugin;
  */
 public final class ApkDecompiler {
 
-    /** Progress of a decompilation (any thread). */
+    /** Progress of a decompilation (called from the decompiler's threads). */
     public interface Listener {
+        /** "resources", "sources" */
         void stage(String stage);
 
-        void progress(long done, long total);
+        /** classes written so far of all top-level classes, and the methods that failed / warned in them */
+        void progress(int done, int total, int errors, int warnings);
+
+        /** part {@code index} (1-based) of {@code count} starts, with {@code classes} top-level classes */
+        void chunk(int index, int count, int classes);
+
+        /** the class being decompiled right now (throttled) */
+        void current(String className);
+
+        /** heap after a wave of classes */
+        void memory(long used, long max);
+
+        /** a line for the log */
+        void log(String line);
     }
 
     /** Compiled 9-patch PNG (npTc chunk, no border) → source 9-patch (1px black border); null if it can't. */
@@ -53,42 +85,57 @@ public final class ApkDecompiler {
         public File projectDir;
         /** its app module (build.gradle, src/main/…) */
         public File appDir;
+        /** top-level classes */
         public int classes;
+        /** with inner classes */
+        public int allClasses;
+        /** methods jadx couldn't decompile ("Code decompiled incorrectly") */
         public int errors;
+        /** "JADX WARN" comments */
         public int warnings;
+        /** classes that failed completely (no file) */
+        public int failedClasses;
+        public int chunks;
         public int ninePatches;
         public int ninePatchFailures;
         public long millis;
     }
+
+    /** Classes decompiled between two clean-ups of the dependencies they pulled in. */
+    private static final int WAVE = 100;
+    /** Smallest part retried after running out of memory. */
+    private static final int MIN_CHUNK = 40;
 
     private ApkDecompiler() {
     }
 
     /**
      * Decompiles {@code apk} into {@code outDir} (made empty first) as a Gradle project.
+     * <p>
+     * jadx keeps every class it touches in memory, so one pass over a big APK needs far more than a phone's heap
+     * (~650 MB for 5000 classes). Instead:
+     * <ol>
+     * <li>one pass writes the resources, the manifest and the Gradle files (no code) and lists the classes;</li>
+     * <li>the classes are split into parts of {@code chunkClasses}, each decompiled by a fresh {@link JadxDecompiler};</li>
+     * <li>inside a part, classes are decompiled in waves (jadx's own dependency batches); after each wave the
+     * classes of other parts that were loaded only as dependencies are unloaded again.</li>
+     * </ol>
+     * The output matches a single pass (dependencies are still fully processed), only the memory stays bounded. If a
+     * part still runs out of memory it is split in two and retried with one thread.
      *
-     * @param workDir jadx's config / cache / temp folders
-     * @param threads decompiler threads (memory grows with them)
+     * @param workDir      jadx's config / cache / temp folders
+     * @param threads      decompiler threads (memory grows with them)
+     * @param chunkClasses top-level classes per part
      */
-    public static Result decompile(File apk, File outDir, File workDir, int threads, NinePatchConverter ninePatch,
-                                   Listener listener) throws IOException {
+    public static Result decompile(File apk, File outDir, File workDir, int threads, int chunkClasses,
+                                   NinePatchConverter ninePatch, Listener listener) throws IOException {
         long start = System.currentTimeMillis();
         deleteRecursively(outDir);
         if (!outDir.mkdirs() && !outDir.isDirectory()) throw new IOException("Can't create " + outDir);
         Path config = dir(new File(workDir, "config"));
         Path cache = dir(new File(workDir, "cache"));
         Path temp = dir(new File(workDir, "temp"));
-
-        JadxArgs args = new JadxArgs();
-        args.setInputFile(apk);
-        args.setOutDir(outDir);
-        args.setThreadsCount(Math.max(1, threads));
-        args.setExportAsGradleProject(true);
-        args.setExportGradleType(ExportGradleType.ANDROID_APP);
-        args.setShowInconsistentCode(true);
-        args.setDeobfuscationOn(false);
-        args.setRespectBytecodeAccModifiers(true);
-        args.setFilesGetter(new IJadxFilesGetter() {
+        IJadxFilesGetter files = new IJadxFilesGetter() {
             @Override
             public Path getConfigDir() {
                 return config;
@@ -103,28 +150,20 @@ public final class ApkDecompiler {
             public Path getTempDir() {
                 return temp;
             }
-        });
-        /* the secure XML parser sets Xerces features Android's parser rejects */
-        Set<JadxSecurityFlag> flags = EnumSet.allOf(JadxSecurityFlag.class);
-        flags.remove(JadxSecurityFlag.SECURE_XML_PARSER);
-        args.setSecurity(new JadxSecurity(flags));
-        /* no ServiceLoader (R8 / Android): the DEX input is the only plugin */
-        List<JadxPlugin> plugins = new ArrayList<>();
-        plugins.add(new DexInputPlugin());
-        args.setPluginLoader(new JadxPluginLoader() {
-            @Override
-            public List<JadxPlugin> load() {
-                return plugins;
-            }
-
-            @Override
-            public void close() {
-            }
-        });
-
+        };
         Result result = new Result();
+        threads = Math.max(1, threads);
+
+        /* 1. resources, manifest, Gradle files; the list of classes */
+        listener.stage("resources");
+        JadxArgs args = baseArgs(apk, threads, files);
+        args.setOutDir(outDir);
+        args.setExportAsGradleProject(true);
+        args.setExportGradleType(ExportGradleType.ANDROID_APP);
+        args.setSkipSources(true);
         AtomicInteger ninePatches = new AtomicInteger();
         AtomicInteger ninePatchFailures = new AtomicInteger();
+        List<String[]> order = new ArrayList<>();
         try (JadxDecompiler jadx = new JadxDecompiler(args)) {
             jadx.getResourcesLoader().addResContainerFactory((ResourceFile file, InputStream in) -> {
                 String name = file.getDeobfName();
@@ -144,23 +183,279 @@ public final class ApkDecompiler {
                 /* a compiled 9-patch has no border, aapt2 would reject it as .9.png: keep it as a plain image */
                 return ResContainer.decodedData(name.substring(0, name.length() - ".9.png".length()) + ".png", png);
             });
-            if (listener != null) listener.stage("load");
             jadx.load();
-            result.classes = jadx.getClassesWithInners().size();
-            if (listener != null) listener.stage("save");
+            for (JavaClass c : jadx.getClasses()) {
+                if (c.getClassNode().contains(AFlag.DONT_GENERATE)) continue;
+                order.add(new String[]{c.getPackage(), c.getRawName()});
+            }
+            result.allClasses = jadx.getClassesWithInners().size();
+            listener.log("classes: " + order.size() + " (" + result.allClasses + " with inner classes), resources: "
+                    + jadx.getResources().size());
+            memory(listener);
             jadx.save(500, (done, total) -> {
-                if (listener != null) listener.progress(done, total);
             });
-            result.errors = jadx.getErrorsCount();
-            result.warnings = jadx.getWarnsCount();
         }
+        result.ninePatches = ninePatches.get();
+        result.ninePatchFailures = ninePatchFailures.get();
+        if (result.ninePatches > 0) {
+            listener.log("9-patch: " + (result.ninePatches - result.ninePatchFailures) + " / " + result.ninePatches);
+        }
+        listener.log("resources: " + (System.currentTimeMillis() - start) / 1000 + " s");
+
+        /* 2. the code, part by part (package order keeps related classes together) */
+        Collections.sort(order, (a, b) -> {
+            int c = a[0].compareTo(b[0]);
+            return c != 0 ? c : a[1].compareTo(b[1]);
+        });
+        int total = order.size();
+        result.classes = total;
+        int size = Math.max(MIN_CHUNK, chunkClasses);
+        ArrayDeque<List<String>> parts = new ArrayDeque<>();
+        for (int i = 0; i < total; i += size) {
+            List<String> part = new ArrayList<>();
+            for (int k = i; k < Math.min(total, i + size); k++) part.add(order.get(k)[1]);
+            parts.add(part);
+        }
+        order.clear();
+        File srcDir = new File(outDir, "app/src/main/java");
+        Counters counters = new Counters(total);
+        listener.stage("sources");
+        listener.progress(0, total, 0, 0);
+        int index = 0;
+        int count = parts.size();
+        int partThreads = threads;
+        while (!parts.isEmpty()) {
+            List<String> part = parts.poll();
+            index++;
+            listener.chunk(index, count, part.size());
+            long partStart = System.currentTimeMillis();
+            try {
+                float peak = decompilePart(apk, files, partThreads, part, srcDir, counters, listener);
+                listener.log("part " + index + "/" + count + ": " + part.size() + " classes, "
+                        + (System.currentTimeMillis() - partStart) / 1000 + " s, heap " + Math.round(peak * 100) + "%");
+                if (peak > 0.6f && !parts.isEmpty()) {
+                    /* close to the limit: smaller parts (and one thread) for the rest */
+                    if (peak > 0.75f && partThreads > 1) partThreads = 1;
+                    int smaller = Math.max(MIN_CHUNK, size * 2 / 3);
+                    if (smaller < size) {
+                        size = smaller;
+                        List<String> rest = new ArrayList<>();
+                        for (List<String> p : parts) rest.addAll(p);
+                        parts.clear();
+                        for (int k = 0; k < rest.size(); k += size) {
+                            parts.add(new ArrayList<>(rest.subList(k, Math.min(rest.size(), k + size))));
+                        }
+                        count = index + parts.size();
+                        listener.log("memory is tight: " + size + " classes per part, " + partThreads
+                                + (partThreads == 1 ? " thread" : " threads"));
+                    }
+                }
+            } catch (OutOfMemoryError oom) {
+                System.gc();
+                int left = 0;
+                for (String c : part) if (!counters.saved.contains(c)) left++;
+                if (left <= MIN_CHUNK || part.size() <= MIN_CHUNK) throw oom;
+                /* retry what's left of the part in two halves, with one thread */
+                List<String> rest = new ArrayList<>();
+                for (String c : part) if (!counters.saved.contains(c)) rest.add(c);
+                int half = rest.size() / 2;
+                parts.addFirst(new ArrayList<>(rest.subList(half, rest.size())));
+                parts.addFirst(new ArrayList<>(rest.subList(0, half)));
+                listener.log("part " + index + ": out of memory, retrying " + rest.size()
+                        + " classes in two parts with 1 thread");
+                count++;
+                index--;
+                partThreads = 1;
+            }
+        }
+        result.chunks = count;
+        result.errors = counters.errors.get();
+        result.warnings = counters.warnings.get();
+        result.failedClasses = counters.failed.get();
+
         result.projectDir = outDir;
         result.appDir = new File(outDir, "app");
         if (!new File(result.appDir, "src/main").isDirectory()) result.appDir = outDir;
-        result.ninePatches = ninePatches.get();
-        result.ninePatchFailures = ninePatchFailures.get();
         result.millis = System.currentTimeMillis() - start;
         return result;
+    }
+
+    /** Shared between the parts and the decompiler threads. */
+    private static final class Counters {
+        final int total;
+        final Set<String> saved = Collections.newSetFromMap(new ConcurrentHashMap<>());
+        final AtomicInteger errors = new AtomicInteger();
+        final AtomicInteger warnings = new AtomicInteger();
+        final AtomicInteger failed = new AtomicInteger();
+        final AtomicLong lastReport = new AtomicLong();
+
+        Counters(int total) {
+            this.total = total;
+        }
+    }
+
+    /** @return the most heap still in use after a wave (fraction of the maximum) */
+    private static float decompilePart(File apk, IJadxFilesGetter files, int threads, List<String> part, File srcDir,
+                                       Counters counters, Listener listener) throws IOException {
+        JadxArgs args = baseArgs(apk, threads, files);
+        args.setOutDir(srcDir.getParentFile());
+        args.setSkipResources(true);
+        Set<String> inPart = new HashSet<>(part);
+        ExecutorService pool = Executors.newFixedThreadPool(threads, r -> {
+            /* jadx recurses deeply on big methods: threads with a big stack */
+            Thread t = new Thread(null, r, "jadx", 32L << 20);
+            t.setDaemon(true);
+            return t;
+        });
+        AtomicBoolean abort = new AtomicBoolean();
+        Runtime runtime = Runtime.getRuntime();
+        float peak = 0;
+        try (JadxDecompiler jadx = new JadxDecompiler(args)) {
+            jadx.load();
+            List<JavaClass> todo = new ArrayList<>();
+            List<JavaClass> all = jadx.getClasses();
+            for (JavaClass c : all) {
+                if (inPart.contains(c.getRawName()) && !counters.saved.contains(c.getRawName())
+                        && !c.getClassNode().contains(AFlag.DONT_GENERATE)) todo.add(c);
+            }
+            List<List<JavaClass>> batches = jadx.getDecompileScheduler().buildBatches(todo);
+            Set<ClassNode> done = Collections.newSetFromMap(new ConcurrentHashMap<>());
+            int i = 0;
+            while (i < batches.size()) {
+                List<Future<?>> wave = new ArrayList<>();
+                int n = 0;
+                while (i < batches.size() && n < WAVE) {
+                    List<JavaClass> batch = batches.get(i++);
+                    n += batch.size();
+                    wave.add(pool.submit(() -> {
+                        for (JavaClass c : batch) {
+                            if (abort.get()) return;
+                            String raw = c.getRawName();
+                            ClassNode cls = c.getClassNode();
+                            /* a batch also lists dependencies, which belong to other parts */
+                            if (!inPart.contains(raw) || counters.saved.contains(raw) || !done.add(cls)) continue;
+                            saveClass(cls, raw, srcDir, counters, listener, abort);
+                        }
+                    }));
+                }
+                for (Future<?> f : wave) {
+                    try {
+                        f.get();
+                    } catch (ExecutionException e) {
+                        abort.set(true);
+                        Throwable cause = e.getCause();
+                        if (cause instanceof OutOfMemoryError oom) throw oom;
+                        throw new IOException(cause);
+                    } catch (InterruptedException e) {
+                        abort.set(true);
+                        throw new IOException(e);
+                    }
+                }
+                if (abort.get()) throw new OutOfMemoryError("jadx");
+                /* the dependencies from other parts: unloaded (their own part decompiles them again) */
+                for (JavaClass c : all) {
+                    ClassNode cls = c.getClassNode();
+                    if (cls.getState() != ProcessState.NOT_LOADED && !inPart.contains(c.getRawName())) cls.unload();
+                }
+                /* what stays alive between waves (a GC only when it looks high: it costs time) */
+                float used = (runtime.totalMemory() - runtime.freeMemory()) / (float) runtime.maxMemory();
+                if (used > 0.6f) {
+                    System.gc();
+                    used = (runtime.totalMemory() - runtime.freeMemory()) / (float) runtime.maxMemory();
+                }
+                peak = Math.max(peak, used);
+                memory(listener);
+            }
+        } finally {
+            abort.set(true);
+            pool.shutdown();
+            try {
+                pool.awaitTermination(30, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+        }
+        return peak;
+    }
+
+    private static void saveClass(ClassNode cls, String raw, File srcDir, Counters counters, Listener listener,
+                                  AtomicBoolean abort) {
+        long now = System.currentTimeMillis();
+        long last = counters.lastReport.get();
+        boolean report = now - last >= 200 && counters.lastReport.compareAndSet(last, now);
+        if (report) listener.current(raw);
+        try {
+            ICodeInfo code = cls.getCode();
+            if (!cls.contains(AFlag.DONT_GENERATE)) {
+                SaveCode.save(srcDir, cls, code);
+                String text = code.getCodeStr();
+                int errors = occurrences(text, "Code decompiled incorrectly");
+                int warnings = occurrences(text, "JADX WARN");
+                if (errors > 0) {
+                    counters.errors.addAndGet(errors);
+                    listener.log("⚠ " + raw + ": " + errors + (errors == 1 ? " method" : " methods") + " not decompiled");
+                }
+                if (warnings > 0) counters.warnings.addAndGet(warnings);
+            }
+            counters.saved.add(raw);
+        } catch (OutOfMemoryError oom) {
+            abort.set(true);
+            throw oom;
+        } catch (Throwable t) {
+            /* StackOverflowError on a huge method, a jadx bug…: skip the class, keep going */
+            counters.saved.add(raw);
+            counters.failed.incrementAndGet();
+            listener.log("✗ " + raw + ": " + t);
+        }
+        int saved = counters.saved.size();
+        if (report || saved == counters.total) {
+            listener.progress(saved, counters.total, counters.errors.get(), counters.warnings.get());
+        }
+    }
+
+    private static int occurrences(String text, String what) {
+        int n = 0;
+        int i = text.indexOf(what);
+        while (i >= 0) {
+            n++;
+            i = text.indexOf(what, i + what.length());
+        }
+        return n;
+    }
+
+    private static void memory(Listener listener) {
+        Runtime r = Runtime.getRuntime();
+        listener.memory(r.totalMemory() - r.freeMemory(), r.maxMemory());
+    }
+
+    private static JadxArgs baseArgs(File apk, int threads, IJadxFilesGetter files) {
+        JadxArgs args = new JadxArgs();
+        args.setInputFile(apk);
+        args.setThreadsCount(threads);
+        args.setShowInconsistentCode(true);
+        args.setDeobfuscationOn(false);
+        args.setRespectBytecodeAccModifiers(true);
+        args.setFilesGetter(files);
+        /* jadx caches every decompiled class and every usage by default: nothing is shown here, so no caches */
+        args.setCodeCache(new NoOpCodeCache());
+        args.setUsageInfoCache(new EmptyUsageInfoCache());
+        /* the secure XML parser sets Xerces features Android's parser rejects */
+        Set<JadxSecurityFlag> flags = EnumSet.allOf(JadxSecurityFlag.class);
+        flags.remove(JadxSecurityFlag.SECURE_XML_PARSER);
+        args.setSecurity(new JadxSecurity(flags));
+        /* no ServiceLoader (R8 / Android): the DEX input is the only plugin */
+        List<JadxPlugin> plugins = new ArrayList<>();
+        plugins.add(new DexInputPlugin());
+        args.setPluginLoader(new JadxPluginLoader() {
+            @Override
+            public List<JadxPlugin> load() {
+                return plugins;
+            }
+
+            @Override
+            public void close() {
+            }
+        });
+        return args;
     }
 
     /** The npTc chunk of a compiled 9-patch PNG (big-endian, like the rest of PNG). */

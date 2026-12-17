@@ -18,7 +18,6 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -37,7 +36,6 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
@@ -103,10 +101,17 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
     /* the running job */
     private ServiceConnection connection;
     private boolean finished;
-    private AlertDialog progressDialog;
-    private TextView progressStage;
-    private LinearProgressIndicator progressBar;
-    private long startedAt;
+    private LinearLayout browser;
+    private ApkJobPanel panel;
+    private String browserTitle;
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (panel == null || !panel.isRunning()) return;
+            panel.tick();
+            main.postDelayed(this, 1000);
+        }
+    };
 
     private final ActivityResultLauncher<String> pickApk = registerForActivityResult(new ActivityResultContracts.GetContent(),
             uri -> {
@@ -141,7 +146,7 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         toolbar.setTitle(R.string.apkmod_title);
         TypedValue up = new TypedValue();
         if (getTheme().resolveAttribute(androidx.appcompat.R.attr.homeAsUpIndicator, up, true)) toolbar.setNavigationIcon(up.resourceId);
-        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
         Menu menu = toolbar.getMenu();
         menu.add(Menu.NONE, 1, Menu.NONE, R.string.apkmod_pick).setIcon(R.drawable.ic_mtrl_apk_document)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -167,6 +172,12 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             return true;
         });
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, DeviceUi.dp(this, 56)));
+        browser = new LinearLayout(this);
+        browser.setOrientation(LinearLayout.VERTICAL);
+        root.addView(browser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        panel = new ApkJobPanel(this);
+        panel.view.setVisibility(View.GONE);
+        root.addView(panel.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         MaterialButtonToggleGroup tabs = new MaterialButtonToggleGroup(this);
         tabs.setSingleSelection(true);
@@ -189,7 +200,7 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         });
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tp.setMargins(DeviceUi.dp(this, 12), 0, DeviceUi.dp(this, 12), 0);
-        root.addView(tabs, tp);
+        browser.addView(tabs, tp);
 
         search = new TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedStyle);
         search.setHint(getString(R.string.apkmod_search));
@@ -215,23 +226,28 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         search.setVisibility(View.GONE);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.setMargins(DeviceUi.dp(this, 12), DeviceUi.dp(this, 4), DeviceUi.dp(this, 12), 0);
-        root.addView(search, sp);
+        browser.addView(search, sp);
 
         loading = new LinearProgressIndicator(this);
         loading.setIndeterminate(true);
         loading.setVisibility(View.INVISIBLE);
-        root.addView(loading);
+        browser.addView(loading);
         ScrollView scroll = new ScrollView(this);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(DeviceUi.dp(this, 12), 0, DeviceUi.dp(this, 12), DeviceUi.dp(this, 24));
         scroll.addView(list);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        browser.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (panel.view.getVisibility() == View.VISIBLE) {
+                    if (panel.isRunning()) confirmStop();
+                    else showBrowser();
+                    return;
+                }
                 File parent = dir.getParentFile();
                 if (mode == MODE_FILES && parent != null && !dir.equals(Environment.getExternalStorageDirectory()) && parent.canRead()) {
                     dir = parent;
@@ -597,8 +613,8 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             data.putString(ApkDecompileService.KEY_NAME, name);
         }
         finished = false;
-        startedAt = SystemClock.elapsedRealtime();
-        showProgress(d.label);
+        showPanel(d, jobMode, ApkDecompileService.MODE_MODULE.equals(jobMode) ? d.label
+                : data.getString(ApkDecompileService.KEY_ZIP));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         Messenger incoming = new Messenger(new Handler(Looper.getMainLooper()) {
@@ -632,29 +648,62 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         }
     }
 
-    private void showProgress(String label) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = DeviceUi.dp(this, 24);
-        box.setPadding(pad, DeviceUi.dp(this, 8), pad, 0);
-        progressStage = DeviceUi.text(this, getString(R.string.apkmod_stage_inspect), 14, false);
-        box.addView(progressStage);
-        progressBar = new LinearProgressIndicator(this);
-        progressBar.setIndeterminate(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = DeviceUi.dp(this, 12);
-        box.addView(progressBar, lp);
-        box.addView(DeviceUi.secondary(this, getString(R.string.apkmod_keep_open)));
-        progressDialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(label)
-                .setView(box)
-                .setCancelable(false)
-                .setNegativeButton(android.R.string.cancel, (dlg, w) -> {
+    // ------------------------------------------------------------------ the job screen
+
+    private void showPanel(ApkDetails d, String jobMode, String target) {
+        boolean module = ApkDecompileService.MODE_MODULE.equals(jobMode);
+        browserTitle = toolbar.getSubtitle() == null ? null : toolbar.getSubtitle().toString();
+        browser.setVisibility(View.GONE);
+        panel.view.setVisibility(View.VISIBLE);
+        setMenuVisible(false);
+        toolbar.setSubtitle(getString(module ? R.string.apkmod_option_module : R.string.apkmod_option_zip));
+        panel.reset(d.label + (d.version == null ? "" : "  ·  " + d.version));
+        panel.setFinalStep(module);
+        panel.step(ApkJobPanel.STEP_INSPECT);
+        panel.log(d.apk.getAbsolutePath());
+        if (d.packageName != null) panel.log(d.packageName + (d.version == null ? "" : " " + d.version));
+        panel.log("→ " + target);
+        panel.addButton(R.string.apkmod_stop, false, v -> confirmStop());
+        main.removeCallbacks(ticker);
+        main.post(ticker);
+    }
+
+    /** Back from the job screen to the APK list. */
+    private void showBrowser() {
+        panel.view.setVisibility(View.GONE);
+        browser.setVisibility(View.VISIBLE);
+        setMenuVisible(true);
+        toolbar.setSubtitle(browserTitle);
+    }
+
+    private void setMenuVisible(boolean visible) {
+        Menu menu = toolbar.getMenu();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            item.setVisible(visible && (item != systemAppsItem || mode == MODE_APPS));
+        }
+    }
+
+    private void confirmStop() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.apkmod_cancel_confirm)
+                .setPositiveButton(R.string.apkmod_stop, (dlg, w) -> {
+                    if (finished) return;
                     finished = true;
                     stopJob();
-                    SketchwareUtil.toast(getString(R.string.apkmod_cancelled));
+                    panel.failure(getString(R.string.apkmod_cancelled), getString(R.string.apkmod_cancelled_text), null);
+                    endButtons(null, null);
                 })
+                .setNegativeButton(R.string.apkmod_continue, null)
                 .show();
+    }
+
+    /** The buttons under a finished job: the main action (if any), the log, back to the list. */
+    private void endButtons(@Nullable Runnable primary, @Nullable Integer primaryText) {
+        panel.buttons.removeAllViews();
+        panel.addButton(R.string.apkmod_copy_log, false, v -> panel.copyLog());
+        panel.addButton(R.string.apkmod_back_to_list, false, v -> showBrowser());
+        if (primary != null && primaryText != null) panel.addButton(primaryText, true, v -> primary.run());
     }
 
     private void onEvent(int what, Bundle b, String jobMode) {
@@ -662,31 +711,46 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         switch (what) {
             case ApkDecompileService.EV_STAGE -> {
                 String stage = b.getString(ApkDecompileService.KEY_STAGE, "");
-                int text = switch (stage) {
-                    case "load" -> R.string.apkmod_stage_load;
-                    case "save" -> R.string.apkmod_stage_save;
-                    case "fix" -> R.string.apkmod_stage_fix;
-                    case "module" -> R.string.apkmod_stage_module;
-                    case "zip" -> R.string.apkmod_stage_zip;
-                    default -> R.string.apkmod_stage_inspect;
-                };
-                if (progressStage != null) progressStage.setText(text);
-                if (progressBar != null && !stage.equals("save")) progressBar.setIndeterminate(true);
-            }
-            case ApkDecompileService.EV_PROGRESS -> {
-                long done = b.getLong(ApkDecompileService.KEY_DONE);
-                long total = b.getLong(ApkDecompileService.KEY_TOTAL);
-                if (progressBar != null && total > 0) {
-                    if (progressBar.isIndeterminate()) {
-                        progressBar.setVisibility(View.INVISIBLE);
-                        progressBar.setIndeterminate(false);
-                        progressBar.setVisibility(View.VISIBLE);
+                switch (stage) {
+                    case "resources" -> {
+                        panel.step(ApkJobPanel.STEP_RESOURCES);
+                        panel.stage(R.string.apkmod_stage_resources);
                     }
-                    progressBar.setMax(1000);
-                    progressBar.setProgressCompat((int) (done * 1000 / total), true);
-                    if (progressStage != null) progressStage.setText(getString(R.string.apkmod_stage_save_n, done, total));
+                    case "sources" -> {
+                        panel.step(ApkJobPanel.STEP_SOURCES);
+                        panel.stage(R.string.apkmod_stage_save);
+                    }
+                    case "fix" -> {
+                        panel.step(ApkJobPanel.STEP_FIX);
+                        panel.stage(R.string.apkmod_stage_fix);
+                    }
+                    case "module" -> {
+                        panel.step(ApkJobPanel.STEP_FINAL);
+                        panel.stage(R.string.apkmod_stage_module);
+                    }
+                    case "zip" -> {
+                        panel.step(ApkJobPanel.STEP_FINAL);
+                        panel.stage(R.string.apkmod_stage_zip);
+                    }
+                    default -> {
+                        panel.step(ApkJobPanel.STEP_INSPECT);
+                        panel.stage(R.string.apkmod_stage_inspect);
+                    }
                 }
             }
+            case ApkDecompileService.EV_INFO -> panel.info(b.getInt(ApkDecompileService.KEY_THREADS),
+                    b.getInt(ApkDecompileService.KEY_CHUNK), b.getLong(ApkDecompileService.KEY_MAX),
+                    b.getLong(ApkDecompileService.KEY_APK_SIZE), b.getInt(ApkDecompileService.KEY_DEX_FILES),
+                    b.getInt(ApkDecompileService.KEY_NATIVE_LIBS));
+            case ApkDecompileService.EV_PROGRESS -> panel.progress(b.getInt(ApkDecompileService.KEY_DONE),
+                    b.getInt(ApkDecompileService.KEY_TOTAL), b.getInt(ApkDecompileService.KEY_ERRORS),
+                    b.getInt(ApkDecompileService.KEY_WARNINGS));
+            case ApkDecompileService.EV_CHUNK -> panel.part(b.getInt(ApkDecompileService.KEY_INDEX),
+                    b.getInt(ApkDecompileService.KEY_COUNT), b.getInt(ApkDecompileService.KEY_CLASSES));
+            case ApkDecompileService.EV_CLASS -> panel.current(b.getString(ApkDecompileService.KEY_CLASS, ""));
+            case ApkDecompileService.EV_MEMORY -> panel.memory(b.getLong(ApkDecompileService.KEY_USED),
+                    b.getLong(ApkDecompileService.KEY_MAX));
+            case ApkDecompileService.EV_LOG -> panel.log(b.getString(ApkDecompileService.KEY_MESSAGE, ""));
             case ApkDecompileService.EV_DONE -> {
                 finished = true;
                 stopJob();
@@ -705,20 +769,17 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
     }
 
     private void fail(String message, @Nullable String trace) {
+        if (finished && !panel.isRunning()) return;
         finished = true;
         stopJob();
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.apkmod_failed)
-                .setMessage(message)
-                .setPositiveButton(android.R.string.ok, null);
-        if (trace != null) dialog.setNeutralButton(R.string.apkmod_details, (d, w) -> DeviceUi.showText(this, getString(R.string.apkmod_details), trace));
-        dialog.show();
+        panel.failure(getString(R.string.apkmod_failed), message, trace);
+        endButtons(trace == null ? null : () -> DeviceUi.showText(this, getString(R.string.apkmod_details), trace),
+                trace == null ? null : R.string.apkmod_details);
     }
 
     private void stopJob() {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (progressDialog != null && progressDialog.isShowing()) progressDialog.dismiss();
-        progressDialog = null;
+        main.removeCallbacks(ticker);
         if (connection != null) {
             try {
                 unbindService(connection);
@@ -736,9 +797,13 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         s.append(getString(R.string.apkmod_summary, b.getInt(ApkDecompileService.KEY_JAVA_FILES),
                 b.getInt(ApkDecompileService.KEY_CLASSES), b.getInt(ApkDecompileService.KEY_DEX_FILES),
                 b.getLong(ApkDecompileService.KEY_MILLIS) / 1000.0)).append('\n');
+        int chunks = b.getInt(ApkDecompileService.KEY_CHUNKS);
+        if (chunks > 1) s.append(getString(R.string.apkmod_parts_used, chunks)).append('\n');
         int errors = b.getInt(ApkDecompileService.KEY_ERRORS);
         s.append(errors == 0 ? getString(R.string.apkmod_no_errors) : getString(R.string.apkmod_errors, errors,
                 b.getInt(ApkDecompileService.KEY_WARNINGS))).append('\n');
+        int failedClasses = b.getInt(ApkDecompileService.KEY_FAILED_CLASSES);
+        if (failedClasses > 0) s.append(getString(R.string.apkmod_failed_classes, failedClasses)).append('\n');
         int ninePatches = b.getInt(ApkDecompileService.KEY_NINE_PATCHES);
         int ninePatchFailures = b.getInt(ApkDecompileService.KEY_NINE_PATCH_FAILURES);
         if (ninePatches > 0) {
@@ -757,19 +822,14 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             s.append('\n').append(getString(R.string.apkmod_module_notes));
             if (!app.isEmpty()) s.append('\n').append(getString(R.string.apkmod_application_class, app));
         }
-
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.apkmod_done)
-                .setMessage(s.toString().trim())
-                .setNegativeButton(R.string.apkmod_close, null);
+        panel.success(s.toString().trim());
         if (module) {
-            dialog.setPositiveButton(R.string.apkmod_open_modules, (d, w) -> startActivity(
-                    new Intent(this, AndroidModulesActivity.class).putExtra(AndroidModulesActivity.EXTRA_SC_ID, scId)));
+            endButtons(() -> startActivity(new Intent(this, AndroidModulesActivity.class)
+                    .putExtra(AndroidModulesActivity.EXTRA_SC_ID, scId)), R.string.apkmod_open_modules);
         } else {
             File zip = new File(result);
-            dialog.setPositiveButton(R.string.apkmod_share, (d, w) -> share(zip));
+            endButtons(() -> share(zip), R.string.apkmod_share);
         }
-        dialog.show();
     }
 
     private void share(File zip) {

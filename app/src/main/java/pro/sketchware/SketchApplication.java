@@ -58,6 +58,11 @@ public class SketchApplication extends Application {
             return;
         }
         mApplicationContext = getApplicationContext();
+        if (EmbeddedBlackBox.currentProcessName().endsWith(pro.sketchware.apk.module.ApkDecompileService.PROCESS_SUFFIX)) {
+            /* APK → Module decompiler: needs no IDE setup, and handles its own crashes (the screen shows them) */
+            super.onCreate();
+            return;
+        }
         TranslationOverrides.init(this);
         SharedPreferences prefs = getSharedPreferences(SHRINKER_PREFS, MODE_PRIVATE);
         String engine = prefs.getString(PREF_ENGINE, null);

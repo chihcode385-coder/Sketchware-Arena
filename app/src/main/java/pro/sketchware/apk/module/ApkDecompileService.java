@@ -29,12 +29,20 @@ import pro.sketchware.modules.AndroidModules;
  */
 public class ApkDecompileService extends Service {
 
+    /** {@code android:process} of this service (not an engine process for BlackBox) */
+    public static final String PROCESS_SUFFIX = ":apkdecompile";
+
     public static final int MSG_RUN = 1;
 
     public static final int EV_STAGE = 10;
     public static final int EV_PROGRESS = 11;
     public static final int EV_DONE = 12;
     public static final int EV_ERROR = 13;
+    public static final int EV_INFO = 14;
+    public static final int EV_CHUNK = 15;
+    public static final int EV_CLASS = 16;
+    public static final int EV_MEMORY = 17;
+    public static final int EV_LOG = 18;
 
     public static final String MODE_MODULE = "module";
     public static final String MODE_ZIP = "zip";
@@ -52,6 +60,17 @@ public class ApkDecompileService extends Service {
     public static final String KEY_MESSAGE = "message";
     public static final String KEY_TRACE = "trace";
     public static final String KEY_OOM = "oom";
+    public static final String KEY_INDEX = "index";
+    public static final String KEY_COUNT = "count";
+    public static final String KEY_CLASS = "class";
+    public static final String KEY_USED = "used";
+    public static final String KEY_MAX = "max";
+    public static final String KEY_THREADS = "threads";
+    public static final String KEY_CHUNK = "chunk";
+    public static final String KEY_APK_SIZE = "apk_size";
+    public static final String KEY_FAILED_CLASSES = "failed_classes";
+    public static final String KEY_ALL_CLASSES = "all_classes";
+    public static final String KEY_CHUNKS = "chunks";
 
     public static final String KEY_CLASSES = "classes";
     public static final String KEY_ERRORS = "errors";
@@ -75,10 +94,24 @@ public class ApkDecompileService extends Service {
 
     private Messenger messenger;
     private HandlerThread thread;
+    /** the screen of the running job (for the crash handler) */
+    private static volatile Messenger client;
 
     @Override
     public void onCreate() {
         super.onCreate();
+        /* anything that escapes (out of memory in a jadx thread…): tell the screen, then end this process only */
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            Messenger to = client;
+            if (to != null) {
+                try {
+                    send(to, EV_ERROR, errorBundle(e));
+                } catch (Throwable ignored) {
+                }
+            }
+            Process.killProcess(Process.myPid());
+            System.exit(10);
+        });
         thread = new HandlerThread("apk-decompile-ipc");
         thread.start();
         messenger = new Messenger(new Handler(thread.getLooper()) {
@@ -107,16 +140,31 @@ public class ApkDecompileService extends Service {
     }
 
     private void run(Bundle data, Messenger replyTo) {
+        client = replyTo;
         File apk = new File(data.getString(KEY_APK, ""));
         String mode = data.getString(KEY_MODE, MODE_ZIP);
         File base = new File(getCacheDir(), "apk_module");
         File out = new File(base, "out");
+        long started = System.currentTimeMillis();
         try {
             stage(replyTo, "inspect");
             ApkProjects.Info info = ApkProjects.inspect(apk);
             if (info.dexFiles == 0) throw new IllegalArgumentException(info.splitApk ? "split" : "nodex");
+            int threads = threads();
+            int chunk = chunkClasses();
+            Bundle about = new Bundle();
+            about.putInt(KEY_THREADS, threads);
+            about.putInt(KEY_CHUNK, chunk);
+            about.putLong(KEY_MAX, Runtime.getRuntime().maxMemory());
+            about.putLong(KEY_APK_SIZE, apk.length());
+            about.putInt(KEY_DEX_FILES, info.dexFiles);
+            about.putInt(KEY_NATIVE_LIBS, info.nativeLibraries);
+            about.putBoolean(KEY_KOTLIN, info.kotlin);
+            about.putBoolean(KEY_COMPOSE, info.compose);
+            about.putBoolean(KEY_FLUTTER, info.flutter);
+            send(replyTo, EV_INFO, about);
 
-            ApkDecompiler.Result result = ApkDecompiler.decompile(apk, out, new File(base, "work"), threads(),
+            ApkDecompiler.Result result = ApkDecompiler.decompile(apk, out, new File(base, "work"), threads, chunk,
                     ApkDecompileService::toSourceNinePatch, new ApkDecompiler.Listener() {
                         @Override
                         public void stage(String stage) {
@@ -124,11 +172,42 @@ public class ApkDecompileService extends Service {
                         }
 
                         @Override
-                        public void progress(long done, long total) {
+                        public void progress(int done, int total, int errors, int warnings) {
                             Bundle b = new Bundle();
-                            b.putLong(KEY_DONE, done);
-                            b.putLong(KEY_TOTAL, total);
+                            b.putInt(KEY_DONE, done);
+                            b.putInt(KEY_TOTAL, total);
+                            b.putInt(KEY_ERRORS, errors);
+                            b.putInt(KEY_WARNINGS, warnings);
                             send(replyTo, EV_PROGRESS, b);
+                        }
+
+                        @Override
+                        public void chunk(int index, int count, int classes) {
+                            Bundle b = new Bundle();
+                            b.putInt(KEY_INDEX, index);
+                            b.putInt(KEY_COUNT, count);
+                            b.putInt(KEY_CLASSES, classes);
+                            send(replyTo, EV_CHUNK, b);
+                        }
+
+                        @Override
+                        public void current(String className) {
+                            Bundle b = new Bundle();
+                            b.putString(KEY_CLASS, className);
+                            send(replyTo, EV_CLASS, b);
+                        }
+
+                        @Override
+                        public void memory(long used, long max) {
+                            Bundle b = new Bundle();
+                            b.putLong(KEY_USED, used);
+                            b.putLong(KEY_MAX, max);
+                            send(replyTo, EV_MEMORY, b);
+                        }
+
+                        @Override
+                        public void log(String line) {
+                            ApkDecompileService.log(replyTo, line);
                         }
                     });
 
@@ -137,6 +216,9 @@ public class ApkDecompileService extends Service {
             File javaDir = new File(result.appDir, "src/main/java");
             Bundle done = new Bundle();
             done.putInt(KEY_CLASSES, result.classes);
+            done.putInt(KEY_ALL_CLASSES, result.allClasses);
+            done.putInt(KEY_FAILED_CLASSES, result.failedClasses);
+            done.putInt(KEY_CHUNKS, result.chunks);
             done.putInt(KEY_ERRORS, result.errors);
             done.putInt(KEY_WARNINGS, result.warnings);
             done.putInt(KEY_NINE_PATCHES, result.ninePatches);
@@ -153,6 +235,8 @@ public class ApkDecompileService extends Service {
             done.putBoolean(KEY_COMPOSE, info.compose);
             done.putString(KEY_APPLICATION_CLASS, ApkProjects.applicationClass(new File(result.appDir, "src/main/AndroidManifest.xml")));
             done.putInt(KEY_JAVA_FILES, countJava(javaDir));
+            log(replyTo, "jniLibs: " + fixes.nativeLibraries + ", Java resources: " + fixes.javaResources
+                    + ", signature files removed: " + fixes.signatureFiles);
 
             if (MODE_MODULE.equals(mode)) {
                 stage(replyTo, "module");
@@ -166,29 +250,44 @@ public class ApkDecompileService extends Service {
                 ApkProjects.zip(result.projectDir, zip, data.getString(KEY_NAME, "decompiled"));
                 done.putString(KEY_RESULT, zip.getAbsolutePath());
             }
-            done.putLong(KEY_MILLIS, result.millis);
+            done.putLong(KEY_MILLIS, System.currentTimeMillis() - started);
             send(replyTo, EV_DONE, done);
         } catch (Throwable t) {
-            Bundle b = new Bundle();
-            b.putString(KEY_MESSAGE, t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
-            b.putBoolean(KEY_OOM, t instanceof OutOfMemoryError);
-            StringWriter w = new StringWriter();
-            t.printStackTrace(new PrintWriter(w));
-            String trace = w.toString();
-            b.putString(KEY_TRACE, trace.length() > 20_000 ? trace.substring(0, 20_000) : trace);
-            send(replyTo, EV_ERROR, b);
+            if (t instanceof OutOfMemoryError) System.gc();
+            send(replyTo, EV_ERROR, errorBundle(t));
         } finally {
             ApkDecompiler.deleteRecursively(out);
         }
     }
 
-    /** Decompiler threads for this device's heap (each holds methods being decompiled). */
+    private static Bundle errorBundle(Throwable t) {
+        Bundle b = new Bundle();
+        b.putString(KEY_MESSAGE, t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+        b.putBoolean(KEY_OOM, t instanceof OutOfMemoryError);
+        StringWriter w = new StringWriter();
+        t.printStackTrace(new PrintWriter(w));
+        String trace = w.toString();
+        b.putString(KEY_TRACE, trace.length() > 20_000 ? trace.substring(0, 20_000) : trace);
+        return b;
+    }
+
+    /**
+     * Decompiler threads: each holds the classes it is working on, so two at most (more only saves a little time and
+     * can run a big APK out of memory).
+     */
     private static int threads() {
         long max = Runtime.getRuntime().maxMemory();
         int cores = Runtime.getRuntime().availableProcessors();
-        if (max >= 500L << 20) return Math.max(1, Math.min(cores, 4));
-        if (max >= 250L << 20) return Math.min(cores, 2);
-        return 1;
+        return max >= 350L << 20 && cores >= 2 ? 2 : 1;
+    }
+
+    /**
+     * Top-level classes per part: ~1400 with a 512 MB heap (a 5000-class APK stays under 60% of it on a JVM), fewer
+     * on smaller heaps. The decompiler makes parts smaller by itself if memory still gets tight.
+     */
+    private static int chunkClasses() {
+        long maxMb = Runtime.getRuntime().maxMemory() >> 20;
+        return (int) Math.max(150, Math.min(3000, (maxMb - 120) * 7 / 2));
     }
 
     private static int countJava(File dir) {
@@ -226,6 +325,12 @@ public class ApkDecompileService extends Service {
             image.recycle();
             out.recycle();
         }
+    }
+
+    private static void log(Messenger to, String line) {
+        Bundle b = new Bundle();
+        b.putString(KEY_MESSAGE, line);
+        send(to, EV_LOG, b);
     }
 
     private static void stage(Messenger to, String stage) {

@@ -77,10 +77,20 @@ public final class EmbeddedBlackBox {
         return name;
     }
 
+    /**
+     * The IDE's own extra processes (Compose Preview, APK → Module decompiler, JUnit runner): normal app processes,
+     * not BlackBox ones.
+     */
+    public static boolean isIdeSideProcess(String name) {
+        return name.endsWith(pro.sketchware.compose.ComposePreviewActivity.PROCESS_SUFFIX)
+                || name.endsWith(pro.sketchware.apk.module.ApkDecompileService.PROCESS_SUFFIX)
+                || name.endsWith(":junit");
+    }
+
     /** @return true for the processes of the engine (guest apps and the virtual system server) */
     public static boolean isEngineProcess(Context context) {
         String name = currentProcessName();
-        if (name.endsWith(pro.sketchware.compose.ComposePreviewActivity.PROCESS_SUFFIX)) return false; // Compose Preview
+        if (isIdeSideProcess(name)) return false;
         return !name.isEmpty() && !name.equals(context.getPackageName()) && name.startsWith(context.getPackageName() + ":");
     }
 
