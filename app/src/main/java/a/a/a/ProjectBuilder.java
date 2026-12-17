@@ -674,6 +674,10 @@ public class ProjectBuilder {
             for (File moduleSources : pro.sketchware.modules.ModuleBuildMerger.sourceDirs(getAndroidModules())) {
                 args.add(moduleSources.getAbsolutePath());
             }
+            /* Sources of the active build variant flavor */
+            for (File variantSources : pro.sketchware.variants.BuildVariants.sourceDirs(yq.sc_id)) {
+                args.add(variantSources.getAbsolutePath());
+            }
 
             /* Avoid "package ;" line in that file causing issues while compiling */
             File rJavaFileWithoutPackage = new File(yq.rJavaDirectoryPath, "R.java");

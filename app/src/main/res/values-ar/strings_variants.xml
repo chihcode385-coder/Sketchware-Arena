@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="variants_title">متغيرات البناء (Build variants)</string>
+    <string name="variants_active">النكهة النشطة</string>
+    <string name="variants_no_flavor">بدون (الأساسي فقط)</string>
+    <string name="variants_summary">البناء بـ Run: %1$s\nالتصدير (APK / AAB): %2$s\nمعرّف التطبيق عند التصدير: %3$s</string>
+    <string name="variants_flavors">النكهات (Product flavors)</string>
+    <string name="variants_flavors_empty">لا توجد نكهات بعد. أضف نكهة (مثل free و pro) لبناء نسخ مختلفة من التطبيق من مشروع واحد.</string>
+    <string name="variants_add_flavor">إضافة نكهة</string>
+    <string name="variants_edit_flavor">تعديل النكهة</string>
+    <string name="variants_build_types">أنواع البناء</string>
+    <string name="variants_debug_desc">يُستخدم مع Run (BuildConfig.DEBUG = true)</string>
+    <string name="variants_release_desc">يُستخدم مع تصدير APK / AAB موقّع (BuildConfig.DEBUG = false)</string>
+    <string name="variants_how_title">طريقة العمل</string>
+    <string name="variants_how">• كل بناء يحصل على كلاس BuildConfig في حزمة المشروع: DEBUG و APPLICATION_ID و BUILD_TYPE و FLAVOR و VERSION_CODE و VERSION_NAME وحقولك (إلا لو المشروع فيه BuildConfig خاص به).\n• مجلد النكهة النشطة files/variants/&lt;flavor&gt;/ يُضاف للبناء: java/ (كلاسات إضافية) و res/ (موارد تستبدل موارد المشروع، مثل values/colors.xml أو drawable/logo.png) و assets/.\n• لاحقة معرّف التطبيق تُستخدم في الـ APK / AAB المُصدَّر، فيمكن تثبيت free و pro معًا. الـ Run يحتفظ باسم حزمة المشروع حتى يستمر عمل Apply Changes والـ Debugger والـ Inspectors.\n• بناء Gradle (Terminal / GitHub) لا يتأثر بهذه الإعدادات.</string>
+    <string name="variants_app_id">معرّف التطبيق</string>
+    <string name="variants_app_id_suffix">لاحقة معرّف التطبيق (مثل ‎.free)</string>
+    <string name="variants_version_name_suffix">لاحقة اسم الإصدار</string>
+    <string name="variants_version_code">رقم الإصدار</string>
+    <string name="variants_version_code_hint">رقم الإصدار (فارغ = رقم المشروع)</string>
+    <string name="variants_app_name">اسم التطبيق</string>
+    <string name="variants_app_name_hint">اسم التطبيق (فارغ = اسم المشروع)</string>
+    <string name="variants_fields_hint">حقول BuildConfig، حقل في كل سطر: boolean IS_PRO = true</string>
+    <string name="variants_flavor_name">اسم النكهة (مثل free)</string>
+    <string name="variants_folder">المجلد</string>
+    <string name="variants_files">الملفات</string>
+    <string name="variants_delete_title">حذف النكهة %1$s؟</string>
+    <string name="variants_delete_message">ستُحذف النكهة من القائمة، ويبقى مجلدها (files/variants).</string>
+    <string name="variants_error_name">حرف صغير أولاً ثم حروف أو أرقام (ليس main أو debug أو release أو test)</string>
+    <string name="variants_error_duplicate">توجد نكهة بهذا الاسم بالفعل</string>
+    <string name="variants_error_suffix">مثل ‎.free أو ‎.pro.beta</string>
+    <string name="variants_error_version_code">أرقام فقط</string>
+    <string name="variants_error_fields">السطر %1$s: استخدم النوع الاسم = القيمة (String أو boolean أو int أو long أو float أو double أو char)</string>
+</resources>

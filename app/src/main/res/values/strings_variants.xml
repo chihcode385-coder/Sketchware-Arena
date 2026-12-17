@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="variants_title">Build variants</string>
+    <string name="variants_active">Active flavor</string>
+    <string name="variants_no_flavor">None (main only)</string>
+    <string name="variants_summary">Run builds: %1$s\nExport (APK / AAB): %2$s\nExported application ID: %3$s</string>
+    <string name="variants_flavors">Product flavors</string>
+    <string name="variants_flavors_empty">No flavors yet. Add one (e.g. free and pro) to build different versions of the app from one project.</string>
+    <string name="variants_add_flavor">Add flavor</string>
+    <string name="variants_edit_flavor">Edit flavor</string>
+    <string name="variants_build_types">Build types</string>
+    <string name="variants_debug_desc">Used by Run (BuildConfig.DEBUG = true)</string>
+    <string name="variants_release_desc">Used by Export signed APK / AAB (BuildConfig.DEBUG = false)</string>
+    <string name="variants_how_title">How it works</string>
+    <string name="variants_how">• Every build gets a BuildConfig class in the project\'s package: DEBUG, APPLICATION_ID, BUILD_TYPE, FLAVOR, VERSION_CODE, VERSION_NAME and your fields (unless the project has its own BuildConfig).\n• The active flavor\'s folder files/variants/&lt;flavor&gt;/ is added to the build: java/ (extra classes), res/ (resources overriding the project\'s, e.g. values/colors.xml or drawable/logo.png) and assets/.\n• The application ID suffix is used for exported APKs / AABs, so free and pro can be installed side by side. Run keeps the project\'s package name so Apply Changes, the debugger and the inspectors keep working.\n• Gradle builds (Terminal / GitHub) aren\'t affected by these settings.</string>
+    <string name="variants_app_id">Application ID</string>
+    <string name="variants_app_id_suffix">Application ID suffix (e.g. .free)</string>
+    <string name="variants_version_name_suffix">Version name suffix</string>
+    <string name="variants_version_code">Version code</string>
+    <string name="variants_version_code_hint">Version code (empty = project\'s)</string>
+    <string name="variants_app_name">App name</string>
+    <string name="variants_app_name_hint">App name (empty = project\'s)</string>
+    <string name="variants_fields_hint">BuildConfig fields, one per line: boolean IS_PRO = true</string>
+    <string name="variants_flavor_name">Flavor name (e.g. free)</string>
+    <string name="variants_folder">Folder</string>
+    <string name="variants_files">Files</string>
+    <string name="variants_delete_title">Delete flavor %1$s?</string>
+    <string name="variants_delete_message">The flavor is removed from the list. Its folder (files/variants) is kept.</string>
+    <string name="variants_error_name">Lowercase letter first, then letters / digits (not main, debug, release, test)</string>
+    <string name="variants_error_duplicate">A flavor with this name already exists</string>
+    <string name="variants_error_suffix">Like .free or .pro.beta</string>
+    <string name="variants_error_version_code">Digits only</string>
+    <string name="variants_error_fields">Line %1$s: use type NAME = value (String, boolean, int, long, float, double, char)</string>
+</resources>

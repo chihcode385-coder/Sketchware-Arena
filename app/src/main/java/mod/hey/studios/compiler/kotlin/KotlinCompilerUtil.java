@@ -61,6 +61,11 @@ public class KotlinCompilerUtil {
             mFilesToCompile.addAll(getSourceFiles(moduleSources));
         }
 
+        // .sketchware/data/xxx/files/variants/<active flavor>/{java,kotlin}
+        for (File variantSources : pro.sketchware.variants.BuildVariants.sourceDirs(scId)) {
+            mFilesToCompile.addAll(getSourceFiles(variantSources));
+        }
+
         return mFilesToCompile;
     }
 

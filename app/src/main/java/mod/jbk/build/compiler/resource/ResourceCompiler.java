@@ -132,12 +132,16 @@ public class ResourceCompiler {
             compileImportedResources(outputPath);
             LogUtil.d(TAG + ":c", "Compiling project imported resources took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
             compileModuleResources(outputPath);
+            compileVariantResources(outputPath);
 
             /* Android modules: manifest entries + BuildConfig of their namespaces */
             pro.sketchware.modules.ModuleBuildMerger.mergeManifests(buildHelper, buildHelper.getAndroidModules());
             pro.sketchware.modules.ModuleBuildMerger.writeBuildConfigs(buildHelper, buildHelper.getAndroidModules());
             /* Sketchware Arena: local libraries' manifest entries (like Gradle's manifest merger) */
             pro.sketchware.modules.ModuleBuildMerger.mergeLocalLibraryManifests(buildHelper);
+            /* Build variants: the app's BuildConfig, flavor authorities of exported apps */
+            pro.sketchware.variants.VariantBuild.writeBuildConfig(buildHelper);
+            pro.sketchware.variants.VariantBuild.renameManifestAuthorities(buildHelper);
 
             savedTimeMillis = System.currentTimeMillis();
             link();
@@ -174,12 +178,17 @@ public class ResourceCompiler {
             args.add("--target-sdk-version");
             args.add(buildHelper.settings.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(VAR_DEFAULT_TARGET_SDK_VERSION)));
 
+            /* Build variants: flavor version code, flavor + build type version name suffixes */
             args.add("--version-code");
-            String versionCode = buildHelper.yq.versionCode;
-            args.add((versionCode == null || versionCode.isEmpty()) ? "1" : versionCode);
+            args.add(pro.sketchware.variants.VariantBuild.versionCode(buildHelper));
             args.add("--version-name");
-            String versionName = buildHelper.yq.versionName;
-            args.add((versionName == null || versionName.isEmpty()) ? "1.0" : versionName);
+            args.add(pro.sketchware.variants.VariantBuild.versionName(buildHelper));
+            /* Exported app of a flavor with an application ID suffix (the code keeps the project's package) */
+            String applicationId = pro.sketchware.variants.VariantBuild.applicationId(buildHelper);
+            if (!applicationId.equals(buildHelper.yq.packageName)) {
+                args.add("--rename-manifest-package");
+                args.add(applicationId);
+            }
 
             args.add("-I");
             String customAndroidSdk = buildHelper.build_settings.getValue(BuildSettings.SETTING_ANDROID_JAR_PATH, "");
@@ -226,6 +235,13 @@ public class ResourceCompiler {
                 args.add(moduleAssets.getAbsolutePath());
             }
 
+            /* Add the active flavor's assets */
+            File variantAssets = pro.sketchware.variants.BuildVariants.assetsDir(buildHelper.yq.sc_id);
+            if (variantAssets != null) {
+                args.add("-A");
+                args.add(variantAssets.getAbsolutePath());
+            }
+
             /* Include compiled built-in library resources */
             for (Jp library : buildHelper.builtInLibraryManager.getLibraries()) {
                 if (library.hasResources()) {
@@ -239,7 +255,8 @@ public class ResourceCompiler {
             if (filesInCompiledResourcesPath != null) {
                 for (File file : filesInCompiledResourcesPath) {
                     if (file.isFile()) {
-                        if (!file.getName().equals("project.zip") && !file.getName().equals("project-imported.zip")) {
+                        if (!file.getName().equals("project.zip") && !file.getName().equals("project-imported.zip")
+                                && !file.getName().startsWith(VARIANT_PREFIX)) {
                             args.add("-R");
                             args.add(file.getAbsolutePath());
                         }
@@ -259,6 +276,15 @@ public class ResourceCompiler {
             if (projectImportedArchive.exists()) {
                 args.add("-R");
                 args.add(projectImportedArchive.getAbsolutePath());
+            }
+
+            /* Include the active flavor's resources and generated values last: they override the project's */
+            for (String name : new String[]{VARIANT_PREFIX + "flavor.zip", VARIANT_PREFIX + "values.zip"}) {
+                File variantArchive = new File(resourcesPath, name);
+                if (variantArchive.exists()) {
+                    args.add("-R");
+                    args.add(variantArchive.getAbsolutePath());
+                }
             }
 
             /* Add R.java */
@@ -371,6 +397,37 @@ public class ResourceCompiler {
                             LogUtil.e(TAG, "Failed to cache compiled resources of " + localLibraryDirectory.getName(), e);
                         }
                     }
+                }
+            }
+        }
+
+        private static final String VARIANT_PREFIX = "variant-";
+
+        /** Build variants: the active flavor's res folder and the generated values (app name). */
+        private void compileVariantResources(String outputPath) throws zy {
+            File[] dirs = {pro.sketchware.variants.BuildVariants.resDir(buildHelper.yq.sc_id),
+                    pro.sketchware.variants.VariantBuild.writeGeneratedValues(buildHelper)};
+            String[] names = {VARIANT_PREFIX + "flavor.zip", VARIANT_PREFIX + "values.zip"};
+            for (int i = 0; i < dirs.length; i++) {
+                if (dirs[i] == null) continue;
+                if (progressListener != null) {
+                    progressListener.onProgressUpdate("Compiling resources of variant "
+                            + pro.sketchware.variants.BuildVariants.variantName(buildHelper.yq.sc_id,
+                            pro.sketchware.variants.VariantBuild.isDebug(buildHelper)), 9);
+                }
+                ArrayList<String> commands = new ArrayList<>();
+                commands.add(aapt2.getAbsolutePath());
+                commands.add("compile");
+                commands.add("--dir");
+                commands.add(dirs[i].getAbsolutePath());
+                commands.add("-o");
+                commands.add(outputPath + File.separator + names[i]);
+                LogUtil.d(TAG + ":cVR", "Now executing: " + commands);
+                BinaryExecutor executor = new BinaryExecutor();
+                executor.setCommands(commands);
+                if (!executor.execute().isEmpty()) {
+                    LogUtil.e(TAG, executor.getLog());
+                    throw new zy(executor.getLog());
                 }
             }
         }

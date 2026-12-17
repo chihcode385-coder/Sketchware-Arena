@@ -239,6 +239,9 @@ public final class IncrementalCompiler {
         for (File dir : pro.sketchware.modules.ModuleBuildMerger.sourceDirs(builder.getAndroidModules())) {
             rootList.add(dir.getAbsolutePath());
         }
+        for (File dir : pro.sketchware.variants.BuildVariants.sourceDirs(q.sc_id)) {
+            rootList.add(dir.getAbsolutePath());
+        }
         String[] roots = rootList.toArray(new String[0]);
         for (int i = 0; i < roots.length; i++) {
             if (roots[i] == null) continue;

@@ -187,7 +187,7 @@ public final class RunOptionsSheet {
                 return SECTION_RUN;
             case 40: case 41: case 42: case 43: case 44: case 45: case 25: case 3:
                 return SECTION_DEBUG;
-            case 1: case 19: case 6: case 23: case 2:
+            case 1: case 19: case 6: case 46: case 23: case 2:
                 return SECTION_BUILD;
             case 5: case 7: case 20: case 21: case 22: case 17:
                 return SECTION_CODE;
@@ -224,6 +224,7 @@ public final class RunOptionsSheet {
             case 19: return R.drawable.ic_mtrl_upload;
             case 6: return R.drawable.ic_mtrl_verified_user;
             case 23: return R.drawable.ic_mtrl_apk_document;
+            case 46: return R.drawable.ic_mtrl_category;
             case 2: return R.drawable.ic_mtrl_delete;
             case 5: return R.drawable.ic_mtrl_code;
             case 7: return R.drawable.ic_mtrl_frame_source;
