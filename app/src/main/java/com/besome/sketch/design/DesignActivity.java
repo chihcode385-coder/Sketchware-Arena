@@ -1191,6 +1191,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
             }
             BuildTask buildTask = new BuildTask(this, runTarget);
+            // Sketchware Arena: Run starts the app with the debugger attached whenever ADB to the device is available
+            if (!RemoteDebugManager.get(this).isBusy()) buildTask.autoDebugTarget = autoDebugTarget(runTarget);
             currentBuildTask = buildTask;
             buildTask.execute();
         });
@@ -1266,11 +1268,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 return true;
             });
-            // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging
-            bottomMenu.add(Menu.NONE, 40, Menu.NONE, R.string.debugger_debug_app).setOnMenuItemClickListener(item -> {
-                debugApp(false);
-                return true;
-            });
+            // Sketchware Arena: Java debugger (breakpoints, stepping, variables) through Wireless debugging.
+            // Run debugs automatically (see autoDebugTarget), so only "Attach" is left here.
             bottomMenu.add(Menu.NONE, 41, Menu.NONE, R.string.debugger_attach).setOnMenuItemClickListener(item -> {
                 debugApp(true);
                 return true;
@@ -2839,8 +2838,50 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         startActivity(intent);
     }
 
-    /** After a Debug build (apk) or for Attach (null): connect the debugger and show it. */
+    /**
+     * The device Run debugs on, or null to just run: the built-in builder (not a release build, not Flutter), and
+     * the device Run installs on is reachable over ADB — the Wireless debugging device for "run on another
+     * device", or this phone itself when Wireless debugging is set up for it.
+     */
+    @Nullable
+    RemoteDeviceTarget autoDebugTarget(@Nullable RemoteDeviceTarget runTarget) {
+        if (q == null || ProjectLanguage.isFlutter(sc_id)) return null;
+        if (GradleBuildMode.isGradle(sc_id) || GradleBuildMode.isTerminal(sc_id) || GradleBuildMode.isGitHub(sc_id)) return null;
+        if (GradleBuildMode.isRelease(sc_id, GradleBuildMode.BUILD_SYSTEM_SKETCHWARE)) return null;
+        if (runTarget != null) return runTarget;
+        try {
+            RemoteDeviceTarget target = new RemoteDebugSettings(this).getTarget();
+            return pro.sketchware.core.debug.LocalAdb.isSelf(this, target) ? target : null;
+        } catch (IllegalArgumentException notSetUp) {
+            return null;
+        }
+    }
+
+    /** Would Run debug now? (the background build then fills the debug build's caches) */
+    boolean runDebugs() {
+        RemoteDebugSettings settings = new RemoteDebugSettings(this);
+        RemoteDeviceTarget runTarget = null;
+        if (settings.isRemote(sc_id)) {
+            try {
+                runTarget = settings.getTarget();
+            } catch (IllegalArgumentException missingDevice) {
+                return false;
+            }
+        }
+        return autoDebugTarget(runTarget) != null;
+    }
+
     private void startDebugSession(RemoteDeviceTarget target, File apk) {
+        startDebugSession(target, apk, true, null);
+    }
+
+    /**
+     * After a Debug build (apk) or for Attach (null): connect the debugger.
+     *
+     * @param open      show the Debugger screen now (Run: no, it comes up when the app stops at a breakpoint)
+     * @param fallback  Run: install / run the app the normal way when debugging can't even install it
+     */
+    private void startDebugSession(RemoteDeviceTarget target, File apk, boolean open, @Nullable Runnable fallback) {
         if (target == null) {
             try {
                 target = new RemoteDebugSettings(this).getTarget();
@@ -2850,8 +2891,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 return;
             }
         }
-        if (!pro.sketchware.debugger.DebugSession.start(this, sc_id, q.packageName, target, apk)) {
-            SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+        if (!pro.sketchware.debugger.DebugSession.start(this, sc_id, q.packageName, target, apk, fallback)) {
+            if (fallback != null) {
+                fallback.run();
+            } else {
+                SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+            }
+            return;
+        }
+        if (!open) {
+            SketchwareUtil.toast(getString(R.string.debugger_auto_run));
             return;
         }
         Intent intent = new Intent(this, pro.sketchware.debugger.DebuggerActivity.class);
@@ -3049,6 +3098,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         volatile ApplyChanges.Mode applyMode;
         /** Debug build: debuggable, with debug info; the debugger attaches after installing. */
         volatile boolean debug;
+        /** Run: the device to debug on when it is reachable over ADB (then {@link #autoDebug}), null = just run. */
+        volatile RemoteDeviceTarget autoDebugTarget;
+        /** This Run debugs automatically (Debugger screen not opened, normal install if debugging fails). */
+        volatile boolean autoDebug;
         /** Sketchware Arena: silent background build (no APK) that prepares the fast build's caches. */
         volatile boolean prebuild;
         /** Compose Preview build: a debug APK (no R8) whose @Preview functions are shown afterwards. */
@@ -3150,7 +3203,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 });
                 return;
             }
-            pro.sketchware.debugger.DebugBuild.setActive(false);
+            // the caches of the build the next Run makes: a debug build when Run debugs automatically
+            boolean debugCaches = false;
+            try {
+                debugCaches = activity.runDebugs();
+            } catch (Exception ignored) {
+            }
+            pro.sketchware.debugger.DebugBuild.setActive(debugCaches);
             boolean success = false;
             long started = android.os.SystemClock.elapsedRealtime();
             try {
@@ -3219,15 +3278,17 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             if (canceled || q.N == null || !q.N.isDebugBuild) return false;
             builder.incrementalBuild = true;
 
+            boolean debugCaches = pro.sketchware.debugger.DebugBuild.isActive();
+            String resourcesSlot = debugCaches ? "res-debug" : "res-run";
             String resourcesKey = ApplyChanges.resourcesKey(builder);
-            if (!ApplyChanges.restoreResources(context, builder, resourcesKey, "res-run")) {
+            if (!ApplyChanges.restoreResources(context, builder, resourcesKey, resourcesSlot)) {
                 builder.compileResources();
-                ApplyChanges.storeResources(context, builder, resourcesKey, "res-run");
+                ApplyChanges.storeResources(context, builder, resourcesKey, resourcesSlot);
             }
             if (canceled) return false;
             builder.generateViewBinding();
             if (canceled) return false;
-            IncrementalCompiler.compile(context, builder, this, "javac-run");
+            IncrementalCompiler.compile(context, builder, this, debugCaches ? "javac-debug" : "javac-run");
             if (canceled) return false;
             ApplyChanges.dexIncremental(context, builder, this);
             return !canceled;
@@ -3408,6 +3469,16 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 var q = activity.q;
                 var sc_id = DesignActivity.sc_id;
                 boolean applyBuild = applyMode != null && !gradleMode;
+                if (autoDebugTarget != null && !debug && applyMode == null && !composePreview && !gradleMode
+                        && !flutterMode && !terminalMode && !githubMode) {
+                    // ADB to the device must work, otherwise this Run installs the normal way, without the debugger
+                    RemoteDebugManager adb = RemoteDebugManager.get(activity);
+                    boolean reachable = runTarget != null || adb.isConnected() || pro.sketchware.core.debug.LocalAdb.isPortOpen();
+                    if (reachable && !adb.isBusy()) {
+                        debug = true;
+                        autoDebug = true;
+                    }
+                }
                 pro.sketchware.debugger.DebugBuild.setActive(debug && !gradleMode);
                 /* Instant Run to an app that is already installed: only a small patch is built (no full APK, no signing) */
                 boolean instantPatch = applyBuild && applyMode == ApplyChanges.Mode.INSTANT && !fullApkInstall
@@ -3578,11 +3649,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
 
                 /* Fast build: a normal debug build reuses the unchanged resources, classes and DEX files of the previous one */
-                boolean fastBuild = !applyBuild && !debug && !gradleMode && q.N != null && q.N.isDebugBuild
+                boolean fastBuild = !applyBuild && !gradleMode && q.N != null && q.N.isDebugBuild
                         && !"false".equals(new mod.hey.studios.build.BuildSettings(sc_id).getValue(
                         mod.hey.studios.build.BuildSettings.SETTING_INCREMENTAL_BUILD, "true"));
                 builder.incrementalBuild = fastBuild;
-                String resourcesSlot = applyBuild ? "res" : "res-run";
+                /* debug builds (debuggable manifest, -g, DEX debug mode) keep caches of their own */
+                String resourcesSlot = applyBuild ? "res" : debug ? "res-debug" : "res-run";
 
                 String resourcesKey = null;
                 boolean resourcesReused = false;
@@ -3620,7 +3692,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     IncrementalCompiler.compile(activity.getApplicationContext(), builder, this);
                 } else if (fastBuild) {
                     /* Only the changed sources (and the files using their classes) are compiled */
-                    IncrementalCompiler.compile(activity.getApplicationContext(), builder, this, "javac-run");
+                    IncrementalCompiler.compile(activity.getApplicationContext(), builder, this, debug ? "javac-debug" : "javac-run");
                 } else {
                     KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
                     if (canceled) {
@@ -3711,6 +3783,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         activity.openBuiltApkInCloud();
                     } else if (runInEmulator) {
                         activity.openBuiltApkInEmulator();
+                    } else if (debug && autoDebug) {
+                        RemoteDeviceTarget localRun = runTarget;
+                        activity.startDebugSession(runTarget != null ? runTarget : autoDebugTarget, new File(q.finalToInstallApkPath),
+                                false, () -> {
+                                    if (!activity.isFinishing() && !activity.isDestroyed()) activity.installBuiltApk(localRun);
+                                });
                     } else if (debug) {
                         activity.startDebugSession(runTarget, new File(q.finalToInstallApkPath));
                     } else if (composePreview) {

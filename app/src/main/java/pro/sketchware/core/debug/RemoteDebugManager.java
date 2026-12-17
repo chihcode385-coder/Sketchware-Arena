@@ -219,6 +219,10 @@ public final class RemoteDebugManager {
         /** A line for the debugger's console (retries, why the app closed the connection). */
         default void onLog(String line) {
         }
+
+        /** The APK is on the device (before the app is started). */
+        default void onInstalled() {
+        }
     }
 
     /**
@@ -248,6 +252,7 @@ public final class RemoteDebugManager {
                     });
                     checkCancelled();
                     append(text(R.string.remote_debug_installed));
+                    handler.onInstalled();
                     uid = commands.uid(packageName, user);
                     startLogs(commands.logService(uid, commands.shell("date +%s").trim() + ".000"));
                     handler.onStatus(text(R.string.debugger_starting_app));

@@ -77,6 +77,15 @@ public final class DebugSession implements Breakpoints.Listener {
      * @return false when Wireless debugging is busy with something else
      */
     public static boolean start(Context context, String scId, String packageName, RemoteDeviceTarget target, @Nullable File apk) {
+        return start(context, scId, packageName, target, apk, null);
+    }
+
+    /**
+     * @param notInstalled run (on the main thread) when debugging failed before the APK got onto the device, so the
+     *                     caller can install it the normal way (Run debugs automatically and must still run the app)
+     */
+    public static boolean start(Context context, String scId, String packageName, RemoteDeviceTarget target, @Nullable File apk,
+                                @Nullable Runnable notInstalled) {
         DebugSession old = current;
         if (old != null) old.detach();
         DebugSession session = new DebugSession(context, scId, packageName);
@@ -95,6 +104,12 @@ public final class DebugSession implements Breakpoints.Listener {
             @Override
             public void onFailed(String reason) {
                 session.fail(reason);
+                if (notInstalled != null && apk != null && !session.installed) main.post(notInstalled);
+            }
+
+            @Override
+            public void onInstalled() {
+                session.installed = true;
             }
 
             @Override
@@ -321,7 +336,15 @@ public final class DebugSession implements Breakpoints.Listener {
             d = JdwpDebugger.connect(jdwp.input(), jdwp.output(), jdwp::close, new JdwpDebugger.Listener() {
                 @Override
                 public void onStateChanged(JdwpDebugger debugger) {
-                    if (debugger.getState() == JdwpDebugger.State.PAUSED) selectedFrame = 0;
+                    if (debugger.getState() == JdwpDebugger.State.PAUSED) {
+                        selectedFrame = 0;
+                        // Sketchware is behind the app: say where it stopped (and bring the Debugger up if Android allows)
+                        if (DebugSession.this.debugger == debugger && !DebuggerActivity.visible) {
+                            main.post(() -> DebugService.stopped(context, scId, packageName, status()));
+                        }
+                    } else {
+                        DebugService.clearStopped(context);
+                    }
                     if (debugger.getState() == JdwpDebugger.State.DISCONNECTED) {
                         if (connecting || DebugSession.this.debugger != debugger) return;
                         finished = true;
@@ -424,6 +447,8 @@ public final class DebugSession implements Breakpoints.Listener {
     }
 
     private volatile boolean connecting;
+    /** RemoteDebugManager installed the APK (a failure after that must not install it again). */
+    private volatile boolean installed;
 
     private void fail(String reason) {
         finished = true;

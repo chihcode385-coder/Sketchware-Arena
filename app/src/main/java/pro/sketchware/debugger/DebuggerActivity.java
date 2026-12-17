@@ -181,15 +181,21 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
         });
     }
 
+    /** On screen: a stop needs no notification. */
+    static volatile boolean visible;
+
     @Override
     protected void onStart() {
         super.onStart();
+        visible = true;
+        DebugService.clearStopped(this);
         DebugSession.addListener(this);
         onSessionChanged();
     }
 
     @Override
     protected void onStop() {
+        visible = false;
         DebugSession.removeListener(this);
         super.onStop();
     }

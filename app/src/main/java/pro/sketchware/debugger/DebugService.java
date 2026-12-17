@@ -47,6 +47,56 @@ public class DebugService extends Service {
         }
     }
 
+    private static final String STOP_CHANNEL = "debugger_stops";
+    private static final int STOP_NOTIFICATION_ID = 0x5D3C;
+
+    /**
+     * The app stopped at a breakpoint / exception while it is in front: a heads-up notification that opens the
+     * Debugger, and the Debugger itself when Android lets Sketchware start it (it is in front, or may draw overlays).
+     */
+    static void stopped(Context context, String scId, String packageName, String where) {
+        Context app = context.getApplicationContext();
+        Intent open = new Intent(app, DebuggerActivity.class).putExtra("sc_id", scId).putExtra("package_name", packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            NotificationManager manager = app.getSystemService(NotificationManager.class);
+            if (manager != null) {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    manager.createNotificationChannel(new NotificationChannel(STOP_CHANNEL,
+                            app.getString(R.string.debugger_stop_channel), NotificationManager.IMPORTANCE_HIGH));
+                }
+                PendingIntent content = PendingIntent.getActivity(app, 1, open,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                Notification notification = new NotificationCompat.Builder(app, STOP_CHANNEL)
+                        .setSmallIcon(R.drawable.ic_mtrl_bug_report)
+                        .setContentTitle(app.getString(R.string.debugger_stop_title, packageName))
+                        .setContentText(where)
+                        .setStyle(new NotificationCompat.BigTextStyle().bigText(where))
+                        .setContentIntent(content)
+                        .setAutoCancel(true)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setCategory(NotificationCompat.CATEGORY_STATUS)
+                        .build();
+                manager.notify(STOP_NOTIFICATION_ID, notification);
+            }
+        } catch (Exception e) {
+            LogUtil.e("DebugService", "stop notification", e);
+        }
+        try {
+            app.startActivity(open);
+        } catch (Exception ignored) {
+            // started from the background: Android may block it, the notification is there
+        }
+    }
+
+    static void clearStopped(Context context) {
+        try {
+            NotificationManager manager = context.getApplicationContext().getSystemService(NotificationManager.class);
+            if (manager != null) manager.cancel(STOP_NOTIFICATION_ID);
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String scId = intent == null ? null : intent.getStringExtra("sc_id");
@@ -91,6 +141,7 @@ public class DebugService extends Service {
 
     @Override
     public void onDestroy() {
+        clearStopped(this);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         wakeLock = null;
         super.onDestroy();

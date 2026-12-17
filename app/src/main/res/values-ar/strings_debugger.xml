@@ -54,4 +54,7 @@
     <string name="debugger_log_app_alive">التطبيق لسه شغال (العملية %1$d). سجل الجهاز بيقول:</string>
     <string name="debugger_log_no_device_lines">سجل الجهاز مفيهوش حاجة عن اتصال الـ Debugger.</string>
     <string name="debugger_log_started_without">شغّل التطبيق تاني من غير Debugger عشان ميفضلش واقف على \"Waiting For Debugger\".</string>
+    <string name="debugger_stop_channel">وقفات الـ Debugger</string>
+    <string name="debugger_stop_title">%1$s وقف في الـ Debugger</string>
+    <string name="debugger_auto_run">بيشغّل مع الـ Debugger…</string>
 </resources>

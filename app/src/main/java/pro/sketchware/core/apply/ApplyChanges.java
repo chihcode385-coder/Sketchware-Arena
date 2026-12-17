@@ -170,7 +170,8 @@ public final class ApplyChanges {
         extra.append(builder.settings.getMinSdkVersion()).append(';')
                 .append(builder.settings.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, "")).append(';')
                 .append(q.versionCode).append(';').append(q.versionName).append(';')
-                .append(builder.getLibraryPackageNames()).append(';').append(builder.androidJarPath);
+                .append(builder.getLibraryPackageNames()).append(';').append(builder.androidJarPath)
+                .append(pro.sketchware.debugger.DebugBuild.isActive() ? ";debug" : "");
         digest.update(extra.toString().getBytes(StandardCharsets.UTF_8));
         return hex(digest.digest());
     }

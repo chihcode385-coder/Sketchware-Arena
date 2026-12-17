@@ -54,4 +54,7 @@
     <string name="debugger_log_app_alive">The app is still running (process %1$d). The device log says:</string>
     <string name="debugger_log_no_device_lines">The device log has nothing about the debugger connection.</string>
     <string name="debugger_log_started_without">Started the app again without the debugger so it isn\'t stuck on \"Waiting For Debugger\".</string>
+    <string name="debugger_stop_channel">Debugger stops</string>
+    <string name="debugger_stop_title">%1$s stopped in the debugger</string>
+    <string name="debugger_auto_run">Running with the debugger…</string>
 </resources>

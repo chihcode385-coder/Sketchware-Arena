@@ -209,6 +209,11 @@ public final class IncrementalCompiler {
         args.add("-" + builder.build_settings.getValue(BuildSettings.SETTING_JAVA_VERSION, BuildSettings.SETTING_JAVA_VERSION_1_7));
         args.add("-nowarn");
         args.add("-proc:none");
+        if (pro.sketchware.debugger.DebugBuild.isActive()) {
+            /* Debug build (Run debugs automatically): line numbers and local variables for the debugger */
+            args.add("-g");
+            args.add("-preserveAllLocals");
+        }
         args.add("-d");
         args.add(classes.getAbsolutePath());
         args.add("-cp");
@@ -253,7 +258,7 @@ public final class IncrementalCompiler {
     private static String configKey(ProjectBuilder builder) {
         String classpath = builder.getClasspath().replace(builder.yq.compiledClassesPath + ":", "");
         return builder.build_settings.getValue(BuildSettings.SETTING_JAVA_VERSION, BuildSettings.SETTING_JAVA_VERSION_1_7)
-                + "|" + classpath;
+                + "|" + classpath + (pro.sketchware.debugger.DebugBuild.isActive() ? "|debug" : "");
     }
 
     private static String baseName(File file) {
