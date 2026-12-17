@@ -59,4 +59,6 @@
     <string name="debugger_auto_run">بيشغّل مع الـ Debugger…</string>
     <string name="debugger_pick_file">اختار ملف</string>
     <string name="debugger_no_project_source">كود الـ Java بتاع المشروع لسه مش موجود. شغّل المشروع مرة.</string>
+    <string name="debugger_init_note">واقف في الـ constructor: الـ fields بتاخد قيمها لما سطورها تتنفّذ، فهي لسه null أو 0 هنا. دوس "السطر اللي بعده" وهتشوفها بتتملي، أو حط الـ Breakpoint جوه onCreate أو جوه ضغطة زرار.</string>
+    <string name="debugger_paused_hint">التطبيق متجمّد طول ما هو واقف هنا: دوس "كمّل" عشان يكمّل.</string>
 </resources>

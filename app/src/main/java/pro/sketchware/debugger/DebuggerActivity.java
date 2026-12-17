@@ -225,7 +225,8 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
         boolean paused = s != null && s.isPaused();
         boolean running = s != null && s.isRunning();
         boolean connected = s != null && s.isConnected();
-        binding.debugStatus.setText(s == null ? getString(R.string.debugger_no_session) : s.status());
+        binding.debugStatus.setText(s == null ? getString(R.string.debugger_no_session)
+                : paused ? s.status() + "\n" + getString(R.string.debugger_paused_hint) : s.status());
         binding.debugResume.setEnabled(paused);
         binding.debugStepOver.setEnabled(paused);
         binding.debugStepInto.setEnabled(paused);
@@ -435,7 +436,18 @@ public class DebuggerActivity extends BaseAppCompatActivity implements DebugSess
             case TAB_VARIABLES:
                 if (s == null || !s.isPaused()) empty = getString(R.string.debugger_variables_when_paused);
                 else if (variablesLoading && variables.isEmpty()) empty = getString(R.string.debugger_loading);
-                else for (VarNode n : variables) addVariableRows(rows, n);
+                else {
+                    JdwpDebugger.Frame f = s.selectedFrame();
+                    if (f != null && "<init>".equals(f.methodName)) {
+                        // stopped in the constructor: the fields only get their values as its lines run
+                        Row note = new Row();
+                        SpannableStringBuilder sb = new SpannableStringBuilder(getString(R.string.debugger_init_note));
+                        sb.setSpan(new ForegroundColorSpan(secondary()), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        note.text = sb;
+                        rows.add(note);
+                    }
+                    for (VarNode n : variables) addVariableRows(rows, n);
+                }
                 break;
             case TAB_FRAMES:
                 if (s == null || !s.isPaused()) {

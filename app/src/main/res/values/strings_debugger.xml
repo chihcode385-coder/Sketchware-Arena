@@ -59,4 +59,6 @@
     <string name="debugger_auto_run">Running with the debugger…</string>
     <string name="debugger_pick_file">Choose a file</string>
     <string name="debugger_no_project_source">The project\'s Java code isn\'t there yet. Run the project once.</string>
+    <string name="debugger_init_note">Stopped in the constructor: the fields get their values as its lines run, so they are still null / 0 here. Press Step over to see them fill in, or put the breakpoint inside onCreate or a click.</string>
+    <string name="debugger_paused_hint">The app is frozen while it is stopped here: press Resume to let it go on.</string>
 </resources>
