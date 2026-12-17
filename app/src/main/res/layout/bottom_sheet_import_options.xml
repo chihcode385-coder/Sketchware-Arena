@@ -170,6 +170,13 @@
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@null"
+                app:srcCompat="@drawable/ic_mtrl_arrow_right" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/import_git"
             android:layout_width="match_parent"
