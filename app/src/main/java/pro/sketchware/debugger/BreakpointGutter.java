@@ -44,15 +44,14 @@ public final class BreakpointGutter implements Breakpoints.Listener, DebugSessio
     public static BreakpointGutter attach(DebugCodeEditor editor, String scId, @Nullable String fileName, boolean trackEdits) {
         BreakpointGutter g = new BreakpointGutter(editor, scId, fileName);
         editor.subscribeEvent(ClickEvent.class, (event, unsubscribe) -> {
-            if (event.getMotionRegion() != EditorMotionEvent.REGION_LINE_NUMBER) return;
-            String fqcn = g.fqcn();
-            if (fqcn == null) {
-                Toast.makeText(editor.getContext(), R.string.debugger_no_class, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            Breakpoints.get(editor.getContext()).toggle(scId, fqcn, event.getLine() + 1);
+            // the whole gutter (line number, icon area, divider), not only the digits
+            int region = event.getMotionRegion();
+            if (region == EditorMotionEvent.REGION_TEXT || region == EditorMotionEvent.REGION_OUTBOUND) return;
+            g.toggleLine(event.getLine(), false);
             event.intercept();
         });
+        // Sketchware Arena: "Breakpoint" in the text actions (long-press a line, next to Copy)
+        BreakpointActionWindow.install(editor, line -> g.toggleLine(line, true));
         if (trackEdits) {
             editor.subscribeEvent(ContentChangeEvent.class, (event, unsubscribe) -> g.onEdit(event));
         }
@@ -70,6 +69,22 @@ public final class BreakpointGutter implements Breakpoints.Listener, DebugSessio
         if (editor.isAttachedToWindow()) g.listen(true);
         g.refresh();
         return g;
+    }
+
+    /** Adds / removes the breakpoint of a 0-based line. */
+    private void toggleLine(int line, boolean say) {
+        String fqcn = fqcn();
+        if (fqcn == null) {
+            Toast.makeText(editor.getContext(), R.string.debugger_no_class, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Breakpoints breakpoints = Breakpoints.get(editor.getContext());
+        breakpoints.toggle(scId, fqcn, line + 1);
+        if (say) {
+            boolean on = breakpoints.of(scId).containsKey(fqcn) && breakpoints.of(scId).get(fqcn).contains(line + 1);
+            Toast.makeText(editor.getContext(), editor.getContext().getString(on ? R.string.debugger_breakpoint_added
+                    : R.string.debugger_breakpoint_removed, line + 1), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void listen(boolean on) {
