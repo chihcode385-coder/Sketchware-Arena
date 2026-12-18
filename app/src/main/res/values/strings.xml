@@ -1944,7 +1944,6 @@ ACTION_VIEW
     <string name="ai_agent_ended">Ended</string>
     <string name="ai_agent_no_data_changes">No blocks, layouts or screens were changed (files of the Java / Resource managers are edited directly).</string>
     <string name="ai_agent_changed_files">Changed project data:</string>
-    <string name="ai_agent_discard">Discard</string>
     <string name="ai_agent_apply">Apply</string>
     <string name="ai_agent_apply_build">Apply &amp; build</string>
     <string name="ai_agent_new_task">New task</string>
