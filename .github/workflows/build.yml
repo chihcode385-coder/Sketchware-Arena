@@ -107,8 +107,9 @@ jobs:
 
       - name: Build release APK
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease --stacktrace --console=plain 2>&1 | tee release-build.log
 
       - name: Rename release APK with commit hash
         run: |
@@ -126,8 +127,10 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: build-reports
-          path: app/build/reports/
+          name: release-build-reports
+          path: |
+            release-build.log
+            app/build/reports/
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------- Flutter template
@@ -180,6 +183,7 @@ jobs:
       - name: Build APK (release, arm64 - like the Terminal build)
         working-directory: .github/flutter-fixture
         run: |
+          set -o pipefail
           # like an ARM host: the NDK's llvm-strip can't be started (the NDK of the Flutter template is installed
           # first, otherwise Gradle downloads a working one during the build)
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null || true
@@ -194,10 +198,18 @@ jobs:
           open("/tmp/fix_ndk_strip.sh", "w").write("\n".join(lines).replace("\\\\", "\\") + "\n")
           PY
           SDK="$ANDROID_HOME" bash -c 'uname() { echo aarch64; }; source /tmp/fix_ndk_strip.sh; fix_ndk_strip'
-          flutter build apk --release --target-platform android-arm64
+          flutter build apk --release --target-platform android-arm64 2>&1 | tee flutter-release-build.log
           unzip -l build/app/outputs/flutter-apk/app-release.apk | grep '\.so$'
           # the fallback of the Terminal build: Gradle directly, English JVM locale, no daemon (as on a phone in Arabic)
           export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
           export GRADLE_OPTS="$JAVA_OPTS"
-          (cd android && chmod +x gradlew && LANG=ar_EG.UTF-8 ./gradlew --no-daemon assembleRelease -Ptarget-platform=android-arm64)
+          (cd android && chmod +x gradlew && LANG=ar_EG.UTF-8 ./gradlew --no-daemon assembleRelease -Ptarget-platform=android-arm64) 2>&1 | tee -a flutter-release-build.log
           ls -la build/app/outputs/flutter-apk/
+
+      - name: Upload Flutter release build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flutter-release-build-log
+          path: .github/flutter-fixture/flutter-release-build.log
+          if-no-files-found: ignore
