@@ -61,7 +61,9 @@ public final class EmulatorBubbleService extends Service {
     }
 
     public static void show(Context context) {
-        context.startService(new Intent(context, EmulatorBubbleService.class).setAction(ACTION_SHOW));
+        Intent intent = new Intent(context, EmulatorBubbleService.class).setAction(ACTION_SHOW);
+        if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(context, intent);
+        else context.startService(intent);
     }
 
     public static void hide(Context context) {
@@ -111,8 +113,10 @@ public final class EmulatorBubbleService extends Service {
         if (ACTION_ACTIVE.equals(action)) {
             startForegroundNow();
         } else if (ACTION_SHOW.equals(action)) {
-            if (foregroundStarted) showBubble();
-            else stopSelf(startId);
+            // ACTION_SHOW may be the first start after Android reclaimed the service while
+            // the app was backgrounded. Enter foreground before adding the overlay.
+            if (!foregroundStarted) startForegroundNow();
+            showBubble();
         } else if (ACTION_HIDE.equals(action)) {
             hideBubble();
             if (!foregroundStarted) stopSelf(startId);

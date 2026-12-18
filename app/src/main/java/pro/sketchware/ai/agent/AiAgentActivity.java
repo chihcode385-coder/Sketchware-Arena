@@ -411,7 +411,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         taskInput.setGravity(Gravity.CENTER_VERTICAL);
         taskInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        inputLayout.addView(taskInput, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        inputLayout.addView(taskInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setupBox.addView(inputLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         pro.sketchware.ai.VoiceInput.attach(this, inputLayout);
         pro.sketchware.ai.AiPrompts.attach(this, inputLayout);

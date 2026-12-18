@@ -134,8 +134,10 @@ checks = {
     "Android Logcat does not auto-start on page open": "startReading()" not in logcat_activity and "LogcatCaptureService.start(this, includeWarnings)" in logcat_activity,
     "Android Logcat capture survives activity destruction": "reader.stop()" not in logcat_activity and "startForeground" in logcat_service,
     "Image Manager FAB offers image and folder import": "OptionsBottomSheet" in image_manager and "OpenDocumentTree" in image_manager and "OpenMultipleDocuments" in image_manager,
-    "folder images use existing editable add-resource flow": "picked_image_paths" in image_manager and "picked_image_paths" in add_resource,
-    "Actions builds release only": "./gradlew assembleRelease --stacktrace" in workflow and "assembleDebug" not in workflow and "app-debug.apk" not in workflow,
+    "folder images use existing editable add-resource flow": "picked_image_paths" in image_manager and "picked_image_paths" in add_resource and "imageExtensionForMime" in image_manager,
+    "AI composer uses TextInputLayout-compatible layout params": "inputLayout.addView(taskInput, new LinearLayout.LayoutParams" in activity,
+    "bubble show restarts its foreground service": "ContextCompat.startForegroundService(context, intent)" in sources["app/src/main/java/pro/sketchware/emulator/EmulatorBubbleService.java"] and "if (!foregroundStarted) startForegroundNow();" in sources["app/src/main/java/pro/sketchware/emulator/EmulatorBubbleService.java"],
+    "Actions builds only the app release APK": "./gradlew assembleRelease --stacktrace" in workflow and "assembleDebug" not in workflow and "app-debug.apk" not in workflow and "flutter-template:" not in workflow,
 }
 for label, passed in checks.items():
     if not passed:

@@ -343,7 +343,9 @@ public class ProjectImagesFragment extends qA {
                 Uri uri = uris.get(i);
                 try {
                     String name = imageDisplayName(context.getContentResolver(), uri, i + 1);
-                    if (!isSupportedImage(name, context.getContentResolver().getType(uri))) continue;
+                    String mime = context.getContentResolver().getType(uri);
+                    if (!isSupportedImage(name, mime)) continue;
+                    if (name.lastIndexOf('.') <= 0) name += imageExtensionForMime(mime);
                     File target = uniqueImageTarget(destination, name, names);
                     try (InputStream in = context.getContentResolver().openInputStream(uri);
                          FileOutputStream out = new FileOutputStream(target)) {
@@ -353,7 +355,9 @@ public class ProjectImagesFragment extends qA {
                         while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
                     }
                     paths.add(target.getAbsolutePath());
-                } catch (Exception ignored) { }
+                } catch (Exception e) {
+                    Log.w("ImageManager", "Unable to copy selected image " + uri, e);
+                }
             }
             postImageImportResult(destination, paths, null);
         }, "image-file-import").start();
@@ -387,6 +391,7 @@ public class ProjectImagesFragment extends qA {
                 return;
             }
             if (failure != null) {
+                Log.e("ImageManager", "Folder image import failed", new IOException(failure));
                 deletePendingImageImportFolder();
                 pro.sketchware.utility.SketchwareUtil.toastError(getString(R.string.image_manager_folder_import_failed));
                 return;
@@ -412,11 +417,7 @@ public class ProjectImagesFragment extends qA {
             if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
         } catch (Exception ignored) { }
         if (name == null || name.trim().isEmpty()) {
-            String mime = resolver.getType(uri);
-            String extension = mime != null && mime.equalsIgnoreCase("image/svg+xml") ? ".svg"
-                    : mime != null && mime.equalsIgnoreCase("image/png") ? ".png"
-                    : mime != null && mime.equalsIgnoreCase("image/webp") ? ".webp" : ".jpg";
-            name = "image_" + index + extension;
+            name = "image_" + index + imageExtensionForMime(resolver.getType(uri));
         }
         return name;
     }
@@ -428,7 +429,7 @@ public class ProjectImagesFragment extends qA {
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
-            if (cursor == null) return;
+            if (cursor == null) throw new IOException("The selected folder could not be read");
             while (cursor.moveToNext() && paths.size() < 1000) {
                 String id = cursor.getString(0);
                 String name = cursor.getString(1) == null ? "image" : cursor.getString(1);
@@ -436,6 +437,7 @@ public class ProjectImagesFragment extends qA {
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     copyImageTree(resolver, treeUri, id, destination, paths, usedNames);
                 } else if (isSupportedImage(name, mime)) {
+                    if (name.lastIndexOf('.') <= 0) name += imageExtensionForMime(mime);
                     File target = uniqueImageTarget(destination, name, usedNames);
                     Uri source = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
                     try (InputStream in = resolver.openInputStream(source);
@@ -447,6 +449,7 @@ public class ProjectImagesFragment extends qA {
                         paths.add(target.getAbsolutePath());
                     } catch (Exception e) {
                         // Skip unreadable files; the other selected images can still be added.
+                        Log.w("ImageManager", "Unable to copy image from selected folder: " + source, e);
                         target.delete();
                     }
                 }
@@ -459,7 +462,21 @@ public class ProjectImagesFragment extends qA {
         return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
                 || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp")
                 || lower.endsWith(".svg") || lower.endsWith(".9.png")
-                || (mime != null && mime.equals("image/svg+xml"));
+                || !imageExtensionForMime(mime).isEmpty();
+    }
+
+    @NonNull
+    private static String imageExtensionForMime(@Nullable String mime) {
+        if (mime == null) return "";
+        return switch (mime.toLowerCase(java.util.Locale.ROOT)) {
+            case "image/png" -> ".png";
+            case "image/jpeg", "image/jpg" -> ".jpg";
+            case "image/webp" -> ".webp";
+            case "image/gif" -> ".gif";
+            case "image/bmp", "image/x-bmp" -> ".bmp";
+            case "image/svg+xml" -> ".svg";
+            default -> "";
+        };
     }
 
     private static File uniqueImageTarget(File folder, String sourceName, Set<String> usedNames) {
