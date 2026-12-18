@@ -107,7 +107,17 @@ public final class ApkDecompiler {
     /** Smallest part retried after running out of memory. */
     private static final int MIN_CHUNK = 40;
 
+    /** Heap the decompiler may use (bytes; the settings sheet can set it below the process limit), 0 = all */
+    static volatile long memoryLimit;
+
     private ApkDecompiler() {
+    }
+
+    /** The heap the parts are sized for: the process limit, or less if the settings say so. */
+    static long maxMemory() {
+        long max = Runtime.getRuntime().maxMemory();
+        long limit = memoryLimit;
+        return limit > 0 && limit < max ? limit : max;
     }
 
     /**
@@ -130,6 +140,15 @@ public final class ApkDecompiler {
      */
     public static Result decompile(File apk, File outDir, File workDir, int threads, int chunkClasses,
                                    NinePatchConverter ninePatch, Listener listener) throws IOException {
+        return decompile(apk, outDir, workDir, threads, chunkClasses, ninePatch, true, listener);
+    }
+
+    /**
+     * @param sources false: only step 1 (resources, manifest, Gradle files) — the code comes from another
+     *                decompiler ({@link ClassEngines})
+     */
+    public static Result decompile(File apk, File outDir, File workDir, int threads, int chunkClasses,
+                                   NinePatchConverter ninePatch, boolean sources, Listener listener) throws IOException {
         long start = System.currentTimeMillis();
         deleteRecursively(outDir);
         if (!outDir.mkdirs() && !outDir.isDirectory()) throw new IOException("Can't create " + outDir);
@@ -157,7 +176,9 @@ public final class ApkDecompiler {
 
         /* 1. resources, manifest, Gradle files; the list of classes */
         listener.stage("resources");
-        JadxArgs args = baseArgs(apk, threads, files);
+        /* one thread: resources are quick, and two decoders side by side doubled the garbage (on a 512 MB heap the GC
+         * fell so far behind that Android's finalizer watchdog gave up) */
+        JadxArgs args = baseArgs(apk, 1, files);
         args.setOutDir(outDir);
         args.setExportAsGradleProject(true);
         args.setExportGradleType(ExportGradleType.ANDROID_APP);
@@ -202,6 +223,14 @@ public final class ApkDecompiler {
             listener.log("9-patch: " + (result.ninePatches - result.ninePatchFailures) + " / " + result.ninePatches);
         }
         listener.log("resources: " + (System.currentTimeMillis() - start) / 1000 + " s");
+        if (!sources) {
+            result.classes = order.size();
+            result.millis = System.currentTimeMillis() - start;
+            result.projectDir = outDir;
+            result.appDir = new File(outDir, "app");
+            if (!new File(result.appDir, "src/main").isDirectory()) result.appDir = outDir;
+            return result;
+        }
 
         /* 2. the code, part by part (package order keeps related classes together) */
         Collections.sort(order, (a, b) -> {
@@ -359,10 +388,10 @@ public final class ApkDecompiler {
                     if (cls.getState() != ProcessState.NOT_LOADED && !inPart.contains(c.getRawName())) cls.unload();
                 }
                 /* what stays alive between waves (a GC only when it looks high: it costs time) */
-                float used = (runtime.totalMemory() - runtime.freeMemory()) / (float) runtime.maxMemory();
+                float used = (runtime.totalMemory() - runtime.freeMemory()) / (float) maxMemory();
                 if (used > 0.6f) {
                     System.gc();
-                    used = (runtime.totalMemory() - runtime.freeMemory()) / (float) runtime.maxMemory();
+                    used = (runtime.totalMemory() - runtime.freeMemory()) / (float) maxMemory();
                 }
                 peak = Math.max(peak, used);
                 memory(listener);
@@ -425,7 +454,7 @@ public final class ApkDecompiler {
 
     private static void memory(Listener listener) {
         Runtime r = Runtime.getRuntime();
-        listener.memory(r.totalMemory() - r.freeMemory(), r.maxMemory());
+        listener.memory(r.totalMemory() - r.freeMemory(), maxMemory());
     }
 
     private static JadxArgs baseArgs(File apk, int threads, IJadxFilesGetter files) {

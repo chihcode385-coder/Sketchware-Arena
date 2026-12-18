@@ -289,5 +289,25 @@
 # jadx-kotlin-metadata reads @Metadata through kotlin-metadata-jvm (protobuf readers looked up by class)
 -keep class kotlin.metadata.** { *; }
 -dontwarn kotlin.metadata.**
+# APK → Module, the other decompilers: CFR / Procyon / Vineflower / Fernflower find plugins, options and
+# transformers by reflection; dex2jar's visitors too. Their JDK-only paths (java.lang.module, javax.lang.model,
+# JRT) are never reached on Android
+-keep class org.benf.cfr.reader.** { *; }
+-keep class com.strobel.** { *; }
+-keep class org.jetbrains.java.decompiler.** { *; }
+-keep class org.vineflower.** { *; }
+-keep class org.jetbrains.fernflower.** { *; }
+-keep class com.googlecode.d2j.** { *; }
+-keep class com.googlecode.dex2jar.** { *; }
+-keep class javax.lang.model.element.Modifier { *; }
+-dontwarn org.benf.cfr.**
+-dontwarn com.strobel.**
+-dontwarn org.jetbrains.java.decompiler.**
+-dontwarn org.vineflower.**
+-dontwarn org.jetbrains.fernflower.**
+-dontwarn com.googlecode.d2j.**
+-dontwarn com.googlecode.dex2jar.**
+-dontwarn java.lang.module.**
+-dontwarn javax.lang.model.**
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**

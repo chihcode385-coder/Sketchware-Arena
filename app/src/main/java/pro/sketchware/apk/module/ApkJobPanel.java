@@ -4,7 +4,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
-import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -77,6 +76,8 @@ final class ApkJobPanel {
     final LinearLayout buttons;
 
     private long startedAt;
+    /** the time of the event being shown (a replayed event keeps its own), 0 = now */
+    private long eventTime;
     private long sourcesStartedAt;
     private int sourcesStartDone;
     /** the Kotlin step's own speed (for its remaining time) */
@@ -225,7 +226,7 @@ final class ApkJobPanel {
     /** A new job: everything back to the start. */
     void reset(String label) {
         running = true;
-        startedAt = SystemClock.elapsedRealtime();
+        startedAt = now();
         sourcesStartedAt = 0;
         kotlinStartedAt = 0;
         kotlinDone = kotlinTotal = 0;
@@ -256,6 +257,19 @@ final class ApkJobPanel {
         scroll.scrollTo(0, 0);
     }
 
+    private long now() {
+        return eventTime > 0 ? eventTime : android.os.SystemClock.elapsedRealtime();
+    }
+
+    void setEventTime(long at) {
+        eventTime = at;
+    }
+
+    /** The job started earlier (in the service): elapsed time and log stamps from then. */
+    void setStartedAt(long at) {
+        startedAt = at;
+    }
+
     boolean isRunning() {
         return running;
     }
@@ -273,7 +287,7 @@ final class ApkJobPanel {
     void kotlin(String phase, int doneFiles, int totalFiles, int converted, int keptJava) {
         if (totalFiles <= 0) return;
         boolean scan = "scan".equals(phase);
-        if (!scan && kotlinStartedAt == 0) kotlinStartedAt = SystemClock.elapsedRealtime();
+        if (!scan && kotlinStartedAt == 0) kotlinStartedAt = now();
         if (!scan) {
             kotlinDone = doneFiles;
             kotlinTotal = totalFiles;
@@ -318,7 +332,8 @@ final class ApkJobPanel {
         log(context.getString(text));
     }
 
-    void info(int threads, int chunk, long maxHeap, long apkSize, int dex, int nativeLibs) {
+    void info(int threads, int chunk, long maxHeap, long apkSize, int dex, int nativeLibs, String engine) {
+        if (engine != null && !engine.isEmpty()) log(context.getString(R.string.apkmod_engine_used, engine));
         statEngine.setText(context.getString(R.string.apkmod_engine_value, threads, chunk, maxHeap >> 20));
         statApk.setText(context.getString(R.string.apkmod_apk_value, ApkToModuleActivity.ApkSizes.format(apkSize), dex, nativeLibs));
         log("heap " + (maxHeap >> 20) + " MB, " + threads + (threads == 1 ? " thread" : " threads")
@@ -333,7 +348,7 @@ final class ApkJobPanel {
 
     void progress(int done, int total, int errors, int warnings) {
         if (sourcesStartedAt == 0) {
-            sourcesStartedAt = SystemClock.elapsedRealtime();
+            sourcesStartedAt = now();
             sourcesStartDone = done;
         }
         this.done = done;
@@ -365,7 +380,7 @@ final class ApkJobPanel {
     /** Elapsed time, and the remaining time while the code is decompiled (from the speed so far). */
     void tick() {
         if (!running) return;
-        long now = SystemClock.elapsedRealtime();
+        long now = now();
         String text = context.getString(R.string.apkmod_elapsed, duration(now - startedAt));
         int doneHere = done - sourcesStartDone;
         long spent = now - sourcesStartedAt;
@@ -397,7 +412,7 @@ final class ApkJobPanel {
     }
 
     void log(String line) {
-        String stamp = duration(SystemClock.elapsedRealtime() - startedAt);
+        String stamp = duration(now() - startedAt);
         boolean atBottom = !logScroll.canScrollVertically(1);
         log.append("[" + stamp + "] " + line + "\n");
         CharSequence text = log.getText();
@@ -431,7 +446,7 @@ final class ApkJobPanel {
         percent.setText("100%");
         current.setVisibility(View.GONE);
         stage.setText(R.string.apkmod_done);
-        time.setText(context.getString(R.string.apkmod_elapsed, duration(SystemClock.elapsedRealtime() - startedAt)));
+        time.setText(context.getString(R.string.apkmod_elapsed, duration(now() - startedAt)));
         showResult("✓ " + context.getString(R.string.apkmod_done), summary, colorOk);
         log(context.getString(R.string.apkmod_done));
     }
@@ -446,7 +461,7 @@ final class ApkJobPanel {
         indeterminate(false);
         current.setVisibility(View.GONE);
         stage.setText(heading);
-        time.setText(context.getString(R.string.apkmod_elapsed, duration(SystemClock.elapsedRealtime() - startedAt)));
+        time.setText(context.getString(R.string.apkmod_elapsed, duration(now() - startedAt)));
         showResult("✗ " + heading, message, colorError);
         log("✗ " + message);
         if (trace != null) {

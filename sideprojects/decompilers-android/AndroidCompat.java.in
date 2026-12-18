@@ -1,0 +1,63 @@
+package @PKG@;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
+
+/** JDK methods newer than Android 8 (minSdk 26) that D8 doesn't backport; calls are redirected here by Patch. */
+public final class AndroidCompat {
+    private AndroidCompat() {
+    }
+
+    /** Stream.toList() (Java 16, Android 14) */
+    public static List<Object> toList(Stream<?> stream) {
+        List<Object> list = new ArrayList<>();
+        stream.forEachOrdered(list::add);
+        return Collections.unmodifiableList(list);
+    }
+
+    /** CharSequence/StringBuilder.isEmpty() (Java 15, Android 15) */
+    public static boolean isEmpty(CharSequence s) {
+        return s.length() == 0;
+    }
+
+    /** InputStream.readAllBytes() (Java 9, Android 13) */
+    public static byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(32, in.available()));
+        byte[] buffer = new byte[16384];
+        int n;
+        while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+        return out.toByteArray();
+    }
+
+    /** InputStream.readNBytes(int) (Java 11, Android 13) */
+    public static byte[] readNBytes(InputStream in, int len) throws IOException {
+        if (len < 0) throw new IllegalArgumentException("len < 0");
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(len, 1 << 16));
+        byte[] buffer = new byte[Math.min(len, 16384) + 1];
+        int left = len;
+        while (left > 0) {
+            int n = in.read(buffer, 0, Math.min(left, buffer.length));
+            if (n < 0) break;
+            out.write(buffer, 0, n);
+            left -= n;
+        }
+        return out.toByteArray();
+    }
+
+    /** InputStream.transferTo (Java 9, Android 13) */
+    public static long transferTo(InputStream in, java.io.OutputStream out) throws IOException {
+        byte[] buffer = new byte[16384];
+        long total = 0;
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            out.write(buffer, 0, n);
+            total += n;
+        }
+        return total;
+    }
+}

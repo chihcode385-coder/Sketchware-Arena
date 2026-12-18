@@ -124,7 +124,7 @@ dependencies {
 
     implementation libs.asm
     // Sketchware Arena: library editor (DEX: baksmali / smali, JAR: bytecode view)
-    implementation "org.ow2.asm:asm-util:9.10.1"
+    implementation "org.ow2.asm:asm-util:9.11.1"
     implementation("com.android.tools.smali:smali:3.0.10") {
         // only antlr-runtime is used when assembling; the ANTLR tool / StringTemplate are build-time parts
         exclude group: "org.antlr", module: "antlr"
@@ -171,6 +171,18 @@ dependencies {
     // compiler's own version line (2.3.21)
     implementation("io.github.skylot:jadx-kotlin-metadata:1.5.6") { transitive = false }
     implementation "org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.21"
+    // APK → Module, the other decompilers (settings sheet): CFR, Procyon, and dex2jar for their class files.
+    // Vineflower / Fernflower come from libs/ (*-android.jar, patched for Android 8+: sideprojects/decompilers-android).
+    // dex2jar's d2j-base-cmd / d2j-external are its command line tools, not used here
+    implementation "org.benf:cfr:0.152"
+    implementation "org.bitbucket.mstrobel:procyon-core:0.6.0"
+    implementation("org.bitbucket.mstrobel:procyon-compilertools:0.6.0") { transitive = false }
+    implementation("de.femtopedia.dex2jar:dex-translator:2.4.39") { transitive = false }
+    implementation("de.femtopedia.dex2jar:dex-ir:2.4.39") { transitive = false }
+    implementation("de.femtopedia.dex2jar:dex-reader:2.4.39") { transitive = false }
+    implementation("de.femtopedia.dex2jar:dex-reader-api:2.4.39") { transitive = false }
+    implementation "org.ow2.asm:asm-tree:9.11.1"
+    implementation "org.ow2.asm:asm-commons:9.11.1"
 
     implementation(libs.javaparser.symbol.solver) {
         exclude group: "com.google.guava", module: "guava"

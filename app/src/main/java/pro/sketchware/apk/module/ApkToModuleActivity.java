@@ -79,6 +79,8 @@ import pro.sketchware.utility.SketchwareUtil;
 public class ApkToModuleActivity extends BaseAppCompatActivity {
 
     public static final String EXTRA_SC_ID = "sc_id";
+    /** from the "finished" notification: show the last job */
+    public static final String EXTRA_SHOW_LAST = "show_last";
 
     private static final String PREFS = "apk_module";
     private static final String PREF_KOTLIN = "kotlin";
@@ -103,9 +105,21 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
     private TextInputLayout search;
     private MenuItem systemAppsItem;
 
-    /* the running job */
+    /* the job: the service runs it in the background; this screen attaches to it (bind + register) */
     private ServiceConnection connection;
     private boolean finished;
+    @Nullable
+    private String jobId;
+    private String jobMode = ApkDecompileService.MODE_ZIP;
+    private final Messenger incoming = new Messenger(new Handler(Looper.getMainLooper()) {
+        @Override
+        public void handleMessage(Message msg) {
+            dispatch(msg.what, msg.getData());
+        }
+    });
+    private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+            });
     private LinearLayout browser;
     private ApkJobPanel panel;
     private String browserTitle;
@@ -157,6 +171,8 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         systemAppsItem = menu.add(Menu.NONE, 2, Menu.NONE, R.string.apkmod_system_apps).setCheckable(true);
         systemAppsItem.setVisible(false);
+        menu.add(Menu.NONE, 4, Menu.NONE, R.string.apkmod_settings).setIcon(R.drawable.ic_mtrl_tune)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(Menu.NONE, 3, Menu.NONE, R.string.apkmod_refresh);
         toolbar.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -170,6 +186,7 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                     apps = null;
                     reload();
                 }
+                case 4 -> ApkDecompileSettings.show(this, getSharedPreferences(PREFS, MODE_PRIVATE), null);
                 default -> {
                     return false;
                 }
@@ -249,7 +266,7 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             @Override
             public void handleOnBackPressed() {
                 if (panel.view.getVisibility() == View.VISIBLE) {
-                    if (panel.isRunning()) confirmStop();
+                    if (panel.isRunning()) leaveRunning();
                     else showBrowser();
                     return;
                 }
@@ -263,6 +280,16 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             }
         });
         reload();
+        if (getIntent().getBooleanExtra(EXTRA_SHOW_LAST, false)) showLastJob();
+        /* a job that runs in the background: its screen again */
+        attach();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra(EXTRA_SHOW_LAST, false) && (panel == null || !panel.isRunning())) showLastJob();
     }
 
     private void reload() {
@@ -589,6 +616,18 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             prefs.edit().putBoolean(PREF_KOTLIN, id == kotlin.getId()).apply();
             showLanguage.run();
         });
+        /* the decompiler and its settings (heap, threads, parts) */
+        LinearLayout settings = DeviceUi.row(this, R.drawable.ic_mtrl_tune, getString(R.string.apkmod_settings),
+                ApkDecompileSettings.summary(this, prefs));
+        DeviceUi.clickable(settings);
+        settings.setPadding(DeviceUi.dp(this, 4), DeviceUi.dp(this, 6), DeviceUi.dp(this, 4), DeviceUi.dp(this, 6));
+        settings.setOnClickListener(v -> ApkDecompileSettings.show(this, prefs, () -> {
+            if (settings.getChildAt(1) instanceof LinearLayout texts && texts.getChildCount() > 1
+                    && texts.getChildAt(1) instanceof TextView t) {
+                t.setText(ApkDecompileSettings.summary(this, prefs));
+            }
+        }));
+        content.addView(settings);
         content.addView(DeviceUi.header(this, getString(R.string.apkmod_output)));
 
         boolean canRun = info.dexFiles > 0;
@@ -636,19 +675,32 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
 
     // ------------------------------------------------------------------ the job
 
-    private void start(ApkDetails d, String jobMode) {
-        if (connection != null) return;
+    private void start(ApkDetails d, String mode) {
+        if (panel.isRunning()) return;
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (ApkDecompileSettings.needsUbuntu(prefs) && !UbuntuTools.installed(this)) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.apkmod_settings)
+                    .setMessage(R.string.apkmod_set_ubuntu_missing)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return;
+        }
         String name = d.label.replaceAll("[^A-Za-z0-9._ -]", "_").trim().replace(' ', '_');
         if (name.isEmpty() || name.matches("_+")) name = d.packageName != null ? d.packageName.substring(d.packageName.lastIndexOf('.') + 1) : "app";
         Bundle data = new Bundle();
+        data.putString(ApkDecompileService.KEY_JOB_ID, Long.toString(System.currentTimeMillis()));
         data.putString(ApkDecompileService.KEY_APK, d.apk.getAbsolutePath());
-        data.putString(ApkDecompileService.KEY_MODE, jobMode);
+        data.putString(ApkDecompileService.KEY_MODE, mode);
         data.putString(ApkDecompileService.KEY_PACKAGE, d.packageName);
-        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        data.putString(ApkDecompileService.KEY_LABEL, d.label);
+        data.putString(ApkDecompileService.KEY_VERSION, d.version);
+        data.putString(ApkDecompileService.KEY_SC_ID, scId);
         boolean kotlin = prefs.getBoolean(PREF_KOTLIN, false);
         data.putBoolean(ApkDecompileService.KEY_KOTLIN_OUTPUT, kotlin);
         data.putBoolean(ApkDecompileService.KEY_KOTLIN_LIBRARIES, prefs.getBoolean(PREF_KOTLIN_LIBRARIES, false));
-        if (ApkDecompileService.MODE_MODULE.equals(jobMode)) {
+        ApkDecompileSettings.putInto(data, prefs);
+        if (ApkDecompileService.MODE_MODULE.equals(mode)) {
             data.putString(ApkDecompileService.KEY_MODULES_DIR, ModuleBuildMerger.modulesDir(scId).getAbsolutePath());
             data.putString(ApkDecompileService.KEY_NAME, d.label);
         } else {
@@ -657,60 +709,127 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             data.putString(ApkDecompileService.KEY_ZIP, zip.getAbsolutePath());
             data.putString(ApkDecompileService.KEY_NAME, name);
         }
-        finished = false;
-        showPanel(d, jobMode, ApkDecompileService.MODE_MODULE.equals(jobMode) ? d.label
-                : data.getString(ApkDecompileService.KEY_ZIP));
-        panel.setKotlinStep(kotlin);
-        if (kotlin) panel.log(getString(R.string.apkmod_language_kotlin));
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+        }
+        showJob(data);
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this,
+                    new Intent(this, ApkDecompileService.class).setAction(ApkDecompileService.ACTION_START)
+                            .putExtra(ApkDecompileService.EXTRA_DATA, data));
+        } catch (RuntimeException e) {
+            fail(getString(R.string.apkmod_process_died), e.toString());
+            return;
+        }
+        attach();
+    }
 
-        Messenger incoming = new Messenger(new Handler(Looper.getMainLooper()) {
-            @Override
-            public void handleMessage(Message msg) {
-                onEvent(msg.what, msg.getData(), jobMode);
-            }
-        });
+    /** Binds to the service without starting it: connects only while a job runs (now, or once one is started). */
+    private void attach() {
+        if (connection != null) return;
         connection = new ServiceConnection() {
             @Override
             public void onServiceConnected(ComponentName name, IBinder service) {
-                Message m = Message.obtain(null, ApkDecompileService.MSG_RUN);
-                m.setData(data);
+                Message m = Message.obtain(null, ApkDecompileService.MSG_REGISTER);
                 m.replyTo = incoming;
                 try {
                     new Messenger(service).send(m);
                 } catch (RemoteException e) {
-                    fail(getString(R.string.apkmod_process_died), null);
+                    if (panel.isRunning()) fail(getString(R.string.apkmod_process_died), null);
                 }
             }
 
             @Override
             public void onServiceDisconnected(ComponentName name) {
                 /* the :apkdecompile process died before it finished: almost always out of memory */
-                if (!finished) fail(getString(R.string.apkmod_process_died), null);
+                if (panel.isRunning() && !finished) fail(getString(R.string.apkmod_process_died), null);
             }
         };
-        if (!bindService(new Intent(this, ApkDecompileService.class), connection, BIND_AUTO_CREATE | BIND_IMPORTANT)) {
+        if (!bindService(new Intent(this, ApkDecompileService.class), connection, BIND_IMPORTANT)) connection = null;
+    }
+
+    private void detach() {
+        if (connection != null) {
+            try {
+                unbindService(connection);
+            } catch (IllegalArgumentException ignored) {
+            }
             connection = null;
-            fail(getString(R.string.apkmod_process_died), null);
+        }
+    }
+
+    /** Back (or Hide) while the job runs: the screen goes, the job goes on (notification). */
+    private void leaveRunning() {
+        SketchwareUtil.toast(getString(R.string.apkmod_background));
+        finish();
+    }
+
+    /** The last finished job (from the notification), replayed into the job screen. */
+    private void showLastJob() {
+        Bundle last = ApkDecompileService.readLastJob(this);
+        if (last == null) return;
+        Bundle job = last.getBundle("job");
+        int[] whats = last.getIntArray("whats");
+        ArrayList<Bundle> events = last.getParcelableArrayList("events");
+        if (job == null || whats == null || events == null) return;
+        jobId = null;
+        dispatch(ApkDecompileService.EV_JOB, job);
+        for (int i = 0; i < whats.length && i < events.size(); i++) dispatch(whats[i], events.get(i));
+    }
+
+    /** An event of the service (live or replayed); its time is the event's own. */
+    private void dispatch(int what, Bundle b) {
+        if (what == ApkDecompileService.EV_JOB) {
+            String id = b.getString(ApkDecompileService.KEY_JOB_ID);
+            if (id == null || !id.equals(jobId)) {
+                showJob(b);
+                long startedAt = b.getLong(ApkDecompileService.KEY_STARTED_AT, 0);
+                if (startedAt > 0) panel.setStartedAt(startedAt);
+            }
+            return;
+        }
+        long at = b.getLong(ApkDecompileService.KEY_AT, 0);
+        panel.setEventTime(at);
+        try {
+            onEvent(what, b);
+        } finally {
+            panel.setEventTime(0);
         }
     }
 
     // ------------------------------------------------------------------ the job screen
 
-    private void showPanel(ApkDetails d, String jobMode, String target) {
+    /** The job screen for a request (started here, or found running / finished in the service). */
+    private void showJob(Bundle data) {
+        jobId = data.getString(ApkDecompileService.KEY_JOB_ID);
+        jobMode = data.getString(ApkDecompileService.KEY_MODE, ApkDecompileService.MODE_ZIP);
+        String sc = data.getString(ApkDecompileService.KEY_SC_ID);
+        if (sc != null) scId = sc;
+        finished = false;
         boolean module = ApkDecompileService.MODE_MODULE.equals(jobMode);
-        browserTitle = toolbar.getSubtitle() == null ? null : toolbar.getSubtitle().toString();
+        String label = data.getString(ApkDecompileService.KEY_LABEL, "");
+        String version = data.getString(ApkDecompileService.KEY_VERSION);
+        String packageName = data.getString(ApkDecompileService.KEY_PACKAGE);
+        if (browser.getVisibility() == View.VISIBLE) {
+            browserTitle = toolbar.getSubtitle() == null ? null : toolbar.getSubtitle().toString();
+        }
         browser.setVisibility(View.GONE);
         panel.view.setVisibility(View.VISIBLE);
         setMenuVisible(false);
         toolbar.setSubtitle(getString(module ? R.string.apkmod_option_module : R.string.apkmod_option_zip));
-        panel.reset(d.label + (d.version == null ? "" : "  ·  " + d.version));
+        panel.reset(label + (version == null ? "" : "  ·  " + version));
         panel.setFinalStep(module);
+        boolean kotlin = data.getBoolean(ApkDecompileService.KEY_KOTLIN_OUTPUT, false);
+        panel.setKotlinStep(kotlin);
         panel.step(ApkJobPanel.STEP_INSPECT);
-        panel.log(d.apk.getAbsolutePath());
-        if (d.packageName != null) panel.log(d.packageName + (d.version == null ? "" : " " + d.version));
-        panel.log("→ " + target);
+        panel.log(data.getString(ApkDecompileService.KEY_APK, ""));
+        if (packageName != null) panel.log(packageName + (version == null ? "" : " " + version));
+        panel.log("→ " + (module ? label : data.getString(ApkDecompileService.KEY_ZIP, "")));
+        if (kotlin) panel.log(getString(R.string.apkmod_language_kotlin));
         panel.addButton(R.string.apkmod_stop, false, v -> confirmStop());
+        panel.addButton(R.string.apkmod_hide, false, v -> leaveRunning());
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         main.removeCallbacks(ticker);
         main.post(ticker);
     }
@@ -735,11 +854,14 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.apkmod_cancel_confirm)
                 .setPositiveButton(R.string.apkmod_stop, (dlg, w) -> {
-                    if (finished) return;
+                    if (finished || !panel.isRunning()) return;
                     finished = true;
+                    try {
+                        startService(new Intent(this, ApkDecompileService.class).setAction(ApkDecompileService.ACTION_CANCEL));
+                    } catch (RuntimeException ignored) {
+                    }
                     stopJob();
-                    panel.failure(getString(R.string.apkmod_cancelled), getString(R.string.apkmod_cancelled_text), null);
-                    endButtons(null, null);
+                    cancelled();
                 })
                 .setNegativeButton(R.string.apkmod_continue, null)
                 .show();
@@ -753,7 +875,12 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         if (primary != null && primaryText != null) panel.addButton(primaryText, true, v -> primary.run());
     }
 
-    private void onEvent(int what, Bundle b, String jobMode) {
+    private void cancelled() {
+        panel.failure(getString(R.string.apkmod_cancelled), getString(R.string.apkmod_cancelled_text), null);
+        endButtons(null, null);
+    }
+
+    private void onEvent(int what, Bundle b) {
         if (finished) return;
         switch (what) {
             case ApkDecompileService.EV_STAGE -> {
@@ -762,6 +889,14 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                     case "resources" -> {
                         panel.step(ApkJobPanel.STEP_RESOURCES);
                         panel.stage(R.string.apkmod_stage_resources);
+                    }
+                    case "setup" -> {
+                        panel.step(ApkJobPanel.STEP_SOURCES);
+                        panel.stage(R.string.apkmod_stage_setup);
+                    }
+                    case "convert" -> {
+                        panel.step(ApkJobPanel.STEP_SOURCES);
+                        panel.stage(R.string.apkmod_stage_convert);
                     }
                     case "sources" -> {
                         panel.step(ApkJobPanel.STEP_SOURCES);
@@ -792,7 +927,8 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
             case ApkDecompileService.EV_INFO -> panel.info(b.getInt(ApkDecompileService.KEY_THREADS),
                     b.getInt(ApkDecompileService.KEY_CHUNK), b.getLong(ApkDecompileService.KEY_MAX),
                     b.getLong(ApkDecompileService.KEY_APK_SIZE), b.getInt(ApkDecompileService.KEY_DEX_FILES),
-                    b.getInt(ApkDecompileService.KEY_NATIVE_LIBS));
+                    b.getInt(ApkDecompileService.KEY_NATIVE_LIBS),
+                    engineText(b.getString(ApkDecompileService.KEY_ENGINE), b.getString(ApkDecompileService.KEY_CONVERTER)));
             case ApkDecompileService.EV_PROGRESS -> panel.progress(b.getInt(ApkDecompileService.KEY_DONE),
                     b.getInt(ApkDecompileService.KEY_TOTAL), b.getInt(ApkDecompileService.KEY_ERRORS),
                     b.getInt(ApkDecompileService.KEY_WARNINGS));
@@ -810,9 +946,15 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                 stopJob();
                 showResult(b, jobMode);
             }
+            case ApkDecompileService.EV_CANCELLED -> {
+                finished = true;
+                stopJob();
+                cancelled();
+            }
             case ApkDecompileService.EV_ERROR -> {
                 String message = b.getString(ApkDecompileService.KEY_MESSAGE, "");
                 if (b.getBoolean(ApkDecompileService.KEY_OOM)) message = getString(R.string.apkmod_process_died);
+                else if (message.equals("ubuntu")) message = getString(R.string.apkmod_set_ubuntu_missing);
                 else if (message.equals("split")) message = getString(R.string.apkmod_warn_split_only);
                 else if (message.equals("nodex")) message = getString(R.string.apkmod_warn_no_code);
                 fail(message, b.getString(ApkDecompileService.KEY_TRACE));
@@ -831,16 +973,17 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
                 trace == null ? null : R.string.apkmod_details);
     }
 
+    /** The job is over: the screen lets the service (and its process) go. */
     private void stopJob() {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         main.removeCallbacks(ticker);
-        if (connection != null) {
-            try {
-                unbindService(connection);
-            } catch (IllegalArgumentException ignored) {
-            }
-            connection = null;
-        }
+        detach();
+    }
+
+    private String engineText(@Nullable String engine, @Nullable String converter) {
+        if (engine == null) return "";
+        String name = ApkDecompileSettings.engineName(this, engine);
+        return converter == null ? name : name + " (" + converter + ")";
     }
 
     private void showResult(Bundle b, String jobMode) {
@@ -848,6 +991,8 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
         String result = b.getString(ApkDecompileService.KEY_RESULT, "");
         StringBuilder s = new StringBuilder();
         s.append(getString(module ? R.string.apkmod_done_module : R.string.apkmod_done_zip, result)).append("\n\n");
+        String engine = b.getString(ApkDecompileService.KEY_ENGINE);
+        if (engine != null) s.append(getString(R.string.apkmod_engine_used, ApkDecompileSettings.engineName(this, engine))).append('\n');
         s.append(getString(R.string.apkmod_summary, b.getInt(ApkDecompileService.KEY_JAVA_FILES),
                 b.getInt(ApkDecompileService.KEY_CLASSES), b.getInt(ApkDecompileService.KEY_DEX_FILES),
                 b.getLong(ApkDecompileService.KEY_MILLIS) / 1000.0)).append('\n');
@@ -906,8 +1051,9 @@ public class ApkToModuleActivity extends BaseAppCompatActivity {
 
     @Override
     public void onDestroy() {
-        finished = true;
-        stopJob();
+        /* only the screen goes: a running job goes on in the service (notification) */
+        main.removeCallbacks(ticker);
+        detach();
         executor.shutdownNow();
         super.onDestroy();
     }

@@ -55,6 +55,13 @@ public final class ApkProjects {
     private ApkProjects() {
     }
 
+    /** The library packages (a/b form) the class decompilers can leave out. */
+    static java.util.List<String> libraryPackages() {
+        java.util.List<String> list = new java.util.ArrayList<>(LIBRARY_PACKAGES);
+        java.util.Collections.sort(list);
+        return list;
+    }
+
     // ------------------------------------------------------------------ APK inspection
 
     /** What the APK is made of (the warnings of the report). */

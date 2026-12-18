@@ -389,7 +389,12 @@
         <service
             android:name="pro.sketchware.apk.module.ApkDecompileService"
             android:exported="false"
-            android:process=":apkdecompile" />
+            android:foregroundServiceType="specialUse"
+            android:process=":apkdecompile">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Decompiling an APK the user picked into a project, which takes minutes; it goes on while the user leaves the screen and can be stopped from the notification" />
+        </service>
         <service
             android:name="pro.sketchware.tests.junit.UnitTestService"
             android:exported="false"
