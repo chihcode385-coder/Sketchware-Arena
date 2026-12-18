@@ -1425,6 +1425,14 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             actionsRow.addView(back, lp);
         }
         if (apk != null && apk.isFile()) {
+            MaterialButton cloudTest = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            cloudTest.setText(R.string.ai_build_cloud_test);
+            cloudTest.setIconResource(R.drawable.ic_mtrl_ai);
+            cloudTest.setOnClickListener(v -> testOnCloud(apk));
+            LinearLayout.LayoutParams cloudLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cloudLp.setMarginStart(dp(8));
+            actionsRow.addView(cloudTest, cloudLp);
+
             MaterialButton install = new MaterialButton(this);
             install.setText(R.string.ai_build_install);
             install.setOnClickListener(v -> installApk(apk));
@@ -1433,6 +1441,20 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             actionsRow.addView(install, lp);
         }
         showUndoActions();
+    }
+
+    /** Builds a cloud Android emulator via GitHub Actions, then launches the AI black-box tester on the APK. */
+    private void testOnCloud(File apk) {
+        android.content.pm.PackageInfo info = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+        if (info == null || info.packageName == null || info.packageName.isEmpty()) {
+            SketchwareUtil.toastError(getString(R.string.ai_build_cloud_test_invalid_apk));
+            return;
+        }
+        String goal = currentTask == null ? "" : currentTask.trim();
+        if (goal.length() > 500) goal = goal.substring(0, 500);
+        String testGoal = goal;
+        AiAssistant.ensureConfigured(this, () -> pro.sketchware.activities.github.CloudEmulatorActivity.launchAiTest(
+                this, scId, null, apk, info.packageName, testGoal));
     }
 
     private void installApk(File apk) {

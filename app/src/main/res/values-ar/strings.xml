@@ -375,6 +375,8 @@
     <string name="ai_build_apk_ready">📦 الـ APK: %1$s</string>
     <string name="ai_build_back_to_editor">رجوع للمحرر</string>
     <string name="ai_build_install">تثبيت الـ APK</string>
+    <string name="ai_build_cloud_test">اختبار سحابي بالذكاء الاصطناعي</string>
+    <string name="ai_build_cloud_test_invalid_apk">تعذّر قراءة اسم الحزمة من ملف APK.</string>
     <string name="ai_build_method_unavailable">طريقة البناء %1$s مش متاحة: %2$s</string>
     <string name="ai_build_applied">اتكتب في المشروع: %1$s</string>
     <string name="ai_build_method_broken">فشلت في التشغيل ده (مش بسبب المشروع)</string>

@@ -26,6 +26,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
@@ -57,6 +58,8 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     public static final String EXTRA_GRADLE_DIR = "gradle_dir";
     public static final String EXTRA_PACKAGE = "package";
     public static final String EXTRA_NAME = "name";
+    private static final String EXTRA_AI_TEST = "ai_test";
+    private static final String EXTRA_AI_TEST_GOAL = "ai_test_goal";
 
     private static final String PREFS = "cloud_emulator";
     /** Every Android version with an emulator image: 4.0.3 (API 15) to 17 (API 37). There's no image for API 20. */
@@ -122,6 +125,12 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private String apkPath;
     private String gradleDir;
     private String packageName;
+    private boolean runAiTestOnReady;
+    private boolean aiTestStarted;
+    @Nullable
+    private String aiTestGoal;
+    @Nullable
+    private CloudDeviceTools.Host toolsHost;
     /** Recording a UI test (null when not recording) */
     @Nullable
     private volatile pro.sketchware.tests.TestRecorder recorder;
@@ -167,6 +176,18 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 .putExtra(EXTRA_PACKAGE, packageName));
     }
 
+    /** Starts the GitHub-hosted Android emulator, then runs the in-app AI black-box tester on the built APK. */
+    public static void launchAiTest(Activity activity, String scId, @Nullable String projectName, File apk,
+                                    String packageName, @Nullable String goal) {
+        activity.startActivity(new Intent(activity, CloudEmulatorActivity.class)
+                .putExtra(EXTRA_SC_ID, scId)
+                .putExtra(EXTRA_NAME, projectName)
+                .putExtra(EXTRA_APK, apk.getAbsolutePath())
+                .putExtra(EXTRA_PACKAGE, packageName)
+                .putExtra(EXTRA_AI_TEST, true)
+                .putExtra(EXTRA_AI_TEST_GOAL, goal));
+    }
+
     /**
      * Opens the app in the running session: installs {@code apk} first when it isn't the build that is
      * already installed there, otherwise just brings the app to the front.
@@ -210,10 +231,13 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         apkPath = intent.getStringExtra(EXTRA_APK);
         gradleDir = intent.getStringExtra(EXTRA_GRADLE_DIR);
         packageName = intent.getStringExtra(EXTRA_PACKAGE);
+        runAiTestOnReady = intent.getBooleanExtra(EXTRA_AI_TEST, false);
+        aiTestStarted = savedInstanceState != null && savedInstanceState.getBoolean("ai_test_started", false);
+        aiTestGoal = intent.getStringExtra(EXTRA_AI_TEST_GOAL);
         String name = intent.getStringExtra(EXTRA_NAME);
         binding.toolbar.setSubtitle(name != null ? name : packageName);
         binding.toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
-        tools = new CloudDeviceTools(new CloudDeviceTools.Host() {
+        toolsHost = new CloudDeviceTools.Host() {
             @Override
             public Activity activity() {
                 return CloudEmulatorActivity.this;
@@ -241,7 +265,8 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 pickCallback = callback;
                 pickFile.launch("*/*");
             }
-        });
+        };
+        tools = new CloudDeviceTools(toolsHost);
         buildMenu();
 
         WebView web = binding.web;
@@ -329,6 +354,12 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
             setIntent(intent);
             updateApp(session, new File(installApk));
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putBoolean("ai_test_started", aiTestStarted);
+        super.onSaveInstanceState(outState);
     }
 
     @Override
@@ -653,6 +684,10 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         binding.toolbar.setSubtitle(session.lastStatus);
         scheduleStatusPoll();
         if (recorder != null) tickRecordStatus();
+        if (runAiTestOnReady && !aiTestStarted && toolsHost != null) {
+            aiTestStarted = true;
+            new CloudAiExplorer(toolsHost).startFromAgent(aiTestGoal);
+        }
     }
 
     /** Shows the workflow's notices (e.g. "The app crashed") while streaming. */

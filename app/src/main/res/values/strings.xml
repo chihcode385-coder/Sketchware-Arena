@@ -2087,6 +2087,8 @@ ACTION_VIEW
     <string name="ai_build_apk_ready">📦 APK: %1$s</string>
     <string name="ai_build_back_to_editor">Back to the editor</string>
     <string name="ai_build_install">Install APK</string>
+    <string name="ai_build_cloud_test">Cloud AI test</string>
+    <string name="ai_build_cloud_test_invalid_apk">Could not read the APK package name.</string>
     <string name="ai_build_method_unavailable">Build method %1$s can\'t be used: %2$s</string>
     <string name="ai_build_applied">Written into the project: %1$s</string>
     <string name="ai_build_method_broken">failed in this run (not because of the project)</string>

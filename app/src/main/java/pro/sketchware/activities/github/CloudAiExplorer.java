@@ -121,6 +121,19 @@ final class CloudAiExplorer {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, activity().getResources().getDisplayMetrics());
     }
 
+    /** Starts the same black-box exploration directly from the AI Agent after a successful build. */
+    void startFromAgent(String goal) {
+        if (host.packageName().isEmpty()) {
+            SketchwareUtil.toast(s(R.string.emu_tools_no_package));
+            return;
+        }
+        if (host.target() == null || host.target().url == null) {
+            SketchwareUtil.toast(s(R.string.cloud_emulator_not_ready));
+            return;
+        }
+        AiAssistant.ensureConfigured(activity(), () -> start(goal == null ? "" : goal.trim(), 25));
+    }
+
     void showStartDialog() {
         if (host.packageName().isEmpty()) {
             SketchwareUtil.toast(s(R.string.emu_tools_no_package));
