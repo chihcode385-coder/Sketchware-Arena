@@ -106,10 +106,19 @@ jobs:
           ls -la app/libs
 
       - name: Build release APK
+        id: release-build
         run: |
           set -o pipefail
           chmod +x gradlew
           ./gradlew assembleRelease --stacktrace --console=plain 2>&1 | tee release-build.log
+
+      - name: Publish release compiler diagnostics
+        if: failure() && steps.release-build.outcome == 'failure'
+        run: |
+          grep -nE '(^e: |error:|^FAILURE:|What went wrong:|Execution failed|cannot find symbol|does not exist|unresolved reference)' release-build.log | tail -n 35 > /tmp/release-diagnostics.txt || true
+          if [ ! -s /tmp/release-diagnostics.txt ]; then tail -n 40 release-build.log > /tmp/release-diagnostics.txt; fi
+          while IFS= read -r line; do echo "::error file=app/build.gradle,line=1::$line"; done < /tmp/release-diagnostics.txt
+          { echo '### Release APK build diagnostics'; echo '```text'; cat /tmp/release-diagnostics.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Rename release APK with commit hash
         run: |
@@ -181,6 +190,7 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings lib
 
       - name: Build APK (release, arm64 - like the Terminal build)
+        id: flutter-release-build
         working-directory: .github/flutter-fixture
         run: |
           set -o pipefail
@@ -205,6 +215,15 @@ jobs:
           export GRADLE_OPTS="$JAVA_OPTS"
           (cd android && chmod +x gradlew && LANG=ar_EG.UTF-8 ./gradlew --no-daemon assembleRelease -Ptarget-platform=android-arm64) 2>&1 | tee -a flutter-release-build.log
           ls -la build/app/outputs/flutter-apk/
+
+      - name: Publish Flutter release diagnostics
+        if: failure() && steps.flutter-release-build.outcome == 'failure'
+        working-directory: .github/flutter-fixture
+        run: |
+          grep -nE '(^e: |error:|^FAILURE:|What went wrong:|Execution failed|cannot find symbol|unresolved reference)' flutter-release-build.log | tail -n 35 > /tmp/flutter-diagnostics.txt || true
+          if [ ! -s /tmp/flutter-diagnostics.txt ]; then tail -n 40 flutter-release-build.log > /tmp/flutter-diagnostics.txt; fi
+          while IFS= read -r line; do echo "::error file=.github/flutter-fixture/android/app/build.gradle,line=1::$line"; done < /tmp/flutter-diagnostics.txt
+          { echo '### Flutter release build diagnostics'; echo '```text'; cat /tmp/flutter-diagnostics.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Flutter release build log on failure
         if: failure()
