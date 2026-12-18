@@ -1,5 +1,7 @@
 package pro.sketchware.ai.agent;
 
+import androidx.annotation.Nullable;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -34,6 +36,10 @@ public final class AgentChat {
     public volatile String opencodeSession;
     /** Title of this chat's opencode sessions, to find the session again if opencode crashed before saying its id. */
     public volatile String opencodeTitle;
+    /** Last in-flight task and durable checkpoint, restored as an explicit Resume prompt after process death. */
+    private JSONObject executionState;
+    /** Ordered pending turns; each item is a JSON object from AiAgentActivity's queue model. */
+    private final List<JSONObject> pendingTasks = new ArrayList<>();
 
     /** File name: the project id, plus "_" + a kind for other chats of the project (e.g. "fix" for AI Fix). */
     private final String fileId;
@@ -94,6 +100,13 @@ public final class AgentChat {
             chat.opencodeSession = session.isEmpty() ? null : session;
             String title = json.optString("opencode_title", "");
             chat.opencodeTitle = title.isEmpty() ? null : title;
+            JSONObject state = json.optJSONObject("execution_state");
+            chat.executionState = state == null ? null : new JSONObject(state.toString());
+            JSONArray pending = json.optJSONArray("pending_tasks");
+            if (pending != null) for (int i = 0; i < pending.length(); i++) {
+                JSONObject task = pending.optJSONObject(i);
+                if (task != null) chat.pendingTasks.add(new JSONObject(task.toString()));
+            }
         } catch (Exception ignored) {
             // unreadable: start a new chat
         }
@@ -111,6 +124,42 @@ public final class AgentChat {
 
     public synchronized List<JSONObject> entries() {
         return new ArrayList<>(entries);
+    }
+
+    public synchronized void setExecutionState(@Nullable JSONObject state) {
+        try {
+            executionState = state == null ? null : new JSONObject(state.toString());
+        } catch (Exception ignored) {
+            executionState = null;
+        }
+    }
+
+    @Nullable
+    public synchronized JSONObject executionState() {
+        try {
+            return executionState == null ? null : new JSONObject(executionState.toString());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    public synchronized boolean hasInterruptedExecution() {
+        return (executionState != null && executionState.optBoolean("active", false)) || !pendingTasks.isEmpty();
+    }
+
+    public synchronized void setPendingTasks(List<JSONObject> tasks) {
+        pendingTasks.clear();
+        for (JSONObject task : tasks) {
+            try { pendingTasks.add(new JSONObject(task.toString())); } catch (Exception ignored) {}
+        }
+    }
+
+    public synchronized List<JSONObject> pendingTasks() {
+        List<JSONObject> copy = new ArrayList<>();
+        for (JSONObject task : pendingTasks) {
+            try { copy.add(new JSONObject(task.toString())); } catch (Exception ignored) {}
+        }
+        return copy;
     }
 
     public synchronized void addTask(String task, String result) {
@@ -133,6 +182,8 @@ public final class AgentChat {
         entries.clear();
         opencodeSession = null;
         opencodeTitle = null;
+        executionState = null;
+        pendingTasks.clear();
         //noinspection ResultOfMethodCallIgnored
         file(fileId).delete();
     }
@@ -140,17 +191,19 @@ public final class AgentChat {
     /** Writes the chat (any thread; the file is replaced atomically). */
     public synchronized void save() {
         try {
-            // keep the file small: the oldest messages are covered by the task summary
-            while (messages.size() > MAX_MESSAGES) {
-                messages.remove(0);
-                while (!messages.isEmpty() && !"user".equals(messages.get(0).role)) messages.remove(0);
-            }
             JSONObject json = new JSONObject();
             json.put("version", 1);
             json.put("stamp", stamp(scId));
-            JSONArray m = new JSONArray();
-            for (AiClient.Message msg : messages) m.put(new JSONObject().put("role", msg.role).put("content", msg.content));
-            json.put("messages", m);
+            synchronized (messages) {
+                // keep the file small: the oldest messages are covered by the task summary
+                while (messages.size() > MAX_MESSAGES) {
+                    messages.remove(0);
+                    while (!messages.isEmpty() && !"user".equals(messages.get(0).role)) messages.remove(0);
+                }
+                JSONArray m = new JSONArray();
+                for (AiClient.Message msg : messages) m.put(new JSONObject().put("role", msg.role).put("content", msg.content));
+                json.put("messages", m);
+            }
             json.put("tasks", new JSONArray(tasks));
             JSONArray e = new JSONArray();
             for (JSONObject entry : entries) e.put(entry);
@@ -159,6 +212,10 @@ public final class AgentChat {
             if (session != null) json.put("opencode_session", session);
             String title = opencodeTitle;
             if (title != null) json.put("opencode_title", title);
+            if (executionState != null) json.put("execution_state", executionState);
+            JSONArray pending = new JSONArray();
+            for (JSONObject task : pendingTasks) pending.put(task);
+            json.put("pending_tasks", pending);
             File f = file(fileId);
             File dir = f.getParentFile();
             if (dir != null) //noinspection ResultOfMethodCallIgnored

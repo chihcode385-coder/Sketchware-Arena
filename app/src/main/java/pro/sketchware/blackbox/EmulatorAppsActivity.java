@@ -63,10 +63,15 @@ public class EmulatorAppsActivity extends BaseAppCompatActivity {
         BlackBoxLogcat.get(this).start();
         binding.toolbar.getMenu().add(android.view.Menu.NONE, 1, android.view.Menu.NONE, R.string.emulator_logcat)
                 .setIcon(R.drawable.ic_mtrl_bug_report).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        binding.toolbar.getMenu().add(android.view.Menu.NONE, 2, android.view.Menu.NONE, R.string.emulator_bubble_permission_menu)
+                .setIcon(R.drawable.ic_mtrl_settings).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER);
         binding.toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() != 1) return false;
-            showLogcat();
-            return true;
+            if (item.getItemId() == 1) { showLogcat(); return true; }
+            if (item.getItemId() == 2) {
+                pro.sketchware.emulator.EmulatorBubbleService.requestPermissionIfNeeded(this);
+                return true;
+            }
+            return false;
         });
         if (savedInstanceState == null) handleCrashIntent(getIntent());
     }
@@ -122,7 +127,25 @@ public class EmulatorAppsActivity extends BaseAppCompatActivity {
     @Override
     public void onResume() {
         super.onResume();
+        pro.sketchware.emulator.EmulatorBubbleService.hide(this);
+        android.view.MenuItem bubblePermission = binding.toolbar.getMenu().findItem(2);
+        if (bubblePermission != null) bubblePermission.setVisible(android.os.Build.VERSION.SDK_INT >= 23
+                && !android.provider.Settings.canDrawOverlays(this));
         refresh();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        String guest = EmbeddedBlackBox.activeGuestPackage(getApplicationContext());
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            boolean cloudVisible = pro.sketchware.activities.github.CloudEmulatorActivity.isVisible();
+            if (!cloudVisible && EmbeddedBlackBox.isGuestRunning(guest)) {
+                pro.sketchware.emulator.EmulatorBubbleService.show(getApplicationContext());
+            } else if (!cloudVisible) {
+                pro.sketchware.emulator.EmulatorBubbleService.stop(getApplicationContext());
+            }
+        }, 700);
     }
 
     private void refresh() {

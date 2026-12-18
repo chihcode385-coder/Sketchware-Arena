@@ -83,6 +83,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private static final int MENU_PERF = 11;
     private static final int MENU_SCREENSHOT = 12;
     private static final int MENU_DEVICES = 13;
+    private static final int MENU_BUBBLE_PERMISSION = 14;
     private static final String[] IMAGES = {"google_apis", "google_apis_playstore", "default"};
 
     /**
@@ -114,6 +115,9 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     /** The running session survives this screen: reopening Run on Cloud Emulator can reconnect to it. */
     @Nullable
     private static volatile CloudEmulator.Session current;
+    private static volatile int visibleActivities;
+
+    public static boolean isVisible() { return visibleActivities > 0; }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -127,6 +131,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private String packageName;
     private boolean runAiTestOnReady;
     private boolean aiTestStarted;
+    private volatile boolean sessionStarting;
     @Nullable
     private String aiTestGoal;
     @Nullable
@@ -203,8 +208,10 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     }
 
     /** Reopens the running session without starting a new one. */
-    public static void reconnect(Activity activity) {
-        activity.startActivity(new Intent(activity, CloudEmulatorActivity.class));
+    public static void reconnect(Context context) {
+        Intent intent = new Intent(context, CloudEmulatorActivity.class);
+        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
     }
 
     /** A session that is online (or starting) and was started for {@code packageName}, or null. */
@@ -357,6 +364,31 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        visibleActivities++;
+        pro.sketchware.emulator.EmulatorBubbleService.hide(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        MenuItem permission = binding.toolbar.getMenu().findItem(MENU_BUBBLE_PERMISSION);
+        if (permission != null) permission.setVisible(android.os.Build.VERSION.SDK_INT >= 23
+                && !android.provider.Settings.canDrawOverlays(this));
+    }
+
+    @Override
+    protected void onStop() {
+        visibleActivities = Math.max(0, visibleActivities - 1);
+        super.onStop();
+        if (visibleActivities == 0) {
+            if (current != null || sessionStarting) pro.sketchware.emulator.EmulatorBubbleService.show(getApplicationContext());
+            else pro.sketchware.emulator.EmulatorBubbleService.stop(getApplicationContext());
+        }
+    }
+
+    @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         outState.putBoolean("ai_test_started", aiTestStarted);
         super.onSaveInstanceState(outState);
@@ -400,6 +432,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         menu.add(Menu.NONE, MENU_RUN, Menu.NONE, R.string.cloud_emulator_open_run);
         menu.add(Menu.NONE, MENU_PLAYER, Menu.NONE, R.string.cloud_emulator_player);
         menu.add(Menu.NONE, MENU_SETTINGS, Menu.NONE, R.string.cloud_emulator_settings);
+        menu.add(Menu.NONE, MENU_BUBBLE_PERMISSION, Menu.NONE, R.string.emulator_bubble_permission_menu);
         binding.toolbar.setOnMenuItemClickListener(item -> {
             CloudEmulator.Session session = current;
             switch (item.getItemId()) {
@@ -425,6 +458,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 case MENU_PERF -> togglePerf();
                 case MENU_SCREENSHOT -> tools.screenshot();
                 case MENU_DEVICES -> showDevices();
+                case MENU_BUBBLE_PERMISSION -> pro.sketchware.emulator.EmulatorBubbleService.requestPermissionIfNeeded(this);
                 default -> {
                     return false;
                 }
@@ -490,8 +524,11 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     }
 
     private void startNew() {
+        pro.sketchware.emulator.EmulatorBubbleService.requestPermissionIfNeeded(this);
+        pro.sketchware.emulator.EmulatorBubbleService.activate(getApplicationContext());
         CloudEmulator.Session old = current;
         current = null;
+        sessionStarting = true;
         showStatus(getString(R.string.cloud_emulator_starting), "", false);
         int api = Integer.parseInt(prefs().getString("api", "30"));
         int minutes = prefs().getInt("minutes", 30);
@@ -504,9 +541,13 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                         apk, gradle, packageName, api, minutes, prefs().getString("image", IMAGES[0]), false, listener());
                 if (apk != null && apk.isFile()) session.installedApk = apkStamp(apk);
                 current = session;
+                sessionStarting = false;
                 runOnUiThread(() -> waitForLink(session));
             } catch (CancellationException ignored) {
+                sessionStarting = false;
             } catch (Exception e) {
+                sessionStarting = false;
+                pro.sketchware.emulator.EmulatorBubbleService.stop(getApplicationContext());
                 runOnUiThread(() -> showError(e));
             }
         });
@@ -616,6 +657,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
             } catch (CancellationException ignored) {
             } catch (Exception e) {
                 if (current == session) current = null;
+                pro.sketchware.emulator.EmulatorBubbleService.stop(getApplicationContext());
                 runOnUiThread(() -> showError(e));
             }
         });
@@ -709,6 +751,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                         binding.toolbar.setSubtitle(description);
                         if ("error".equals(state) || "failure".equals(state)) {
                             current = null;
+                            pro.sketchware.emulator.EmulatorBubbleService.stop(getApplicationContext());
                             showStatus(getString(R.string.cloud_emulator_ended), description, true);
                         } else if (description.contains("crashed")) {
                             SketchwareUtil.toast(description);
@@ -733,7 +776,10 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
                 .setTitle(R.string.cloud_emulator_leave_title)
                 .setMessage(R.string.cloud_emulator_leave_message)
                 .setPositiveButton(R.string.cloud_emulator_stop, (d, w) -> stopSession(true))
-                .setNeutralButton(R.string.cloud_emulator_keep, (d, w) -> finish())
+                .setNeutralButton(R.string.cloud_emulator_keep, (d, w) -> {
+                    pro.sketchware.emulator.EmulatorBubbleService.show(getApplicationContext());
+                    finish();
+                })
                 .setNegativeButton(R.string.common_word_cancel, null)
                 .show();
     }
@@ -741,6 +787,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     private void stopSession(boolean finishAfter) {
         CloudEmulator.Session session = current;
         current = null;
+        pro.sketchware.emulator.EmulatorBubbleService.stop(getApplicationContext());
         canceled = true;
         stopSecond();
         if (session != null) {

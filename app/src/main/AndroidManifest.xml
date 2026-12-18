@@ -400,6 +400,22 @@
             android:exported="false"
             android:process=":junit" />
         <activity android:name="pro.sketchware.firebase.FirebaseWizardActivity" />
+        <service
+            android:name="pro.sketchware.ai.agent.AiAgentKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep the user's AI Agent task active while the app is in the background" />
+        </service>
+        <service
+            android:name="pro.sketchware.emulator.EmulatorBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep emulator quick access available while a BlackBox or cloud Android session is active" />
+        </service>
         <activity
             android:name="pro.sketchware.ai.agent.AiAgentActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

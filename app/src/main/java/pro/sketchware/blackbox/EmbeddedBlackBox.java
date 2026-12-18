@@ -42,6 +42,8 @@ import top.niunaijun.blackbox.entity.pm.InstallResult;
 public final class EmbeddedBlackBox {
 
     private static final String TAG = "EmbeddedBlackBox";
+    private static final String PREFS = "embedded_blackbox";
+    private static final String KEY_ACTIVE_PACKAGE = "active_guest_package";
     public static final int USER_ID = 0;
 
     private static volatile boolean mainInitialized;
@@ -323,7 +325,12 @@ public final class EmbeddedBlackBox {
     public static String launch(Context context, String packageName) {
         if (!ensureMainInitialized()) return context.getString(R.string.emulator_engine_failed);
         try {
-            if (BlackBoxCore.get().launchApk(packageName, USER_ID)) return null;
+            if (BlackBoxCore.get().launchApk(packageName, USER_ID)) {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ACTIVE_PACKAGE, packageName).apply();
+                if (context instanceof Activity) pro.sketchware.emulator.EmulatorBubbleService.requestPermissionIfNeeded((Activity) context);
+                pro.sketchware.emulator.EmulatorBubbleService.activate(context.getApplicationContext());
+                return null;
+            }
             return context.getString(R.string.emulator_launch_failed, packageName);
         } catch (Throwable t) {
             Log.e(TAG, "Launch failed", t);
@@ -372,6 +379,22 @@ public final class EmbeddedBlackBox {
         return out;
     }
 
+    /** Most recently launched guest (used to reconnect from the floating emulator switcher). */
+    @Nullable
+    public static String activeGuestPackage(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ACTIVE_PACKAGE, null);
+    }
+
+    /** Whether a guest activity is still alive in BlackBox. */
+    public static boolean isGuestRunning(String packageName) {
+        if (packageName == null || packageName.isEmpty() || !ensureMainInitialized()) return false;
+        try {
+            return BlackBoxCore.isRunningApplication(packageName, USER_ID);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** Stops the guest app's processes (so edited files aren't overwritten by the running app). */
     public static void stop(String packageName) {
         if (!ensureMainInitialized()) return;
@@ -379,6 +402,12 @@ public final class EmbeddedBlackBox {
             BlackBoxCore.get().stopPackage(packageName, USER_ID);
         } catch (Throwable t) {
             Log.e(TAG, "stopPackage failed", t);
+        } finally {
+            Context context = application;
+            if (context != null && packageName.equals(activeGuestPackage(context))) {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_ACTIVE_PACKAGE).apply();
+                pro.sketchware.emulator.EmulatorBubbleService.stop(context);
+            }
         }
     }
 

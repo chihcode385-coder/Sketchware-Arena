@@ -115,6 +115,22 @@ public final class AgentWorkspace {
         return prepare(context, scId, mode, true);
     }
 
+    /** Reopens the exact existing workspace after Android killed the app; unlike prepare(), this never deletes/copies it. */
+    public static AgentWorkspace resumeExisting(String scId, Mode mode) throws IOException {
+        File dir = mode == Mode.GRADLE ? gradleDir(scId) : new File(SketchwarePaths.getRoot(), "agent/" + scId);
+        if (!dir.isDirectory()) throw new IOException("Saved agent workspace is missing: " + dir);
+        if (mode == Mode.SKETCHWARE) {
+            for (String name : PROJECT_FILES) {
+                if (!new File(dir, name).isFile() || !new File(new File(dir, ORIGINALS), name).isFile()) {
+                    throw new IOException("Saved Sketchware workspace is incomplete: " + name);
+                }
+            }
+        } else if (!gradleProjectExists(scId)) {
+            throw new IOException("Saved Gradle project is missing: " + dir);
+        }
+        return new AgentWorkspace(scId, mode, dir);
+    }
+
     /** A workspace without the history versions (a brand-new project, see {@link ProjectSeeder}). */
     static AgentWorkspace prepareQuiet(Context context, String scId) throws IOException {
         AgentWorkspace ws = prepare(context, scId, Mode.SKETCHWARE, false);
