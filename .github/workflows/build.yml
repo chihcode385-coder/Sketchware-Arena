@@ -118,8 +118,12 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          lines = Path("release-build.log").read_text(errors="replace").splitlines()[-120:]
-          text = "\n".join(lines)
+          lines = Path("release-build.log").read_text(errors="replace").splitlines()
+          start = next((i for i, line in enumerate(lines) if "* What went wrong:" in line), None)
+          if start is None:
+              start = next((i for i, line in enumerate(lines) if any(k in line.lower() for k in ("aapt:", "error:", "resource not found"))), max(0, len(lines) - 40))
+              start = max(0, start - 4)
+          text = "\n".join(lines[start:start + 34])
           escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
           print(f"::error file=app/build.gradle,line=1,title=Release build diagnostics::{escaped}")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -200,6 +204,25 @@ jobs:
         working-directory: .github/flutter-fixture
         run: |
           set -o pipefail
+          # The Flutter fixture's firebase_core release lint crashes in upstream lint tooling
+          # (NoSuchMethodError in JavaDocParser); skip that lint task but still create the Release APK.
+          if [ -f android/build.gradle.kts ]; then
+            cat >> android/build.gradle.kts <<'KOTLIN'
+          subprojects {
+              tasks.configureEach {
+                  if (name == "lintVitalAnalyzeRelease") enabled = false
+              }
+          }
+          KOTLIN
+          else
+            cat >> android/build.gradle <<'GROOVY'
+          subprojects {
+              tasks.configureEach {
+                  if (name == 'lintVitalAnalyzeRelease') enabled = false
+              }
+          }
+          GROOVY
+          fi
           # like an ARM host: the NDK's llvm-strip can't be started (the NDK of the Flutter template is installed
           # first, otherwise Gradle downloads a working one during the build)
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null || true
@@ -229,8 +252,10 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          lines = Path("flutter-release-build.log").read_text(errors="replace").splitlines()[-120:]
-          text = "\n".join(lines)
+          lines = Path("flutter-release-build.log").read_text(errors="replace").splitlines()
+          start = next((i for i, line in enumerate(lines) if "* What went wrong:" in line), None)
+          if start is None: start = max(0, len(lines) - 40)
+          text = "\n".join(lines[start:start + 34])
           escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
           print(f"::error file=.github/flutter-fixture/android/app/build.gradle,line=1,title=Flutter release build diagnostics::{escaped}")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
