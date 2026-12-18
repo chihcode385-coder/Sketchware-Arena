@@ -573,8 +573,7 @@ public class ApkDecompileService extends Service {
             about.putString(KEY_CONVERTER, ClassEngines.readsClasses(engine) ? converter : null);
             emit(EV_INFO, about);
 
-            ApkDecompiler.Result result = ApkDecompiler.decompile(apk, out, new File(base, "work"), threads, chunk,
-                    ApkDecompileService::toSourceNinePatch, jadx, new ApkDecompiler.Listener() {
+            ApkDecompiler.Listener jadxListener = new ApkDecompiler.Listener() {
                         @Override
                         public void stage(String stage) {
                             ApkDecompileService.this.stage(stage);
@@ -611,14 +610,37 @@ public class ApkDecompileService extends Service {
                         public void log(String line) {
                             ApkDecompileService.this.log(line);
                         }
-                    });
-            if (!jadx) otherEngine(engine, converter, apk, result, base, threads, chunk, data.getBoolean(KEY_LIBRARIES, true));
+                    };
+            ApkDecompiler.Result result;
+            String engineUsed = engine;
+            try {
+                result = ApkDecompiler.decompile(apk, out, new File(base, "work"), threads, chunk,
+                        ApkDecompileService::toSourceNinePatch, jadx, jadxListener);
+            } catch (ApkDecompiler.TooBigForJadx big) {
+                /* jadx needs the whole APK in memory: too big for this heap. CFR works on small parts of class files,
+                 * so it finishes the classes jadx didn't write */
+                result = big.result;
+                engineUsed = ClassEngines.JADX + " + " + ClassEngines.CFR;
+                log("jadx ran out of memory (heap " + (ApkDecompiler.maxMemory() >> 20) + " MB) after "
+                        + big.saved.size() + " classes: CFR decompiles the rest");
+                int jadxClasses = big.saved.size();
+                int jadxErrors = result.errors;
+                /* memory just ran out: one thread, small parts */
+                System.gc();
+                otherEngine(ClassEngines.CFR, ClassEngines.DEX2JAR, apk, result, base, 1,
+                        Math.max(100, Math.min(300, chunkClasses() / 5)), true, big.saved);
+                result.classes += jadxClasses;
+                result.errors += jadxErrors;
+            }
+            if (!jadx) {
+                otherEngine(engine, converter, apk, result, base, threads, chunk, data.getBoolean(KEY_LIBRARIES, true), null);
+            }
 
             stage("fix");
             ApkProjects.Fixes fixes = ApkProjects.fixSourceSet(result.appDir);
             File javaDir = new File(result.appDir, "src/main/java");
             Bundle done = new Bundle();
-            done.putString(KEY_ENGINE, engine);
+            done.putString(KEY_ENGINE, engineUsed);
             done.putInt(KEY_CLASSES, result.classes);
             done.putInt(KEY_ALL_CLASSES, result.allClasses);
             done.putInt(KEY_FAILED_CLASSES, result.failedClasses);
@@ -705,7 +727,8 @@ public class ApkDecompileService extends Service {
      * into the project jadx made without code.
      */
     private void otherEngine(String engine, String converter, File apk, ApkDecompiler.Result result, File base, int threads,
-                             int chunk, boolean libraries) throws IOException, InterruptedException {
+                             int chunk, boolean libraries, @Nullable java.util.Set<String> skip)
+            throws IOException, InterruptedException {
         File srcDir = new File(result.appDir, "src/main/java");
         File work = new File(base, "classes");
         ApkDecompiler.deleteRecursively(work);
@@ -753,6 +776,7 @@ public class ApkDecompileService extends Service {
                 stage("convert");
                 jars = ClassEngines.dex2jar(apk, work, !libraries, listener);
             }
+            jars.skip = skip;
             System.gc();
             stage("sources");
             ClassEngines.Result r = ClassEngines.decompile(engine, jars, srcDir, threads, chunk, listener);

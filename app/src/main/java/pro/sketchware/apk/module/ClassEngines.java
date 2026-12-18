@@ -74,6 +74,8 @@ public final class ClassEngines {
         public int appClasses;
         public int libraryClasses;
         public int failedMethods;
+        /** top-level classes (a/b/C) already written by another decompiler (jadx before it ran out of memory) */
+        public java.util.Set<String> skip;
     }
 
     public static final class Result {
@@ -306,6 +308,8 @@ public final class ClassEngines {
         long start = System.currentTimeMillis();
         if (!srcDir.isDirectory() && !srcDir.mkdirs()) throw new IOException("Can't create " + srcDir);
         List<String> classes = topLevelClasses(jars.app);
+        boolean filtered = jars.skip != null && !jars.skip.isEmpty();
+        if (filtered) classes.removeIf(jars.skip::contains);
         Result result = new Result();
         result.classes = classes.size();
         Progress progress = new Progress(classes.size(), listener);
@@ -400,7 +404,9 @@ public final class ClassEngines {
                 options.put("showversion", "false");
                 options.put("comments", "true");
                 if (classPath != null) options.put("extraclasspath", classPath);
-                if (parts.size() > 1) options.put("jarfilter", jarFilter(parts.get(p)));
+                if (parts.size() > 1 || jars.skip != null && !jars.skip.isEmpty()) {
+                    options.put("jarfilter", jarFilter(parts.get(p)));
+                }
                 OutputSinkFactory sinks = new OutputSinkFactory() {
                     @Override
                     public List<SinkClass> getSupportedSinks(SinkType type, Collection<SinkClass> available) {

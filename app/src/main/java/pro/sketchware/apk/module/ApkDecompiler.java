@@ -10,6 +10,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -174,18 +175,20 @@ public final class ApkDecompiler {
         Result result = new Result();
         threads = Math.max(1, threads);
 
-        /* 1. resources, manifest, Gradle files; the list of classes */
+        /* 1. resources, manifest, Gradle files */
         listener.stage("resources");
-        /* one thread: resources are quick, and two decoders side by side doubled the garbage (on a 512 MB heap the GC
-         * fell so far behind that Android's finalizer watchdog gave up) */
-        JadxArgs args = baseArgs(apk, 1, files);
+        /* from a copy without the classes*.dex: jadx's load() reads every class of the input, which the resources don't
+         * need (same output) — on a big APK that alone filled a 512 MB heap. One thread: two decoders side by side
+         * doubled the garbage (the GC fell so far behind that Android's finalizer watchdog gave up) */
+        File resourcesApk = new File(workDir, "resources.apk");
+        withoutDex(apk, resourcesApk);
+        JadxArgs args = baseArgs(resourcesApk, 1, files, true, false);
         args.setOutDir(outDir);
         args.setExportAsGradleProject(true);
         args.setExportGradleType(ExportGradleType.ANDROID_APP);
         args.setSkipSources(true);
         AtomicInteger ninePatches = new AtomicInteger();
         AtomicInteger ninePatchFailures = new AtomicInteger();
-        List<String[]> order = new ArrayList<>();
         try (JadxDecompiler jadx = new JadxDecompiler(args)) {
             jadx.getResourcesLoader().addResContainerFactory((ResourceFile file, InputStream in) -> {
                 String name = file.getDeobfName();
@@ -206,17 +209,16 @@ public final class ApkDecompiler {
                 return ResContainer.decodedData(name.substring(0, name.length() - ".9.png".length()) + ".png", png);
             });
             jadx.load();
-            for (JavaClass c : jadx.getClasses()) {
-                if (c.getClassNode().contains(AFlag.DONT_GENERATE)) continue;
-                order.add(new String[]{c.getPackage(), c.getRawName()});
-            }
-            result.allClasses = jadx.getClassesWithInners().size();
-            listener.log("classes: " + order.size() + " (" + result.allClasses + " with inner classes), resources: "
-                    + jadx.getResources().size());
+            listener.log("resources: " + jadx.getResources().size());
             memory(listener);
             jadx.save(500, (done, total) -> {
             });
+        } finally {
+            Files.deleteIfExists(resourcesApk.toPath());
         }
+        result.projectDir = outDir;
+        result.appDir = new File(outDir, "app");
+        if (!new File(result.appDir, "src/main").isDirectory()) result.appDir = outDir;
         result.ninePatches = ninePatches.get();
         result.ninePatchFailures = ninePatchFailures.get();
         if (result.ninePatches > 0) {
@@ -224,43 +226,38 @@ public final class ApkDecompiler {
         }
         listener.log("resources: " + (System.currentTimeMillis() - start) / 1000 + " s");
         if (!sources) {
-            result.classes = order.size();
             result.millis = System.currentTimeMillis() - start;
-            result.projectDir = outDir;
-            result.appDir = new File(outDir, "app");
-            if (!new File(result.appDir, "src/main").isDirectory()) result.appDir = outDir;
             return result;
         }
 
-        /* 2. the code, part by part (package order keeps related classes together) */
-        Collections.sort(order, (a, b) -> {
-            int c = a[0].compareTo(b[0]);
-            return c != 0 ? c : a[1].compareTo(b[1]);
-        });
-        int total = order.size();
-        result.classes = total;
+        /* 2. the code, part by part (package order keeps related classes together); the first part's load() lists
+         * the classes */
         int size = Math.max(MIN_CHUNK, chunkClasses);
         ArrayDeque<List<String>> parts = new ArrayDeque<>();
-        for (int i = 0; i < total; i += size) {
-            List<String> part = new ArrayList<>();
-            for (int k = i; k < Math.min(total, i + size); k++) part.add(order.get(k)[1]);
-            parts.add(part);
-        }
-        order.clear();
+        parts.add(new ArrayList<>());
+        List<List<String>> later = new ArrayList<>();
+        boolean listed = false;
         File srcDir = new File(outDir, "app/src/main/java");
-        Counters counters = new Counters(total);
+        Counters counters = new Counters();
         listener.stage("sources");
-        listener.progress(0, total, 0, 0);
         int index = 0;
-        int count = parts.size();
+        int count = 1;
         int partThreads = threads;
+        boolean usage = true;
         while (!parts.isEmpty()) {
             List<String> part = parts.poll();
             index++;
-            listener.chunk(index, count, part.size());
+            if (listed) listener.chunk(index, count, part.size());
             long partStart = System.currentTimeMillis();
             try {
-                float peak = decompilePart(apk, files, partThreads, part, srcDir, counters, listener);
+                float peak = decompilePart(apk, files, partThreads, part, listed ? null : later, size, result, srcDir,
+                        counters, usage, listener);
+                if (!listed && !part.isEmpty()) {
+                    listed = true;
+                    parts.addAll(later);
+                    later.clear();
+                    count = index + parts.size();
+                }
                 listener.log("part " + index + "/" + count + ": " + part.size() + " classes, "
                         + (System.currentTimeMillis() - partStart) / 1000 + " s, heap " + Math.round(peak * 100) + "%");
                 if (peak > 0.6f && !parts.isEmpty()) {
@@ -280,11 +277,25 @@ public final class ApkDecompiler {
                                 + (partThreads == 1 ? " thread" : " threads"));
                     }
                 }
+            } catch (LoadOutOfMemory loadOom) {
+                System.gc();
+                if (usage) {
+                    /* reading the APK alone filled the heap: the same part again, without the usage data */
+                    usage = false;
+                    parts.addFirst(part);
+                    index--;
+                    listener.log("memory: the APK is too big for jadx's usage data, decompiling without it"
+                            + " (anonymous classes / accessors may stay as separate classes)");
+                } else {
+                    /* even that doesn't fit: the APK is too big for jadx on this heap (the caller takes another
+                     * decompiler for the rest) */
+                    throw tooBig(result, counters, (OutOfMemoryError) loadOom.getCause());
+                }
             } catch (OutOfMemoryError oom) {
                 System.gc();
                 int left = 0;
                 for (String c : part) if (!counters.saved.contains(c)) left++;
-                if (left <= MIN_CHUNK || part.size() <= MIN_CHUNK) throw oom;
+                if (left <= MIN_CHUNK || part.size() <= MIN_CHUNK) throw tooBig(result, counters, oom);
                 /* retry what's left of the part in two halves, with one thread */
                 List<String> rest = new ArrayList<>();
                 for (String c : part) if (!counters.saved.contains(c)) rest.add(c);
@@ -296,6 +307,14 @@ public final class ApkDecompiler {
                 count++;
                 index--;
                 partThreads = 1;
+            } finally {
+                if (!listed && !part.isEmpty()) {
+                    /* the first load listed the classes: the other parts */
+                    listed = true;
+                    parts.addAll(later);
+                    later.clear();
+                    count = index + parts.size();
+                }
             }
         }
         result.chunks = count;
@@ -303,34 +322,79 @@ public final class ApkDecompiler {
         result.warnings = counters.warnings.get();
         result.failedClasses = counters.failed.get();
 
-        result.projectDir = outDir;
-        result.appDir = new File(outDir, "app");
-        if (!new File(result.appDir, "src/main").isDirectory()) result.appDir = outDir;
         result.millis = System.currentTimeMillis() - start;
         return result;
     }
 
+    /**
+     * jadx ran out of memory for good (loading the APK, or on the smallest part). The resources are written
+     * ({@link #result}), {@link #saved} the top-level classes (a/b/C) jadx wrote: another decompiler does the rest.
+     */
+    public static final class TooBigForJadx extends IOException {
+        public final Result result;
+        public final Set<String> saved;
+
+        TooBigForJadx(Result result, Set<String> saved, OutOfMemoryError cause) {
+            super("jadx: out of memory", cause);
+            this.result = result;
+            this.saved = saved;
+        }
+    }
+
+    private static TooBigForJadx tooBig(Result result, Counters counters, OutOfMemoryError oom) {
+        System.gc();
+        result.errors = counters.errors.get();
+        result.warnings = counters.warnings.get();
+        Set<String> saved = new HashSet<>();
+        for (String raw : counters.saved) saved.add(raw.replace('.', '/'));
+        return new TooBigForJadx(result, saved, oom);
+    }
+
+    /** The APK without its classes*.dex (for the resources step). */
+    static void withoutDex(File apk, File out) throws IOException {
+        File parent = out.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Can't create " + parent);
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(apk);
+             java.util.zip.ZipOutputStream zout = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(out))) {
+            zout.setLevel(1);
+            byte[] buf = new byte[1 << 16];
+            java.util.Set<String> seen = new HashSet<>();
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
+                java.util.zip.ZipEntry ze = e.nextElement();
+                String n = ze.getName();
+                if (ze.isDirectory() || !seen.add(n) || n.matches("classes\\d*\\.dex")) continue;
+                zout.putNextEntry(new java.util.zip.ZipEntry(n));
+                try (InputStream in = zip.getInputStream(ze)) {
+                    for (int r; (r = in.read(buf)) != -1; ) zout.write(buf, 0, r);
+                }
+                zout.closeEntry();
+            }
+        }
+    }
+
     /** Shared between the parts and the decompiler threads. */
     private static final class Counters {
-        final int total;
+        volatile int total;
         final Set<String> saved = Collections.newSetFromMap(new ConcurrentHashMap<>());
         final AtomicInteger errors = new AtomicInteger();
         final AtomicInteger warnings = new AtomicInteger();
         final AtomicInteger failed = new AtomicInteger();
         final AtomicLong lastReport = new AtomicLong();
 
-        Counters(int total) {
-            this.total = total;
-        }
     }
 
     /** @return the most heap still in use after a wave (fraction of the maximum) */
-    private static float decompilePart(File apk, IJadxFilesGetter files, int threads, List<String> part, File srcDir,
-                                       Counters counters, Listener listener) throws IOException {
-        JadxArgs args = baseArgs(apk, threads, files);
+    /**
+     * @param part  the top-level classes to write; empty with {@code rest}: the first part — this load lists the
+     *              classes, the first {@code size} go to {@code part}, the others in parts to {@code rest}
+     */
+    private static float decompilePart(File apk, IJadxFilesGetter files, int threads, List<String> part,
+                                       List<List<String>> rest, int size, Result result,
+                                       File srcDir, Counters counters, boolean usage, Listener listener) throws IOException {
+        JadxArgs args = baseArgs(apk, threads, files, false, usage);
         args.setOutDir(srcDir.getParentFile());
         args.setSkipResources(true);
-        Set<String> inPart = new HashSet<>(part);
+        Set<String> inPart = new HashSet<>(part);  // (the first part: filled once listed)
         ExecutorService pool = Executors.newFixedThreadPool(threads, r -> {
             /* jadx recurses deeply on big methods: threads with a big stack */
             Thread t = new Thread(null, r, "jadx", 32L << 20);
@@ -341,9 +405,38 @@ public final class ApkDecompiler {
         Runtime runtime = Runtime.getRuntime();
         float peak = 0;
         try (JadxDecompiler jadx = new JadxDecompiler(args)) {
-            jadx.load();
-            List<JavaClass> todo = new ArrayList<>();
+            try {
+                jadx.load();
+            } catch (OutOfMemoryError oom) {
+                if (!usage) throw oom;
+                throw new LoadOutOfMemory(oom);
+            }
             List<JavaClass> all = jadx.getClasses();
+            if (rest != null && part.isEmpty()) {
+                List<String[]> order = new ArrayList<>();
+                for (JavaClass c : all) {
+                    if (c.getClassNode().contains(AFlag.DONT_GENERATE)) continue;
+                    order.add(new String[]{c.getPackage(), c.getRawName()});
+                }
+                Collections.sort(order, (x, y) -> {
+                    int k = x[0].compareTo(y[0]);
+                    return k != 0 ? k : x[1].compareTo(y[1]);
+                });
+                result.classes = order.size();
+                result.allClasses = jadx.getClassesWithInners().size();
+                counters.total = order.size();
+                listener.log("classes: " + order.size() + " (" + result.allClasses + " with inner classes)");
+                for (int i = 0; i < order.size(); i += size) {
+                    List<String> p = new ArrayList<>();
+                    for (int k = i; k < Math.min(order.size(), i + size); k++) p.add(order.get(k)[1]);
+                    if (i == 0) part.addAll(p);
+                    else rest.add(p);
+                }
+                inPart.addAll(part);
+                listener.chunk(1, 1 + rest.size(), part.size());
+                listener.progress(0, order.size(), 0, 0);
+            }
+            List<JavaClass> todo = new ArrayList<>();
             for (JavaClass c : all) {
                 if (inPart.contains(c.getRawName()) && !counters.saved.contains(c.getRawName())
                         && !c.getClassNode().contains(AFlag.DONT_GENERATE)) todo.add(c);
@@ -457,8 +550,31 @@ public final class ApkDecompiler {
         listener.memory(r.totalMemory() - r.freeMemory(), maxMemory());
     }
 
-    private static JadxArgs baseArgs(File apk, int threads, IJadxFilesGetter files) {
+    /**
+     * jadx's code passes run in {@code load()} over every class of the APK. The resources step writes no code, so it
+     * needs none of them, and on a big APK the usage data alone (every caller of every method and field) filled a
+     * 512 MB heap before a single resource was written.
+     */
+    private static final String[] CODE_PASSES = {"UsageInfoVisitor", "CollectConstValues", "ProcessAnonymous",
+            "ProcessMethodsForInline", "OverrideMethodVisitor", "SignatureProcessor"};
+    /** the usage data (better code: inlined anonymous classes / accessors) is left out after it ran out of memory */
+    private static final String USAGE_PASS = "UsageInfoVisitor";
+
+    /** {@code load()} of a part ran out of memory: retried without the usage data. */
+    private static final class LoadOutOfMemory extends RuntimeException {
+        LoadOutOfMemory(OutOfMemoryError cause) {
+            super(cause);
+        }
+    }
+
+    /**
+     * @param light true: the resources step (no code passes, no Kotlin metadata)
+     * @param usage false: without the usage data (memory)
+     */
+    private static JadxArgs baseArgs(File apk, int threads, IJadxFilesGetter files, boolean light, boolean usage) {
         JadxArgs args = new JadxArgs();
+        if (light) Collections.addAll(args.getDisabledPasses(), CODE_PASSES);
+        else if (!usage) args.getDisabledPasses().add(USAGE_PASS);
         args.setInputFile(apk);
         args.setThreadsCount(threads);
         args.setShowInconsistentCode(true);
@@ -476,7 +592,7 @@ public final class ApkDecompiler {
          * fields, functions and their arguments, companion objects, data classes) */
         List<JadxPlugin> plugins = new ArrayList<>();
         plugins.add(new DexInputPlugin());
-        plugins.add(new KotlinMetadataPlugin());
+        if (!light) plugins.add(new KotlinMetadataPlugin());
         args.setPluginLoader(new JadxPluginLoader() {
             @Override
             public List<JadxPlugin> load() {
