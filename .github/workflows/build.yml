@@ -115,10 +115,16 @@ jobs:
       - name: Publish release compiler diagnostics
         if: failure() && steps.release-build.outcome == 'failure'
         run: |
-          grep -nE '(^e: |error:|^FAILURE:|What went wrong:|Execution failed|cannot find symbol|does not exist|unresolved reference)' release-build.log | tail -n 35 > /tmp/release-diagnostics.txt || true
-          if [ ! -s /tmp/release-diagnostics.txt ]; then tail -n 40 release-build.log > /tmp/release-diagnostics.txt; fi
-          while IFS= read -r line; do echo "::error file=app/build.gradle,line=1::$line"; done < /tmp/release-diagnostics.txt
-          { echo '### Release APK build diagnostics'; echo '```text'; cat /tmp/release-diagnostics.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          lines = Path("release-build.log").read_text(errors="replace").splitlines()[-120:]
+          text = "\n".join(lines)
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+          print(f"::error file=app/build.gradle,line=1,title=Release build diagnostics::{escaped}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### Release APK build diagnostics\n```text\n" + text + "\n```\n")
+          PY
 
       - name: Rename release APK with commit hash
         run: |
@@ -220,10 +226,16 @@ jobs:
         if: failure() && steps.flutter-release-build.outcome == 'failure'
         working-directory: .github/flutter-fixture
         run: |
-          grep -nE '(^e: |error:|^FAILURE:|What went wrong:|Execution failed|cannot find symbol|unresolved reference)' flutter-release-build.log | tail -n 35 > /tmp/flutter-diagnostics.txt || true
-          if [ ! -s /tmp/flutter-diagnostics.txt ]; then tail -n 40 flutter-release-build.log > /tmp/flutter-diagnostics.txt; fi
-          while IFS= read -r line; do echo "::error file=.github/flutter-fixture/android/app/build.gradle,line=1::$line"; done < /tmp/flutter-diagnostics.txt
-          { echo '### Flutter release build diagnostics'; echo '```text'; cat /tmp/flutter-diagnostics.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          lines = Path("flutter-release-build.log").read_text(errors="replace").splitlines()[-120:]
+          text = "\n".join(lines)
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+          print(f"::error file=.github/flutter-fixture/android/app/build.gradle,line=1,title=Flutter release build diagnostics::{escaped}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### Flutter release build diagnostics\n```text\n" + text + "\n```\n")
+          PY
 
       - name: Upload Flutter release build log on failure
         if: failure()
