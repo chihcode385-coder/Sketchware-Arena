@@ -371,7 +371,7 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         MenuItem permission = binding.toolbar.getMenu().findItem(MENU_BUBBLE_PERMISSION);
         if (permission != null) permission.setVisible(android.os.Build.VERSION.SDK_INT >= 23

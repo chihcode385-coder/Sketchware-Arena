@@ -184,7 +184,7 @@ public final class EmulatorBubbleService extends Service {
         FrameLayout circle = new FrameLayout(themed);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(ThemeUtils.getColor(themed, com.google.android.material.R.attr.colorPrimary));
+        bg.setColor(ThemeUtils.getColor(themed, androidx.appcompat.R.attr.colorPrimary));
         circle.setBackground(bg);
         circle.setElevation(dp(8));
         ImageView icon = new ImageView(themed);

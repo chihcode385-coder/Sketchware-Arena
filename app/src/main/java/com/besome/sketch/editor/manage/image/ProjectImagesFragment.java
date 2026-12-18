@@ -323,8 +323,8 @@ public class ProjectImagesFragment extends qA {
 
     private void showImageSourceSheet() {
         new pro.sketchware.utility.OptionsBottomSheet(requireContext())
-                .setTitle(R.string.image_manager_add_source_title)
-                .setSubtitle(R.string.image_manager_add_source_subtitle)
+                .setTitle(getString(R.string.image_manager_add_source_title))
+                .setSubtitle(getString(R.string.image_manager_add_source_subtitle))
                 .addOption(R.drawable.ic_mtrl_image, R.string.image_manager_choose_images,
                         R.string.image_manager_choose_images_desc, () -> selectImages.launch(new String[]{"image/*"}))
                 .addOption(R.drawable.ic_mtrl_folder, R.string.image_manager_choose_folder,

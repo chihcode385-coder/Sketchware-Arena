@@ -173,7 +173,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
         binding.statusButton.setVisibility(View.VISIBLE);
         if (state == LogcatReader.State.ACTIVE) {
             binding.statusTitle.setText(lastError == null ? R.string.logcat_ready : R.string.logcat_stopped);
-            binding.statusMessage.setText(lastError == null ? R.string.logcat_ready_message : lastError);
+            binding.statusMessage.setText(lastError == null ? getString(R.string.logcat_ready_message) : lastError);
             binding.statusButton.setText(R.string.logcat_start);
             binding.statusButton.setOnClickListener(v -> {
                 lastError = null;
