@@ -1,8 +1,12 @@
 package com.besome.sketch.editor.manage.image;
 
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.graphics.Bitmap;
 import android.graphics.PorterDuff;
 import android.os.Build;
@@ -40,6 +44,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -48,6 +53,9 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
 
@@ -111,8 +119,20 @@ public class ProjectImagesFragment extends qA {
             updateGuideVisibility();
             ((ManageImageActivity) requireActivity()).l().refreshData();
             bB.a(requireActivity(), getString(R.string.design_manager_message_add_complete), bB.TOAST_NORMAL).show();
+            deletePendingImageImportFolder();
+        } else {
+            deletePendingImageImportFolder();
         }
     });
+    private final ActivityResultLauncher<String[]> selectImages = registerForActivityResult(
+            new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
+                if (uris != null && !uris.isEmpty()) importImageUris(uris);
+            });
+    private final ActivityResultLauncher<Uri> selectImageFolder = registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(), uri -> {
+                if (uri != null) importImageFolder(uri);
+            });
+    private File pendingImageImportFolder;
     private final ActivityResultLauncher<Intent> showImageDetailsDialog = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == Activity.RESULT_OK) {
             assert result.getData() != null;
@@ -301,6 +321,173 @@ public class ProjectImagesFragment extends qA {
         showAddImageDialog.launch(intent);
     }
 
+    private void showImageSourceSheet() {
+        new pro.sketchware.utility.OptionsBottomSheet(requireContext())
+                .setTitle(R.string.image_manager_add_source_title)
+                .setSubtitle(R.string.image_manager_add_source_subtitle)
+                .addOption(R.drawable.ic_mtrl_image, R.string.image_manager_choose_images,
+                        R.string.image_manager_choose_images_desc, () -> selectImages.launch(new String[]{"image/*"}))
+                .addOption(R.drawable.ic_mtrl_folder, R.string.image_manager_choose_folder,
+                        R.string.image_manager_choose_folder_desc, () -> selectImageFolder.launch(null))
+                .show();
+    }
+
+    private void importImageUris(List<Uri> uris) {
+        final android.content.Context context = requireContext().getApplicationContext();
+        File destination = new File(context.getCacheDir(), "image-manager-import-" + System.currentTimeMillis());
+        pendingImageImportFolder = destination;
+        new Thread(() -> {
+            ArrayList<String> paths = new ArrayList<>();
+            Set<String> names = new HashSet<>();
+            for (int i = 0; i < uris.size(); i++) {
+                Uri uri = uris.get(i);
+                try {
+                    String name = imageDisplayName(context.getContentResolver(), uri, i + 1);
+                    if (!isSupportedImage(name, context.getContentResolver().getType(uri))) continue;
+                    File target = uniqueImageTarget(destination, name, names);
+                    try (InputStream in = context.getContentResolver().openInputStream(uri);
+                         FileOutputStream out = new FileOutputStream(target)) {
+                        if (in == null) throw new IOException("Image could not be read");
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                    }
+                    paths.add(target.getAbsolutePath());
+                } catch (Exception ignored) { }
+            }
+            postImageImportResult(destination, paths, null);
+        }, "image-file-import").start();
+    }
+
+    private void importImageFolder(Uri treeUri) {
+        final android.content.Context context = requireContext().getApplicationContext();
+        File destination = new File(context.getCacheDir(), "image-manager-import-" + System.currentTimeMillis());
+        pendingImageImportFolder = destination;
+        new Thread(() -> {
+            ArrayList<String> paths = new ArrayList<>();
+            String failure = null;
+            try {
+                String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+                copyImageTree(context.getContentResolver(), treeUri, rootId, destination, paths, new HashSet<>());
+            } catch (Exception e) {
+                failure = e.getMessage();
+            }
+            postImageImportResult(destination, paths, failure);
+        }, "image-folder-import").start();
+    }
+
+    private void postImageImportResult(File destination, ArrayList<String> paths, String failure) {
+        if (!isAdded()) {
+            deleteTree(destination);
+            return;
+        }
+        requireActivity().runOnUiThread(() -> {
+            if (!isAdded()) {
+                deleteTree(destination);
+                return;
+            }
+            if (failure != null) {
+                deletePendingImageImportFolder();
+                pro.sketchware.utility.SketchwareUtil.toastError(getString(R.string.image_manager_folder_import_failed));
+                return;
+            }
+            if (paths.isEmpty()) {
+                deletePendingImageImportFolder();
+                pro.sketchware.utility.SketchwareUtil.toast(getString(R.string.image_manager_folder_no_images));
+                return;
+            }
+            Intent intent = new Intent(requireContext(), AddResourceActivity.class);
+            intent.putExtra(ResourceType.EXTRA_RESOURCE_TYPE, ResourceType.IMAGE.name());
+            intent.putParcelableArrayListExtra("images", images);
+            intent.putExtra("sc_id", sc_id);
+            intent.putExtra("dir_path", projectImagesDirectory);
+            intent.putStringArrayListExtra("picked_image_paths", paths);
+            showAddImageDialog.launch(intent);
+        });
+    }
+
+    private static String imageDisplayName(ContentResolver resolver, Uri uri, int index) {
+        String name = null;
+        try (Cursor cursor = resolver.query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
+        } catch (Exception ignored) { }
+        if (name == null || name.trim().isEmpty()) {
+            String mime = resolver.getType(uri);
+            String extension = mime != null && mime.equalsIgnoreCase("image/svg+xml") ? ".svg"
+                    : mime != null && mime.equalsIgnoreCase("image/png") ? ".png"
+                    : mime != null && mime.equalsIgnoreCase("image/webp") ? ".webp" : ".jpg";
+            name = "image_" + index + extension;
+        }
+        return name;
+    }
+
+    private void copyImageTree(ContentResolver resolver, Uri treeUri, String documentId, File destination,
+                               ArrayList<String> paths, Set<String> usedNames) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId);
+        try (Cursor cursor = resolver.query(children, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            if (cursor == null) return;
+            while (cursor.moveToNext() && paths.size() < 1000) {
+                String id = cursor.getString(0);
+                String name = cursor.getString(1) == null ? "image" : cursor.getString(1);
+                String mime = cursor.getString(2);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    copyImageTree(resolver, treeUri, id, destination, paths, usedNames);
+                } else if (isSupportedImage(name, mime)) {
+                    File target = uniqueImageTarget(destination, name, usedNames);
+                    Uri source = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
+                    try (InputStream in = resolver.openInputStream(source);
+                         FileOutputStream out = new FileOutputStream(target)) {
+                        if (in == null) throw new IOException("Image could not be read");
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                        paths.add(target.getAbsolutePath());
+                    } catch (Exception e) {
+                        // Skip unreadable files; the other selected images can still be added.
+                        target.delete();
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isSupportedImage(String name, String mime) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp")
+                || lower.endsWith(".svg") || lower.endsWith(".9.png")
+                || (mime != null && mime.equals("image/svg+xml"));
+    }
+
+    private static File uniqueImageTarget(File folder, String sourceName, Set<String> usedNames) {
+        folder.mkdirs();
+        String safe = sourceName.replace('/', '_').replace('\\', '_').trim();
+        if (safe.isEmpty()) safe = "image.png";
+        String base = safe;
+        String extension = "";
+        int dot = safe.lastIndexOf('.');
+        if (dot > 0) { base = safe.substring(0, dot); extension = safe.substring(dot); }
+        String candidate = safe;
+        int suffix = 2;
+        while (!usedNames.add(candidate.toLowerCase(java.util.Locale.ROOT))) candidate = base + "_" + suffix++ + extension;
+        return new File(folder, candidate);
+    }
+
+    private void deletePendingImageImportFolder() {
+        if (pendingImageImportFolder != null) deleteTree(pendingImageImportFolder);
+        pendingImageImportFolder = null;
+    }
+
+    private static void deleteTree(File file) {
+        if (file == null || !file.exists()) return;
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteTree(child);
+        file.delete();
+    }
+
     private void openImportIconActivity() {
         Intent intent = new Intent(requireActivity(), ImportIconActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -376,7 +563,7 @@ public class ProjectImagesFragment extends qA {
         fab.setVisibility(View.VISIBLE);
         fab.setOnClickListener(view -> {
             a(false);
-            showAddImageDialog();
+            showImageSourceSheet();
         });
         kC.z();
         return binding.getRoot();

@@ -401,6 +401,22 @@
             android:process=":junit" />
         <activity android:name="pro.sketchware.firebase.FirebaseWizardActivity" />
         <service
+            android:name="mod.khaled.logcat.LogReaderCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Capture Sketchware debug logs only after the user starts Logcat Reader, continuing while the app is in the background" />
+        </service>
+        <service
+            android:name="pro.sketchware.activities.logcat.LogcatCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Read Android Logcat after the user starts capture, continuing while the app is in the background" />
+        </service>
+        <service
             android:name="pro.sketchware.ai.agent.AiAgentKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

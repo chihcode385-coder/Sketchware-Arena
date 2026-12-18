@@ -321,6 +321,18 @@ public class AddResourceActivity extends BaseDialogActivity implements View.OnCl
                 applyMultiNameError();
             }
         });
+        ArrayList<String> pickedPaths = intent.getStringArrayListExtra("picked_image_paths");
+        if (pickedPaths != null && !pickedPaths.isEmpty()) {
+            Intent picked = new Intent();
+            Uri first = Uri.fromFile(new File(pickedPaths.get(0)));
+            picked.setData(first);
+            ClipData clip = ClipData.newUri(getContentResolver(), "images", first);
+            for (int i = 1; i < pickedPaths.size(); i++) {
+                clip.addItem(new ClipData.Item(Uri.fromFile(new File(pickedPaths.get(i)))));
+            }
+            if (pickedPaths.size() > 1) picked.setClipData(clip);
+            handleImagePickedResult(picked);
+        }
     }
 
     private void initSoundMode(Intent intent, LayoutInflater inflater) {

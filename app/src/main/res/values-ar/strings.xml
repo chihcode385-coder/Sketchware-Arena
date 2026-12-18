@@ -960,4 +960,24 @@
     <string name="tests_multi_last">آخر تقرير لكذا إصدار</string>
     <string name="tests_multi_none">لسه مفيش تشغيل على كذا إصدار</string>
     <string name="tests_open_runs">افتح على GitHub</string>
+
+    <string name="logcat_start">بدء التسجيل</string>
+    <string name="logcat_stop">إيقاف التسجيل</string>
+    <string name="logcat_ready">جاهز للتسجيل</string>
+    <string name="logcat_ready_message">لن يبدأ التسجيل عند فتح الصفحة؛ اضغط «بدء». سيستمر في الخلفية حتى توقفه.</string>
+    <string name="logcat_capture_notification_title">تسجيل Android Logcat قيد التشغيل</string>
+    <string name="logcat_capture_notification_text">يستمر التسجيل في الخلفية حتى إيقافه.</string>
+    <string name="log_reader_start_capture">بدء Logcat Reader</string>
+    <string name="log_reader_stop_capture">إيقاف Logcat Reader</string>
+    <string name="log_reader_capture_title">Logcat Reader في Sketchware يعمل</string>
+    <string name="log_reader_capture_text">يستمر التقاط سجلات التصحيح في الخلفية حتى إيقافه.</string>
+    <string name="image_manager_add_source_title">إضافة صور</string>
+    <string name="image_manager_add_source_subtitle">اختر صورًا أو استورد مجلدًا من الصور.</string>
+    <string name="image_manager_choose_images">اختيار صور</string>
+    <string name="image_manager_choose_images_desc">اختر ملف صورة واحدًا أو أكثر لإضافتها.</string>
+    <string name="image_manager_choose_folder">اختيار مجلد صور</string>
+    <string name="image_manager_choose_folder_desc">استورد الصور المدعومة من المجلد والمجلدات الفرعية.</string>
+    <string name="image_manager_folder_no_images">لم يتم العثور على صور مدعومة في هذا المجلد.</string>
+    <string name="image_manager_folder_import_failed">تعذّر استيراد الصور من هذا المجلد.</string>
+    <string name="msg_keep_this_screen_open_then">اضغط «بدء» للتسجيل؛ يمكنك مغادرة هذه الصفحة وسيستمر التسجيل في الخلفية.</string>
 </resources>

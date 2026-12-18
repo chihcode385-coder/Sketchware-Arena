@@ -34,7 +34,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 import pro.sketchware.R;
 import pro.sketchware.databinding.ActivityLogcatBinding;
@@ -55,8 +54,8 @@ public class LogcatActivity extends BaseAppCompatActivity {
     private static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
 
     private ActivityLogcatBinding binding;
-    private final LogcatReader reader = new LogcatReader();
-    private final ConcurrentLinkedQueue<LogcatReader.Line> pending = new ConcurrentLinkedQueue<>();
+    private long lastSequence;
+    private long knownGeneration = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Group> groups = new HashMap<>();
     private final List<Group> visibleGroups = new ArrayList<>();
@@ -132,8 +131,9 @@ public class LogcatActivity extends BaseAppCompatActivity {
     @Override
     public void onResume() {
         super.onResume();
+        running = LogcatCaptureService.isRunning();
+        refreshState();
         handler.post(drain);
-        if (!running) refreshState();
     }
 
     @Override
@@ -145,7 +145,6 @@ public class LogcatActivity extends BaseAppCompatActivity {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        reader.stop();
         try {
             Shizuku.removeBinderReceivedListener(binderReceived);
             Shizuku.removeBinderDeadListener(binderDead);
@@ -158,18 +157,31 @@ public class LogcatActivity extends BaseAppCompatActivity {
 
     private void refreshState() {
         LogcatReader.State state = LogcatReader.state(this);
-        if (state == LogcatReader.State.ACTIVE) {
-            if (!running && !paused) startReading();
-            if (running) {
-                showActive(true);
-                return;
-            }
+        running = LogcatCaptureService.isRunning();
+        if (!running && LogcatCaptureService.lastError() != null) lastError = LogcatCaptureService.lastError();
+        MenuItem capture = binding.toolbar.getMenu().findItem(4);
+        if (capture != null) capture.setTitle(running ? R.string.logcat_stop : R.string.logcat_start);
+        if (running) {
+            showActive(true);
+            binding.toolbar.setSubtitle(R.string.logcat_capture_notification_title);
+            binding.statusCard.setVisibility(View.GONE);
+            invalidateOptionsMenu();
+            return;
         }
-        running = false;
         showActive(false);
         binding.statusCard.setVisibility(View.VISIBLE);
         binding.statusButton.setVisibility(View.VISIBLE);
-        if (state == LogcatReader.State.SHIZUKU_NO_PERMISSION) {
+        if (state == LogcatReader.State.ACTIVE) {
+            binding.statusTitle.setText(lastError == null ? R.string.logcat_ready : R.string.logcat_stopped);
+            binding.statusMessage.setText(lastError == null ? R.string.logcat_ready_message : lastError);
+            binding.statusButton.setText(R.string.logcat_start);
+            binding.statusButton.setOnClickListener(v -> {
+                lastError = null;
+                paused = false;
+                LogcatCaptureService.start(this, includeWarnings);
+                handler.postDelayed(() -> { refreshState(); drainPending(); }, 150);
+            });
+        } else if (state == LogcatReader.State.SHIZUKU_NO_PERMISSION) {
             binding.statusTitle.setText(R.string.logcat_shizuku_permission);
             binding.statusMessage.setText(R.string.logcat_shizuku_permission_message);
             binding.statusButton.setText(R.string.logcat_grant);
@@ -180,21 +192,14 @@ public class LogcatActivity extends BaseAppCompatActivity {
                     SketchwareUtil.toastError(String.valueOf(e.getMessage()));
                 }
             });
-        } else if (state == LogcatReader.State.ACTIVE) {
-            /* Permission is there but reading failed */
-            binding.statusTitle.setText(R.string.logcat_stopped);
-            binding.statusMessage.setText(lastError == null ? "" : lastError);
-            binding.statusButton.setText(R.string.logcat_retry);
-            binding.statusButton.setOnClickListener(v -> {
-                paused = false;
-                refreshState();
-            });
         } else {
             binding.statusTitle.setText(R.string.logcat_shizuku_not_running);
             binding.statusMessage.setText(getString(R.string.logcat_shizuku_not_running_message, getPackageName()));
             binding.statusButton.setText(R.string.logcat_open_shizuku);
             binding.statusButton.setOnClickListener(v -> openShizuku());
         }
+        binding.toolbar.setSubtitle(R.string.logcat_ready);
+        invalidateOptionsMenu();
     }
 
     /** Active: the status card disappears, only a green dot stays in the toolbar (red when it stopped). */
@@ -205,35 +210,6 @@ public class LogcatActivity extends BaseAppCompatActivity {
         binding.statusDot.setVisibility(View.VISIBLE);
         if (active) binding.statusCard.setVisibility(View.GONE);
         invalidateOptionsMenu();
-    }
-
-    private void startReading() {
-        LogcatReader.grantReadLogsWithShizukuAsync(this);
-        LogcatReader.Source source = reader.start(this, includeWarnings, new LogcatReader.Callback() {
-            @Override
-            public void onLine(LogcatReader.Line line) {
-                pending.add(line);
-            }
-
-            @Override
-            public void onStopped(@Nullable String error) {
-                runOnUiThread(() -> {
-                    running = false;
-                    lastError = error == null ? getString(R.string.logcat_stopped) : error;
-                    showActive(false);
-                    binding.statusCard.setVisibility(View.VISIBLE);
-                    binding.statusTitle.setText(R.string.logcat_stopped);
-                    binding.statusMessage.setText(lastError);
-                    binding.statusButton.setText(R.string.logcat_retry);
-                    binding.statusButton.setOnClickListener(v -> {
-                        paused = false;
-                        refreshState();
-                    });
-                });
-            }
-        });
-        running = source != LogcatReader.Source.NONE;
-        if (running) binding.toolbar.setSubtitle(source == LogcatReader.Source.SHIZUKU ? "Shizuku" : "READ_LOGS");
     }
 
     private void openShizuku() {
@@ -259,6 +235,8 @@ public class LogcatActivity extends BaseAppCompatActivity {
         menu.add(Menu.NONE, 3, Menu.NONE, R.string.logcat_clear)
                 .setIcon(R.drawable.ic_mtrl_clear_all)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE, 4, Menu.NONE, LogcatCaptureService.isRunning()
+                ? R.string.logcat_stop : R.string.logcat_start);
         binding.toolbar.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1 -> {
@@ -269,20 +247,25 @@ public class LogcatActivity extends BaseAppCompatActivity {
                 case 2 -> {
                     paused = !paused;
                     item.setTitle(paused ? R.string.logcat_resume : R.string.logcat_pause);
-                    if (paused) {
-                        reader.stop();
-                        running = false;
-                        binding.toolbar.setSubtitle(R.string.logcat_paused);
-                    } else {
-                        refreshState();
-                    }
+                    binding.toolbar.setSubtitle(paused ? R.string.logcat_paused
+                            : (LogcatCaptureService.isRunning() ? R.string.logcat_capture_notification_title : R.string.logcat_ready));
                 }
                 case 3 -> {
+                    LogcatCaptureService.clearLogs();
+                    lastSequence = 0;
+                    knownGeneration = -1;
                     groups.clear();
                     expandedEntries.clear();
                     lastEntry = null;
-                    pending.clear();
                     rebuildVisible();
+                }
+                case 4 -> {
+                    if (LogcatCaptureService.isRunning()) LogcatCaptureService.stop(this);
+                    else if (LogcatReader.state(this) == LogcatReader.State.ACTIVE)
+                        LogcatCaptureService.start(this, includeWarnings);
+                    else refreshState();
+                    handler.postDelayed(() -> { running = LogcatCaptureService.isRunning(); refreshState(); }, 150);
+                    item.setTitle(LogcatCaptureService.isRunning() ? R.string.logcat_stop : R.string.logcat_start);
                 }
                 default -> {
                     return false;
@@ -293,26 +276,34 @@ public class LogcatActivity extends BaseAppCompatActivity {
     }
 
     private void restart() {
-        reader.stop();
-        running = false;
+        boolean wasRunning = LogcatCaptureService.isRunning();
+        LogcatCaptureService.clearLogs();
+        lastSequence = 0;
+        knownGeneration = -1;
         groups.clear();
+        expandedEntries.clear();
         lastEntry = null;
-        pending.clear();
         rebuildVisible();
-        if (!paused) refreshState();
+        if (wasRunning) LogcatCaptureService.start(this, includeWarnings);
+        refreshState();
     }
 
     // ------------------------------------------------------------------ data
 
     private void drainPending() {
-        if (pending.isEmpty()) return;
-        int processed = 0;
-        LogcatReader.Line line;
-        while (processed < 4000 && (line = pending.poll()) != null) {
-            add(line);
-            processed++;
+        LogcatCaptureService.Snapshot snapshot = LogcatCaptureService.snapshot(lastSequence, knownGeneration);
+        if (snapshot.generation() != knownGeneration) {
+            groups.clear();
+            expandedEntries.clear();
+            lastEntry = null;
+            knownGeneration = snapshot.generation();
         }
-        rebuildVisible();
+        if (!paused) {
+            for (LogcatCaptureService.SequencedLine item : snapshot.lines()) add(item.line());
+            if (!snapshot.lines().isEmpty()) rebuildVisible();
+        }
+        lastSequence = snapshot.lastSequence();
+        if (running != LogcatCaptureService.isRunning()) refreshState();
     }
 
     private void add(LogcatReader.Line line) {

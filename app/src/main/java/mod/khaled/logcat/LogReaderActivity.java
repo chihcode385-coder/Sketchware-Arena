@@ -2,14 +2,13 @@ package mod.khaled.logcat;
 
 import static pro.sketchware.utility.FileUtil.createNewFileIfNotPresent;
 
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -45,13 +44,21 @@ import pro.sketchware.utility.SketchwarePaths;
 
 public class LogReaderActivity extends BaseAppCompatActivity {
     public static final String EXTRA_REMOTE = "remote_logcat";
-    private boolean remoteMode, loggerRegistered;
+    private boolean remoteMode;
     private String requestedPackage;
     private RemoteDebugManager remoteManager;
     private long remoteSequence, remoteGeneration = -1;
     private final Runnable remoteObserver = this::receiveRemoteLogs;
-
-    private final BroadcastReceiver logger = new Logger();
+    private final Handler localCaptureHandler = new Handler(Looper.getMainLooper());
+    private long localSequence, localGeneration = -1;
+    private final Runnable localCaptureRefresh = new Runnable() {
+        @Override public void run() {
+            if (!remoteMode && !isFinishing()) {
+                receiveLocalLogs();
+                localCaptureHandler.postDelayed(this, 400);
+            }
+        }
+    };
     private final Pattern logPattern = Pattern.compile("^(.*\\d) ([VAFDEIW]) (.*): (.*)");
     private final ArrayList<HashMap<String, Object>> mainList = new ArrayList<>();
     private String pkgFilter = "";
@@ -81,26 +88,24 @@ public class LogReaderActivity extends BaseAppCompatActivity {
             if (requestedPackage != null) packageName = requestedPackage;
         }
         binding.logsRecyclerView.setAdapter(new Adapter(new ArrayList<>()));
-        binding.topAppBar.getMenu().findItem(R.id.action_remote_capture).setVisible(remoteMode);
+        binding.topAppBar.getMenu().findItem(R.id.action_remote_capture).setVisible(true);
+        binding.topAppBar.getMenu().findItem(R.id.action_remote_capture).setTitle(remoteMode
+                ? (remoteManager != null && remoteManager.isLogging() ? R.string.remote_debug_stop_logs : R.string.remote_debug_read_logs)
+                : (LogReaderCaptureService.isRunning() ? R.string.log_reader_stop_capture : R.string.log_reader_start_capture));
         binding.topAppBar.getMenu().findItem(R.id.action_auto_scroll).setChecked(autoScroll);
         binding.topAppBar.getMenu().add(android.view.Menu.NONE, MENU_AI_CRASH, android.view.Menu.NONE, R.string.ai_crash_title)
                 .setIcon(R.drawable.ic_mtrl_ai).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM);
-
-        if (!remoteMode) {
-            IntentFilter intentFilter = new IntentFilter("pro.sketchware.ACTION_NEW_DEBUG_LOG");
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(logger, intentFilter, Context.RECEIVER_EXPORTED);
-            } else {
-                registerReceiver(logger, intentFilter);
-            }
-            loggerRegistered = true;
-        }
 
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
         binding.topAppBar.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == R.id.action_clear) {
                 if (remoteMode) remoteManager.clearLogs();
+                else {
+                    LogReaderCaptureService.clearLogs();
+                    localSequence = 0;
+                    localGeneration = -1;
+                }
                 mainList.clear();
                 ((Adapter) binding.logsRecyclerView.getAdapter()).deleteAll();
             } else if (id == R.id.action_auto_scroll) {
@@ -113,17 +118,23 @@ public class LogReaderActivity extends BaseAppCompatActivity {
                 exportLogcat(mainList);
             } else if (id == MENU_AI_CRASH) {
                 analyzeCrash(-1);
-            } else if (id == R.id.action_remote_capture && remoteMode) {
-                if (remoteManager.isBusy()) {
-                    SketchwareUtil.toast(getString(R.string.remote_debug_busy));
-                } else if (remoteManager.isLogging()) {
-                    remoteManager.stopLogs();
-                } else {
-                    try {
-                        remoteManager.readLogs(new RemoteDebugSettings(this).getTarget(), packageName);
-                    } catch (IllegalArgumentException missingDevice) {
-                        SketchwareUtil.toast(getString(R.string.remote_debug_select_device));
+            } else if (id == R.id.action_remote_capture) {
+                if (remoteMode) {
+                    if (remoteManager.isBusy()) {
+                        SketchwareUtil.toast(getString(R.string.remote_debug_busy));
+                    } else if (remoteManager.isLogging()) {
+                        remoteManager.stopLogs();
+                    } else {
+                        try {
+                            remoteManager.readLogs(new RemoteDebugSettings(this).getTarget(), packageName);
+                        } catch (IllegalArgumentException missingDevice) {
+                            SketchwareUtil.toast(getString(R.string.remote_debug_select_device));
+                        }
                     }
+                } else if (LogReaderCaptureService.isRunning()) {
+                    LogReaderCaptureService.stop(this);
+                } else {
+                    LogReaderCaptureService.start(this);
                 }
             }
             return true;
@@ -247,20 +258,45 @@ public class LogReaderActivity extends BaseAppCompatActivity {
         if (remoteMode) {
             remoteManager.addListener(remoteObserver);
             receiveRemoteLogs();
+        } else {
+            receiveLocalLogs();
+            localCaptureHandler.removeCallbacks(localCaptureRefresh);
+            localCaptureHandler.post(localCaptureRefresh);
         }
     }
 
     @Override
     public void onStop() {
         if (remoteMode) remoteManager.removeListener(remoteObserver);
+        else localCaptureHandler.removeCallbacks(localCaptureRefresh);
         super.onStop();
         binding.searchInput.clearFocus();
     }
 
     @Override
     public void onDestroy() {
+        localCaptureHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
-        if (loggerRegistered) unregisterReceiver(logger);
+    }
+
+    private void receiveLocalLogs() {
+        RemoteLogBuffer.Snapshot snapshot = LogReaderCaptureService.getLogs(localSequence, localGeneration);
+        if (snapshot.generation() != localGeneration) {
+            mainList.clear();
+            ((Adapter) binding.logsRecyclerView.getAdapter()).deleteAll();
+            localGeneration = snapshot.generation();
+        }
+        for (RemoteLogBuffer.Entry entry : snapshot.entries()) {
+            if (requestedPackage != null && !entry.packageName().isEmpty()
+                    && !requestedPackage.equals(entry.packageName())) continue;
+            appendLog(entry.line(), entry.packageName());
+        }
+        if (!snapshot.entries().isEmpty()) followLatest();
+        localSequence = snapshot.lastSequence();
+        binding.topAppBar.getMenu().findItem(R.id.action_remote_capture).setTitle(
+                LogReaderCaptureService.isRunning() ? R.string.log_reader_stop_capture : R.string.log_reader_start_capture);
+        binding.topAppBar.setSubtitle(LogReaderCaptureService.isRunning()
+                ? R.string.log_reader_capture_title : R.string.logcat_ready);
     }
 
     private void receiveRemoteLogs() {
@@ -306,12 +342,6 @@ public class LogReaderActivity extends BaseAppCompatActivity {
         if (matchesFilters(map)) adapter.updateList(map);
         updateEmptyState();
         if (!remoteMode) followLatest();
-    }
-
-    private class Logger extends BroadcastReceiver {
-        @Override public void onReceive(Context context, Intent intent) {
-            appendLog(intent.getStringExtra("log"), intent.getStringExtra("packageName"));
-        }
     }
 
     /** Sketchware Arena: the log around {@code position} (or the end) → AI crash analysis. */
