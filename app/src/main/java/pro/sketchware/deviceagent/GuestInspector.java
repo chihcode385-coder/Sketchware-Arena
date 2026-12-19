@@ -262,12 +262,22 @@ public final class GuestInspector extends AppLifecycleCallback {
                     return null;
                 });
                 return new JSONObject();
-            case "key":
+            case "key": {
+                String key = request.getString("key");
+                if (injectWorks) {
+                    try {
+                        instrumentation.sendKeyDownUpSync(keyCode(key));
+                        return new JSONObject();
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "key inject failed, sending to the views", e);
+                    }
+                }
                 onMain(() -> {
-                    key(request.getString("key"));
+                    key(key);
                     return null;
                 });
                 return new JSONObject();
+            }
             default:
                 throw new IllegalArgumentException("unknown command " + cmd);
         }
@@ -502,8 +512,60 @@ public final class GuestInspector extends AppLifecycleCallback {
 
     // ------------------------------------------------------------------ input
 
-    /** A touch from (x1, y1) to (x2, y2) over {@code ms}, with {@code moves} move events. */
+    private final android.app.Instrumentation instrumentation = new android.app.Instrumentation();
+    /** False once Android refused injecting events (then they're sent to the views directly). */
+    private volatile boolean injectWorks = true;
+    private volatile boolean injectWorked;
+
+    /**
+     * A touch from (x1, y1) to (x2, y2) over {@code ms}, with {@code moves} move events. Real input events first
+     * (Android lets an app inject into its own windows, and the guest apps' windows are Sketchware's), so the
+     * keyboard, ripples, Compose gestures and predictive back behave like a finger; else straight to the views.
+     */
     private void touch(int x1, int y1, int x2, int y2, int ms, int moves) throws Exception {
+        if (injectWorks) {
+            try {
+                long down = SystemClock.uptimeMillis();
+                inject(down, down, MotionEvent.ACTION_DOWN, x1, y1);
+                try {
+                    if (x1 == x2 && y1 == y2) {
+                        Thread.sleep(ms);
+                    } else {
+                        for (int i = 1; i <= moves; i++) {
+                            Thread.sleep(Math.max(1, ms / moves));
+                            float f = i / (float) moves;
+                            inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x1 + (x2 - x1) * f, y1 + (y2 - y1) * f);
+                        }
+                    }
+                } finally {
+                    inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x2, y2);
+                }
+                injectWorked = true;
+                return;
+            } catch (RuntimeException e) {
+                if (injectWorked) {
+                    // it works, but not there: the point is on a window of another app
+                    throw new IllegalStateException("that point is covered by another window (the keyboard or a system "
+                            + "dialog): close it with `sk-device key back`, or tap elsewhere");
+                }
+                Log.w(TAG, "inject refused, sending to the views", e);
+                injectWorks = false;
+            }
+        }
+        dispatchTouch(x1, y1, x2, y2, ms, moves);
+    }
+
+    private void inject(long downTime, long time, int action, float x, float y) {
+        MotionEvent e = MotionEvent.obtain(downTime, time, action, x, y, 0);
+        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            instrumentation.sendPointerSync(e);
+        } finally {
+            e.recycle();
+        }
+    }
+
+    private void dispatchTouch(int x1, int y1, int x2, int y2, int ms, int moves) throws Exception {
         View root = onMain(this::requireRoot);
         int[] loc = onMain(() -> {
             int[] l = new int[2];
@@ -563,13 +625,17 @@ public final class GuestInspector extends AppLifecycleCallback {
         ic.commitText(text, 1);
     }
 
-    private void key(String key) {
-        int code = switch (key) {
+    private static int keyCode(String key) {
+        return switch (key) {
             case "enter" -> KeyEvent.KEYCODE_ENTER;
             case "tab" -> KeyEvent.KEYCODE_TAB;
             case "delete" -> KeyEvent.KEYCODE_DEL;
             default -> KeyEvent.KEYCODE_BACK;
         };
+    }
+
+    private void key(String key) {
+        int code = keyCode(key);
         View root = requireRoot();
         long now = SystemClock.uptimeMillis();
         boolean handled = root.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
