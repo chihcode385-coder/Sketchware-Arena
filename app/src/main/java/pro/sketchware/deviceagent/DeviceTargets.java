@@ -12,8 +12,9 @@ import a.a.a.wq;
 import a.a.a.yq;
 import pro.sketchware.activities.github.CloudEmulator;
 import pro.sketchware.activities.github.CloudEmulatorActivity;
+import pro.sketchware.blackbox.EmbeddedBlackBox;
 
-/** Where the project's app runs right now, for the AI: the cloud emulator (BlackBox and this phone come next). */
+/** Where the project's app runs right now, for the AI: the cloud emulator, or the embedded BlackBox (this phone comes next). */
 public final class DeviceTargets {
 
     private DeviceTargets() {
@@ -37,6 +38,11 @@ public final class DeviceTargets {
         if (pkg.isEmpty()) return null;
         CloudEmulator.Session session = CloudEmulatorActivity.runningSession(pkg);
         if (session != null && session.url != null) return new CloudAgentDevice(session, pkg);
+        // the embedded emulator, when the app was run in it
+        try {
+            if (EmbeddedBlackBox.isInstalled(pkg)) return new BlackBoxAgentDevice(context, pkg);
+        } catch (Throwable ignored) {
+        }
         return null;
     }
 

@@ -116,6 +116,14 @@ public final class EmbeddedBlackBox {
     /** Called from {@code Application.onCreate} in engine processes. */
     public static void onCreate() {
         try {
+            // the AI's view of the guest apps (sk-device / AI tester), not in the virtual system server
+            if (!currentProcessName().endsWith(":black") && baseContext != null) {
+                pro.sketchware.deviceagent.GuestInspector.install(baseContext.getFilesDir());
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "GuestInspector", t);
+        }
+        try {
             BlackBoxCore.get().doCreate();
         } catch (Throwable t) {
             Log.e(TAG, "Engine create failed in " + currentProcessName(), t);
@@ -316,6 +324,79 @@ public final class EmbeddedBlackBox {
                 }
             });
         }, "EmulatorHotSwap").start();
+    }
+
+    /** {@link #ensureMainInitialized} from a background thread (waits for the main thread, up to 20 s). */
+    public static boolean initializeFromAnyThread() {
+        if (mainInitialized) return true;
+        if (Looper.myLooper() == Looper.getMainLooper()) return ensureMainInitialized();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                ensureMainInitialized();
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(20, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        return mainInitialized;
+    }
+
+    /** Whether the engine already runs in the main process (it was used since Sketchware started). */
+    public static boolean isMainInitialized() {
+        return mainInitialized;
+    }
+
+    /** Sketchware's own files folder (also in the guest processes, where the app's context is redirected). */
+    @Nullable
+    public static File hostFilesDir() {
+        return baseContext == null ? null : baseContext.getFilesDir();
+    }
+
+    /** Whether the app is installed in the engine (false when the engine wasn't started yet). */
+    public static boolean isInstalled(String packageName) {
+        if (!mainInitialized) {
+            // don't start the engine for nothing: its install folder (BEnvironment.getAppDir) tells
+            Context context = baseContext;
+            File dataDir = context == null || context.getCacheDir() == null ? null : context.getCacheDir().getParentFile();
+            if (dataDir == null || !new File(dataDir, "blackbox/data/app/" + packageName).isDirectory()) return false;
+        }
+        if (!initializeFromAnyThread()) return false;
+        try {
+            return BlackBoxCore.get().isInstalled(packageName, USER_ID);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Installs (or updates) the APK in the engine without UI, on the calling (background) thread; the engine must
+     * already run ({@link #isMainInitialized}).
+     *
+     * @return null on success, or an error message
+     */
+    @Nullable
+    public static String install(Context context, File apk) {
+        if (!initializeFromAnyThread()) return context.getString(R.string.emulator_engine_failed);
+        try {
+            File copy = new File(context.getCacheDir(), "emulator/agent.apk");
+            File parent = copy.getParentFile();
+            if (parent != null) parent.mkdirs();
+            try (InputStream in = new FileInputStream(apk); OutputStream out = new FileOutputStream(copy)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            }
+            InstallResult result = BlackBoxCore.get().installPackageAsUser(copy, USER_ID);
+            if (result != null && result.success) return null;
+            return result != null && result.msg != null ? result.msg : "Install failed";
+        } catch (Throwable t) {
+            Log.e(TAG, "Install failed", t);
+            return t.toString();
+        }
     }
 
     /** @return null on success, or an error message */

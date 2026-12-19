@@ -194,7 +194,7 @@ public final class UiTree {
             n.selected = "true".equals(a.get("selected"));
             n.password = "true".equals(a.get("password"));
             n.enabled = !"false".equals(a.get("enabled"));
-            n.editable = n.cls.contains("EditText") || n.cls.contains("AutoCompleteTextView");
+            n.editable = n.cls.contains("EditText") || n.cls.contains("AutoCompleteTextView") || "true".equals(a.get("editable"));
             Matcher b = BOUNDS.matcher(a.getOrDefault("bounds", ""));
             if (b.find()) {
                 n.x1 = Integer.parseInt(b.group(1));

@@ -78,6 +78,19 @@ public final class BlackBoxLogcat {
         return lastCrashPackage;
     }
 
+    /** The last {@code count} lines of the guest apps' log. */
+    public String guestLines(int count) {
+        StringBuilder sb = new StringBuilder();
+        synchronized (lines) {
+            List<String> picked = new ArrayList<>();
+            for (int i = lines.size() - 1; i >= 0 && picked.size() < count; i--) {
+                if (guest.get(i)) picked.add(lines.get(i));
+            }
+            for (int i = picked.size() - 1; i >= 0; i--) sb.append(picked.get(i)).append('\n');
+        }
+        return sb.toString();
+    }
+
     /** Starts reading the log (once; keeps running while Sketchware's process lives). */
     public synchronized void start() {
         if (running) return;
