@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_add_folder">من مجلد</string>
+    <string name="image_add_folder_desc">اختر مجلداً لتُضاف كل صوره (PNG و JPG و WebP و GIF و SVG)</string>
+    <string name="image_add_folder_empty">لا توجد صور في هذا المجلد</string>
+    <string name="image_add_folder_done">تمت إضافة %1$d صورة — اضغط حفظ للاحتفاظ بها</string>
+
+    <string name="code_mode_title">وضع الكود</string>
+    <string name="code_mode_exit">الخروج من وضع الكود</string>
+    <string name="code_mode_tab_view">الواجهة · XML</string>
+    <string name="code_mode_tab_logic">المنطق · Java</string>
+    <string name="code_mode_tab_logic_kotlin">المنطق · Kotlin</string>
+    <string name="code_mode_hint">وضع الكود: اختره مرة أخرى (أو رجوع) لتحويل الكود إلى عناصر وبلوكات</string>
+    <string name="code_mode_apply">تطبيق الكود</string>
+    <string name="code_mode_applied">تم تحويل الكود إلى عناصر وبلوكات</string>
+    <string name="code_mode_left">رجعنا للمصمم</string>
+    <string name="code_mode_flutter">وضع الكود لمشاريع أندرويد (شاشات Flutter مكتوبة بـ Dart أصلاً)</string>
+    <string name="code_mode_load_failed">تعذّر توليد الكود: %1$s</string>
+    <string name="code_mode_no_logic">// العرض المخصص ليس له منطق خاص: عدّل تصميمه في تبويب الواجهة.</string>
+    <string name="code_mode_xml_failed">تعذّر تحويل التصميم (XML) إلى عناصر:\n%1$s</string>
+    <string name="code_mode_java_failed">تعذّر تحويل الكود إلى بلوكات:\n%1$s</string>
+    <string name="code_mode_no_root">التصميم ليس فيه عنصر جذر</string>
+    <string name="code_mode_kept_as_source">جزء من الكود لم يتحوّل إلى بلوكات (%1$s) فتم الاحتفاظ به كبلوكات كود</string>
+    <string name="code_mode_event_removed">تم حذف حدث (لم يعد موجوداً في الكود): %1$s</string>
+    <string name="code_mode_moreblock_removed">تم حذف More Block (لم يعد موجوداً في الكود): %1$s</string>
+    <string name="code_mode_failed_title">وضع الكود</string>
+    <string name="code_mode_keep_editing">إصلاح الكود</string>
+    <string name="code_mode_discard">تجاهل التعديلات</string>
+</resources>

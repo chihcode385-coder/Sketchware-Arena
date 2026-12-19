@@ -210,6 +210,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             Intent reopen = new Intent(getIntent());
             reopen.putExtra("sc_id", sc_id);
             B = true;
+            reopening = true;
             finish();
             startActivity(reopen);
         }
@@ -235,6 +236,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         reopen.putExtra("sc_id", sc_id);
         if (rebuild) reopen.putExtra(EXTRA_AI_FIX_BUILD, true);
         B = true;
+        reopening = true;
         finish();
         startActivity(reopen);
     }
@@ -498,6 +500,57 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             }
             fileName.setText(ProjectLanguage.getSourceFileName(sc_id, currentJavaFileName));
         }
+        if (codeMode != null && codeMode.isActive()) {
+            // Code mode: another screen was chosen → its code (the edits of the previous one are converted first)
+            if (q != null) codeMode.switchFile(projectFile, q);
+            onCodeModeTabChanged();
+        }
+    }
+
+    /* ------------------------------------------------------------ Sketchware Arena: Code mode */
+
+    private CodeModeController codeMode;
+
+    /** Run options → Code mode: the Designer ↔ XML / Java editors (leaving converts the code into views and blocks). */
+    void toggleCodeMode() {
+        if (codeMode == null) return;
+        if (codeMode.isActive()) {
+            int tab = codeMode.selectedTab();
+            codeMode.leave(() -> {
+                SketchwareUtil.toast(getString(R.string.code_mode_left));
+                boolean view = viewPager.getCurrentItem() == 0;
+                for (int id : new int[]{7, 20, 21}) {
+                    MenuItem item = bottomMenu.findItem(id);
+                    if (item != null) item.setVisible(view);
+                }
+                if (viewPager.getCurrentItem() != tab) {
+                    viewPager.setCurrentItem(tab); // onPageSelected refreshes the tab
+                } else {
+                    if (view && viewTabAdapter != null) viewTabAdapter.showHidePropertyView(true);
+                    refresh();
+                }
+                invalidateOptionsMenu();
+            });
+            return;
+        }
+        if (projectFile == null || q == null) return;
+        if (viewTabAdapter != null && viewTabAdapter.isPropertyViewVisible()) hideViewPropertyView();
+        if (viewTabAdapter != null) viewTabAdapter.showHidePropertyView(false);
+        codeMode.enter(projectFile, q, viewPager.getCurrentItem() == 0 ? 0 : 1);
+        invalidateOptionsMenu();
+    }
+
+    /** The Code mode tab changed: the file name below shows the XML or the Java file. */
+    void onCodeModeTabChanged() {
+        if (codeMode == null || !codeMode.isActive()) return;
+        String label = codeMode.currentFileLabel();
+        if (label != null) fileName.setText(label);
+        boolean view = codeMode.selectedTab() == 0;
+        xmlLayoutOrientation.setImageResource(view ? R.drawable.ic_mtrl_frame_source : R.drawable.ic_mtrl_code);
+        for (int id : new int[]{7, 20, 21}) {
+            MenuItem item = bottomMenu.findItem(id);
+            if (item != null) item.setVisible(false);
+        }
     }
 
     private void refreshViewTabAdapter() {
@@ -725,6 +778,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         reopen.putExtra("sc_id", sc_id);
         if (sheetOpen) reopen.putExtra(EXTRA_AI_BUILD_SHEET, true);
         B = true;
+        reopening = true;
         finish();
         startActivity(reopen);
         overridePendingTransition(0, 0);
@@ -1008,6 +1062,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         return sb.toString();
     }
 
+    /** The same project is reopened (history restore, AI fix): its emulators stay. */
+    private boolean reopening;
+
     @Override
     public void finish() {
         jC.a();
@@ -1123,6 +1180,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void saveProject() {
+        if (codeMode != null && codeMode.isActive() && codeMode.hasEdits()) {
+            codeMode.apply(this::saveProject);
+            return;
+        }
         k();
         ProjectSaver projectSaver = new ProjectSaver(this);
         projectSaver.execute();
@@ -1156,6 +1217,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (codeMode != null && codeMode.isActive()) {
+                    // Sketchware Arena: Back leaves Code mode first (the code becomes views / blocks)
+                    toggleCodeMode();
+                    return;
+                }
                 if (drawer.isDrawerOpen(GravityCompat.END)) {
                     drawer.closeDrawer(GravityCompat.END);
                 } else if (viewTabAdapter.isPropertyViewVisible()) {
@@ -1188,6 +1254,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         btnRun.setOnClickListener(v -> {
             if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
                 currentBuildTask.cancelBuild();
+                return;
+            }
+            if (codeMode != null && codeMode.isActive() && codeMode.hasEdits()) {
+                // Sketchware Arena: Code mode — the edited code is converted first, the build uses it
+                codeMode.apply(() -> btnRun.performClick());
                 return;
             }
             startRunLogs();
@@ -1229,6 +1300,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             MenuItem stopHotReload = bottomMenu.findItem(28);
             if (stopHotReload != null) {
                 stopHotReload.setVisible(pro.sketchware.flutter.FlutterHotReload.isRunning(sc_id));
+            }
+            MenuItem codeModeItem = bottomMenu.findItem(50);
+            if (codeModeItem != null) {
+                codeModeItem.setTitle(codeMode != null && codeMode.isActive() ? R.string.code_mode_exit : R.string.code_mode_title);
             }
             // Sketchware Arena: a bottom sheet with big, grouped options instead of the long drop-down menu
             btnOptions.setChecked(true);
@@ -1348,6 +1423,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         applyChangesMenu.add(Menu.NONE, 15, Menu.NONE, R.string.apply_changes_instant).setOnMenuItemClickListener(item -> {
             applyChanges(ApplyChanges.Mode.INSTANT);
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 50, Menu.NONE, R.string.code_mode_title).setOnMenuItemClickListener(item -> {
+            toggleCodeMode();
             return true;
         });
         bottomMenu.add(Menu.NONE, 17, Menu.NONE, R.string.history_title).setOnMenuItemClickListener(item -> {
@@ -1492,6 +1571,22 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         viewPager.getAdapter().notifyDataSetChanged();
         binding.tabLayout.setupWithViewPager(viewPager);
+        codeMode = new CodeModeController(this, sc_id, new CodeModeController.Host() {
+            @Override
+            public void onCodeApplied(boolean viewsChanged, boolean logicChanged) {
+                if (viewsChanged && viewTabAdapter != null) viewTabAdapter.i();
+                if (logicChanged || viewsChanged) {
+                    refreshEventTabAdapter();
+                    refreshComponentTabAdapter();
+                }
+            }
+
+            @Override
+            public void showProgress(boolean show) {
+                if (show) k();
+                else h();
+            }
+        }, binding.tabLayout, viewPager, coordinatorLayout);
 
         IntentFilter filter = new IntentFilter(BuildTask.ACTION_CANCEL_BUILD);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1525,6 +1620,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (isFinishing() && !isChangingConfigurations() && !reopening) {
+            // Sketchware Arena: leaving the project closes its emulators (BlackBox apps and Cloud sessions)
+            try {
+                pro.sketchware.blackbox.EmbeddedBlackBox.stopAll(this);
+                pro.sketchware.activities.github.CloudEmulatorActivity.stopAll(this);
+            } catch (Throwable ignored) {
+            }
+        }
         prebuildStopped = true;
         prebuildHandler.removeCallbacks(prebuildTick);
         if (prebuildTask != null) prebuildTask.canceled = true;
@@ -1696,7 +1799,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     @Override
     public void onClick(View view) {
         if (view.getId() == R.id.file_name_container) {
-            if (viewPager.getCurrentItem() == 0) {
+            int tab = codeMode != null && codeMode.isActive() ? codeMode.selectedTab() : viewPager.getCurrentItem();
+            if (tab == 0) {
                 showAvailableViews();
             } else {
                 showAvailableJavaFiles();

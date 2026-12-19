@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Image Manager: a whole folder -->
+    <string name="image_add_folder">From a folder</string>
+    <string name="image_add_folder_desc">Choose a folder: all its images are added (PNG, JPG, WebP, GIF, SVG)</string>
+    <string name="image_add_folder_empty">No images in this folder</string>
+    <string name="image_add_folder_done">%1$d images added — press Save to keep them</string>
+
+    <!-- Code mode -->
+    <string name="code_mode_title">Code mode</string>
+    <string name="code_mode_exit">Exit code mode</string>
+    <string name="code_mode_tab_view">View · XML</string>
+    <string name="code_mode_tab_logic">Logic · Java</string>
+    <string name="code_mode_tab_logic_kotlin">Logic · Kotlin</string>
+    <string name="code_mode_hint">Code mode: choose it again (or Back) to turn the code into views and blocks</string>
+    <string name="code_mode_apply">Apply code</string>
+    <string name="code_mode_applied">Code converted into views and blocks</string>
+    <string name="code_mode_left">Back to the Designer</string>
+    <string name="code_mode_flutter">Code mode is for Android projects (Flutter screens are Dart already)</string>
+    <string name="code_mode_load_failed">Couldn\'t generate the code: %1$s</string>
+    <string name="code_mode_no_logic">// A custom view has no logic of its own: edit its layout in the View tab.</string>
+    <string name="code_mode_xml_failed">The layout (XML) couldn\'t become views:\n%1$s</string>
+    <string name="code_mode_java_failed">The code couldn\'t become blocks:\n%1$s</string>
+    <string name="code_mode_no_root">The layout has no root view</string>
+    <string name="code_mode_kept_as_source">Some code couldn\'t become blocks (%1$s), it was kept as source blocks</string>
+    <string name="code_mode_event_removed">Event removed (not in the code any more): %1$s</string>
+    <string name="code_mode_moreblock_removed">More Block removed (not in the code any more): %1$s</string>
+    <string name="code_mode_failed_title">Code mode</string>
+    <string name="code_mode_keep_editing">Fix the code</string>
+    <string name="code_mode_discard">Discard edits</string>
+</resources>

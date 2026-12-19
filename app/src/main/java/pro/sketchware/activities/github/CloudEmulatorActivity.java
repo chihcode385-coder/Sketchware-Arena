@@ -186,6 +186,20 @@ public class CloudEmulatorActivity extends BaseAppCompatActivity {
         activity.startActivity(new Intent(activity, CloudEmulatorActivity.class));
     }
 
+    /** Sketchware Arena: leaving the project stops the Cloud Emulator sessions (main and second). */
+    public static void stopAll(Context context) {
+        CloudEmulator.Session main = current, sec = second;
+        current = null;
+        second = null;
+        if (main == null && sec == null) return;
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            if (main != null) CloudEmulator.stop(app, main);
+            if (sec != null) CloudEmulator.stop(app, sec);
+        }, "cloud-emulator-stop-all").start();
+        SketchwareUtil.toast(app.getString(R.string.cloud_emulator_stopped));
+    }
+
     /** A session that is online (or starting) and was started for {@code packageName}, or null. */
     @Nullable
     public static CloudEmulator.Session runningSession(@Nullable String packageName) {

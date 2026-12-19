@@ -82,8 +82,8 @@ public final class EmulatorBubble implements Application.ActivityLifecycleCallba
     }
 
     private static boolean excluded(Activity a) {
-        // the emulators' own pages
-        return a instanceof EmulatorAppsActivity || a instanceof CloudEmulatorActivity || a.isFinishing();
+        // only on the Design screen (not the emulators' own pages or the other screens)
+        return !(a instanceof com.besome.sketch.design.DesignActivity) || a.isFinishing();
     }
 
     private void refresh(Activity a) {
@@ -219,7 +219,7 @@ public final class EmulatorBubble implements Application.ActivityLifecycleCallba
                 .addOption(R.drawable.ic_mtrl_android, a.getString(R.string.emulator_bubble_blackbox),
                         apps > 0 ? a.getString(R.string.emulator_bubble_blackbox_running, apps)
                                 : a.getString(R.string.emulator_bubble_not_running),
-                        () -> a.startActivity(new Intent(a, EmulatorAppsActivity.class)))
+                        () -> openLastBlackBoxApp(a))
                 .addOption(R.drawable.ic_mtrl_cloud_upload, a.getString(R.string.emulator_bubble_cloud),
                         a.getString(cloud ? R.string.emulator_bubble_cloud_running : R.string.emulator_bubble_not_running),
                         () -> {
@@ -231,6 +231,24 @@ public final class EmulatorBubble implements Application.ActivityLifecycleCallba
                     refresh(a);
                 })
                 .show();
+    }
+
+    /** The last app launched in BlackBox comes back (the engine brings a running app to the front). */
+    private static void openLastBlackBoxApp(Activity a) {
+        String pkg = null;
+        try {
+            pkg = EmbeddedBlackBox.lastLaunched(a);
+        } catch (Throwable ignored) {
+        }
+        if (pkg == null) {
+            a.startActivity(new Intent(a, EmulatorAppsActivity.class));
+            return;
+        }
+        String error = EmbeddedBlackBox.launch(a, pkg);
+        if (error != null) {
+            SketchwareUtil.toastError(error);
+            a.startActivity(new Intent(a, EmulatorAppsActivity.class));
+        }
     }
 
     // ------------------------------------------------------------------ lifecycle

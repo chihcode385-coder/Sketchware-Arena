@@ -306,10 +306,73 @@ public class ProjectImagesFragment extends qA {
         new pro.sketchware.utility.OptionsBottomSheet(requireActivity())
                 .setTitle(getString(R.string.image_add_title))
                 .addOption(R.drawable.ic_mtrl_image, R.string.image_add_device, R.string.image_add_device_desc, this::showAddImageDialog)
-                .addOption(R.drawable.ic_mtrl_download, R.string.common_word_import, R.string.image_add_import_desc, this::openImportIconActivity)
+                .addOption(R.drawable.ic_mtrl_folder, R.string.image_add_folder, R.string.image_add_folder_desc, this::importFolder)
                 .addOption(R.drawable.ic_mtrl_ai, R.string.ai_drawable_title, R.string.image_add_ai_desc,
                         () -> pro.sketchware.ai.AiImageGenerator.showCreateSheet(requireActivity(), true, this::addAiImage))
                 .show();
+    }
+
+    /** Sketchware Arena: every image of a folder (and its sub-folders) is added, named after its file. */
+    private void importFolder() {
+        dev.pranav.filepicker.FilePickerOptions options = new dev.pranav.filepicker.FilePickerOptions();
+        options.setSelectionMode(dev.pranav.filepicker.SelectionMode.FOLDER);
+        options.setTitle(getString(R.string.image_add_folder));
+        new dev.pranav.filepicker.FilePickerDialogFragment(options, new dev.pranav.filepicker.FilePickerCallback() {
+            @Override
+            public void onFileSelected(@NonNull File folder) {
+                addImagesOfFolder(folder);
+            }
+        }).show(getChildFragmentManager(), "image_folder");
+    }
+
+    private void addImagesOfFolder(File folder) {
+        java.util.List<File> found = new java.util.ArrayList<>();
+        collectImages(folder, found, 0);
+        found.sort((x, y) -> x.getName().compareToIgnoreCase(y.getName()));
+        if (found.isEmpty()) {
+            bB.a(requireActivity(), getString(R.string.image_add_folder_empty), bB.TOAST_WARNING).show();
+            return;
+        }
+        java.util.Set<String> taken = new java.util.HashSet<>(getAllImageNames());
+        int added = 0;
+        for (File file : found) {
+            String lower = file.getName().toLowerCase(java.util.Locale.ROOT);
+            String base = file.getName().substring(0, file.getName().lastIndexOf('.'));
+            if (lower.endsWith(".9.png")) base = base.substring(0, base.length() - 2);
+            String name = base.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_]", "_").replaceAll("_+", "_");
+            if (name.isEmpty() || !Character.isLetter(name.charAt(0))) name = "img_" + name;
+            String unique = name;
+            for (int n = 2; taken.contains(unique); n++) unique = name + "_" + n;
+            taken.add(unique);
+            ProjectResourceBean image = new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, unique, file.getAbsolutePath());
+            image.savedPos = 1;
+            image.isNew = true;
+            image.rotate = 0;
+            image.flipVertical = 1;
+            image.flipHorizontal = 1;
+            images.add(image);
+            added++;
+        }
+        adapter.notifyDataSetChanged();
+        updateGuideVisibility();
+        bB.a(requireActivity(), getString(R.string.image_add_folder_done, added), bB.TOAST_NORMAL).show();
+    }
+
+    private static void collectImages(File dir, java.util.List<File> out, int depth) {
+        File[] files = dir.listFiles();
+        if (files == null || out.size() >= 500) return;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                if (depth < 3 && !f.getName().startsWith(".")) collectImages(f, out, depth + 1);
+                continue;
+            }
+            String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+            if (n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp")
+                    || n.endsWith(".gif") || n.endsWith(".bmp") || n.endsWith(".svg")) {
+                out.add(f);
+                if (out.size() >= 500) return;
+            }
+        }
     }
 
     private void openImportIconActivity() {
@@ -350,6 +413,9 @@ public class ProjectImagesFragment extends qA {
         super.onCreateOptionsMenu(menu, inflater);
         inflater.inflate(R.menu.manage_image_menu, menu);
         menu.findItem(R.id.menu_image_delete).setVisible(!isSelecting);
+        // Sketchware Arena: "Import icon" replaced by "From a folder" in the + sheet
+        MenuItem importItem = menu.findItem(R.id.menu_image_import);
+        if (importItem != null) importItem.setVisible(false);
         // Sketchware Arena: an image from a description (AI)
         menu.add(Menu.NONE, MENU_AI_IMAGE, Menu.NONE, R.string.ai_drawable_title)
                 .setIcon(R.drawable.ic_mtrl_ai)

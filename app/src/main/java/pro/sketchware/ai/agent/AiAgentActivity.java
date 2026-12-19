@@ -180,6 +180,40 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
     }
 
+    /**
+     * Back while it works: the editor (Sketchware's own task with the Design screen) comes to the front, this chat's
+     * task stays alive behind it. moveTaskToBack() alone showed the home screen instead of the Design screen.
+     */
+    private boolean backToEditor() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null) {
+                android.app.ActivityManager.AppTask launcherTask = null;
+                for (android.app.ActivityManager.AppTask task : am.getAppTasks()) {
+                    android.app.ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+                    if (info == null || info.taskId == getTaskId()) continue;
+                    // the task with the Design screen on top (BlackBox apps / other chats have their own tasks)
+                    if (info.topActivity != null
+                            && com.besome.sketch.design.DesignActivity.class.getName().equals(info.topActivity.getClassName())) {
+                        task.moveToFront();
+                        return true;
+                    }
+                    Intent base = info.baseIntent;
+                    if (launcherTask == null && base != null && Intent.ACTION_MAIN.equals(base.getAction())
+                            && base.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+                        launcherTask = task;
+                    }
+                }
+                if (launcherTask != null) {
+                    launcherTask.moveToFront();
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return moveTaskToBack(true);
+    }
+
     /** The chat is in its own task (not in fix mode): leaving it doesn't stop it. */
     private boolean ownTask() {
         return !fixMode && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_NEW_DOCUMENT) != 0;
@@ -237,7 +271,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (running && ownTask() && moveTaskToBack(true)) {
+                if (running && ownTask() && backToEditor()) {
                     // Sketchware Arena: it keeps working; the drawer's AI Agent / the notification bring it back
                     SketchwareUtil.toast(getString(R.string.ai_agent_bg_left));
                 } else if (running) {
@@ -515,7 +549,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         else if (chat == null || chat.isEmpty()) input.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_task", ""));
 
         root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        UI.addSystemWindowInsetToPadding(bottom, true, false, true, true);
+        // the message bar stays above the keyboard (edge-to-edge: adjustResize alone doesn't move it)
+        UI.addSystemWindowInsetToPadding(bottom, true, false, true, true, true);
+        input.setOnFocusChangeListener((v, focused) -> {
+            if (focused) scroll.postDelayed(this::scrollDown, 300);
+        });
         setContentView(root);
     }
 

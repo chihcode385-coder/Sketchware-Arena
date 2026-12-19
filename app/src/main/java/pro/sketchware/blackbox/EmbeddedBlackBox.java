@@ -426,7 +426,10 @@ public final class EmbeddedBlackBox {
     public static String launch(Context context, String packageName) {
         if (!ensureMainInitialized()) return context.getString(R.string.emulator_engine_failed);
         try {
-            if (BlackBoxCore.get().launchApk(packageName, USER_ID)) return null;
+            if (BlackBoxCore.get().launchApk(packageName, USER_ID)) {
+                rememberLaunched(context, packageName);
+                return null;
+            }
             return context.getString(R.string.emulator_launch_failed, packageName);
         } catch (Throwable t) {
             Log.e(TAG, "Launch failed", t);
@@ -473,6 +476,59 @@ public final class EmbeddedBlackBox {
             Log.e(TAG, "appFolders failed", t);
         }
         return out;
+    }
+
+    /* Sketchware Arena: the floating emulator button reopens the last app launched in BlackBox */
+
+    private static final String PREFS = "embedded_blackbox";
+    private static final String KEY_LAST = "last_launched";
+
+    private static void rememberLaunched(Context context, String packageName) {
+        try {
+            context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_LAST, packageName).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** The package last launched in the engine (null when none, or it was uninstalled since). */
+    @Nullable
+    public static String lastLaunched(Context context) {
+        String pkg = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST, null);
+        if (pkg == null) return null;
+        if (mainInitialized && !isInstalled(pkg)) return null;
+        return pkg;
+    }
+
+    /**
+     * Stops every app running in the engine (leaving the project). Off the main thread: the engine calls are binder
+     * calls to the virtual system server. Guest processes left over are killed (same uid, so this is allowed).
+     */
+    public static void stopAll(Context context) {
+        if (runningGuestCount(context) == 0) return;
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            if (mainInitialized) {
+                try {
+                    for (ApplicationInfo info : installedApps()) stop(info.packageName);
+                } catch (Throwable t) {
+                    Log.e(TAG, "stopAll failed", t);
+                }
+            }
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+                List<android.app.ActivityManager.RunningAppProcessInfo> processes = am == null ? null : am.getRunningAppProcesses();
+                if (processes == null) return;
+                String main = app.getPackageName();
+                for (android.app.ActivityManager.RunningAppProcessInfo info : processes) {
+                    String name = info.processName == null ? "" : info.processName;
+                    if (name.isEmpty() || name.equals(main) || name.endsWith(":black") || name.endsWith(":daemon")
+                            || isIdeSideProcess(name) || info.pid == android.os.Process.myPid()) continue;
+                    android.os.Process.killProcess(info.pid);
+                }
+            } catch (Throwable ignored) {
+            }
+        }, "EmulatorStopAll").start();
     }
 
     /** Stops the guest app's processes (so edited files aren't overwritten by the running app). */
