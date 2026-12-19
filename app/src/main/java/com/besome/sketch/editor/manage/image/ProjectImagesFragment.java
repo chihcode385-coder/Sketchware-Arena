@@ -301,6 +301,17 @@ public class ProjectImagesFragment extends qA {
         showAddImageDialog.launch(intent);
     }
 
+    /** Sketchware Arena: the + button opens the ways to add an image (phone, icons, AI) in a bottom sheet. */
+    private void showAddOptions() {
+        new pro.sketchware.utility.OptionsBottomSheet(requireActivity())
+                .setTitle(getString(R.string.image_add_title))
+                .addOption(R.drawable.ic_mtrl_image, R.string.image_add_device, R.string.image_add_device_desc, this::showAddImageDialog)
+                .addOption(R.drawable.ic_mtrl_download, R.string.common_word_import, R.string.image_add_import_desc, this::openImportIconActivity)
+                .addOption(R.drawable.ic_mtrl_ai, R.string.ai_drawable_title, R.string.image_add_ai_desc,
+                        () -> pro.sketchware.ai.AiImageGenerator.showCreateSheet(requireActivity(), true, this::addAiImage))
+                .show();
+    }
+
     private void openImportIconActivity() {
         Intent intent = new Intent(requireActivity(), ImportIconActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -376,7 +387,7 @@ public class ProjectImagesFragment extends qA {
         fab.setVisibility(View.VISIBLE);
         fab.setOnClickListener(view -> {
             a(false);
-            showAddImageDialog();
+            showAddOptions();
         });
         kC.z();
         return binding.getRoot();

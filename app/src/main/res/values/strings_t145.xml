@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Image Manager: add options -->
+    <string name="image_add_title">Add image</string>
+    <string name="image_add_device">From device</string>
+    <string name="image_add_device_desc">Pick images or a folder from your phone</string>
+    <string name="image_add_import_desc">Icons from the built-in icon library and other projects</string>
+    <string name="image_add_ai_desc">Describe it and let AI draw it for you</string>
+
+    <!-- Emulator floating bubble -->
+    <string name="emulator_bubble_title">Running emulators</string>
+    <string name="emulator_bubble_blackbox">Black Box</string>
+    <string name="emulator_bubble_blackbox_running">%1$d app process(es) running — tap to open</string>
+    <string name="emulator_bubble_cloud">Cloud Emulator (GitHub Actions)</string>
+    <string name="emulator_bubble_cloud_running">Session running — tap to return to it</string>
+    <string name="emulator_bubble_cloud_none">No Cloud Emulator session is running</string>
+    <string name="emulator_bubble_not_running">Not running</string>
+    <string name="emulator_bubble_hide">Hide this button</string>
+    <string name="emulator_bubble_hidden">Hidden until the emulators stop</string>
+    <!-- AI Agent: chat-only screen -->
+    <string name="ai_agent_settings_title">AI Agent settings</string>
+    <string name="ai_agent_settings_where">Mode, engine, auto-run and the build loop are in the AI Agent settings (⚙ at the top). Tap here to open them.</string>
+    <string name="ai_agent_settings_next_task">The agent is working: changes apply to the next task.</string>
+    <string name="ai_agent_message_hint">Message</string>
+    <string name="ai_agent_message_running_hint">Message (stops it and goes on with it)</string>
+    <string name="ai_agent_interrupting">Stopping the current step to read your message…</string>
+    <string name="ai_agent_bg_left">The AI Agent keeps working in the background</string>
+    <string name="ai_agent_bg_channel">AI Agent at work</string>
+    <string name="ai_agent_bg_title">AI Agent is working on %1$s</string>
+    <string name="ai_agent_bg_title_many">AI Agent is working on %1$d projects</string>
+    <string name="ai_agent_bg_text">Tap to go back to the chat</string>
+    <string name="ai_try_apk">Try it</string>
+    <string name="ai_try_apk_title">Try the new APK</string>
+    <string name="ai_try_blackbox">Black Box (on this phone)</string>
+    <string name="ai_try_blackbox_desc">Runs inside Sketchware without installing it</string>
+    <string name="ai_try_cloud">Cloud Emulator (GitHub Actions)</string>
+    <string name="ai_try_cloud_desc">A real Android emulator on GitHub, streamed to this screen</string>
+    <string name="ai_try_cloud_session_desc">Installs it in the session that is already running</string>
+    <string name="ai_try_install_desc">Install it on this phone</string>
+</resources>

@@ -46,6 +46,8 @@ public final class GradleBuildMode {
      * with Google's x86_64 AOT compiler run through qemu (Google publishes none for ARM Linux).
      */
     public static String getBuildType(String scId, String buildSystem) {
+        // Sketchware Arena: GitHub Actions only builds Release (no Debug: one build type, the one that gets shipped)
+        if (BUILD_SYSTEM_GITHUB.equals(buildSystem)) return BUILD_TYPE_RELEASE;
         boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(scId);
         if (flutter && !BUILD_SYSTEM_GITHUB.equals(buildSystem) && !BUILD_SYSTEM_TERMINAL.equals(buildSystem)) {
             return BUILD_TYPE_DEBUG;

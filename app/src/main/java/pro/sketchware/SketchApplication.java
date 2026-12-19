@@ -104,6 +104,8 @@ public class SketchApplication extends Application {
             }
         });
         super.onCreate();
+        // Sketchware Arena: the round emulator button on Sketchware's screens while BlackBox / Cloud run
+        pro.sketchware.emulator.EmulatorBubble.install(this);
         ThemeManager.applyTheme(this, ThemeManager.getCurrentTheme(this));
         LanguageManager.applyLanguage(this);
         AnalyticsHelper.logDeviceAbi(this);

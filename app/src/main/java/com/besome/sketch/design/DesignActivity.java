@@ -217,6 +217,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private final ActivityResultLauncher<Intent> openAiAgent = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         Intent data = result.getData();
         if (result.getResultCode() != RESULT_OK || data == null) return;
+        // the same result may also wait in AiAgentActivity.takeResult: only once
+        pro.sketchware.ai.agent.AiAgentActivity.takeResult(sc_id);
+        onAiAgentResult(data);
+    });
+
+    /** The agent finished (its result, or the one it left when it ran in its own task, see onResume). */
+    private void onAiAgentResult(Intent data) {
         boolean applied = data.getBooleanExtra(pro.sketchware.ai.agent.AiAgentActivity.RESULT_APPLIED, false);
         boolean rebuild = data.getBooleanExtra(pro.sketchware.ai.agent.AiAgentActivity.RESULT_REBUILD, false);
         if (!applied && !rebuild) return;
@@ -230,7 +237,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         B = true;
         finish();
         startActivity(reopen);
-    });
+    }
     private final ActivityResultLauncher<Intent> openCollectionManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             if (viewTabAdapter != null) {
@@ -1183,6 +1190,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 currentBuildTask.cancelBuild();
                 return;
             }
+            startRunLogs();
 
             RemoteDeviceTarget runTarget = null;
             RemoteDebugSettings settings = new RemoteDebugSettings(this);
@@ -1631,6 +1639,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             return;
         }
         pro.sketchware.ai.AiRules.setCurrent(sc_id);
+        // Sketchware Arena: the AI Agent ran in its own task (it keeps working in the background): its result waits here
+        Intent agentResult = pro.sketchware.ai.agent.AiAgentActivity.takeResult(sc_id);
+        if (agentResult != null) getWindow().getDecorView().post(() -> {
+            if (!isFinishing()) onAiAgentResult(agentResult);
+        });
         // Project Manager: "Continue where you left off" and the time spent in the stats
         pro.sketchware.projects.manager.ProjectMeta.recordOpened(sc_id);
         pro.sketchware.projects.manager.ProjectMeta.sessionStart(sc_id);
@@ -2297,8 +2310,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     R.string.build_target_github_windows_desc, R.drawable.ic_mtrl_desktop_windows));
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_LINUX, true, R.string.build_target_linux,
                     R.string.build_target_github_linux_desc, R.drawable.ic_mtrl_terminal));
-            options.add(new BuildTargetOption(GradleBuildMode.TARGET_ANDROID, false, R.string.build_target_android_debug,
-                    R.string.build_target_github_android_debug_desc, R.drawable.ic_mtrl_bug_report));
+            // Sketchware Arena: GitHub Actions builds Release only
             options.add(new BuildTargetOption(GradleBuildMode.TARGET_ANDROID, true, R.string.build_target_android_release,
                     R.string.build_target_github_android_release_desc, R.drawable.ic_mtrl_verified_user));
         } else {
@@ -2481,6 +2493,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         boolean flutter = ProjectLanguage.isFlutter(sc_id);
         boolean github = GradleBuildMode.BUILD_SYSTEM_GITHUB.equals(buildSystem);
         boolean flutterTerminal = flutter && !github;
+        // Sketchware Arena: GitHub Actions builds Release only
+        if (github) sheet.debug.setVisibility(View.GONE);
         if (flutterTerminal) {
             sheet.note.setVisibility(View.VISIBLE);
             sheet.note.setText(R.string.build_type_flutter_terminal_note);
@@ -2521,6 +2535,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      */
     private void runAsEmulator() {
         if (!EmbeddedBlackBox.checkAllFilesAccess(this)) return;
+        startRunLogs();
         if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
             SketchwareUtil.toast(getString(R.string.design_run_as_emulator_building));
             currentBuildTask.runInEmulator = true;
@@ -2539,8 +2554,18 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     /** Run ▾ → Run on Cloud Emulator: build, then run the APK on an emulator in GitHub Actions. */
+    /** Sketchware Arena: Run starts recording the logs (Log Reader, LogCat Android) in the background. */
+    private void startRunLogs() {
+        try {
+            pro.sketchware.logs.DebugLogBuffer.get(this).start();
+            pro.sketchware.activities.logcat.LogcatRecorder.startForRun(this);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void runOnCloudEmulator() {
         cloudTestsToRun = null;
+        startRunLogs();
         if (!pro.sketchware.activities.github.GitHubClient.get(this).isSignedIn()) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.cloud_emulator_title)

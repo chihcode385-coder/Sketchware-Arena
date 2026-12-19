@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_add_title">إضافة صورة</string>
+    <string name="image_add_device">من الجهاز</string>
+    <string name="image_add_device_desc">اختر صوراً أو مجلداً من هاتفك</string>
+    <string name="image_add_import_desc">أيقونات من مكتبة الأيقونات المدمجة ومن مشاريع أخرى</string>
+    <string name="image_add_ai_desc">صِفها ودع الذكاء الاصطناعي يرسمها لك</string>
+
+    <string name="emulator_bubble_title">المحاكيات الشغالة</string>
+    <string name="emulator_bubble_blackbox">Black Box</string>
+    <string name="emulator_bubble_blackbox_running">%1$d عملية تطبيق شغالة — اضغط للفتح</string>
+    <string name="emulator_bubble_cloud">المحاكي السحابي (GitHub Actions)</string>
+    <string name="emulator_bubble_cloud_running">الجلسة شغالة — اضغط للرجوع إليها</string>
+    <string name="emulator_bubble_cloud_none">لا توجد جلسة محاكي سحابي شغالة</string>
+    <string name="emulator_bubble_not_running">غير شغال</string>
+    <string name="emulator_bubble_hide">إخفاء هذا الزر</string>
+    <string name="emulator_bubble_hidden">مخفي حتى تتوقف المحاكيات</string>
+    <string name="ai_agent_settings_title">إعدادات وكيل الذكاء</string>
+    <string name="ai_agent_settings_where">الوضع والمحرّك والتشغيل التلقائي وحلقة البناء موجودة في إعدادات وكيل الذكاء (⚙ بالأعلى). اضغط هنا لفتحها.</string>
+    <string name="ai_agent_settings_next_task">الوكيل يعمل الآن: التغييرات تُطبَّق على المهمة التالية.</string>
+    <string name="ai_agent_message_hint">رسالة</string>
+    <string name="ai_agent_message_running_hint">رسالة (توقفه ويكمل بها)</string>
+    <string name="ai_agent_interrupting">إيقاف الخطوة الحالية لقراءة رسالتك…</string>
+    <string name="ai_agent_bg_left">وكيل الذكاء يكمل العمل في الخلفية</string>
+    <string name="ai_agent_bg_channel">وكيل الذكاء يعمل</string>
+    <string name="ai_agent_bg_title">وكيل الذكاء يعمل على %1$s</string>
+    <string name="ai_agent_bg_title_many">وكيل الذكاء يعمل على %1$d مشاريع</string>
+    <string name="ai_agent_bg_text">اضغط للرجوع إلى المحادثة</string>
+    <string name="ai_try_apk">جرّبه</string>
+    <string name="ai_try_apk_title">جرّب الـ APK الجديد</string>
+    <string name="ai_try_blackbox">Black Box (على هذا الهاتف)</string>
+    <string name="ai_try_blackbox_desc">يعمل داخل Sketchware بدون تثبيت</string>
+    <string name="ai_try_cloud">المحاكي السحابي (GitHub Actions)</string>
+    <string name="ai_try_cloud_desc">محاكي أندرويد حقيقي على GitHub يُعرض على هذه الشاشة</string>
+    <string name="ai_try_cloud_session_desc">يثبّته في الجلسة الشغالة بالفعل</string>
+    <string name="ai_try_install_desc">تثبيته على هذا الهاتف</string>
+</resources>

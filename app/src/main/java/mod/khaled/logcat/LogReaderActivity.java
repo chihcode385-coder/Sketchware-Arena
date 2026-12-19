@@ -52,6 +52,7 @@ public class LogReaderActivity extends BaseAppCompatActivity {
     private final Runnable remoteObserver = this::receiveRemoteLogs;
 
     private final BroadcastReceiver logger = new Logger();
+    private final pro.sketchware.logs.DebugLogBuffer.Listener bufferListener = this::appendLog;
     private final Pattern logPattern = Pattern.compile("^(.*\\d) ([VAFDEIW]) (.*): (.*)");
     private final ArrayList<HashMap<String, Object>> mainList = new ArrayList<>();
     private String pkgFilter = "";
@@ -87,12 +88,12 @@ public class LogReaderActivity extends BaseAppCompatActivity {
                 .setIcon(R.drawable.ic_mtrl_ai).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM);
 
         if (!remoteMode) {
-            IntentFilter intentFilter = new IntentFilter("pro.sketchware.ACTION_NEW_DEBUG_LOG");
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(logger, intentFilter, Context.RECEIVER_EXPORTED);
-            } else {
-                registerReceiver(logger, intentFilter);
-            }
+            // Sketchware Arena: the log is recorded in the background since the project was run (DebugLogBuffer):
+            // show what was recorded, then the new lines
+            pro.sketchware.logs.DebugLogBuffer buffer = pro.sketchware.logs.DebugLogBuffer.get(this);
+            buffer.start();
+            for (pro.sketchware.logs.DebugLogBuffer.Entry e : buffer.snapshot()) appendLog(e.line, e.packageName);
+            buffer.addListener(bufferListener);
             loggerRegistered = true;
         }
 
@@ -101,6 +102,7 @@ public class LogReaderActivity extends BaseAppCompatActivity {
             int id = item.getItemId();
             if (id == R.id.action_clear) {
                 if (remoteMode) remoteManager.clearLogs();
+                else pro.sketchware.logs.DebugLogBuffer.get(this).clear();
                 mainList.clear();
                 ((Adapter) binding.logsRecyclerView.getAdapter()).deleteAll();
             } else if (id == R.id.action_auto_scroll) {
@@ -260,7 +262,7 @@ public class LogReaderActivity extends BaseAppCompatActivity {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (loggerRegistered) unregisterReceiver(logger);
+        if (loggerRegistered) pro.sketchware.logs.DebugLogBuffer.get(this).removeListener(bufferListener);
     }
 
     private void receiveRemoteLogs() {

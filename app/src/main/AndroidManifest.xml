@@ -402,8 +402,18 @@
         <activity android:name="pro.sketchware.firebase.FirebaseWizardActivity" />
         <activity
             android:name="pro.sketchware.ai.agent.AiAgentActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize" />
+        <!-- AI Agent: keeps the chat working while the user is on other screens / apps -->
+        <service
+            android:name="pro.sketchware.ai.agent.AgentRunService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="The AI coding agent the user started edits and builds the user's project for minutes; it keeps working while the user leaves its screen and the notification brings the chat back" />
+        </service>
         <activity
             android:name="pro.sketchware.libraries.MavenSearchActivity"
             android:windowSoftInputMode="adjustResize" />

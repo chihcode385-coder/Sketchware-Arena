@@ -131,15 +131,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private volatile boolean waitingRetry;
     private final BlockingQueue<Boolean> retryAnswers = new LinkedBlockingQueue<>();
 
+    /** The welcome text above an empty chat (the settings are in the toolbar's AI Agent settings sheet). */
     private LinearLayout setupBox;
-    private MaterialButtonToggleGroup modeGroup;
     /** This run uses opencode (installed in Terminal Android) instead of Sketchware's own agent loop. */
     private boolean engineOpencode;
+    /** Refreshes the opencode part of the open settings sheet (null while it is closed). */
     @Nullable
     private Runnable refreshOpencode;
-    private TextInputEditText taskInput;
-    private MaterialSwitch autoRunSwitch;
-    private MaterialSwitch buildSwitch;
     private MaterialToolbar toolbarView;
     private LinearLayout transcript;
     private NestedScrollView scroll;
@@ -148,11 +146,63 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private MaterialButton stopButton;
     private LinearLayout actionsRow;
     private LinearLayout decisionRow;
-    private LinearLayout replyRow;
-    private TextInputEditText replyInput;
+    /** The chat's message bar (always there, like WhatsApp). */
+    private TextInputLayout inputLayout;
+    private TextInputEditText input;
+    private com.google.android.material.floatingactionbutton.FloatingActionButton sendButton;
+    /** The AI asked (ASK:) and waits for the user's answer. */
+    private volatile boolean waitingReply;
+    /** A message the user sent while the agent worked: it stops, then goes on from where it was with it. */
+    @Nullable
+    private String pendingMessage;
+    /** The next run continues the interrupted one: same workspace (with its edits), no new preparation. */
+    private boolean continueWorkspace;
+    @Nullable
+    private AgentWorkspace.Mode preparedMode;
+    /** The last thing the agent did (the command it ran), for the message that continues an interrupted task. */
+    @Nullable
+    private volatile String lastStep;
+    /** What the user wrote for the current task (without the build loop's instructions). */
+    private String lastUserTask = "";
+    /** An APK was built while the screen was in the background: its "try it" sheet opens when the user comes back. */
+    @Nullable
+    private File pendingTryApk;
+    private boolean resumed;
+
+    /** Results for the editor when the chat runs in its own task (see {@link #intent}): read in DesignActivity#onResume. */
+    private static final java.util.Map<String, Intent> pendingResults = new java.util.HashMap<>();
+
+    /** The result of a chat that ran in its own task, or null (taken once). */
+    @Nullable
+    public static Intent takeResult(String scId) {
+        synchronized (pendingResults) {
+            return pendingResults.remove(scId);
+        }
+    }
+
+    /** The chat is in its own task (not in fix mode): leaving it doesn't stop it. */
+    private boolean ownTask() {
+        return !fixMode && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_NEW_DOCUMENT) != 0;
+    }
+
+    private void deliverResult(Intent data) {
+        setResult(RESULT_OK, data);
+        if (ownTask()) {
+            synchronized (pendingResults) {
+                pendingResults.put(scId, data);
+            }
+        }
+    }
 
     public static Intent intent(Context context, String scId, boolean fix) {
-        return new Intent(context, AiAgentActivity.class).putExtra("sc_id", scId).putExtra(EXTRA_FIX, fix);
+        Intent intent = new Intent(context, AiAgentActivity.class).putExtra("sc_id", scId).putExtra(EXTRA_FIX, fix);
+        if (!fix) {
+            // Sketchware Arena: the chat runs in its own task (one per project): leaving it while it works doesn't stop
+            // it, and opening it again brings back the same screen, still working
+            intent.setData(android.net.Uri.parse("sketchware-agent://chat/" + android.net.Uri.encode(scId)));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
+        }
+        return intent;
     }
 
     /** Opens the project's agent chat and starts the build loop right away (fixing the last build log if there is one). */
@@ -173,6 +223,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             return;
         }
         pro.sketchware.ai.AiRules.setCurrent(scId);
+        if (!fixMode) {
+            android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            mode = prefs.getBoolean("gradle_" + scId, false) ? AgentWorkspace.Mode.GRADLE : AgentWorkspace.Mode.SKETCHWARE;
+            if (buildMode) prefs.edit().putBoolean("build_loop_" + scId, true).apply();
+        }
         client = agentClient();
         shell = new AgentShell(this);
         // Sketchware Arena: AI Fix keeps its own chat too (it used to be lost after every attempt)
@@ -182,7 +237,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (running) {
+                if (running && ownTask() && moveTaskToBack(true)) {
+                    // Sketchware Arena: it keeps working; the drawer's AI Agent / the notification bring it back
+                    SketchwareUtil.toast(getString(R.string.ai_agent_bg_left));
+                } else if (running) {
                     new MaterialAlertDialogBuilder(AiAgentActivity.this)
                             .setTitle(R.string.ai_agent_stop_title)
                             .setMessage(R.string.ai_agent_stop_message)
@@ -230,7 +288,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         if (appliedSomething) {
             // the build loop wrote the agent's edits into the project: the editor reloads it from disk
-            setResult(RESULT_OK, new Intent().putExtra(RESULT_APPLIED, true));
+            deliverResult(new Intent().putExtra(RESULT_APPLIED, true));
         } else {
             setResult(RESULT_CANCELED);
         }
@@ -240,13 +298,42 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     @Override
     public void onResume() {
         super.onResume();
+        resumed = true;
         // back from Terminal Android: opencode may have been installed meanwhile
         if (refreshOpencode != null) refreshOpencode.run();
+        File apk = pendingTryApk;
+        if (apk != null) {
+            pendingTryApk = null;
+            showTryApkSheet(apk);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    /** The chat was opened again while its task existed (drawer, notification, crash → AI…). */
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (fixMode || intent == null) return;
+        setIntent(intent);
+        String task = intent.getStringExtra(EXTRA_TASK);
+        if (intent.getBooleanExtra(EXTRA_BUILD, false)) {
+            if (running) SketchwareUtil.toast(getString(R.string.ai_fail_busy));
+            else if (client != null) startBuildLoop();
+        } else if (task != null && !task.trim().isEmpty() && client != null) {
+            if (running) interrupt(task.trim());
+            else startAgent(task.trim(), true);
+        }
     }
 
     @Override
     public void onDestroy() {
         stopAgent();
+        if (scId != null) AgentRunService.finished(getApplicationContext(), scId);
         pro.sketchware.deviceagent.DeviceBridge.stop();
         AgentChat c = chat;
         if (c != null) new Thread(c::save, "ai-agent-save").start();
@@ -268,6 +355,14 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         TypedValue up = new TypedValue();
         if (getTheme().resolveAttribute(androidx.appcompat.R.attr.homeAsUpIndicator, up, true)) toolbar.setNavigationIcon(up.resourceId);
         toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
+        if (!fixMode) {
+            toolbar.getMenu().add(R.string.ai_agent_settings_title).setIcon(R.drawable.ic_mtrl_settings)
+                    .setShowAsActionFlags(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                    .setOnMenuItemClickListener(item -> {
+                        showAgentSettings();
+                        return true;
+                    });
+        }
         toolbar.getMenu().add(R.string.ai_agent_open_terminal).setIcon(R.drawable.ic_mtrl_terminal)
                 .setShowAsActionFlags(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
                 .setOnMenuItemClickListener(item -> {
@@ -302,9 +397,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         UI.addSystemWindowInsetToPadding(toolbar, true, true, true, false);
 
         scroll = new NestedScrollView(this);
+        // Sketchware Arena: WhatsApp-like chat (wallpaper colour, bubbles)
+        scroll.setBackgroundColor(chatBackground());
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(8), dp(16), dp(16));
+        content.setPadding(dp(10), dp(8), dp(10), dp(16));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -320,8 +417,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(16), dp(6), dp(16), dp(8));
-        bottom.setBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainer));
+        bottom.setPadding(dp(8), dp(4), dp(8), dp(6));
+        bottom.setBackgroundColor(chatBackground());
         progress = new LinearProgressIndicator(this);
         progress.setIndeterminate(true);
         progress.setVisibility(View.GONE);
@@ -329,7 +426,9 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         statusText = new TextView(this);
-        statusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        statusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusText.setPadding(dp(8), 0, 0, 0);
+        statusText.setTextColor(bubbleTimeColor());
         statusText.setText(shell.usesUbuntu() ? R.string.ai_agent_shell_ubuntu : R.string.ai_agent_shell_android);
         statusRow.addView(statusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         stopButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -354,50 +453,127 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         decisionRow.addView(run, runLp);
         bottom.addView(decisionRow);
 
-        replyRow = new LinearLayout(this);
-        replyRow.setGravity(Gravity.CENTER_VERTICAL);
-        replyRow.setVisibility(View.GONE);
-        TextInputLayout replyLayout = field(getString(R.string.ai_agent_reply_hint));
-        replyInput = (TextInputEditText) replyLayout.getEditText();
-        pro.sketchware.ai.VoiceInput.attach(this, replyLayout);
-        replyRow.addView(replyLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        MaterialButton send = new MaterialButton(this);
-        send.setText(R.string.ai_explain_send);
-        send.setOnClickListener(v -> {
-            String text = replyInput.getText() == null ? "" : replyInput.getText().toString().trim();
-            if (text.isEmpty()) return;
-            replyInput.setText("");
-            replyRow.setVisibility(View.GONE);
-            replies.offer(text);
-        });
-        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sendLp.setMarginStart(dp(8));
-        replyRow.addView(send, sendLp);
-        bottom.addView(replyRow);
-
         actionsRow = new LinearLayout(this);
         actionsRow.setGravity(Gravity.END);
         actionsRow.setVisibility(View.GONE);
-        bottom.addView(actionsRow);
+        android.widget.HorizontalScrollView actionsScroll = new android.widget.HorizontalScrollView(this);
+        actionsScroll.setHorizontalScrollBarEnabled(false);
+        actionsScroll.addView(actionsRow);
+        bottom.addView(actionsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ((LinearLayout.LayoutParams) actionsScroll.getLayoutParams()).gravity = Gravity.END;
+
+        // the message bar: rounded field (mic, saved prompts) + round send button
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setGravity(Gravity.BOTTOM);
+        inputRow.setPadding(0, dp(4), 0, 0);
+        inputLayout = new TextInputLayout(this);
+        inputLayout.setHintEnabled(false);
+        inputLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        float radius = dp(24);
+        inputLayout.setBoxCornerRadii(radius, radius, radius, radius);
+        inputLayout.setBoxStrokeWidth(0);
+        inputLayout.setBoxStrokeWidthFocused(0);
+        inputLayout.setBoxBackgroundColor(aiBubbleColor());
+        input = new TextInputEditText(inputLayout.getContext());
+        input.setHint(R.string.ai_agent_message_hint);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        input.setMaxLines(6);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setTextColor(bubbleTextColor());
+        inputLayout.addView(input);
+        pro.sketchware.ai.VoiceInput.attach(this, inputLayout);
+        pro.sketchware.ai.AiPrompts.attach(this, inputLayout);
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                updateSendButton();
+            }
+        });
+        inputRow.addView(inputLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        sendButton = new com.google.android.material.floatingactionbutton.FloatingActionButton(this);
+        sendButton.setCustomSize(dp(50));
+        sendButton.setCompatElevation(dp(2));
+        sendButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(WA_GREEN));
+        sendButton.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
+        sendButton.setImageResource(R.drawable.ic_mtrl_send);
+        sendButton.setOnClickListener(v -> sendMessage());
+        LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+        fabLp.setMarginStart(dp(6));
+        fabLp.bottomMargin = dp(3);
+        inputRow.addView(sendButton, fabLp);
+        bottom.addView(inputRow);
+        // AI Fix answers its own questions and is driven by the fix loop
+        if (fixMode) inputRow.setVisibility(View.GONE);
+        else if (chat == null || chat.isEmpty()) input.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_task", ""));
 
         root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         UI.addSystemWindowInsetToPadding(bottom, true, false, true, true);
         setContentView(root);
     }
 
+    /** The welcome box above an empty chat: what the agent does, and where its settings are. */
     private void buildSetup() {
         if (fixMode) {
             setupBox.setVisibility(View.GONE);
             return;
         }
-        TextView intro = new TextView(this);
-        intro.setText(R.string.ai_agent_intro);
-        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        setupBox.addView(intro);
+        setupBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView intro = pill(getString(R.string.ai_agent_intro) + "\n\n" + getString(R.string.ai_agent_settings_where), false);
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        intro.setOnClickListener(v -> showAgentSettings());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        setupBox.addView(intro, lp);
+        if (!shell.usesUbuntu()) {
+            TextView note = pill(getString(R.string.ai_agent_no_ubuntu), false);
+            note.setOnClickListener(v -> startActivity(new Intent(this, com.example.ubuntuterminal.MainActivity.class)));
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            nlp.topMargin = dp(8);
+            nlp.gravity = Gravity.CENTER_HORIZONTAL;
+            setupBox.addView(note, nlp);
+        }
+    }
 
-        TextView modeLabel = label(getString(R.string.ai_agent_mode));
-        setupBox.addView(modeLabel);
-        modeGroup = new MaterialButtonToggleGroup(this);
+    /**
+     * AI Agent settings (toolbar): mode (Sketchware / Gradle), engine (Sketchware AI / opencode), auto-run, build loop.
+     * Saved at once; the next message uses them.
+     */
+    private void showAgentSettings() {
+        if (fixMode) return;
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        com.google.android.material.bottomsheet.BottomSheetDialog dialog = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        NestedScrollView sheetScroll = new NestedScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(24));
+        sheetScroll.addView(box);
+
+        TextView title = new TextView(this);
+        title.setText(R.string.ai_agent_settings_title);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, dp(8), 0, 0);
+        box.addView(title);
+        if (running) {
+            TextView busy = new TextView(this);
+            busy.setText(R.string.ai_agent_settings_next_task);
+            busy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            busy.setTextColor(ThemeUtils.getColor(this, R.attr.colorPrimary));
+            box.addView(busy);
+        }
+
+        // mode
+        box.addView(label(getString(R.string.ai_agent_mode)));
+        MaterialButtonToggleGroup modeGroup = new MaterialButtonToggleGroup(this);
         modeGroup.setSingleSelection(true);
         modeGroup.setSelectionRequired(true);
         MaterialButton sw = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -408,14 +584,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         gradle.setText(R.string.ai_agent_mode_gradle);
         modeGroup.addView(sw, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         modeGroup.addView(gradle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        boolean lastGradle = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("gradle_" + scId, false);
-        modeGroup.check(lastGradle ? gradle.getId() : sw.getId());
-        TextView modeHint = new TextView(this);
-        modeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        modeHint.setAlpha(0.75f);
+        modeGroup.check(mode == AgentWorkspace.Mode.GRADLE ? gradle.getId() : sw.getId());
+        TextView modeHint = hint();
         Runnable updateHint = () -> {
             boolean g = modeGroup.getCheckedButtonId() == gradle.getId();
-            mode = g ? AgentWorkspace.Mode.GRADLE : AgentWorkspace.Mode.SKETCHWARE;
             if (g && !AgentWorkspace.gradleProjectExists(scId)) {
                 modeHint.setText(R.string.ai_agent_mode_gradle_missing);
             } else {
@@ -424,15 +596,18 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
         };
         modeGroup.addOnButtonCheckedListener((group, id, checked) -> {
-            if (checked) updateHint.run();
+            if (!checked) return;
+            boolean g = id == gradle.getId();
+            if (!running) mode = g ? AgentWorkspace.Mode.GRADLE : AgentWorkspace.Mode.SKETCHWARE;
+            prefs.edit().putBoolean("gradle_" + scId, g).apply();
+            updateHint.run();
         });
         updateHint.run();
-        setupBox.addView(modeGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        setupBox.addView(modeHint);
+        box.addView(modeGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(modeHint);
 
         // engine: Sketchware's own agent, or opencode installed in the Ubuntu of Terminal Android
-        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        setupBox.addView(label(getString(R.string.ai_agent_engine)));
+        box.addView(label(getString(R.string.ai_agent_engine)));
         MaterialButtonToggleGroup engineGroup = new MaterialButtonToggleGroup(this);
         engineGroup.setSingleSelection(true);
         engineGroup.setSelectionRequired(true);
@@ -445,14 +620,12 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         engineGroup.addView(builtinEngine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         engineGroup.addView(opencodeEngine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         engineGroup.check(prefs.getBoolean("engine_opencode", false) ? opencodeEngine.getId() : builtinEngine.getId());
-        setupBox.addView(engineGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(engineGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout ocBox = new LinearLayout(this);
         ocBox.setOrientation(LinearLayout.VERTICAL);
-        TextView ocIntro = new TextView(this);
+        TextView ocIntro = hint();
         ocIntro.setText(R.string.ai_opencode_hint);
-        ocIntro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        ocIntro.setAlpha(0.75f);
         ocBox.addView(ocIntro);
         TextView ocStatus = new TextView(this);
         ocStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -466,9 +639,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         ocUseAi.setText(R.string.ai_opencode_use_assistant);
         ocUseAi.setChecked(prefs.getBoolean("opencode_use_ai", true));
         ocBox.addView(ocUseAi);
-        TextView ocUseAiHint = new TextView(this);
-        ocUseAiHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        ocUseAiHint.setAlpha(0.75f);
+        TextView ocUseAiHint = hint();
         ocBox.addView(ocUseAiHint);
         TextInputLayout ocModelLayout = field(getString(R.string.ai_opencode_model_hint));
         TextInputEditText ocModel = (TextInputEditText) ocModelLayout.getEditText();
@@ -476,11 +647,40 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         ocModel.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         ocModel.setText(prefs.getString("opencode_model", ""));
         ocBox.addView(ocModelLayout);
-        setupBox.addView(ocBox);
+        box.addView(ocBox);
+
+        MaterialSwitch autoRun = new MaterialSwitch(this);
+        autoRun.setText(R.string.ai_agent_auto_run);
+        autoRun.setChecked(prefs.getBoolean("auto_run", true));
+        autoRun.setOnCheckedChangeListener((b, checked) -> prefs.edit().putBoolean("auto_run", checked).apply());
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        swLp.topMargin = dp(12);
+        box.addView(autoRun, swLp);
+
+        MaterialSwitch build = new MaterialSwitch(this);
+        build.setText(R.string.ai_build_switch);
+        build.setChecked(prefs.getBoolean("build_loop_" + scId, false));
+        build.setOnCheckedChangeListener((b, checked) -> prefs.edit().putBoolean("build_loop_" + scId, checked).apply());
+        box.addView(build);
+        TextView buildHint = hint();
+        buildHint.setText(R.string.ai_build_switch_hint);
+        box.addView(buildHint);
+
+        MaterialButton provider = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        provider.setText(R.string.ai_settings_title);
+        provider.setIconResource(R.drawable.ic_mtrl_ai);
+        provider.setOnClickListener(v -> AiAssistant.showSettings(this, () -> {
+            client = agentClient();
+            if (refreshOpencode != null) refreshOpencode.run();
+        }));
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pLp.topMargin = dp(16);
+        box.addView(provider, pLp);
+
         refreshOpencode = () -> {
             boolean oc = engineGroup.getCheckedButtonId() == opencodeEngine.getId();
             ocBox.setVisibility(oc ? View.VISIBLE : View.GONE);
-            if (autoRunSwitch != null) autoRunSwitch.setVisibility(oc ? View.GONE : View.VISIBLE);
+            autoRun.setVisibility(oc ? View.GONE : View.VISIBLE);
             if (!oc) return;
             boolean ubuntu = AgentShell.isUbuntuInstalled(this);
             boolean installed = OpencodeAgent.isInstalled(this);
@@ -493,105 +693,171 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     model == null ? getString(R.string.ai_opencode_own_model) : model));
         };
         engineGroup.addOnButtonCheckedListener((group, id, checked) -> {
-            if (checked && refreshOpencode != null) refreshOpencode.run();
-        });
-        ocUseAi.setOnCheckedChangeListener((b, checked) -> {
+            if (!checked) return;
+            prefs.edit().putBoolean("engine_opencode", id == opencodeEngine.getId()).apply();
             if (refreshOpencode != null) refreshOpencode.run();
         });
-
-        TextInputLayout taskLayout = field(getString(R.string.ai_agent_task_hint));
-        taskInput = (TextInputEditText) taskLayout.getEditText();
-        taskInput.setMinLines(3);
-        taskInput.setGravity(Gravity.TOP);
-        taskInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        if (chat == null || chat.isEmpty()) taskInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("last_task", ""));
-        setupBox.addView(taskLayout);
-        pro.sketchware.ai.VoiceInput.attach(this, taskLayout);
-        pro.sketchware.ai.AiPrompts.attach(this, taskLayout);
-
-        autoRunSwitch = new MaterialSwitch(this);
-        autoRunSwitch.setText(R.string.ai_agent_auto_run);
-        autoRunSwitch.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("auto_run", true));
-        setupBox.addView(autoRunSwitch);
-
-        buildSwitch = new MaterialSwitch(this);
-        buildSwitch.setText(R.string.ai_build_switch);
-        buildSwitch.setChecked(buildMode || getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("build_loop_" + scId, false));
-        setupBox.addView(buildSwitch);
-        TextView buildHint = new TextView(this);
-        buildHint.setText(R.string.ai_build_switch_hint);
-        buildHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        buildHint.setAlpha(0.75f);
-        setupBox.addView(buildHint);
-        refreshOpencode.run();
-
-        if (!shell.usesUbuntu()) {
-            MaterialCardView card = new MaterialCardView(this);
-            TextView note = new TextView(this);
-            note.setText(R.string.ai_agent_no_ubuntu);
-            note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            note.setPadding(dp(12), dp(10), dp(12), dp(10));
-            card.addView(note);
-            card.setOnClickListener(v -> startActivity(new Intent(this, com.example.ubuntuterminal.MainActivity.class)));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(8);
-            setupBox.addView(card, lp);
-        }
-
-        MaterialButton start = new MaterialButton(this);
-        start.setText(R.string.ai_agent_start);
-        start.setIconResource(R.drawable.ic_mtrl_ai);
-        start.setOnClickListener(v -> {
-            String task = taskInput.getText() == null ? "" : taskInput.getText().toString().trim();
-            boolean build = buildSwitch.isChecked();
-            if (task.isEmpty() && !build) {
-                taskLayout.setError(getString(R.string.ai_prompt_empty));
-                return;
-            }
-            if (mode == AgentWorkspace.Mode.GRADLE && !AgentWorkspace.gradleProjectExists(scId)) {
-                SketchwareUtil.toast(getString(R.string.ai_agent_mode_gradle_missing));
-                return;
-            }
-            boolean oc = engineGroup.getCheckedButtonId() == opencodeEngine.getId();
-            String ocModelText = ocModel.getText() == null ? "" : ocModel.getText().toString().trim();
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putBoolean("engine_opencode", oc)
-                    .putBoolean("opencode_use_ai", ocUseAi.isChecked())
-                    .putString("opencode_model", ocModelText)
-                    .apply();
-            if (oc) {
-                if (!AgentShell.isUbuntuInstalled(this) || !OpencodeAgent.isInstalled(this)) {
-                    new MaterialAlertDialogBuilder(this)
-                            .setTitle(R.string.ai_agent_engine_opencode)
-                            .setMessage(AgentShell.isUbuntuInstalled(this) ? R.string.ai_opencode_not_installed : R.string.ai_opencode_no_ubuntu)
-                            .setPositiveButton(R.string.ai_opencode_install, (d, w) -> installOpencode())
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
-                    return;
-                }
-            } else if (client == null) {
-                AiAssistant.showSettings(this, () -> client = agentClient());
-                return;
-            }
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString("last_task", task)
-                    .putBoolean("auto_run", autoRunSwitch.isChecked())
-                    .putBoolean("gradle_" + scId, mode == AgentWorkspace.Mode.GRADLE)
-                    .putBoolean("build_loop_" + scId, build)
-                    .apply();
-            setupBox.setVisibility(View.GONE);
-            taskInput.setText("");
-            buildMode = build;
-            if (build) {
-                startAgent(buildTask(task), autoRunSwitch.isChecked(),
-                        task.isEmpty() ? getString(R.string.ai_build_started) : getString(R.string.ai_agent_task_label, task) + "\n" + getString(R.string.ai_build_started));
-            } else {
-                startAgent(task, autoRunSwitch.isChecked());
-            }
+        ocUseAi.setOnCheckedChangeListener((b, checked) -> {
+            prefs.edit().putBoolean("opencode_use_ai", checked).apply();
+            if (refreshOpencode != null) refreshOpencode.run();
         });
-        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        startLp.topMargin = dp(12);
-        setupBox.addView(start, startLp);
+        refreshOpencode.run();
+        dialog.setOnDismissListener(d -> {
+            String m = ocModel.getText() == null ? "" : ocModel.getText().toString().trim();
+            prefs.edit().putString("opencode_model", m).apply();
+            refreshOpencode = null;
+        });
+        dialog.setContentView(sheetScroll);
+        dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.show();
+    }
+
+    private TextView hint() {
+        TextView view = new TextView(this);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        view.setAlpha(0.75f);
+        view.setPadding(0, dp(4), 0, 0);
+        return view;
+    }
+
+    /** The send button: a message (new task / answer / interruption), or stop while it works and the field is empty. */
+    private void sendMessage() {
+        String text = input.getText() == null ? "" : input.getText().toString().trim();
+        if (waitingReply) {
+            if (text.isEmpty()) return;
+            input.setText("");
+            addUserBubble(text);
+            waitingReply = false;
+            replies.offer(text);
+            updateSendButton();
+            return;
+        }
+        if (running) {
+            if (text.isEmpty()) {
+                stopAgent();
+                return;
+            }
+            input.setText("");
+            addUserBubble(text);
+            interrupt(text);
+            return;
+        }
+        startNewTask(text);
+    }
+
+    /**
+     * A message while the agent works: it stops the current step, and the agent goes on (same chat, same workspace with
+     * its edits) from where it was, with the message.
+     */
+    private void interrupt(String message) {
+        if (!running) {
+            startAgent(message, lastAutoRun, null);
+            lastUserTask = message;
+            return;
+        }
+        pendingMessage = pendingMessage == null ? message : pendingMessage + "\n\n" + message;
+        status(getString(R.string.ai_agent_interrupting));
+        stopAgent();
+    }
+
+    /** After the interrupted run ended: the next run with the user's message, continuing where it stopped. */
+    private void continueAfterInterrupt(String message) {
+        if (isDestroyed() || running) return;
+        if (client == null && !engineOpencode) {
+            status(getString(R.string.ai_agent_ended));
+            updateSendButton();
+            AiAssistant.showSettings(this, () -> client = agentClient());
+            return;
+        }
+        String previous = lastUserTask;
+        String step = lastStep;
+        StringBuilder task = new StringBuilder(message);
+        task.append("\n\n(The user sent this message while you were working");
+        if (previous != null && !previous.isEmpty()) {
+            task.append(" on: \"").append(previous.length() > 300 ? previous.substring(0, 300) + "…" : previous).append('"');
+        }
+        task.append(", so you were stopped. Everything you did is in the messages above");
+        if (step != null && !step.isEmpty()) {
+            String first = step.trim();
+            if (first.length() > 400) first = first.substring(0, 400) + "…";
+            task.append("; your last step was this command (it may have been cut off when you were stopped):\n")
+                    .append(first).append('\n');
+        } else {
+            task.append(". ");
+        }
+        task.append("The workspace still has all your edits. Continue from exactly where you stopped, taking this message ")
+                .append("into account; if it changes what the user wants, follow it.)");
+        continueWorkspace = workspace != null && preparedMode == mode;
+        String t = task.toString();
+        boolean autoRun = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("auto_run", lastAutoRun);
+        startAgent(buildMode ? buildTask(t) : t, autoRun, null);
+        lastUserTask = previous + "\n" + message;
+    }
+
+    /** A new task from the message bar (with the AI Agent settings). */
+    private void startNewTask(String text) {
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean build = prefs.getBoolean("build_loop_" + scId, false);
+        if (text.isEmpty() && !build) {
+            SketchwareUtil.toast(getString(R.string.ai_prompt_empty));
+            input.requestFocus();
+            return;
+        }
+        mode = prefs.getBoolean("gradle_" + scId, false) ? AgentWorkspace.Mode.GRADLE : AgentWorkspace.Mode.SKETCHWARE;
+        if (mode == AgentWorkspace.Mode.GRADLE && !AgentWorkspace.gradleProjectExists(scId)) {
+            SketchwareUtil.toast(getString(R.string.ai_agent_mode_gradle_missing));
+            showAgentSettings();
+            return;
+        }
+        if (prefs.getBoolean("engine_opencode", false)) {
+            if (!AgentShell.isUbuntuInstalled(this) || !OpencodeAgent.isInstalled(this)) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.ai_agent_engine_opencode)
+                        .setMessage(AgentShell.isUbuntuInstalled(this) ? R.string.ai_opencode_not_installed : R.string.ai_opencode_no_ubuntu)
+                        .setPositiveButton(R.string.ai_opencode_install, (d, w) -> installOpencode())
+                        .setNeutralButton(R.string.ai_agent_settings_title, (d, w) -> showAgentSettings())
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+                return;
+            }
+        } else if (client == null) {
+            AiAssistant.showSettings(this, () -> client = agentClient());
+            return;
+        }
+        prefs.edit().putString("last_task", text).apply();
+        input.setText("");
+        if (!text.isEmpty()) addUserBubble(text);
+        buildMode = build;
+        boolean autoRun = prefs.getBoolean("auto_run", true);
+        if (build) {
+            startAgent(buildTask(text), autoRun, getString(R.string.ai_build_started));
+        } else {
+            startAgent(text, autoRun, null);
+        }
+        lastUserTask = text;
+    }
+
+    /** "New task": the message bar. */
+    private void focusInput() {
+        actionsRow.setVisibility(View.GONE);
+        if (input != null) {
+            input.requestFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(input, 0);
+        }
+        scrollDown();
+    }
+
+    private void updateSendButton() {
+        if (sendButton == null) return;
+        boolean empty = input.getText() == null || input.getText().toString().trim().isEmpty();
+        boolean stop = running && empty && !waitingReply;
+        sendButton.setImageResource(stop ? R.drawable.ic_mtrl_stop : R.drawable.ic_mtrl_send);
+        sendButton.setContentDescription(getString(stop ? R.string.ai_agent_stop : R.string.ai_explain_send));
+        input.setHint(waitingReply ? R.string.ai_agent_reply_hint
+                : running ? R.string.ai_agent_message_running_hint : R.string.ai_agent_message_hint);
     }
 
     /** Installs opencode in the Ubuntu of Terminal Android (visibly, in a terminal session). */
@@ -784,11 +1050,20 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     // ------------------------------------------------------------------ the agent loop
 
     private void startAgent(String task, boolean autoRun) {
-        startAgent(task, autoRun, fixMode ? getString(R.string.ai_fix_started) : getString(R.string.ai_agent_task_label, task));
+        if (fixMode) {
+            startAgent(task, autoRun, getString(R.string.ai_fix_started));
+            return;
+        }
+        // the task as the user's message in the chat
+        addUserBubble(task);
+        startAgent(task, autoRun, null);
+        lastUserTask = task;
     }
 
-    private void startAgent(String task, boolean autoRun, String label) {
+    /** {@code label}: a note in the chat (null: none, the user's message bubble is already there). */
+    private void startAgent(String task, boolean autoRun, @Nullable String label) {
         currentTask = task;
+        lastStep = null;
         engineOpencode = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("engine_opencode", false)
                 && OpencodeAgent.isInstalled(this);
         lastAutoRun = autoRun;
@@ -805,15 +1080,23 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             toolbarView.setSubtitle(buildMode ? getString(R.string.ai_build_subtitle, scId) : scId);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        addNote(label, false);
+        setupBox.setVisibility(View.GONE);
+        if (label != null) addNote(label, false);
+        updateSendButton();
+        // keeps working when the user leaves the chat (see #intent)
+        AgentRunService.update(getApplicationContext(), scId, getString(R.string.ai_agent_preparing));
         new Thread(() -> runAgent(task, autoRun), "ai-agent").start();
     }
 
     private void runAgent(String task, boolean autoRun) {
-        while (true) {
+        // an interrupted task goes on: same workspace (the edits it made), not prepared again
+        boolean continuing = continueWorkspace && workspace != null && preparedMode == mode;
+        continueWorkspace = false;
+        while (!continuing) {
             try {
                 status(getString(R.string.ai_agent_preparing));
                 workspace = AgentWorkspace.prepare(getApplicationContext(), scId, mode);
+                preparedMode = mode;
                 post(() -> addNote(getString(R.string.ai_agent_workspace, workspace.dir.getAbsolutePath(),
                         shell.usesUbuntu() ? "Ubuntu bash" : "Android sh"), false));
                 break;
@@ -838,6 +1121,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         List<AiClient.Message> messages = chat != null ? chat.messages : new ArrayList<>();
         if (messages.isEmpty()) {
             addUser(messages, ("Task:\n" + task + "\n\nStart by looking at the workspace (the README is above)."));
+        } else if (continuing) {
+            addUser(messages, "MESSAGE from the user:\n" + task);
         } else {
             // same chat: the AI keeps everything the user said and what it did before
             addUser(messages, "NEW TASK from the user, in the same chat (the messages above are the earlier tasks of this "
@@ -936,6 +1221,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             saveChat();
 
             String command = extractCommand(answer);
+            if (command != null) lastStep = command;
             if (command != null) {
                 if (command.isEmpty()) {
                     addUser(messages, "Your ```bash block was empty. Reply with the commands to run.");
@@ -1039,6 +1325,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     continue;
                 }
                 if (buildMode) {
+                    lastStep = "BUILD: " + (buildRequest == null ? "" : buildRequest) + " (Sketchware was building the APK)";
                     int outcome = runBuild(messages, buildRequest);
                     saveChat();
                     if (outcome == BUILD_OK) {
@@ -1060,13 +1347,16 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     continue;
                 }
                 status(getString(R.string.ai_agent_waiting_reply));
+                waitingReply = true;
                 post(() -> {
-                    replyRow.setVisibility(View.VISIBLE);
-                    replyInput.requestFocus();
+                    updateSendButton();
+                    if (input != null) input.requestFocus();
                 });
                 String reply = take(replies);
+                waitingReply = false;
+                post(this::updateSendButton);
                 if (reply == null || stopped) break;
-                post(() -> addNote("🧑 " + reply, false));
+                // the answer's bubble is added by sendMessage()
                 addUser(messages, (reply));
                 continue;
             }
@@ -1341,16 +1631,23 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     private void onAgentFinished(@Nullable String summary) {
         boolean wasStopped = stopped;
+        boolean interrupted = wasStopped && pendingMessage != null;
         AgentChat c = chat;
         if (c != null && !currentTask.isEmpty()) {
-            c.addTask(currentTask, summary != null ? summary : wasStopped ? "stopped by the user" : "not finished");
-            if (wasStopped) {
+            c.addTask(currentTask, summary != null ? summary : interrupted ? "interrupted by a message of the user"
+                    : wasStopped ? "stopped by the user" : "not finished");
+            if (wasStopped && !interrupted) {
                 // the user stopped it: the AI must know when the next task comes
                 addUser(c.messages, "(The user stopped this task.)");
             }
         }
-        finishRun(summary != null);
         writeLog();
+        if (interrupted) {
+            // goes on right away with the user's message (finishRun starts it)
+            finishRun(false);
+            return;
+        }
+        finishRun(summary != null);
         if (c != null) new Thread(c::save, "ai-agent-save").start();
         if (wasStopped) {
             addNote(getString(R.string.ai_agent_stopped), true);
@@ -1367,6 +1664,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 addNote(getString(R.string.ai_agent_no_done), true);
             }
             showBuildActions(summary != null ? apk : null);
+            // Sketchware Arena: try the new APK right away (BlackBox / Cloud Emulator)
+            if (summary != null && apk != null && apk.isFile()) {
+                if (resumed) showTryApkSheet(apk);
+                else pendingTryApk = apk;
+            }
             return;
         }
         if (summary == null) {
@@ -1423,15 +1725,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         MaterialButton again = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
         again.setText(R.string.ai_agent_new_task);
-        again.setOnClickListener(v -> {
-            actionsRow.setVisibility(View.GONE);
-            setupBox.setVisibility(View.VISIBLE);
-            if (taskInput != null) {
-                taskInput.setText("");
-                taskInput.requestFocus();
-            }
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-        });
+        again.setOnClickListener(v -> focusInput());
         if (!fixMode) actionsRow.addView(again, 0);
     }
 
@@ -1441,15 +1735,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         actionsRow.setVisibility(View.VISIBLE);
         MaterialButton again = new MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
         again.setText(R.string.ai_agent_new_task);
-        again.setOnClickListener(v -> {
-            actionsRow.setVisibility(View.GONE);
-            setupBox.setVisibility(View.VISIBLE);
-            if (taskInput != null) {
-                taskInput.setText("");
-                taskInput.requestFocus();
-            }
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-        });
+        again.setOnClickListener(v -> focusInput());
         actionsRow.addView(again);
         if (appliedSomething) {
             MaterialButton back = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -1463,6 +1749,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             actionsRow.addView(back, lp);
         }
         if (apk != null && apk.isFile()) {
+            MaterialButton tryIt = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            tryIt.setText(R.string.ai_try_apk);
+            tryIt.setIconResource(R.drawable.ic_mtrl_devices);
+            tryIt.setOnClickListener(v -> showTryApkSheet(apk));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.setMarginStart(dp(8));
+            actionsRow.addView(tryIt, tlp);
             MaterialButton install = new MaterialButton(this);
             install.setText(R.string.ai_build_install);
             install.setOnClickListener(v -> installApk(apk));
@@ -1793,7 +2086,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         String t = task == null || task.isEmpty() ? currentTask : task;
         if (t == null || t.isEmpty()) {
-            setupBox.setVisibility(View.VISIBLE);
+            focusInput();
             return;
         }
         setupBox.setVisibility(View.GONE);
@@ -1856,7 +2149,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                     Intent data = new Intent();
                     data.putExtra(RESULT_APPLIED, !changed.isEmpty() || rebuild);
                     data.putExtra(RESULT_REBUILD, rebuild);
-                    setResult(RESULT_OK, data);
+                    deliverResult(data);
                     finish();
                 });
             } catch (Exception e) {
@@ -1874,9 +2167,18 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         stopButton.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);
         decisionRow.setVisibility(View.GONE);
-        replyRow.setVisibility(View.GONE);
+        waitingReply = false;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        AgentRunService.finished(getApplicationContext(), scId);
+        String message = pendingMessage;
+        pendingMessage = null;
+        if (message != null) {
+            // the user sent a message while it worked: go on from where it stopped, with the message
+            main.post(() -> continueAfterInterrupt(message));
+            return;
+        }
         status(getString(ok ? R.string.ai_agent_finished : R.string.ai_agent_ended));
+        updateSendButton();
     }
 
     private void stopAgent() {
@@ -2111,7 +2413,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             for (org.json.JSONObject e : entries) {
                 switch (e.optString("t")) {
                     case "note" -> addNote(e.optString("text"), e.optBoolean("error"));
-                    case "ai" -> addAiTurn().restore(e.optString("think"), e.optInt("secs"), e.optString("text"));
+                    case "ai" -> addAiTurn().restore(e.optString("think"), e.optInt("secs"), e.optString("text"), e.optLong("time"));
+                    case "user" -> addUserBubble(e.optString("text"), e.optLong("time"));
                     case "term" -> addTerminal(e.optString("cmd")).update(e.optString("out"),
                             e.has("exit") ? e.optInt("exit") : -1, e.optBoolean("timeout"));
                     case "done" -> addDone(e.optString("text"));
@@ -2121,6 +2424,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 }
             }
             addNote(getString(R.string.ai_agent_chat_restored), false);
+            setupBox.setVisibility(View.GONE);
         } finally {
             restoring = false;
         }
@@ -2315,6 +2619,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         final TreeNode think;
         final MaterialCardView bubbleCard = new MaterialCardView(AiAgentActivity.this);
         final TextView bubble = new TextView(AiAgentActivity.this);
+        final TextView time = new TextView(AiAgentActivity.this);
         final StringBuilder thinking = new StringBuilder();
         final long started = android.os.SystemClock.elapsedRealtime();
         boolean answering;
@@ -2340,14 +2645,27 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             think.setContent(null);
             think.addTo(box, 0);
 
-            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             bubble.setTextIsSelectable(true);
-            bubble.setPadding(dp(12), dp(10), dp(12), dp(10));
-            bubbleCard.setCardBackgroundColor(ThemeUtils.getColor(AiAgentActivity.this, R.attr.colorSurfaceContainerHigh));
-            bubbleCard.addView(bubble);
+            bubble.setTextColor(bubbleTextColor());
+            bubble.setMaxWidth(bubbleMaxWidth());
+            styleBubble(bubbleCard, aiBubbleColor(), false);
+            LinearLayout inner = new LinearLayout(AiAgentActivity.this);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(10), dp(6), dp(10), dp(4));
+            inner.addView(bubble);
+            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            time.setTextColor(bubbleTimeColor());
+            time.setText(timeText(System.currentTimeMillis()));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.gravity = Gravity.END;
+            inner.addView(time, tlp);
+            bubbleCard.addView(inner);
             bubbleCard.setVisibility(View.GONE);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(6);
+            lp.gravity = Gravity.START;
+            lp.setMarginEnd(dp(40));
             box.addView(bubbleCard, lp);
             main.postDelayed(ticker, 1000);
         }
@@ -2414,7 +2732,9 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
             if (!empty || !thought.isEmpty()) {
                 record("ai", "text", empty ? "" : answer,
-                        "think", thought.length() > 6000 ? thought.substring(0, 6000) + "…" : thought, "secs", thoughtSecs);
+                        "think", thought.length() > 6000 ? thought.substring(0, 6000) + "…" : thought, "secs", thoughtSecs,
+                        "time", System.currentTimeMillis());
+                time.setText(timeText(System.currentTimeMillis()));
             }
             if (!empty) setAnswer(AiAssistant.plainText(answer));
             else {
@@ -2425,8 +2745,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
 
         /** A saved answer (the chat was opened again). */
-        void restore(String thought, int secs, String answer) {
+        void restore(String thought, int secs, String answer, long at) {
             ended = true;
+            if (at > 0) time.setText(timeText(at));
+            else time.setVisibility(View.GONE);
             answering = true;
             String t = thought == null ? "" : thought.trim();
             if (t.isEmpty()) {
@@ -2540,13 +2862,12 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     }
 
     private void addNote(String text, boolean error) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        TextView view = pill(text, error);
         view.setTextIsSelectable(true);
-        view.setTextColor(ThemeUtils.getColor(this, error ? R.attr.colorError : R.attr.colorOnSurfaceVariant));
-        view.setPadding(dp(4), dp(8), dp(4), 0);
-        transcript.addView(view);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        transcript.addView(view, lp);
         if (restoring) return;
         log(error ? "ERROR" : "NOTE", text);
         record("note", "text", text, "error", error);
@@ -2574,6 +2895,162 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    // ------------------------------------------------------------------ WhatsApp-like chat
+
+    private static final int WA_GREEN = 0xFF00A884;
+
+    private boolean darkChat() {
+        return androidx.core.graphics.ColorUtils.calculateLuminance(ThemeUtils.getColor(this, R.attr.colorSurface)) < 0.4;
+    }
+
+    private int chatBackground() {
+        return darkChat() ? 0xFF0B141A : 0xFFEFEAE2;
+    }
+
+    private int aiBubbleColor() {
+        return darkChat() ? 0xFF202C33 : 0xFFFFFFFF;
+    }
+
+    private int userBubbleColor() {
+        return darkChat() ? 0xFF005C4B : 0xFFD9FDD3;
+    }
+
+    private int bubbleTextColor() {
+        return darkChat() ? 0xFFE9EDEF : 0xFF111B21;
+    }
+
+    private int bubbleTimeColor() {
+        return darkChat() ? 0x99E9EDEF : 0xFF667781;
+    }
+
+    private int bubbleMaxWidth() {
+        return (int) (getResources().getDisplayMetrics().widthPixels * 0.80f);
+    }
+
+    private String timeText(long at) {
+        return android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(at));
+    }
+
+    /** Bubble corners: rounded, with the small "tail" corner on the sender's side. */
+    private void styleBubble(MaterialCardView card, int color, boolean mine) {
+        card.setCardBackgroundColor(color);
+        card.setStrokeWidth(0);
+        card.setCardElevation(dp(1));
+        float r = dp(12), tail = dp(3);
+        card.setShapeAppearanceModel(card.getShapeAppearanceModel().toBuilder()
+                .setTopLeftCornerSize(mine ? r : tail)
+                .setTopRightCornerSize(mine ? tail : r)
+                .setBottomLeftCornerSize(r)
+                .setBottomRightCornerSize(r)
+                .build());
+    }
+
+    /** Centred info "pill" (like WhatsApp's system messages). */
+    private TextView pill(String text, boolean error) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        view.setGravity(Gravity.CENTER);
+        view.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.88f));
+        view.setPadding(dp(12), dp(6), dp(12), dp(6));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        if (error) {
+            bg.setColor(ThemeUtils.getColor(this, R.attr.colorErrorContainer));
+            view.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnErrorContainer));
+        } else {
+            bg.setColor(darkChat() ? 0xFF182229 : 0xFFFFF5C4);
+            view.setTextColor(darkChat() ? 0xFF8696A0 : 0xFF54656F);
+        }
+        view.setBackground(bg);
+        view.setElevation(dp(1));
+        return view;
+    }
+
+    private void addUserBubble(String text) {
+        addUserBubble(text, System.currentTimeMillis());
+    }
+
+    /** The user's message: green bubble on the right with the time and ✓✓. */
+    private void addUserBubble(String text, long at) {
+        if (!restoring) record("user", "text", text, "time", at);
+        MaterialCardView card = new MaterialCardView(this);
+        styleBubble(card, userBubbleColor(), true);
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(10), dp(6), dp(10), dp(4));
+        TextView body = new TextView(this);
+        String shown = text.length() > 4000 ? text.substring(0, 4000) + "…" : text;
+        body.setText(shown);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        body.setTextColor(bubbleTextColor());
+        body.setTextIsSelectable(true);
+        body.setMaxWidth(bubbleMaxWidth());
+        inner.addView(body);
+        TextView time = new TextView(this);
+        SpannableStringBuilder t = new SpannableStringBuilder(at > 0 ? timeText(at) + "  " : "");
+        int s = t.length();
+        t.append("✓✓");
+        t.setSpan(new ForegroundColorSpan(0xFF53BDEB), s, t.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        time.setText(t);
+        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        time.setTextColor(bubbleTimeColor());
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.gravity = Gravity.END;
+        inner.addView(time, tlp);
+        card.addView(inner);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        lp.gravity = Gravity.END;
+        lp.setMarginStart(dp(40));
+        transcript.addView(card, lp);
+        setupBox.setVisibility(View.GONE);
+        if (!restoring) {
+            log("USER", text);
+            scrollDown();
+        }
+    }
+
+    // ------------------------------------------------------------------ try the built APK
+
+    /** After the build loop made an APK: try it in BlackBox (on this phone) or the Cloud Emulator (GitHub Actions). */
+    private void showTryApkSheet(File apk) {
+        if (isFinishing() || isDestroyed() || !apk.isFile()) return;
+        String pkg = null;
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            if (info != null) pkg = info.packageName;
+        } catch (Throwable ignored) {
+        }
+        String packageName = pkg;
+        boolean cloudSession = pro.sketchware.activities.github.CloudEmulatorActivity.runningSession(packageName) != null;
+        new pro.sketchware.utility.OptionsBottomSheet(this)
+                .setTitle(getString(R.string.ai_try_apk_title))
+                .setSubtitle(apk.getName() + (packageName != null ? " · " + packageName : ""))
+                .addOption(R.drawable.ic_mtrl_android, getString(R.string.ai_try_blackbox), getString(R.string.ai_try_blackbox_desc), () -> {
+                    if (!pro.sketchware.blackbox.EmbeddedBlackBox.checkAllFilesAccess(this)) return;
+                    pro.sketchware.blackbox.EmbeddedBlackBox.runApk(this, apk);
+                })
+                .addOption(R.drawable.ic_mtrl_cloud_upload, getString(R.string.ai_try_cloud),
+                        getString(cloudSession ? R.string.ai_try_cloud_session_desc : R.string.ai_try_cloud_desc), () -> {
+                            if (pro.sketchware.activities.github.CloudEmulatorActivity.runningSession(packageName) != null) {
+                                pro.sketchware.activities.github.CloudEmulatorActivity.openInSession(this, apk, packageName);
+                            } else {
+                                String name = scId;
+                                try {
+                                    java.util.HashMap<String, Object> info = a.a.a.lC.b(scId);
+                                    Object n = info == null ? null : info.get("my_ws_name");
+                                    if (n != null) name = n.toString();
+                                } catch (Exception ignored) {
+                                }
+                                pro.sketchware.activities.github.CloudEmulatorActivity.launch(this, scId, name, apk, null, packageName);
+                            }
+                        })
+                .addOption(R.drawable.ic_mtrl_download, getString(R.string.ai_build_install), getString(R.string.ai_try_install_desc),
+                        () -> installApk(apk))
+                .show();
+    }
+
     private TextView label(String text) {
         TextView view = new TextView(this);
         view.setText(text);
@@ -2597,7 +3074,10 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     // ------------------------------------------------------------------ helpers
 
     private void status(String text) {
-        post(() -> statusText.setText(text));
+        post(() -> {
+            statusText.setText(text);
+            if (running) AgentRunService.status(getApplicationContext(), scId, text);
+        });
     }
 
     private void post(Runnable r) {

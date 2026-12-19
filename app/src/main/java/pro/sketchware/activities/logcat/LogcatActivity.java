@@ -55,7 +55,20 @@ public class LogcatActivity extends BaseAppCompatActivity {
     private static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
 
     private ActivityLogcatBinding binding;
-    private final LogcatReader reader = new LogcatReader();
+    /** Sketchware Arena: the log is read in the background (since Run), this page shows it and the new lines. */
+    private final LogcatRecorder recorder = LogcatRecorder.get();
+    private boolean listening;
+    private final LogcatRecorder.Listener recorderListener = new LogcatRecorder.Listener() {
+        @Override
+        public void onLine(LogcatReader.Line line) {
+            pending.add(line);
+        }
+
+        @Override
+        public void onStopped(@Nullable String error) {
+            runOnUiThread(() -> showStopped(error));
+        }
+    };
     private final ConcurrentLinkedQueue<LogcatReader.Line> pending = new ConcurrentLinkedQueue<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Group> groups = new HashMap<>();
@@ -67,7 +80,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
     private Entry lastEntry;
     private long nextEntryId = 1;
     private String query = "";
-    private boolean includeWarnings;
+    private boolean includeWarnings = LogcatRecorder.get().includeWarnings;
     private boolean paused;
     private boolean running;
     @Nullable
@@ -145,7 +158,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        reader.stop();
+        recorder.removeListener(recorderListener);
         try {
             Shizuku.removeBinderReceivedListener(binderReceived);
             Shizuku.removeBinderDeadListener(binderDead);
@@ -208,32 +221,34 @@ public class LogcatActivity extends BaseAppCompatActivity {
     }
 
     private void startReading() {
-        LogcatReader.grantReadLogsWithShizukuAsync(this);
-        LogcatReader.Source source = reader.start(this, includeWarnings, new LogcatReader.Callback() {
-            @Override
-            public void onLine(LogcatReader.Line line) {
-                pending.add(line);
-            }
-
-            @Override
-            public void onStopped(@Nullable String error) {
-                runOnUiThread(() -> {
-                    running = false;
-                    lastError = error == null ? getString(R.string.logcat_stopped) : error;
-                    showActive(false);
-                    binding.statusCard.setVisibility(View.VISIBLE);
-                    binding.statusTitle.setText(R.string.logcat_stopped);
-                    binding.statusMessage.setText(lastError);
-                    binding.statusButton.setText(R.string.logcat_retry);
-                    binding.statusButton.setOnClickListener(v -> {
-                        paused = false;
-                        refreshState();
-                    });
-                });
-            }
-        });
-        running = source != LogcatReader.Source.NONE;
+        LogcatReader.Source source;
+        if (recorder.isRunning() && recorder.includeWarnings == includeWarnings) {
+            // recording since the project was run: show it all
+            source = recorder.source();
+            pending.addAll(recorder.snapshot());
+        } else {
+            source = recorder.start(this, includeWarnings);
+        }
+        if (!listening) {
+            recorder.addListener(recorderListener);
+            listening = true;
+        }
+        running = source != null && source != LogcatReader.Source.NONE;
         if (running) binding.toolbar.setSubtitle(source == LogcatReader.Source.SHIZUKU ? "Shizuku" : "READ_LOGS");
+    }
+
+    private void showStopped(@Nullable String error) {
+        running = false;
+        lastError = error == null ? getString(R.string.logcat_stopped) : error;
+        showActive(false);
+        binding.statusCard.setVisibility(View.VISIBLE);
+        binding.statusTitle.setText(R.string.logcat_stopped);
+        binding.statusMessage.setText(lastError);
+        binding.statusButton.setText(R.string.logcat_retry);
+        binding.statusButton.setOnClickListener(v -> {
+            paused = false;
+            refreshState();
+        });
     }
 
     private void openShizuku() {
@@ -270,7 +285,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
                     paused = !paused;
                     item.setTitle(paused ? R.string.logcat_resume : R.string.logcat_pause);
                     if (paused) {
-                        reader.stop();
+                        recorder.stop();
                         running = false;
                         binding.toolbar.setSubtitle(R.string.logcat_paused);
                     } else {
@@ -278,6 +293,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
                     }
                 }
                 case 3 -> {
+                    recorder.clear();
                     groups.clear();
                     expandedEntries.clear();
                     lastEntry = null;
@@ -293,7 +309,7 @@ public class LogcatActivity extends BaseAppCompatActivity {
     }
 
     private void restart() {
-        reader.stop();
+        recorder.stop();
         running = false;
         groups.clear();
         lastEntry = null;

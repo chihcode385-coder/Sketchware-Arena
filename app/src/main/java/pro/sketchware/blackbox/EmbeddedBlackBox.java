@@ -345,6 +345,28 @@ public final class EmbeddedBlackBox {
         return mainInitialized;
     }
 
+    /**
+     * How many guest-app processes are alive (the engine's stub processes; not the main process, the virtual system
+     * server or the IDE's own side processes). Cheap: Sketchware's own processes from the ActivityManager.
+     */
+    public static int runningGuestCount(Context context) {
+        int count = 0;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            List<android.app.ActivityManager.RunningAppProcessInfo> processes = am == null ? null : am.getRunningAppProcesses();
+            if (processes == null) return 0;
+            String main = context.getPackageName();
+            for (android.app.ActivityManager.RunningAppProcessInfo info : processes) {
+                String name = info.processName == null ? "" : info.processName;
+                if (name.isEmpty() || name.equals(main) || name.endsWith(":black") || name.endsWith(":daemon")
+                        || isIdeSideProcess(name)) continue;
+                count++;
+            }
+        } catch (Throwable ignored) {
+        }
+        return count;
+    }
+
     /** Whether the engine already runs in the main process (it was used since Sketchware started). */
     public static boolean isMainInitialized() {
         return mainInitialized;
