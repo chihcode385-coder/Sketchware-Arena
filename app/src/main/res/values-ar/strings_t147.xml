@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_agent_test_device">جهاز الاختبار</string>
+    <string name="ai_agent_test_device_auto">تلقائي (المحاكي السحابي لو شغال ← الهاتف ده ← BlackBox)</string>
+    <string name="ai_agent_test_device_phone">الهاتف ده (الحقيقي)</string>
+    <string name="ai_agent_test_device_blackbox">BlackBox (المحاكي المدمج)</string>
+    <string name="ai_agent_test_device_cloud">المحاكي السحابي</string>
+    <string name="ai_agent_test_device_phone_setup">الهاتف محتاج Shizuku (شغال ومسموح لـ Sketchware) أو تفعيل تصحيح الأخطاء اللاسلكي للهاتف ده (خيارات التشغيل ← الأجهزة). الذكاء الاصطناعي مسموح له بتطبيق المشروع بس، وزرار الرجوع، وإعادة تشغيله.</string>
+    <string name="ai_agent_test_device_phone_ready">الهاتف جاهز (عن طريق %1$s). الذكاء الاصطناعي مسموح له بتطبيق المشروع بس، وزرار الرجوع، وإعادة تشغيله؛ وزرار إيقاف أحمر بيفضل عايم فوق التطبيقات وهو شغال.</string>
+    <string name="ai_agent_phone_stop">إيقاف الـ AI</string>
+    <string name="ai_agent_phone_no_overlay">الذكاء الاصطناعي بيستخدم الهاتف ده. علشان توقفه من أي تطبيق اسمح لـ Sketchware بـ \"الظهور فوق التطبيقات\" (زرار إيقاف عايم)، أو استخدم إيقاف من الإشعار.</string>
+    <string name="ai_agent_phone_overlay_title">زرار إيقاف عايم</string>
+    <string name="ai_agent_phone_overlay_message">وهو بيستخدم التطبيق على الهاتف ده، ممكن زرار إيقاف أحمر يعوم فوق التطبيقات علشان توقفه في أي لحظة. تسمح لـ Sketchware بـ \"الظهور فوق التطبيقات\"؟</string>
+    <string name="ai_agent_phone_overlay_allow">سماح</string>
+</resources>

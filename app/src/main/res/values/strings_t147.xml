@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI Agent: test device (sk-device) -->
+    <string name="ai_agent_test_device">Test device</string>
+    <string name="ai_agent_test_device_auto">Automatic (cloud emulator if running → this phone → BlackBox)</string>
+    <string name="ai_agent_test_device_phone">This phone (the real one)</string>
+    <string name="ai_agent_test_device_blackbox">BlackBox (embedded emulator)</string>
+    <string name="ai_agent_test_device_cloud">Cloud emulator</string>
+    <string name="ai_agent_test_device_phone_setup">This phone needs Shizuku (running, Sketchware allowed) or Wireless debugging set up for this phone (Run options → Devices). The AI may only use the project\'s app, Back and restart it.</string>
+    <string name="ai_agent_test_device_phone_ready">This phone is ready (through %1$s). The AI may only use the project\'s app, Back and restart it; a red Stop button floats over the apps while it works.</string>
+    <string name="ai_agent_phone_stop">Stop AI</string>
+    <string name="ai_agent_phone_no_overlay">The AI is using this phone. To stop it from any app, allow \"Display over other apps\" for Sketchware (a floating Stop button), or use Stop in the notification.</string>
+    <string name="ai_agent_phone_overlay_title">Floating Stop button</string>
+    <string name="ai_agent_phone_overlay_message">While the AI uses the app on this phone, a red Stop button can float over the apps so you can stop it at any moment. Allow \"Display over other apps\" for Sketchware?</string>
+    <string name="ai_agent_phone_overlay_allow">Allow</string>
+</resources>

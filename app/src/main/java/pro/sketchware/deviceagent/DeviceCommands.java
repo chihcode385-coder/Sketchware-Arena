@@ -208,8 +208,16 @@ public final class DeviceCommands {
         }
     }
 
+    /** A command that used the device ran (not just help / status): the app is closed at the end of the task. */
+    private volatile boolean used;
+
+    public boolean wasUsed() {
+        return used;
+    }
+
     private Output execute(List<String> args) throws Failure, IOException, InterruptedException {
         String cmd = args.isEmpty() ? "help" : args.get(0).toLowerCase(Locale.ROOT);
+        if (!cmd.equals("help") && !cmd.equals("-h") && !cmd.equals("--help") && !cmd.equals("status")) used = true;
         List<String> a = args.isEmpty() ? new ArrayList<>() : args.subList(1, args.size());
         switch (cmd) {
             case "help", "-h", "--help" -> {

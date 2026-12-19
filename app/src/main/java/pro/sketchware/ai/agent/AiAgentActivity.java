@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -369,6 +370,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         stopAgent();
         if (scId != null) AgentRunService.finished(getApplicationContext(), scId);
         pro.sketchware.deviceagent.DeviceBridge.stop();
+        pro.sketchware.deviceagent.PhoneStopOverlay.hide();
         AgentChat c = chat;
         if (c != null) new Thread(c::save, "ai-agent-save").start();
         super.onDestroy();
@@ -585,6 +587,23 @@ public class AiAgentActivity extends BaseAppCompatActivity {
      * AI Agent settings (toolbar): mode (Sketchware / Gradle), engine (Sketchware AI / opencode), auto-run, build loop.
      * Saved at once; the next message uses them.
      */
+    /** "Display over other apps", for the floating Stop button while the AI uses this phone. */
+    private void askOverlayPermission() {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_agent_phone_overlay_title)
+                .setMessage(R.string.ai_agent_phone_overlay_message)
+                .setPositiveButton(R.string.ai_agent_phone_overlay_allow, (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+                    }
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
     private void showAgentSettings() {
         if (fixMode) return;
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -643,6 +662,40 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         updateHint.run();
         box.addView(modeGroup, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(modeHint);
+
+        // where the AI tests the app (sk-device)
+        box.addView(label(getString(R.string.ai_agent_test_device)));
+        android.widget.RadioGroup targetGroup = new android.widget.RadioGroup(this);
+        String[][] targets = {
+                {pro.sketchware.deviceagent.DeviceTargets.TARGET_AUTO, getString(R.string.ai_agent_test_device_auto)},
+                {pro.sketchware.deviceagent.DeviceTargets.TARGET_PHONE, getString(R.string.ai_agent_test_device_phone)},
+                {pro.sketchware.deviceagent.DeviceTargets.TARGET_BLACKBOX, getString(R.string.ai_agent_test_device_blackbox)},
+                {pro.sketchware.deviceagent.DeviceTargets.TARGET_CLOUD, getString(R.string.ai_agent_test_device_cloud)}};
+        String currentTarget = pro.sketchware.deviceagent.DeviceTargets.target(this);
+        for (String[] t : targets) {
+            com.google.android.material.radiobutton.MaterialRadioButton rb = new com.google.android.material.radiobutton.MaterialRadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(t[1]);
+            rb.setTag(t[0]);
+            targetGroup.addView(rb);
+            if (t[0].equals(currentTarget)) targetGroup.check(rb.getId());
+        }
+        TextView targetHint = hint();
+        String via = pro.sketchware.deviceagent.PhoneAgentDevice.availability(this);
+        targetHint.setText(via.isEmpty() ? getString(R.string.ai_agent_test_device_phone_setup)
+                : getString(R.string.ai_agent_test_device_phone_ready, via));
+        targetGroup.setOnCheckedChangeListener((group, id) -> {
+            View checked = group.findViewById(id);
+            if (checked != null && checked.getTag() instanceof String t) {
+                pro.sketchware.deviceagent.DeviceTargets.setTarget(this, t);
+                if (t.equals(pro.sketchware.deviceagent.DeviceTargets.TARGET_PHONE)
+                        && !pro.sketchware.deviceagent.PhoneStopOverlay.canShow(this)) {
+                    askOverlayPermission();
+                }
+            }
+        });
+        box.addView(targetGroup);
+        box.addView(targetHint);
 
         // engine: Sketchware's own agent, or opencode installed in the Ubuntu of Terminal Android
         box.addView(label(getString(R.string.ai_agent_engine)));
@@ -2217,6 +2270,43 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         }
         status(getString(ok ? R.string.ai_agent_finished : R.string.ai_agent_ended));
         updateSendButton();
+        releaseDevice();
+    }
+
+    /**
+     * The task is over: if the AI used the test device, the app under test is closed (BlackBox / this phone) and the
+     * chat comes back to the front, so the user sees the result instead of the app left open.
+     */
+    private void releaseDevice() {
+        pro.sketchware.deviceagent.PhoneStopOverlay.hide();
+        pro.sketchware.deviceagent.DeviceCommands commands = deviceCommands;
+        if (commands == null || !commands.wasUsed()) return;
+        pro.sketchware.deviceagent.AgentDevice device = commands.device();
+        new Thread(() -> {
+            pro.sketchware.deviceagent.DeviceTargets.closeApp(device);
+            post(this::bringChatToFront);
+        }, "ai-agent-close-app").start();
+    }
+
+    private int bubbleMaxWidth() {
+        return (int) (getResources().getDisplayMetrics().widthPixels * 0.80f);
+    }
+
+    private void bringChatToFront() {
+        if (resumed || isFinishing() || isDestroyed()) return;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am == null) return;
+            for (android.app.ActivityManager.AppTask task : am.getAppTasks()) {
+                android.app.ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+                if (info != null && info.taskId == getTaskId()) {
+                    task.moveToFront();
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {
+            // Android may refuse it while another app is on screen: the notification still says it's done
+        }
     }
 
     private void stopAgent() {
@@ -2292,6 +2382,19 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         // a real command in Ubuntu too (opencode, scripts that mix it with other commands)
         if (shell.usesUbuntu()) pro.sketchware.deviceagent.DeviceBridge.start(app, commands);
         post(() -> addNote(getString(R.string.ai_agent_device, device.label(), device.packageName()), false));
+        if (device instanceof pro.sketchware.deviceagent.PhoneAgentDevice) {
+            // the AI controls the real phone: a floating Stop button over every app
+            if (pro.sketchware.deviceagent.PhoneStopOverlay.canShow(app)) {
+                pro.sketchware.deviceagent.PhoneStopOverlay.show(app, getString(R.string.ai_agent_phone_stop), () -> post(() -> {
+                    if (running) {
+                        stopAgent();
+                        SketchwareUtil.toast(getString(R.string.ai_agent_stopped));
+                    }
+                }));
+            } else {
+                post(() -> addNote(getString(R.string.ai_agent_phone_no_overlay), false));
+            }
+        }
     }
 
     /** The sk-device instructions, when a test device is available. */
@@ -2684,26 +2787,28 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             think.addTo(box, 0);
 
             bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            bubble.setMaxWidth(bubbleMaxWidth());
             bubble.setTextIsSelectable(true);
             bubble.setTextColor(bubbleTextColor());
-            bubble.setMaxWidth(bubbleMaxWidth());
             styleBubble(bubbleCard, aiBubbleColor(), false);
             LinearLayout inner = new LinearLayout(AiAgentActivity.this);
             inner.setOrientation(LinearLayout.VERTICAL);
             inner.setPadding(dp(10), dp(6), dp(10), dp(4));
-            inner.addView(bubble);
+            // explicit WRAP_CONTENT: a vertical LinearLayout defaults to MATCH_PARENT, which inside the wrap_content
+            // bubble collapses the text to the width of the time label (one word per line)
+            inner.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             time.setTextColor(bubbleTimeColor());
             time.setText(timeText(System.currentTimeMillis()));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tlp.gravity = Gravity.END;
             inner.addView(time, tlp);
-            bubbleCard.addView(inner);
+            bubbleCard.addView(inner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             bubbleCard.setVisibility(View.GONE);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(6);
             lp.gravity = Gravity.START;
-            lp.setMarginEnd(dp(40));
+            lp.setMarginEnd(dp(48));
             box.addView(bubbleCard, lp);
             main.postDelayed(ticker, 1000);
         }
@@ -2961,10 +3066,6 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         return darkChat() ? 0x99E9EDEF : 0xFF667781;
     }
 
-    private int bubbleMaxWidth() {
-        return (int) (getResources().getDisplayMetrics().widthPixels * 0.80f);
-    }
-
     private String timeText(long at) {
         return android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(at));
     }
@@ -3023,8 +3124,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         body.setTextColor(bubbleTextColor());
         body.setTextIsSelectable(true);
-        body.setMaxWidth(bubbleMaxWidth());
-        inner.addView(body);
+        inner.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView time = new TextView(this);
         SpannableStringBuilder t = new SpannableStringBuilder(at > 0 ? timeText(at) + "  " : "");
         int s = t.length();
@@ -3036,11 +3136,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.gravity = Gravity.END;
         inner.addView(time, tlp);
-        card.addView(inner);
+        card.addView(inner, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(10);
         lp.gravity = Gravity.END;
-        lp.setMarginStart(dp(40));
+        lp.setMarginStart(dp(48));
         transcript.addView(card, lp);
         setupBox.setVisibility(View.GONE);
         if (!restoring) {
