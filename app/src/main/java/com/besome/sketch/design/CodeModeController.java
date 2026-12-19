@@ -402,6 +402,9 @@ final class CodeModeController {
         ArrayList<ViewBean> views;
         Pair<String, Map<String, String>> root;
         JavaLogicConverter.Result logic;
+        /** The unedited code converted the same way: what it has and the edited code hasn't was deleted by the user. */
+        @Nullable
+        JavaLogicConverter.Result baselineLogic;
         String xmlText;
         String javaText;
     }
@@ -440,6 +443,11 @@ final class CodeModeController {
                 try {
                     pending.logic = convertLogic(target, javaText, pending.views);
                     pending.javaText = javaText;
+                    try {
+                        pending.baselineLogic = convertLogic(target, javaBaseline, null);
+                    } catch (Throwable ignored) {
+                        // nothing is deleted then
+                    }
                 } catch (Throwable t) {
                     error = activity.getString(R.string.code_mode_java_failed, message(t));
                     errorTab = 1;
@@ -556,36 +564,106 @@ final class CodeModeController {
         if (p.logic != null) {
             String jn = p.javaName;
             JavaLogicConverter.Result r = p.logic;
-            // events / More Blocks deleted from the code are deleted from the blocks too
+            /* Events / More Blocks the user deleted from the code are deleted from the blocks too. Only what the
+             * converter found in the unedited code and not in the edited one: an event it can't read at all is
+             * never touched. */
             Set<String> keptEvents = new HashSet<>();
             for (JavaLogicConverter.EventDef e : r.events) keptEvents.add(e.key());
+            Set<String> deletedEvents = new HashSet<>();
+            Set<String> deletedBlocks = new HashSet<>();
+            if (p.baselineLogic != null) {
+                for (JavaLogicConverter.EventDef e : p.baselineLogic.events) {
+                    if (!keptEvents.contains(e.key())) deletedEvents.add(e.key());
+                }
+                Set<String> edited = new HashSet<>();
+                for (JavaLogicConverter.MoreBlockDef mb : r.moreBlocks) edited.add(baseName(mb.name));
+                for (JavaLogicConverter.MoreBlockDef mb : p.baselineLogic.moreBlocks) {
+                    if (!edited.contains(baseName(mb.name))) deletedBlocks.add(baseName(mb.name));
+                }
+            }
             ArrayList<EventBean> events = dm.g(jn);
             if (events != null) {
                 for (EventBean event : new ArrayList<>(events)) {
-                    if (!keptEvents.contains(event.targetId + "_" + event.eventName)) {
+                    if (deletedEvents.contains(event.targetId + "_" + event.eventName)) {
                         dm.d(jn, event.targetId, event.eventName);
                         dm.k(jn, event.targetId + "_" + event.eventName);
                         warnings.add(activity.getString(R.string.code_mode_event_removed, event.targetId + " · " + event.eventName));
                     }
                 }
             }
-            Set<String> keptBlocks = new HashSet<>();
-            for (JavaLogicConverter.MoreBlockDef mb : r.moreBlocks) keptBlocks.add(baseName(mb.name));
             ArrayList<Pair<String, String>> moreBlocks = dm.i(jn);
             if (moreBlocks != null) {
                 for (Pair<String, String> mb : new ArrayList<>(moreBlocks)) {
-                    if (!keptBlocks.contains(baseName(mb.first))) {
+                    if (deletedBlocks.contains(baseName(mb.first))) {
                         dm.n(jn, mb.first);
                         warnings.add(activity.getString(R.string.code_mode_moreblock_removed, baseName(mb.first)));
                     }
                 }
             }
-            CodeImportSheet.applyResult(dm, jn, r, true);
-            if (r.initializeLogic.isEmpty()) dm.a(jn, "onCreate_initializeLogic", new ArrayList<>());
+            CodeImportSheet.applyResult(dm, jn, onlyChanged(r, p.baselineLogic), true);
+            if (r.initializeLogic.isEmpty() && p.baselineLogic != null && !p.baselineLogic.initializeLogic.isEmpty()) {
+                dm.a(jn, "onCreate_initializeLogic", new ArrayList<>()); // the user emptied onCreate's logic
+            }
             warnings.addAll(0, r.warnings);
             javaBaseline = p.javaText;
         }
         return warnings;
+    }
+
+    /**
+     * Only the events / More Blocks / onCreate logic whose code was edited: the blocks of untouched ones stay exactly
+     * as they are (a round trip through Java could change their shape).
+     */
+    private static JavaLogicConverter.Result onlyChanged(JavaLogicConverter.Result edited, @Nullable JavaLogicConverter.Result baseline) {
+        if (baseline == null) return edited;
+        Map<String, String> before = new HashMap<>();
+        for (JavaLogicConverter.EventDef e : baseline.events) before.put("e:" + e.key(), signature(e.blocks));
+        for (JavaLogicConverter.MoreBlockDef mb : baseline.moreBlocks) before.put("m:" + baseName(mb.name), mb.spec + "\n" + signature(mb.blocks));
+        JavaLogicConverter.Result out = new JavaLogicConverter.Result();
+        out.variables.addAll(edited.variables);
+        out.lists.addAll(edited.lists);
+        out.components.addAll(edited.components);
+        out.warnings.addAll(edited.warnings);
+        for (JavaLogicConverter.EventDef e : edited.events) {
+            if (!signature(e.blocks).equals(before.get("e:" + e.key()))) out.events.add(e);
+        }
+        for (JavaLogicConverter.MoreBlockDef mb : edited.moreBlocks) {
+            if (!(mb.spec + "\n" + signature(mb.blocks)).equals(before.get("m:" + baseName(mb.name)))) out.moreBlocks.add(mb);
+        }
+        if (!signature(edited.initializeLogic).equals(signature(baseline.initializeLogic))) {
+            out.initializeLogic = edited.initializeLogic;
+        }
+        return out;
+    }
+
+    /** The shape of a block list without its ids (the converter numbers blocks in order, so ids shift). */
+    private static String signature(@Nullable List<com.besome.sketch.beans.BlockBean> blocks) {
+        if (blocks == null) return "";
+        Map<String, Integer> index = new HashMap<>();
+        int i = 0;
+        for (com.besome.sketch.beans.BlockBean b : blocks) index.put(b.id, i++);
+        StringBuilder sb = new StringBuilder();
+        for (com.besome.sketch.beans.BlockBean b : blocks) {
+            sb.append(b.opCode).append('|').append(b.spec).append('|').append(b.type).append('|').append(b.typeName)
+                    .append('|').append(ref(index, b.nextBlock)).append('|').append(ref(index, b.subStack1))
+                    .append('|').append(ref(index, b.subStack2));
+            if (b.parameters != null) for (String param : b.parameters) {
+                sb.append('|');
+                if (param != null && param.startsWith("@") && index.containsKey(param.substring(1))) {
+                    sb.append("@#").append(index.get(param.substring(1)));
+                } else {
+                    sb.append(param);
+                }
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String ref(Map<String, Integer> index, int id) {
+        if (id < 0) return "-";
+        Integer at = index.get(String.valueOf(id));
+        return at == null ? "?" : String.valueOf(at);
     }
 
     private static String baseName(String moreBlockName) {
