@@ -120,6 +120,11 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private int sameMethodFailures;
     @Nullable
     private volatile File builtApk;
+    /** The test device of the project (cloud emulator…) the AI controls with sk-device, or null. */
+    @Nullable
+    private volatile pro.sketchware.deviceagent.DeviceCommands deviceCommands;
+    /** The model refused a screenshot: device screenshots are no longer sent as images. */
+    private volatile boolean deviceNoImages;
     /** The agent wrote its edits into the project (build loop): the editor must reload when we go back. */
     private volatile boolean appliedSomething;
     /** A failure card waits for "Retry" (true) or Stop (false). */
@@ -242,6 +247,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     @Override
     public void onDestroy() {
         stopAgent();
+        pro.sketchware.deviceagent.DeviceBridge.stop();
         AgentChat c = chat;
         if (c != null) new Thread(c::save, "ai-agent-save").start();
         super.onDestroy();
@@ -822,6 +828,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             }
         }
         if (buildMode) builder = new AgentBuilder(getApplicationContext(), scId, mode, shell);
+        prepareDevice();
         if (engineOpencode) {
             String summary = runOpencode(task);
             post(() -> onAgentFinished(summary));
@@ -896,6 +903,14 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 });
                 if (stopped) break;
                 String msg = e.getMessage();
+                if (!deviceNoImages && hasImage(messages) && isImageRefusal(msg)) {
+                    // the model doesn't take images: the same request without the screenshot
+                    deviceNoImages = true;
+                    dropImages(messages, "(The screenshot can't be shown: this model doesn't accept images. Use sk-device ui.)");
+                    post(() -> addNote(getString(R.string.ai_agent_device_no_images), true));
+                    step--;
+                    continue;
+                }
                 boolean busy = msg != null && (msg.contains("HTTP 429") || msg.contains("HTTP 5"));
                 // dropped connection / timeout on the phone's network: try again instead of ending the task
                 boolean network = isNetworkError(e);
@@ -944,6 +959,27 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                         addUser(messages, ("The user did NOT allow this command. Propose something else, or reply DONE: / ASK:."));
                         continue;
                     }
+                }
+                pro.sketchware.deviceagent.DeviceCommands device = deviceCommands;
+                List<List<String>> deviceScript = device == null ? null : pro.sketchware.deviceagent.DeviceCommands.parseScript(command);
+                if (device != null && deviceScript != null) {
+                    // sk-device only: the app runs it itself, screenshots go to the AI as images
+                    status(getString(R.string.ai_agent_device_running));
+                    TerminalNode deviceTerminal = postAndGet(() -> addTerminal(command));
+                    pro.sketchware.deviceagent.DeviceCommands.Output o = device.runAll(deviceScript);
+                    if (stopped) break;
+                    post(() -> {
+                        if (deviceTerminal != null) deviceTerminal.update(tail(o.text, 20000), o.exitCode, false);
+                        if (o.image != null) addScreenshot(o.image);
+                        scrollDown();
+                    });
+                    log("$ " + command, o.text + "\n(exit " + o.exitCode + ")");
+                    String reply = "Exit code: " + o.exitCode + "\nOutput:\n```\n" + tail(o.text, 9000) + "\n```";
+                    if (o.image != null) addImageMessage(messages, reply, o.image);
+                    else addUser(messages, reply);
+                    saveChat();
+                    nudges = 0;
+                    continue;
                 }
                 status(getString(R.string.ai_agent_running_command));
                 TerminalNode terminal = postAndGet(() -> addTerminal(command));
@@ -1187,11 +1223,13 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             if (!earlier.isEmpty()) sb.append("\nEarlier tasks of this chat:\n").append(earlier);
             String rules = pro.sketchware.ai.AiRules.read(scId);
             if (!rules.trim().isEmpty()) sb.append("\nProject rules from the user (always follow them):\n").append(rules.trim()).append('\n');
+            sb.append(devicePrompt(false));
             sb.append("\nTask:\n");
         } else if (newTask) {
             sb.append(sketchware ? "NEW TASK. The workspace was prepared again from the current project: your earlier edits are only "
                     + "in it if the user applied them, so look at the files again before editing (README.md).\n" : "NEW TASK.\n");
             sb.append(OPENCODE_PROTOCOL_NOTE).append('\n');
+            sb.append(devicePrompt(false));
         }
         return sb.append(body).toString();
     }
@@ -1890,8 +1928,92 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 + "existing views of the layout before adding new ones. Logic: write it in blocks/<Activity>.java so it becomes real "
                 + "blocks; use addSourceDirectly only for code that has no block equivalent.\n" : "")
                 + buildPrompt()
+                + devicePrompt(true)
                 + "\n"
                 + "README of the workspace:\n" + workspace.readme();
+    }
+
+    // ------------------------------------------------------------------ test device (sk-device)
+
+    /** Finds where the project's app runs now (cloud emulator…) so the AI can use it during this task. */
+    private void prepareDevice() {
+        deviceCommands = null;
+        Context app = getApplicationContext();
+        pro.sketchware.deviceagent.AgentDevice device = scId == null ? null : pro.sketchware.deviceagent.DeviceTargets.find(app, scId);
+        if (device == null) {
+            pro.sketchware.deviceagent.DeviceBridge.stop();
+            return;
+        }
+        pro.sketchware.deviceagent.DeviceCommands commands = new pro.sketchware.deviceagent.DeviceCommands(device, () -> {
+            File built = builtApk;
+            return built != null && built.isFile() ? built : pro.sketchware.deviceagent.DeviceTargets.latestApk(app, scId);
+        });
+        deviceCommands = commands;
+        // a real command in Ubuntu too (opencode, scripts that mix it with other commands)
+        if (shell.usesUbuntu()) pro.sketchware.deviceagent.DeviceBridge.start(app, commands);
+        post(() -> addNote(getString(R.string.ai_agent_device, device.label(), device.packageName()), false));
+    }
+
+    /** The sk-device instructions, when a test device is available. */
+    private String devicePrompt(boolean builtIn) {
+        pro.sketchware.deviceagent.DeviceCommands commands = deviceCommands;
+        if (commands == null) return "";
+        pro.sketchware.deviceagent.AgentDevice device = commands.device();
+        String help = pro.sketchware.deviceagent.DeviceCommands.help(device.label(), device.packageName());
+        if (!builtIn) {
+            help = help.substring(0, help.lastIndexOf(" Put only sk-device lines")) + " Run it with your shell tool; "
+                    + "`sk-device screenshot` saves the screen as a PNG and prints its path: read that file to see it.\n";
+        }
+        return "\n" + help + "Use the device when the task is about how the app behaves or looks, and to check a fix of a "
+                + "crash or bug. It shows the last INSTALLED build: your edits only reach it after a build and `sk-device install`.\n";
+    }
+
+    /** A user message with a screenshot; earlier screenshots are dropped (each one costs many tokens). */
+    private void addImageMessage(List<AiClient.Message> messages, String text, byte[] image) {
+        dropImages(messages, "(screenshot no longer attached)");
+        if (deviceNoImages) {
+            addUser(messages, text + "\n(The screenshot can't be shown: this model doesn't accept images. Use sk-device ui.)");
+            return;
+        }
+        String base64 = pro.sketchware.deviceagent.DeviceImages.jpegBase64(image, 1100);
+        int last = messages.size() - 1;
+        if (last >= 0 && "user".equals(messages.get(last).role)) {
+            messages.set(last, AiClient.Message.userWithImage(messages.get(last).content + "\n\n" + text, "image/jpeg", base64));
+        } else {
+            messages.add(AiClient.Message.userWithImage(text, "image/jpeg", base64));
+        }
+    }
+
+    private static boolean hasImage(List<AiClient.Message> messages) {
+        for (AiClient.Message m : messages) if (m.hasImage()) return true;
+        return false;
+    }
+
+    private static void dropImages(List<AiClient.Message> messages, String note) {
+        for (int i = 0; i < messages.size(); i++) {
+            AiClient.Message m = messages.get(i);
+            if (m.hasImage()) messages.set(i, new AiClient.Message(m.role, m.content + "\n" + note));
+        }
+    }
+
+    private static boolean isImageRefusal(@Nullable String message) {
+        String m = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return m.contains("image") || m.contains("vision") || m.contains("multimodal") || m.contains("multi-modal")
+                || m.contains("image_url") || m.contains("inline_data");
+    }
+
+    /** What the AI saw: a small copy of the screenshot in the transcript (not saved with the chat). */
+    private void addScreenshot(byte[] image) {
+        android.graphics.Bitmap bitmap = pro.sketchware.deviceagent.DeviceImages.scaled(image, 720);
+        if (bitmap == null) return;
+        android.widget.ImageView view = new android.widget.ImageView(this);
+        view.setImageBitmap(bitmap);
+        view.setAdjustViewBounds(true);
+        view.setMaxHeight(dp(320));
+        view.setContentDescription(getString(R.string.ai_agent_device_screenshot));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        transcript.addView(view, lp);
     }
 
     /** The build loop's part of the system prompt: how to ask for a build, and the methods on this phone. */

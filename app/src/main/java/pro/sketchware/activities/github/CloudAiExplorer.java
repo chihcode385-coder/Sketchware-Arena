@@ -2,15 +2,11 @@ package pro.sketchware.activities.github;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Html;
-import android.util.Base64;
 import android.util.TypedValue;
-import android.util.Xml;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -25,10 +21,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 import org.json.JSONObject;
-import org.xmlpull.v1.XmlPullParser;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -36,13 +29,16 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import pro.sketchware.R;
 import pro.sketchware.ai.AiAssistant;
 import pro.sketchware.ai.AiClient;
 import pro.sketchware.ai.AiCrash;
+import pro.sketchware.deviceagent.AgentDevice;
+import pro.sketchware.deviceagent.CloudAgentDevice;
+import pro.sketchware.deviceagent.DeviceCommands;
+import pro.sketchware.deviceagent.DeviceImages;
+import pro.sketchware.deviceagent.UiTree;
 import pro.sketchware.utility.SketchwareUtil;
 
 /**
@@ -80,19 +76,6 @@ final class CloudAiExplorer {
             this.title = title;
             this.details = details;
             this.screenshot = screenshot;
-        }
-    }
-
-    private static final class Element {
-        int x1, y1, x2, y2;
-        String label;
-
-        int cx() {
-            return (x1 + x2) / 2;
-        }
-
-        int cy() {
-            return (y1 + y2) / 2;
         }
     }
 
@@ -194,7 +177,7 @@ final class CloudAiExplorer {
         new Thread(() -> {
             String error = null;
             try {
-                run(client, new CloudDevice(session), pkg, goal, maxSteps, (step, text) -> handler.post(() -> {
+                run(client, new CloudAgentDevice(session, pkg), pkg, goal, maxSteps, (step, text) -> handler.post(() -> {
                     bar.setProgress(step);
                     status.setText(text);
                 }));
@@ -213,27 +196,21 @@ final class CloudAiExplorer {
         void update(int step, String text);
     }
 
-    private void run(AiClient client, CloudDevice device, String pkg, String goal, int maxSteps, Progress progress) throws Exception {
-        device.adb(30, "logcat", "-b", "crash", "-c");
-        device.shell("am force-stop " + pkg + "; monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 > /dev/null");
+    private void run(AiClient client, AgentDevice device, String pkg, String goal, int maxSteps, Progress progress) throws Exception {
+        device.clearCrashes();
+        device.launch();
         Thread.sleep(2500);
-        int[] size = screenSize(device);
+        int[] size = device.screenSize();
         for (int step = 1; step <= maxSteps && !stopped; step++) {
             progress.update(step - 1, s(R.string.emu_ai_looking, step, maxSteps));
-            ensureForeground(device, pkg);
-            byte[] png = device.getBytes("/screenshot", null, 60);
-            String ui = new String(device.getBytes("/ui", null, 60), StandardCharsets.UTF_8);
-            List<Element> elements = parseUi(ui);
+            UiTree tree = ensureForeground(device, pkg);
+            byte[] png = noImages ? null : device.screenshot();
             StringBuilder prompt = new StringBuilder();
             prompt.append("App package: ").append(pkg).append("\nScreen size: ").append(size[0]).append('x').append(size[1]).append('\n');
             if (!goal.isEmpty()) prompt.append("Focus of this test (from the developer): ").append(goal).append('\n');
             prompt.append("Step ").append(step).append(" of ").append(maxSteps).append(".\nUI elements:\n");
-            for (int i = 0; i < elements.size(); i++) {
-                Element e = elements.get(i);
-                prompt.append(i).append(": ").append(e.label).append(" [").append(e.x1).append(',').append(e.y1)
-                        .append("][").append(e.x2).append(',').append(e.y2).append("]\n");
-            }
-            if (elements.isEmpty()) prompt.append("(none found — use tap_xy, scroll or back)\n");
+            for (UiTree.Node e : tree.nodes) prompt.append(e.index).append(": ").append(e.label()).append('\n');
+            if (tree.nodes.isEmpty()) prompt.append("(none found — use tap_xy, scroll or back)\n");
             prompt.append("\nPrevious actions (latest last):\n");
             for (int i = Math.max(0, steps.size() - 15); i < steps.size(); i++) prompt.append("- ").append(steps.get(i)).append('\n');
             if (!bugs.isEmpty()) {
@@ -245,7 +222,7 @@ final class CloudAiExplorer {
             JSONObject action = parseAction(answer);
             if (action == null) {
                 steps.add("(invalid answer, pressed back)");
-                device.shell("input keyevent 4");
+                device.key("back");
                 continue;
             }
             String kind = action.optString("action");
@@ -261,7 +238,7 @@ final class CloudAiExplorer {
                 steps.add("reported bug: " + action.optString("title"));
                 continue;
             }
-            String done = perform(device, kind, action, elements, size);
+            String done = perform(device, kind, action, tree, size);
             steps.add(done + (thought.isEmpty() ? "" : "  — " + thought));
             Thread.sleep(1500);
             checkCrash(device, pkg, done);
@@ -269,9 +246,9 @@ final class CloudAiExplorer {
         if (summary.isEmpty()) summary = s(R.string.emu_ai_summary_default, steps.size());
     }
 
-    private String ask(AiClient client, String prompt, byte[] png) throws Exception {
+    private String ask(AiClient client, String prompt, @Nullable byte[] png) throws Exception {
         List<AiClient.Message> messages = new ArrayList<>();
-        if (!noImages) {
+        if (!noImages && png != null) {
             messages.add(AiClient.Message.userWithImage(prompt, "image/jpeg", jpegBase64(png)));
             try {
                 return client.chat(SYSTEM, messages);
@@ -287,17 +264,7 @@ final class CloudAiExplorer {
     }
 
     private static String jpegBase64(byte[] png) {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(png, 0, png.length, bounds);
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = Math.max(1, Math.max(bounds.outWidth, bounds.outHeight) / 1100);
-        Bitmap bitmap = BitmapFactory.decodeByteArray(png, 0, png.length, options);
-        if (bitmap == null) return Base64.encodeToString(png, Base64.NO_WRAP);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 70, out);
-        bitmap.recycle();
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        return DeviceImages.jpegBase64(png, 1100);
     }
 
     @Nullable
@@ -327,154 +294,79 @@ final class CloudAiExplorer {
         }
     }
 
-    private String perform(CloudDevice device, String kind, JSONObject action, List<Element> elements, int[] size) throws Exception {
+    private String perform(AgentDevice device, String kind, JSONObject action, UiTree tree, int[] size) throws Exception {
         int index = action.optInt("element", -1);
-        Element e = index >= 0 && index < elements.size() ? elements.get(index) : null;
+        UiTree.Node e = tree.get(index);
         switch (kind) {
             case "tap":
                 if (e == null) return "tap on missing element " + index;
-                device.shell("input tap " + e.cx() + " " + e.cy());
-                return "tapped " + index + " " + e.label;
+                device.tap(e.cx(), e.cy());
+                return "tapped " + index + " " + e.label();
             case "long_press":
                 if (e == null) return "long press on missing element " + index;
-                device.shell("input swipe " + e.cx() + " " + e.cy() + " " + e.cx() + " " + e.cy() + " 900");
-                return "long pressed " + index + " " + e.label;
+                device.longPress(e.cx(), e.cy());
+                return "long pressed " + index + " " + e.label();
             case "tap_xy": {
                 int x = action.optInt("x"), y = action.optInt("y");
-                device.shell("input tap " + x + " " + y);
+                device.tap(x, y);
                 return "tapped at " + x + "," + y;
             }
             case "type": {
-                String text = action.optString("text").replaceAll("[^\\x20-\\x7E]", "");
+                String text = action.optString("text");
+                if (!device.canType(text)) text = text.replaceAll("[^\\x20-\\x7E]", "").replace("%", "");
                 if (e != null) {
-                    device.shell("input tap " + e.cx() + " " + e.cy());
+                    device.tap(e.cx(), e.cy());
                     Thread.sleep(400);
                 }
-                // move to the end + delete, then type (spaces must be %s for "input text")
-                device.shell("input keyevent KEYCODE_MOVE_END; input keyevent " + repeatDel(40));
-                if (!text.isEmpty()) device.shell("input text " + CloudDevice.q(text.replace("%", "").replace(" ", "%s")));
-                return "typed \"" + text + "\"" + (e == null ? "" : " into " + index + " " + e.label);
+                device.type(text, true);
+                return "typed \"" + text + "\"" + (e == null ? "" : " into " + index + " " + e.label());
             }
             case "scroll": {
                 String dir = action.optString("direction", "down");
                 int w = size[0], h = size[1];
-                String cmd = switch (dir) {
-                    case "up" -> "input swipe " + w / 2 + " " + h * 3 / 10 + " " + w / 2 + " " + h * 7 / 10 + " 350";
-                    case "left" -> "input swipe " + w * 2 / 10 + " " + h / 2 + " " + w * 8 / 10 + " " + h / 2 + " 350";
-                    case "right" -> "input swipe " + w * 8 / 10 + " " + h / 2 + " " + w * 2 / 10 + " " + h / 2 + " 350";
-                    default -> "input swipe " + w / 2 + " " + h * 7 / 10 + " " + w / 2 + " " + h * 3 / 10 + " 350";
-                };
-                device.shell(cmd);
+                switch (dir) {
+                    case "up" -> device.swipe(w / 2, h * 3 / 10, w / 2, h * 7 / 10, 350);
+                    case "left" -> device.swipe(w * 2 / 10, h / 2, w * 8 / 10, h / 2, 350);
+                    case "right" -> device.swipe(w * 8 / 10, h / 2, w * 2 / 10, h / 2, 350);
+                    default -> device.swipe(w / 2, h * 7 / 10, w / 2, h * 3 / 10, 350);
+                }
                 return "scrolled " + dir;
             }
             case "back":
-                device.shell("input keyevent 4");
+                device.key("back");
                 return "pressed back";
             default:
-                device.shell("input keyevent 4");
+                device.key("back");
                 return "unknown action \"" + kind + "\", pressed back";
         }
     }
 
-    private static String repeatDel(int n) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < n; i++) sb.append(i == 0 ? "" : " ").append("67");
-        return sb.toString();
-    }
-
-    private void checkCrash(CloudDevice device, String pkg, String lastAction) throws Exception {
-        String crash = device.getJson("/crash", Collections.singletonMap("pkg", pkg), 30).optString("text").trim();
+    private void checkCrash(AgentDevice device, String pkg, String lastAction) throws Exception {
+        String crash = device.crashes();
         if (crash.isEmpty() || crash.equals(lastCrash)) return;
         String fresh = crash.startsWith(lastCrash) ? crash.substring(lastCrash.length()).trim() : crash;
         lastCrash = crash;
         if (fresh.isEmpty()) return;
         byte[] png = null;
         try {
-            png = device.getBytes("/screenshot", null, 60);
+            png = device.screenshot();
         } catch (Exception ignored) {
         }
-        String first = fresh.split("\n").length > 1 ? firstExceptionLine(fresh) : fresh;
+        String first = fresh.split("\n").length > 1 ? DeviceCommands.firstException(fresh) : fresh;
         bugs.add(new Bug("crash", "Crash: " + first, "After: " + lastAction + "\n\n" + fresh, png));
         steps.add("THE APP CRASHED (" + first + "), restarted it");
-        device.shell("am force-stop " + pkg + "; monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 > /dev/null");
+        device.launch();
         Thread.sleep(2500);
     }
 
-    private static String firstExceptionLine(String log) {
-        Matcher m = Pattern.compile("([a-zA-Z0-9_.$]+(?:Exception|Error)[^\\n]*)").matcher(log);
-        return m.find() ? (m.group(1).length() > 140 ? m.group(1).substring(0, 140) : m.group(1)) : "FATAL EXCEPTION";
-    }
-
-    private void ensureForeground(CloudDevice device, String pkg) throws Exception {
-        String focus = device.shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2").output;
-        if (focus.contains(pkg) || focus.contains("PopupWindow") || focus.contains("Chooser") || focus.contains("permissioncontroller")) {
-            return;
-        }
-        steps.add("(the app left the foreground, brought it back)");
-        device.shell("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 > /dev/null");
+    /** The screen, after bringing the app back if another app came to the front. */
+    private UiTree ensureForeground(AgentDevice device, String pkg) throws Exception {
+        UiTree tree = device.ui();
+        if (DeviceCommands.isAllowed(tree.foregroundPackage, pkg)) return tree;
+        steps.add("(the app left the foreground for " + tree.foregroundPackage + ", brought it back)");
+        device.launch();
         Thread.sleep(2000);
-    }
-
-    private static int[] screenSize(CloudDevice device) {
-        try {
-            String out = device.shell("wm size").output;
-            Matcher m = Pattern.compile("(\\d+)x(\\d+)").matcher(out.contains("Override") ? out.substring(out.indexOf("Override")) : out);
-            if (m.find()) return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))};
-        } catch (Exception ignored) {
-        }
-        return new int[]{1080, 1920};
-    }
-
-    private static final Pattern BOUNDS = Pattern.compile("\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
-
-    static List<Element> parseUi(String xml) {
-        List<Element> list = new ArrayList<>();
-        int start = xml.indexOf("<?xml");
-        if (start < 0) start = xml.indexOf("<hierarchy");
-        if (start < 0) return list;
-        try {
-            XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(new ByteArrayInputStream(xml.substring(start).getBytes(StandardCharsets.UTF_8)), "UTF-8");
-            int event;
-            while ((event = parser.next()) != XmlPullParser.END_DOCUMENT && list.size() < 70) {
-                if (event != XmlPullParser.START_TAG || !"node".equals(parser.getName())) continue;
-                String cls = attr(parser, "class");
-                String text = attr(parser, "text");
-                String desc = attr(parser, "content-desc");
-                String id = attr(parser, "resource-id");
-                boolean clickable = "true".equals(attr(parser, "clickable")) || "true".equals(attr(parser, "long-clickable"))
-                        || "true".equals(attr(parser, "checkable"));
-                boolean editable = cls.contains("EditText");
-                boolean scrollable = "true".equals(attr(parser, "scrollable"));
-                if (!clickable && !editable && !scrollable && text.isEmpty() && desc.isEmpty()) continue;
-                Matcher m = BOUNDS.matcher(attr(parser, "bounds"));
-                if (!m.find()) continue;
-                Element e = new Element();
-                e.x1 = Integer.parseInt(m.group(1));
-                e.y1 = Integer.parseInt(m.group(2));
-                e.x2 = Integer.parseInt(m.group(3));
-                e.y2 = Integer.parseInt(m.group(4));
-                if (e.x2 - e.x1 < 4 || e.y2 - e.y1 < 4) continue;
-                StringBuilder label = new StringBuilder(cls.substring(cls.lastIndexOf('.') + 1));
-                if (!id.isEmpty()) label.append(" #").append(id.substring(id.indexOf('/') + 1));
-                if (!text.isEmpty()) label.append(" \"").append(text.length() > 60 ? text.substring(0, 60) + "…" : text).append('"');
-                if (!desc.isEmpty()) label.append(" desc=\"").append(desc.length() > 40 ? desc.substring(0, 40) : desc).append('"');
-                if (clickable) label.append(" clickable");
-                if (editable) label.append(" editable");
-                if (scrollable) label.append(" scrollable");
-                if ("true".equals(attr(parser, "checked"))) label.append(" checked");
-                if ("false".equals(attr(parser, "enabled"))) label.append(" disabled");
-                e.label = label.toString().replace('\n', ' ');
-                list.add(e);
-            }
-        } catch (Exception ignored) {
-        }
-        return list;
-    }
-
-    private static String attr(XmlPullParser parser, String name) {
-        String v = parser.getAttributeValue(null, name);
-        return v == null ? "" : v;
+        return device.ui();
     }
 
     // ------------------------------------------------------------------ report

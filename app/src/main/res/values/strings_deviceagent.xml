@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_agent_device">📱 Test device: %1$s, app %2$s. The AI can use the app on it (sk-device) to check its work.</string>
+    <string name="ai_agent_device_running">Using the test device…</string>
+    <string name="ai_agent_device_no_images">This model doesn\'t accept images: the AI keeps testing with the list of screen elements only.</string>
+    <string name="ai_agent_device_screenshot">Screenshot of the test device</string>
+</resources>

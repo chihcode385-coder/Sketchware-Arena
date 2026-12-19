@@ -106,6 +106,43 @@ public final class CloudDevice {
         return failOnError(request("POST", path, query, body, "application/octet-stream", timeoutSeconds));
     }
 
+    /** POST with a file as the body (streamed, e.g. an APK for /install). */
+    public JSONObject postFile(String path, @Nullable Map<String, String> query, java.io.File file, int timeoutSeconds) throws IOException {
+        if (session.url == null) throw new IOException("The emulator isn't online yet");
+        StringBuilder url = new StringBuilder(session.url.replaceAll("/+$", "")).append(path)
+                .append("?k=").append(Uri.encode(session.password));
+        if (query != null) {
+            for (Map.Entry<String, String> e : query.entrySet()) {
+                url.append('&').append(Uri.encode(e.getKey())).append('=').append(Uri.encode(e.getValue() == null ? "" : e.getValue()));
+            }
+        }
+        HttpURLConnection connection = (HttpURLConnection) new URL(url.toString()).openConnection();
+        try {
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(30_000);
+            connection.setReadTimeout(Math.max(20, timeoutSeconds) * 1000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/octet-stream");
+            connection.setFixedLengthStreamingMode(file.length());
+            try (InputStream in = new java.io.FileInputStream(file); OutputStream out = connection.getOutputStream()) {
+                byte[] buffer = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            }
+            int code = connection.getResponseCode();
+            if (code == 404 || code == 405) throw new OldSessionException();
+            InputStream in = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            String text = in == null ? "" : new String(readAll(in), StandardCharsets.UTF_8);
+            try {
+                return new JSONObject(text);
+            } catch (org.json.JSONException e) {
+                throw new IOException("HTTP " + code + ": " + (text.length() > 300 ? text.substring(0, 300) : text));
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     /** The server answers errors as {"ok": false, "error": …} with status 200, also for binary endpoints. */
     private static byte[] failOnError(byte[] data) throws IOException {
         if (data.length > 0 && data.length < 100_000 && data[0] == '{') {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_agent_device">📱 جهاز الاختبار: %1$s، التطبيق %2$s. الذكاء الاصطناعي يقدر يستخدم التطبيق عليه (sk-device) علشان يتأكد من شغله.</string>
+    <string name="ai_agent_device_running">بيستخدم جهاز الاختبار…</string>
+    <string name="ai_agent_device_no_images">الموديل ده مش بيقبل صور: الذكاء الاصطناعي هيكمّل الاختبار بقائمة عناصر الشاشة بس.</string>
+    <string name="ai_agent_device_screenshot">صورة شاشة جهاز الاختبار</string>
+</resources>
