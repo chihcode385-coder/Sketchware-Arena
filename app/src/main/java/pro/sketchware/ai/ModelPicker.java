@@ -186,7 +186,8 @@ public final class ModelPicker {
                 LinearLayout texts = (LinearLayout) row.getChildAt(1);
                 TextView name = (TextView) texts.getChildAt(0);
                 TextView detail = (TextView) texts.getChildAt(1);
-                name.setText(item.model);
+                // Sketchware Arena: 🖼 = reads images (pictures in the AI Agent)
+                name.setText(Boolean.TRUE.equals(AiClient.readsImages(probe.provider, item.model)) ? item.model + "  🖼" : item.model);
                 name.setTypeface(item.model.equals(current) ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
                 String d = switch (item.state) {
                     case OK -> activity.getString(R.string.ai_models_works);

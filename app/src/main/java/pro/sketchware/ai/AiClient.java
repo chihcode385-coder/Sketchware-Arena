@@ -27,6 +27,8 @@ import java.util.regex.Pattern;
 public final class AiClient {
 
     public enum Provider {
+        /** Arena API (platform.arena.ai): one key for the frontier models, OpenAI-compatible; arena-auto picks one. */
+        ARENA("Arena API", "https://api.arena.ai/v1", "arena-auto"),
         OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
         GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash"),
         ANTHROPIC("Anthropic Claude", "https://api.anthropic.com/v1", "claude-3-5-haiku-latest"),
@@ -56,26 +58,61 @@ public final class AiClient {
         }
     }
 
+    /** An image sent to a vision model (base64 without the data: prefix). */
+    public static final class Image {
+        public final String mime;
+        public final String base64;
+        /** Attached by the user (kept for the task), not a device screenshot (only the newest is kept). */
+        public final boolean fromUser;
+
+        public Image(String mime, String base64, boolean fromUser) {
+            this.mime = mime == null || mime.isEmpty() ? "image/jpeg" : mime;
+            this.base64 = base64;
+            this.fromUser = fromUser;
+        }
+    }
+
     public static final class Message {
         public final String role;
         public final String content;
-        /** Optional image sent with the message (base64 without the data: prefix), e.g. a screenshot. */
+        /** Images sent with the message (vision models): screenshots, pictures the user attached. */
+        public final List<Image> images;
+        /** The first image (base64 without the data: prefix), or null. */
         public final String imageBase64;
         public final String imageMime;
 
         public Message(String role, String content) {
-            this(role, content, null, null);
+            this(role, content, Collections.emptyList());
         }
 
         public Message(String role, String content, String imageMime, String imageBase64) {
+            this(role, content, imageBase64 == null || imageBase64.isEmpty() ? Collections.emptyList()
+                    : Collections.singletonList(new Image(imageMime, imageBase64, false)));
+        }
+
+        public Message(String role, String content, List<Image> images) {
             this.role = role;
             this.content = content;
-            this.imageMime = imageMime;
-            this.imageBase64 = imageBase64;
+            this.images = images == null || images.isEmpty() ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(images));
+            this.imageBase64 = this.images.isEmpty() ? null : this.images.get(0).base64;
+            this.imageMime = this.images.isEmpty() ? null : this.images.get(0).mime;
         }
 
         public boolean hasImage() {
-            return imageBase64 != null && !imageBase64.isEmpty();
+            return !images.isEmpty();
+        }
+
+        /** The same message (same images) with another text. */
+        public Message withContent(String text) {
+            return new Message(role, text, images);
+        }
+
+        /** The same message with more images. */
+        public Message plusImages(List<Image> more) {
+            List<Image> all = new ArrayList<>(images);
+            all.addAll(more);
+            return new Message(role, content, all);
         }
 
         /** A user message with an image (vision models). */
@@ -146,6 +183,17 @@ public final class AiClient {
 
     private String modelName() {
         return model == null || model.trim().isEmpty() ? provider.defaultModel : model.trim();
+    }
+
+    /** Whether the configured model reads images (null: unknown), see {@link #readsImages(Provider, String)}. */
+    @androidx.annotation.Nullable
+    public Boolean readsImages() {
+        return readsImages(provider, modelName());
+    }
+
+    /** The model id used for the requests. */
+    public String modelId() {
+        return modelName();
     }
 
     /** The system prompt with the project's rules. */
@@ -449,41 +497,107 @@ public final class AiClient {
         return false;
     }
 
-    private static String dataUri(Message m) {
-        return "data:" + (m.imageMime == null ? "image/jpeg" : m.imageMime) + ";base64," + m.imageBase64;
+    private static String dataUri(Image image) {
+        return "data:" + image.mime + ";base64," + image.base64;
     }
 
     /** OpenAI chat content: the text, or text + image_url parts. */
     private static Object openAiContent(Message m) throws JSONException {
-        if (!m.hasImage()) return m.content;
-        return new JSONArray()
-                .put(new JSONObject().put("type", "text").put("text", m.content))
-                .put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", dataUri(m))));
+        if (!m.hasImage() || m.role.equals("assistant")) return m.content;
+        JSONArray parts = new JSONArray().put(new JSONObject().put("type", "text").put("text", m.content));
+        for (Image image : m.images) {
+            parts.put(new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", dataUri(image))));
+        }
+        return parts;
     }
 
     private static JSONArray geminiParts(Message m) throws JSONException {
         JSONArray parts = new JSONArray();
-        if (m.hasImage()) {
-            parts.put(new JSONObject().put("inline_data", new JSONObject()
-                    .put("mime_type", m.imageMime == null ? "image/jpeg" : m.imageMime).put("data", m.imageBase64)));
+        for (Image image : m.images) {
+            parts.put(new JSONObject().put("inline_data", new JSONObject().put("mime_type", image.mime).put("data", image.base64)));
         }
         parts.put(new JSONObject().put("text", m.content));
         return parts;
     }
 
     private static Object anthropicContent(Message m) throws JSONException {
-        if (!m.hasImage()) return m.content;
-        return new JSONArray()
-                .put(new JSONObject().put("type", "image").put("source", new JSONObject().put("type", "base64")
-                        .put("media_type", m.imageMime == null ? "image/jpeg" : m.imageMime).put("data", m.imageBase64)))
-                .put(new JSONObject().put("type", "text").put("text", m.content));
+        if (!m.hasImage() || m.role.equals("assistant")) return m.content;
+        JSONArray parts = new JSONArray();
+        for (Image image : m.images) {
+            parts.put(new JSONObject().put("type", "image").put("source", new JSONObject().put("type", "base64")
+                    .put("media_type", image.mime).put("data", image.base64)));
+        }
+        return parts.put(new JSONObject().put("type", "text").put("text", m.content));
     }
 
     private static Object responsesContent(Message m) throws JSONException {
         if (!m.hasImage() || m.role.equals("assistant")) return m.content;
-        return new JSONArray()
-                .put(new JSONObject().put("type", "input_text").put("text", m.content))
-                .put(new JSONObject().put("type", "input_image").put("image_url", dataUri(m)));
+        JSONArray parts = new JSONArray().put(new JSONObject().put("type", "input_text").put("text", m.content));
+        for (Image image : m.images) parts.put(new JSONObject().put("type", "input_image").put("image_url", dataUri(image)));
+        return parts;
+    }
+
+    // ------------------------------------------------------------------ which models read images
+
+    /** Model ids the provider's model list marked as reading images (true) or text only (false). */
+    private static final java.util.Map<String, Boolean> LISTED_VISION = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Whether this model reads images: what the provider's model list said, else a guess from the name; null when
+     * unknown (the request is sent with the images, and a refusal drops them).
+     */
+    @androidx.annotation.Nullable
+    public static Boolean readsImages(Provider provider, @androidx.annotation.Nullable String model) {
+        String id = model == null ? "" : model.trim().toLowerCase(java.util.Locale.ROOT);
+        if (id.isEmpty()) id = provider.defaultModel;
+        Boolean listed = LISTED_VISION.get(provider.name() + "/" + id);
+        if (listed != null) return listed;
+        if (provider == Provider.MANUS) return false;
+        if (id.contains("arena-auto") || id.contains("vision") || id.contains("-vl") || id.contains("vl-")
+                || id.contains("llava") || id.contains("pixtral") || id.contains("gemini") || id.contains("gemma-3")
+                || id.contains("claude") || id.contains("gpt-4o") || id.contains("gpt-4.1") || id.contains("gpt-4-turbo")
+                || id.contains("gpt-5") || id.contains("gpt-6") || id.matches(".*\\bo[134](-.*)?$") || id.contains("grok-4")
+                || id.contains("kimi-k2.5") || id.contains("kimi-k3") || id.contains("llama-4") || id.contains("qwen3-vl")
+                || id.contains("mistral-medium") || id.contains("mistral-small-3") || id.contains("moondream")
+                || id.contains("minicpm-v")) {
+            return true;
+        }
+        if (id.equals("deepseek-chat") || id.equals("deepseek-reasoner") || id.contains("gpt-3.5") || id.contains("llama-3")
+                || id.contains("llama3") || id.contains("qwen2.5-coder") || id.contains("codestral") || id.contains("mixtral")) {
+            return false;
+        }
+        return null;
+    }
+
+    /** Remembers "reads images" from a model entry of a /models list (OpenRouter, Arena and others describe it). */
+    private void rememberVision(JSONObject m, String id) {
+        if (id == null || id.isEmpty()) return;
+        String text = "";
+        JSONObject architecture = m.optJSONObject("architecture");
+        if (architecture != null) {
+            text += architecture.optString("input_modalities") + architecture.optString("modality");
+        }
+        JSONObject modalities = m.optJSONObject("modalities");
+        if (modalities != null) text += modalities.optString("input");
+        text += m.optString("input_modalities") + m.optString("modalities");
+        JSONObject capabilities = m.optJSONObject("capabilities");
+        Boolean flag = null;
+        if (capabilities != null) {
+            if (capabilities.has("vision")) flag = capabilities.optBoolean("vision");
+            else if (capabilities.has("image_input")) flag = capabilities.optBoolean("image_input");
+            else if (capabilities.optJSONObject("supports") != null && capabilities.optJSONObject("supports").has("vision")) {
+                flag = capabilities.optJSONObject("supports").optBoolean("vision");
+            }
+        }
+        if (flag == null && m.has("supports_vision")) flag = m.optBoolean("supports_vision");
+        if (flag == null && m.has("vision")) flag = m.optBoolean("vision");
+        if (flag == null && !text.isEmpty()) {
+            String t = text.toLowerCase(java.util.Locale.ROOT);
+            String input = t.contains("->") ? t.substring(0, t.indexOf("->")) : t;
+            if (input.contains("image")) flag = true;
+            else if (input.contains("text")) flag = false;
+        }
+        if (flag != null) LISTED_VISION.put(provider.name() + "/" + id.toLowerCase(java.util.Locale.ROOT), flag);
     }
 
     /** Headers for a request with these messages (Copilot needs a header to accept images). */
@@ -893,9 +1007,14 @@ public final class AiClient {
                 JSONArray array = response.optJSONArray("data");
                 if (array != null) for (int i = 0; i < array.length(); i++) models.add(array.getJSONObject(i).optString("id"));
             } else {
-                JSONObject response = new JSONObject(get(base() + "/models", "Authorization", "Bearer " + (apiKey == null ? "" : apiKey)));
+                JSONObject response = new JSONObject(get(base() + "/models", openAiHeaders()));
                 JSONArray array = response.optJSONArray("data");
-                if (array != null) for (int i = 0; i < array.length(); i++) models.add(array.getJSONObject(i).optString("id"));
+                if (array != null) for (int i = 0; i < array.length(); i++) {
+                    JSONObject m = array.getJSONObject(i);
+                    String id = m.optString("id");
+                    models.add(id);
+                    rememberVision(m, id);
+                }
             }
         } catch (JSONException e) {
             throw new IOException("Unexpected answer: " + e.getMessage(), e);

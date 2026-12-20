@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_attach_title">إرسال صور</string>
+    <string name="ai_attach_subtitle">الذكاء الاصطناعي بيشوفها لو الموديل بيقرا الصور (زي arena-auto وClaude وGPT وGemini)</string>
+    <string name="ai_attach_gallery">المعرض</string>
+    <string name="ai_attach_gallery_desc">لحد %1$d صور: تصميم تنقله، سكرين شوت لخطأ، أيقونة…</string>
+    <string name="ai_attach_camera">الكاميرا</string>
+    <string name="ai_attach_camera_desc">صوّر صورة (مثلاً رسمة الشاشة على ورقة)</string>
+    <string name="ai_attach_max">أقصى حاجة %1$d صور في الرسالة</string>
+    <string name="ai_attach_failed">مقدرتش أضيف الصورة: %1$s</string>
+    <string name="ai_attach_too_big">الملف أكبر من 30 ميجا</string>
+    <string name="ai_attach_not_image">ده مش صورة</string>
+    <string name="ai_attach_remove">شيل الصورة</string>
+    <string name="ai_attach_loading">استنى، الصورة لسه بتتضاف…</string>
+    <string name="ai_attach_no_vision">الموديل %1$s غالباً مش بيقرا الصور: هيوصله ملف الصورة بس. اضغط ضغطة طويلة على زرار الصور للتفاصيل.</string>
+    <string name="ai_attach_refused">⚠ الموديل %1$s مش بيقبل صور، فالصور اتشالت من الطلب وهيوصله ملفاتها بس. اختار موديل بيقرا الصور (عليه 🖼 في قايمة الموديلات، زي arena-auto في Arena API) علشان تبعت صور.</string>
+    <string name="ai_attach_info_no_ai">لسه مفيش ذكاء اصطناعي متظبط.</string>
+    <string name="ai_attach_info_yes">✓ %1$s بيقرا الصور: الصور بتتبعت مع رسالتك.</string>
+    <string name="ai_attach_info_no">✗ %1$s مش بيقرا الصور: هيوصله ملفات الصور بس (ويقدر برضه ينسخها في المشروع).</string>
+    <string name="ai_attach_info_unknown">%1$s: مش معروف لو بيقرا الصور. الصور هتتبعت، ولو الموديل رفضها هتتشال وهيتقاله أسماء ملفاتها بس.</string>
+    <string name="ai_attach_info_arena">مع Arena API (إعدادات الذكاء الاصطناعي ← المزوّد ← Arena API، والمفتاح من platform.arena.ai) الموديل arena-auto وموديلات Claude وGPT وGemini بيقروا الصور. في قايمة الموديلات (⟳) الموديلات اللي بتقرا الصور عليها 🖼.</string>
+    <string name="ai_arena_get_key">هات مفتاح Arena API</string>
+    <string name="ai_arena_key_help">من platform.arena.ai ← API Keys. الموديل: arena-auto (بيختار لوحده) أو اسم موديل من القايمة (⟳)</string>
+    <string name="ai_model_reads_images">🖼 بيقرا الصور</string>
+    <string name="ai_model_text_only">نص بس (مش بيقرا الصور)</string>
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI Agent: pictures with the message -->
+    <string name="ai_attach_title">Send pictures</string>
+    <string name="ai_attach_subtitle">The AI sees them if the model reads images (e.g. arena-auto, Claude, GPT, Gemini)</string>
+    <string name="ai_attach_gallery">Gallery</string>
+    <string name="ai_attach_gallery_desc">Up to %1$d pictures: a design to copy, an error screenshot, an icon…</string>
+    <string name="ai_attach_camera">Camera</string>
+    <string name="ai_attach_camera_desc">Take a photo (e.g. a sketch of the screen on paper)</string>
+    <string name="ai_attach_max">At most %1$d pictures per message</string>
+    <string name="ai_attach_failed">Couldn\'t add the picture: %1$s</string>
+    <string name="ai_attach_too_big">the file is bigger than 30 MB</string>
+    <string name="ai_attach_not_image">it isn\'t a picture</string>
+    <string name="ai_attach_remove">Remove picture</string>
+    <string name="ai_attach_loading">Wait, the picture is still being added…</string>
+    <string name="ai_attach_no_vision">The model %1$s most likely doesn\'t read images: it only gets the picture\'s file. Long-press the picture button for details.</string>
+    <string name="ai_attach_refused">⚠ The model %1$s doesn\'t accept images, so the pictures were removed from the request and it only gets their files. Choose a model that reads images (🖼 in the model list, e.g. arena-auto in Arena API) to send pictures.</string>
+    <string name="ai_attach_info_no_ai">No AI is set up yet.</string>
+    <string name="ai_attach_info_yes">✓ %1$s reads images: the pictures are sent with your message.</string>
+    <string name="ai_attach_info_no">✗ %1$s doesn\'t read images: it only gets the files of the pictures (it can still copy them into the project).</string>
+    <string name="ai_attach_info_unknown">%1$s: unknown if it reads images. The pictures are sent; if the model refuses them, they are removed and only their files are named.</string>
+    <string name="ai_attach_info_arena">With the Arena API (AI settings → provider → Arena API, key from platform.arena.ai) arena-auto and the Claude, GPT and Gemini models read images. In the model list (⟳) the models that read images have 🖼.</string>
+    <string name="ai_arena_get_key">Get an Arena API key</string>
+    <string name="ai_arena_key_help">From platform.arena.ai → API Keys. Model: arena-auto (picks one) or a model id from the list (⟳)</string>
+    <string name="ai_model_reads_images">🖼 Reads images</string>
+    <string name="ai_model_text_only">Text only (doesn\'t read images)</string>
+</resources>

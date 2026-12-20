@@ -393,7 +393,7 @@ public final class OpencodeAgent {
             case GROQ -> "groq";
             case DEEPSEEK -> "deepseek";
             case COPILOT -> "github-copilot";
-            case CUSTOM, OFFLINE -> CUSTOM_ID;
+            case CUSTOM, OFFLINE, ARENA -> CUSTOM_ID;
             case MANUS -> null;
         };
     }

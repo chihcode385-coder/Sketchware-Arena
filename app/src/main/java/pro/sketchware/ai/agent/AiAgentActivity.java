@@ -149,6 +149,12 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private LinearLayout decisionRow;
     /** The chat's message bar (always there, like WhatsApp). */
     private TextInputLayout inputLayout;
+    /** Pictures for the next message (gallery / camera), see {@link AgentAttachments}. */
+    private final AgentAttachments attachments = new AgentAttachments(this);
+    /** Pictures of sent messages, added to the next request (the AI thread takes them). */
+    private final java.util.concurrent.ConcurrentLinkedQueue<AiClient.Image> queuedImages = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** Files of the pictures of the message being sent, for the user's bubble. */
+    private List<File> bubbleImages = new ArrayList<>();
     private TextInputEditText input;
     private com.google.android.material.floatingactionbutton.FloatingActionButton sendButton;
     /** The AI asked (ASK:) and waits for the user's answer. */
@@ -534,6 +540,24 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 updateSendButton();
             }
         });
+        // Sketchware Arena: send pictures with the message (vision models)
+        attachments.setProject(scId, added -> {
+            updateSendButton();
+            if (added) warnIfNoVision();
+        });
+        com.google.android.material.button.MaterialButton attach = new com.google.android.material.button.MaterialButton(this, null,
+                com.google.android.material.R.attr.materialIconButtonStyle);
+        attach.setIconResource(R.drawable.ic_mtrl_image);
+        attach.setIconTint(android.content.res.ColorStateList.valueOf(bubbleTimeColor()));
+        attach.setContentDescription(getString(R.string.ai_attach_title));
+        attach.setOnClickListener(v -> attachments.showPicker());
+        attach.setOnLongClickListener(v -> {
+            showVisionInfo();
+            return true;
+        });
+        LinearLayout.LayoutParams attachLp = new LinearLayout.LayoutParams(dp(44), dp(50));
+        attachLp.setMarginEnd(dp(2));
+        inputRow.addView(attach, attachLp);
         inputRow.addView(inputLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         sendButton = new com.google.android.material.floatingactionbutton.FloatingActionButton(this);
         sendButton.setCustomSize(dp(50));
@@ -546,6 +570,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         fabLp.setMarginStart(dp(6));
         fabLp.bottomMargin = dp(3);
         inputRow.addView(sendButton, fabLp);
+        bottom.addView(attachments.stripView(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         bottom.addView(inputRow);
         // AI Fix answers its own questions and is driven by the fix loop
         if (fixMode) inputRow.setVisibility(View.GONE);
@@ -816,26 +842,94 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     /** The send button: a message (new task / answer / interruption), or stop while it works and the field is empty. */
     private void sendMessage() {
         String text = input.getText() == null ? "" : input.getText().toString().trim();
+        if (attachments.isLoading()) {
+            SketchwareUtil.toast(getString(R.string.ai_attach_loading));
+            return;
+        }
+        boolean pictures = !attachments.isEmpty();
         if (waitingReply) {
-            if (text.isEmpty()) return;
+            if (text.isEmpty() && !pictures) return;
+            String withImages = takeAttachments(text);
             input.setText("");
             addUserBubble(text);
             waitingReply = false;
-            replies.offer(text);
+            replies.offer(withImages);
             updateSendButton();
             return;
         }
         if (running) {
-            if (text.isEmpty()) {
+            if (text.isEmpty() && !pictures) {
                 stopAgent();
                 return;
             }
+            String withImages = takeAttachments(text);
             input.setText("");
             addUserBubble(text);
-            interrupt(text);
+            interrupt(withImages);
             return;
         }
         startNewTask(text);
+    }
+
+    /**
+     * The pictures of the message: queued for the next request (vision models) and listed in the text the AI gets
+     * (their files, so it can also use them in the project). Returns that text; the bubble shows them.
+     */
+    private String takeAttachments(String text) {
+        List<AgentAttachments.Attachment> list = attachments.take();
+        bubbleImages = new ArrayList<>();
+        if (list.isEmpty()) return text;
+        for (AgentAttachments.Attachment a : list) bubbleImages.add(a.file);
+        queuedImages.addAll(AgentAttachments.images(list));
+        String base = text.isEmpty() ? "(No text: look at the attached picture" + (list.size() > 1 ? "s" : "")
+                + " and do what fits the project, or ask.)" : text;
+        return base + AgentAttachments.describe(list);
+    }
+
+    /** Before the next request: the pictures the user sent go with the last user message. */
+    private void attachQueuedImages(List<AiClient.Message> messages) {
+        if (queuedImages.isEmpty()) return;
+        List<AiClient.Image> images = new ArrayList<>();
+        AiClient.Image image;
+        while ((image = queuedImages.poll()) != null) images.add(image);
+        if (deviceNoImages) return; // the model doesn't read images: the text names the files
+        int last = messages.size() - 1;
+        if (last >= 0 && "user".equals(messages.get(last).role)) {
+            messages.set(last, messages.get(last).plusImages(images));
+        } else {
+            messages.add(new AiClient.Message("user", "(Pictures from the user.)", images));
+        }
+    }
+
+    /** A picture was attached but the model most likely doesn't read images. */
+    private void warnIfNoVision() {
+        AiClient c = client;
+        if (engineOpencode || c == null) return;
+        if (Boolean.FALSE.equals(c.readsImages()) || deviceNoImages) {
+            SketchwareUtil.toast(getString(R.string.ai_attach_no_vision, c.modelId()));
+        }
+    }
+
+    /** Long-press on the attach button: does the current model read images? */
+    private void showVisionInfo() {
+        AiClient c = client;
+        String message;
+        if (c == null) {
+            message = getString(R.string.ai_attach_info_no_ai);
+        } else {
+            Boolean reads = deviceNoImages ? Boolean.FALSE : c.readsImages();
+            message = getString(reads == null ? R.string.ai_attach_info_unknown : reads ? R.string.ai_attach_info_yes
+                    : R.string.ai_attach_info_no, c.provider.label + " · " + c.modelId());
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_attach_title)
+                .setMessage(message + "\n\n" + getString(R.string.ai_attach_info_arena))
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.ai_agent_settings_title, (d, w) -> AiAssistant.showSettings(this, () -> {
+                    client = agentClient();
+                    deviceNoImages = false;
+                }))
+                .show();
     }
 
     /**
@@ -891,7 +985,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private void startNewTask(String text) {
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         boolean build = prefs.getBoolean("build_loop_" + scId, false);
-        if (text.isEmpty() && !build) {
+        if (text.isEmpty() && !build && attachments.isEmpty()) {
             SketchwareUtil.toast(getString(R.string.ai_prompt_empty));
             input.requestFocus();
             return;
@@ -918,16 +1012,19 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             return;
         }
         prefs.edit().putString("last_task", text).apply();
+        boolean pictures = !attachments.isEmpty();
+        queuedImages.clear(); // pictures of an earlier message the AI never got (stopped, opencode) aren't sent now
+        String task = takeAttachments(text);
         input.setText("");
-        if (!text.isEmpty()) addUserBubble(text);
+        if (!text.isEmpty() || pictures) addUserBubble(text);
         buildMode = build;
         boolean autoRun = prefs.getBoolean("auto_run", true);
         if (build) {
-            startAgent(buildTask(text), autoRun, getString(R.string.ai_build_started));
+            startAgent(buildTask(task), autoRun, getString(R.string.ai_build_started));
         } else {
-            startAgent(text, autoRun, null);
+            startAgent(task, autoRun, null);
         }
-        lastUserTask = text;
+        lastUserTask = text.isEmpty() ? task : text;
     }
 
     /** "New task": the message bar. */
@@ -944,7 +1041,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     private void updateSendButton() {
         if (sendButton == null) return;
-        boolean empty = input.getText() == null || input.getText().toString().trim().isEmpty();
+        boolean empty = (input.getText() == null || input.getText().toString().trim().isEmpty()) && attachments.isEmpty();
         boolean stop = running && empty && !waitingReply;
         sendButton.setImageResource(stop ? R.drawable.ic_mtrl_stop : R.drawable.ic_mtrl_send);
         sendButton.setContentDescription(getString(stop ? R.string.ai_agent_stop : R.string.ai_explain_send));
@@ -1216,7 +1313,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         } else if (continuing) {
             addUser(messages, "MESSAGE from the user:\n" + task);
         } else {
-            // same chat: the AI keeps everything the user said and what it did before
+            // same chat: the AI keeps everything the user said and what it did before (earlier pictures: only their files)
+            dropImages(messages, "(picture no longer attached: see the files named above)", true);
             addUser(messages, "NEW TASK from the user, in the same chat (the messages above are the earlier tasks of this "
                     + "project: what the user asked and what you did, use them):\n" + task + "\n\nThe workspace was prepared again "
                     + "from the current project: your earlier edits are only in it if the user applied them, so look at the files "
@@ -1245,6 +1343,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             StringBuilder partial = new StringBuilder();
             boolean[] pending = {false};
             String answer;
+            attachQueuedImages(messages);
             try {
                 answer = client.chatStream(system, fit(compact(messages)), new AiClient.StreamListener() {
                     @Override
@@ -1281,10 +1380,16 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 if (stopped) break;
                 String msg = e.getMessage();
                 if (!deviceNoImages && hasImage(messages) && isImageRefusal(msg)) {
-                    // the model doesn't take images: the same request without the screenshot
+                    // the model doesn't take images: the same request without them
                     deviceNoImages = true;
-                    dropImages(messages, "(The screenshot can't be shown: this model doesn't accept images. Use sk-device ui.)");
-                    post(() -> addNote(getString(R.string.ai_agent_device_no_images), true));
+                    boolean userPictures = false;
+                    for (AiClient.Message m : messages) for (AiClient.Image i : m.images) userPictures |= i.fromUser;
+                    dropImages(messages, "(The picture can't be shown: this model doesn't accept images. Pictures the user "
+                            + "attached are only available as the files named in the message; device: use sk-device ui.)", true);
+                    String model = client.modelId();
+                    boolean pictures = userPictures;
+                    post(() -> addNote(pictures ? getString(R.string.ai_attach_refused, model)
+                            : getString(R.string.ai_agent_device_no_images), true));
                     step--;
                     continue;
                 }
@@ -2444,7 +2549,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
 
     /** A user message with a screenshot; earlier screenshots are dropped (each one costs many tokens). */
     private void addImageMessage(List<AiClient.Message> messages, String text, byte[] image) {
-        dropImages(messages, "(screenshot no longer attached)");
+        dropImages(messages, "(screenshot no longer attached)", false);
         if (deviceNoImages) {
             addUser(messages, text + "\n(The screenshot can't be shown: this model doesn't accept images. Use sk-device ui.)");
             return;
@@ -2452,7 +2557,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         String base64 = pro.sketchware.deviceagent.DeviceImages.jpegBase64(image, 1100);
         int last = messages.size() - 1;
         if (last >= 0 && "user".equals(messages.get(last).role)) {
-            messages.set(last, AiClient.Message.userWithImage(messages.get(last).content + "\n\n" + text, "image/jpeg", base64));
+            messages.set(last, messages.get(last).withContent(messages.get(last).content + "\n\n" + text)
+                    .plusImages(java.util.Collections.singletonList(new AiClient.Image("image/jpeg", base64, false))));
         } else {
             messages.add(AiClient.Message.userWithImage(text, "image/jpeg", base64));
         }
@@ -2463,10 +2569,15 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         return false;
     }
 
-    private static void dropImages(List<AiClient.Message> messages, String note) {
+    /** Removes the device screenshots, and also the user's pictures when {@code userPictures}. */
+    private static void dropImages(List<AiClient.Message> messages, String note, boolean userPictures) {
         for (int i = 0; i < messages.size(); i++) {
             AiClient.Message m = messages.get(i);
-            if (m.hasImage()) messages.set(i, new AiClient.Message(m.role, m.content + "\n" + note));
+            if (!m.hasImage()) continue;
+            List<AiClient.Image> kept = new ArrayList<>();
+            for (AiClient.Image image : m.images) if (image.fromUser && !userPictures) kept.add(image);
+            if (kept.size() == m.images.size()) continue;
+            messages.set(i, new AiClient.Message(m.role, m.content + "\n" + note, kept));
         }
     }
 
@@ -2534,7 +2645,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     private static void addUser(List<AiClient.Message> messages, String text) {
         int last = messages.size() - 1;
         if (last >= 0 && "user".equals(messages.get(last).role)) {
-            messages.set(last, AiClient.Message.user(messages.get(last).content + "\n\n" + text));
+            messages.set(last, messages.get(last).withContent(messages.get(last).content + "\n\n" + text));
         } else {
             messages.add(AiClient.Message.user(text));
         }
@@ -2553,7 +2664,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         List<AiClient.Message> out = new ArrayList<>(messages.subList(from, messages.size()));
         if (out.isEmpty()) return messages.subList(messages.size() - 1, messages.size());
         String summary = chat != null ? chat.taskSummary() : "";
-        out.set(0, AiClient.Message.user("(Older messages of this chat were left out to save space."
+        out.set(0, out.get(0).withContent("(Older messages of this chat were left out to save space."
                 + (summary.isEmpty() ? "" : " Earlier tasks:\n" + summary) + ")\n\n" + out.get(0).content));
         return out;
     }
@@ -2586,7 +2697,12 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                 switch (e.optString("t")) {
                     case "note" -> addNote(e.optString("text"), e.optBoolean("error"));
                     case "ai" -> addAiTurn().restore(e.optString("think"), e.optInt("secs"), e.optString("text"), e.optLong("time"));
-                    case "user" -> addUserBubble(e.optString("text"), e.optLong("time"));
+                    case "user" -> {
+                        List<File> images = new ArrayList<>();
+                        org.json.JSONArray paths = e.optJSONArray("images");
+                        if (paths != null) for (int i = 0; i < paths.length(); i++) images.add(new File(paths.optString(i)));
+                        addUserBubble(e.optString("text"), e.optLong("time"), images);
+                    }
                     case "term" -> addTerminal(e.optString("cmd")).update(e.optString("out"),
                             e.has("exit") ? e.optInt("exit") : -1, e.optBoolean("timeout"));
                     case "done" -> addDone(e.optString("text"));
@@ -2671,7 +2787,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             AiClient.Message m = messages.get(i);
             if (i > 0 && i < keepFrom && m.content.length() > 1800) {
                 String c = m.content;
-                out.add(new AiClient.Message(m.role, c.substring(0, 600) + "\n…(shortened)…\n" + c.substring(c.length() - 900)));
+                out.add(m.withContent(c.substring(0, 600) + "\n…(shortened)…\n" + c.substring(c.length() - 900)));
             } else {
                 out.add(m);
             }
@@ -3148,23 +3264,41 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     }
 
     private void addUserBubble(String text) {
-        addUserBubble(text, System.currentTimeMillis());
+        List<File> images = bubbleImages;
+        bubbleImages = new ArrayList<>();
+        addUserBubble(text, System.currentTimeMillis(), images);
     }
 
-    /** The user's message: green bubble on the right with the time and ✓✓. */
     private void addUserBubble(String text, long at) {
-        if (!restoring) record("user", "text", text, "time", at);
+        addUserBubble(text, at, java.util.Collections.emptyList());
+    }
+
+    /** The user's message: green bubble on the right with its pictures, the time and ✓✓. */
+    private void addUserBubble(String text, long at, List<File> images) {
+        if (!restoring) {
+            org.json.JSONArray paths = new org.json.JSONArray();
+            for (File f : images) paths.put(f.getAbsolutePath());
+            if (paths.length() > 0) record("user", "text", text, "time", at, "images", paths);
+            else record("user", "text", text, "time", at);
+        }
         MaterialCardView card = new MaterialCardView(this);
         styleBubble(card, userBubbleColor(), true);
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(dp(10), dp(6), dp(10), dp(4));
+        inner.setPadding(dp(images.isEmpty() ? 10 : 4), dp(images.isEmpty() ? 6 : 4), dp(images.isEmpty() ? 10 : 4), dp(4));
+        if (!images.isEmpty()) {
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ilp.gravity = Gravity.END;
+            inner.addView(AgentAttachments.thumbnails(this, images), ilp);
+        }
         TextView body = new TextView(this);
         String shown = text.length() > 4000 ? text.substring(0, 4000) + "…" : text;
         body.setText(shown);
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         body.setTextColor(bubbleTextColor());
         body.setTextIsSelectable(true);
+        if (!images.isEmpty()) body.setPadding(dp(6), dp(2), dp(6), 0);
+        body.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         inner.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView time = new TextView(this);
         SpannableStringBuilder t = new SpannableStringBuilder(at > 0 ? timeText(at) + "  " : "");
@@ -3185,7 +3319,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         transcript.addView(card, lp);
         setupBox.setVisibility(View.GONE);
         if (!restoring) {
-            log("USER", text);
+            log("USER", text + (images.isEmpty() ? "" : "  [" + images.size() + " picture(s)]"));
             scrollDown();
         }
     }

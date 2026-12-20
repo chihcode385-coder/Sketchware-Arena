@@ -208,9 +208,43 @@ public final class AiAssistant {
         offlineSetup.setText(R.string.offline_ai_setup);
         offlineSetup.setIconResource(R.drawable.ic_mtrl_downloading);
         box.addView(offlineSetup);
+        // Sketchware Arena: Arena API: the key comes from platform.arena.ai
+        MaterialButton arenaKey = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        arenaKey.setText(R.string.ai_arena_get_key);
+        arenaKey.setIconResource(R.drawable.ic_mtrl_key);
+        arenaKey.setOnClickListener(v -> {
+            try {
+                activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://platform.arena.ai/dashboard/keys")));
+            } catch (Exception e) {
+                SketchwareUtil.toast("https://platform.arena.ai/dashboard/keys");
+            }
+        });
+        box.addView(arenaKey);
         TextInputLayout modelLayout = field(activity, activity.getString(R.string.ai_settings_model));
         TextInputEditText model = (TextInputEditText) modelLayout.getEditText();
         box.addView(modelLayout);
+        // Sketchware Arena: whether the model reads images (pictures in the AI Agent)
+        Runnable visionHint = () -> {
+            AiClient.Provider p = providerOf(selected[0]);
+            Boolean reads = AiClient.readsImages(p, text(model));
+            modelLayout.setHelperText(reads == null ? null : activity.getString(reads ? R.string.ai_model_reads_images
+                    : R.string.ai_model_text_only));
+        };
+        model.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                visionHint.run();
+            }
+        });
         TextInputLayout baseLayout = field(activity, activity.getString(R.string.ai_settings_base_url));
         TextInputEditText base = (TextInputEditText) baseLayout.getEditText();
         box.addView(baseLayout);
@@ -268,6 +302,10 @@ public final class AiAssistant {
             boolean offline = custom == null && providerOf(selected[0]) == AiClient.Provider.OFFLINE;
             offlineSetup.setVisibility(offline ? View.VISIBLE : View.GONE);
             keyLayout.setVisibility(offline ? View.GONE : View.VISIBLE);
+            boolean arena = custom == null && providerOf(selected[0]) == AiClient.Provider.ARENA;
+            arenaKey.setVisibility(arena ? View.VISIBLE : View.GONE);
+            keyLayout.setHelperText(arena ? activity.getString(R.string.ai_arena_key_help) : null);
+            visionHint.run();
         };
         fill.run();
         offlineSetup.setOnClickListener(v -> OfflineAi.showSheet(activity, () -> {
