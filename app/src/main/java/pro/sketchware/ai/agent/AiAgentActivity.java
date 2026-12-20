@@ -334,6 +334,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
     public void onResume() {
         super.onResume();
         resumed = true;
+        continueTestInBackground();
         // back from Terminal Android: opencode may have been installed meanwhile
         if (refreshOpencode != null) refreshOpencode.run();
         File apk = pendingTryApk;
@@ -419,7 +420,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
                         transcript.removeAllViews();
                         actionsRow.setVisibility(View.GONE);
                         setupBox.setVisibility(View.VISIBLE);
-                        scroll.post(() -> scroll.fullScroll(View.FOCUS_UP));
+                        scroll.post(() -> scroll.scrollTo(0, 0));
                     })
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
@@ -2278,14 +2279,43 @@ public class AiAgentActivity extends BaseAppCompatActivity {
      * chat comes back to the front, so the user sees the result instead of the app left open.
      */
     private void releaseDevice() {
-        pro.sketchware.deviceagent.PhoneStopOverlay.hide();
         pro.sketchware.deviceagent.DeviceCommands commands = deviceCommands;
-        if (commands == null || !commands.wasUsed()) return;
+        if (commands == null || !commands.wasUsed()) {
+            pro.sketchware.deviceagent.PhoneStopOverlay.hide();
+            return;
+        }
         pro.sketchware.deviceagent.AgentDevice device = commands.device();
         new Thread(() -> {
+            if (device instanceof pro.sketchware.deviceagent.BlackBoxAgentDevice bb) bb.setBackground(false);
             pro.sketchware.deviceagent.DeviceTargets.closeApp(device);
-            post(this::bringChatToFront);
+            post(() -> {
+                bringChatToFront();
+                // after: while it's shown, Android lets Sketchware come back over another app (this phone)
+                main.postDelayed(pro.sketchware.deviceagent.PhoneStopOverlay::hide, 600);
+            });
         }, "ai-agent-close-app").start();
+    }
+
+    private boolean backgroundNoted;
+
+    /**
+     * The user came back to the chat while the AI tests the app in the emulator: the test goes on behind the chat
+     * (BlackBox: the app runs hidden and the AI keeps using it; the cloud emulator works remotely anyway). Not on
+     * this phone: there the AI uses the real screen, which the chat now covers.
+     */
+    private void continueTestInBackground() {
+        pro.sketchware.deviceagent.DeviceCommands commands = deviceCommands;
+        if (!running || commands == null || !commands.wasUsed()) return;
+        pro.sketchware.deviceagent.AgentDevice device = commands.device();
+        if (device instanceof pro.sketchware.deviceagent.BlackBoxAgentDevice bb) {
+            new Thread(() -> bb.setBackground(true), "ai-agent-bg-test").start();
+        } else if (!(device instanceof pro.sketchware.deviceagent.CloudAgentDevice)) {
+            return;
+        }
+        if (!backgroundNoted) {
+            backgroundNoted = true;
+            addNote(getString(R.string.ai_agent_device_background), false);
+        }
     }
 
     private int bubbleMaxWidth() {
@@ -2380,6 +2410,7 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         });
         deviceCommands = commands;
         // a real command in Ubuntu too (opencode, scripts that mix it with other commands)
+        backgroundNoted = false;
         if (shell.usesUbuntu()) pro.sketchware.deviceagent.DeviceBridge.start(app, commands);
         post(() -> addNote(getString(R.string.ai_agent_device, device.label(), device.packageName()), false));
         if (device instanceof pro.sketchware.deviceagent.PhoneAgentDevice) {
@@ -3034,8 +3065,18 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         scrollDown();
     }
 
+    /**
+     * To the end of the chat. Not fullScroll(): it also moves the focus to the last focusable view, and the chat's
+     * selectable messages are focusable, so it took the focus from the message field while the user was typing
+     * (the keyboard stayed, the letters went nowhere) as soon as the chat wasn't empty.
+     */
     private void scrollDown() {
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        scroll.post(() -> {
+            View child = scroll.getChildAt(0);
+            if (child == null) return;
+            int bottom = child.getBottom() + scroll.getPaddingBottom() - scroll.getHeight();
+            if (bottom > scroll.getScrollY()) scroll.smoothScrollTo(0, bottom);
+        });
     }
 
     // ------------------------------------------------------------------ WhatsApp-like chat

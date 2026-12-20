@@ -533,6 +533,46 @@
             android:name="pro.sketchware.projects.manager.AutoBackup"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Dev Tools: Layout Inspector of the whole phone (Sketchware as the assistant app) + its floating bubble -->
+        <activity
+            android:name="pro.sketchware.devtools.DevToolsActivity"
+            android:exported="false" />
+        <service
+            android:name="pro.sketchware.devtools.AssistInspectorService"
+            android:exported="true"
+            android:label="@string/devtools_assistant_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/assist_inspector_service" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="pro.sketchware.devtools.AssistInspectorSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name="pro.sketchware.devtools.AssistInspectorRecognitionService"
+            android:exported="true"
+            android:label="@string/devtools_assistant_label">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech"
+                android:resource="@xml/assist_inspector_recognizer" />
+        </service>
+        <service
+            android:name="pro.sketchware.devtools.InspectorBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="A floating button the user turned on in Dev Tools: tapping it over any app opens the Layout Inspector of that screen; it stays until the user removes it" />
+        </service>
     </application>
 
 </manifest>

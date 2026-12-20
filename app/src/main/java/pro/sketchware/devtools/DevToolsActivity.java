@@ -1,0 +1,233 @@
+package pro.sketchware.devtools;
+
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.DrawableRes;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.NestedScrollView;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.materialswitch.MaterialSwitch;
+
+import pro.sketchware.R;
+import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.UI;
+
+/**
+ * Sketchware Arena — Dev Tools (Design drawer and Project Manager drawer): tools for any app on the phone.
+ * 1. Layout Inspector of the whole phone: Sketchware as the assistant app reads the screen of any app (long-press
+ * Home / assistant gesture, or the floating bubble) and opens it in the Layout Inspector.
+ */
+public class DevToolsActivity extends AppCompatActivity {
+
+    private TextView assistantState;
+    private MaterialButton assistantButton;
+    private TextView overlayState;
+    private MaterialButton overlayButton;
+    private MaterialSwitch bubbleSwitch;
+    private boolean updating;
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        MaterialToolbar toolbar = new MaterialToolbar(this);
+        toolbar.setTitle(R.string.devtools_title);
+        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+        toolbar.setNavigationOnClickListener(v -> finish());
+        root.addView(toolbar);
+        UI.addSystemWindowInsetToPadding(toolbar, true, true, true, false);
+
+        NestedScrollView scroll = new NestedScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(8), dp(16), dp(24));
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        UI.addSystemWindowInsetToPadding(scroll, true, false, true, true);
+
+        content.addView(inspectorCard());
+        content.addView(comingSoonCard(R.drawable.ic_mtrl_build, getString(R.string.devtools_card_2)));
+        content.addView(comingSoonCard(R.drawable.ic_mtrl_bug_report, getString(R.string.devtools_card_3)));
+        setContentView(root);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    private MaterialCardView card() {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setRadius(dp(20));
+        card.setCardElevation(0);
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant, 0x22000000));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private LinearLayout header(@DrawableRes int icon, String title, String subtitle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        image.setColorFilter(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, 0xFF3F51B5));
+        row.addView(image, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, 0, 0);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        texts.addView(t);
+        TextView s = new TextView(this);
+        s.setText(subtitle);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        s.setAlpha(0.75f);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return row;
+    }
+
+    private View inspectorCard() {
+        MaterialCardView card = card();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(12));
+        card.addView(box);
+        box.addView(header(R.drawable.ic_mtrl_search, getString(R.string.devtools_inspector_title),
+                getString(R.string.devtools_inspector_subtitle)));
+
+        // step 1: the assistant app
+        assistantState = stepText();
+        assistantButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        assistantButton.setText(R.string.devtools_open_assistant_settings);
+        assistantButton.setOnClickListener(v -> openAssistantSettings());
+        box.addView(step(assistantState, assistantButton));
+
+        // step 2: display over other apps
+        overlayState = stepText();
+        overlayButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        overlayButton.setText(R.string.devtools_allow);
+        overlayButton.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                SketchwareUtil.toastError(String.valueOf(e.getMessage()));
+            }
+        });
+        box.addView(step(overlayState, overlayButton));
+
+        // the bubble
+        bubbleSwitch = new MaterialSwitch(this);
+        bubbleSwitch.setText(R.string.devtools_bubble_switch);
+        bubbleSwitch.setOnCheckedChangeListener((b, checked) -> {
+            if (updating) return;
+            if (checked) {
+                if (!Settings.canDrawOverlays(this)) {
+                    SketchwareUtil.toast(getString(R.string.devtools_need_overlay));
+                    updating = true;
+                    bubbleSwitch.setChecked(false);
+                    updating = false;
+                    return;
+                }
+                InspectorBubbleService.start(this);
+            } else {
+                InspectorBubbleService.stop(this);
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(8);
+        box.addView(bubbleSwitch, slp);
+
+        TextView how = new TextView(this);
+        how.setText(R.string.devtools_inspector_how);
+        how.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        how.setAlpha(0.8f);
+        how.setPadding(0, dp(8), 0, 0);
+        box.addView(how);
+        return card;
+    }
+
+    private TextView stepText() {
+        TextView t = new TextView(this);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        return t;
+    }
+
+    private View step(TextView text, MaterialButton button) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, 0);
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.setMarginStart(dp(8));
+        row.addView(button, blp);
+        return row;
+    }
+
+    private View comingSoonCard(@DrawableRes int icon, String title) {
+        MaterialCardView card = card();
+        card.setAlpha(0.55f);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.addView(box);
+        box.addView(header(icon, title, getString(R.string.devtools_coming_soon)));
+        return card;
+    }
+
+    private void refresh() {
+        boolean assistant = AssistInspectorService.isActive(this);
+        assistantState.setText(getString(assistant ? R.string.devtools_assistant_on : R.string.devtools_assistant_off));
+        assistantButton.setText(assistant ? R.string.devtools_change : R.string.devtools_open_assistant_settings);
+        boolean overlay = Settings.canDrawOverlays(this);
+        overlayState.setText(getString(overlay ? R.string.devtools_overlay_on : R.string.devtools_overlay_off));
+        overlayButton.setVisibility(overlay ? View.GONE : View.VISIBLE);
+        updating = true;
+        bubbleSwitch.setChecked(InspectorBubbleService.isRunning());
+        bubbleSwitch.setEnabled(overlay);
+        updating = false;
+    }
+
+    /** Settings → Default apps → Digital assistant app (the screen differs between versions / brands). */
+    private void openAssistantSettings() {
+        String[] actions = {Settings.ACTION_VOICE_INPUT_SETTINGS, "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
+                "android.settings.MANAGE_ASSIST"};
+        for (String action : actions) {
+            try {
+                startActivity(new Intent(action));
+                SketchwareUtil.toast(getString(R.string.devtools_pick_sketchware));
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        startActivity(new Intent(Settings.ACTION_SETTINGS));
+    }
+}

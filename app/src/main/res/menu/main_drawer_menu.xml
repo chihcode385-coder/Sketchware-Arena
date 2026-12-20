@@ -11,6 +11,11 @@
         android:title="@string/logcat_title" />
 
     <item
+        android:id="@+id/dev_tools"
+        android:icon="@drawable/ic_mtrl_build"
+        android:title="@string/devtools_title" />
+
+    <item
         android:id="@+id/drive_backup"
         android:icon="@drawable/ic_mtrl_cloud_upload"
         android:title="@string/drive_backup_title" />

@@ -100,6 +100,17 @@ public final class GuestInspector extends AppLifecycleCallback {
     @Nullable
     private volatile Activity last;
 
+    // ---- background testing: the AI chat is on screen, the app is tested behind it (hidden)
+    /** The host asked to test in the background (the user went back to the AI chat). */
+    private volatile boolean hostBackground;
+    /** Changes every time the user goes back to the AI chat during a test. */
+    private volatile int backgroundEpoch = -1;
+    /** The user brought the app back on screen himself (bubble / recents) since then: leave it there. */
+    private volatile boolean userWatching;
+    /** The activity created last, to tell "the app opened a screen" (hide it) from "the user came back" (keep it). */
+    @Nullable
+    private volatile Activity justCreated;
+
     private GuestInspector(File hostFilesDir) {
         this.hostFilesDir = hostFilesDir;
     }
@@ -113,6 +124,7 @@ public final class GuestInspector extends AppLifecycleCallback {
                 @Override
                 public void onActivityCreated(Activity a, Bundle b) {
                     last = a;
+                    justCreated = a;
                 }
 
                 @Override
@@ -124,6 +136,22 @@ public final class GuestInspector extends AppLifecycleCallback {
                 public void onActivityResumed(Activity a) {
                     resumed = a;
                     last = a;
+                    boolean opened = justCreated == a;
+                    justCreated = null;
+                    if (agentSession) ensurePill(a);
+                    if (!hostBackground) return;
+                    if (opened && !userWatching) {
+                        // tested in the background: a screen the app (or a relaunch) opened goes back behind the chat
+                        main.post(() -> {
+                            try {
+                                a.moveTaskToBack(true);
+                            } catch (Throwable t) {
+                                Log.w(TAG, "moveTaskToBack", t);
+                            }
+                        });
+                    } else if (!opened) {
+                        userWatching = true; // the user opened it again: it stays on screen
+                    }
                 }
 
                 @Override
@@ -141,6 +169,13 @@ public final class GuestInspector extends AppLifecycleCallback {
 
                 @Override
                 public void onActivityDestroyed(Activity a) {
+                    View chip = pills.remove(a);
+                    if (chip != null) {
+                        try {
+                            a.getWindowManager().removeViewImmediate(chip);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                     if (last == a) last = null;
                     if (resumed == a) resumed = null;
                 }
@@ -211,6 +246,9 @@ public final class GuestInspector extends AppLifecycleCallback {
             }
             Activity r = resumed;
             reply.put("resumed", r != null);
+            // usable: on screen, or tested hidden behind the AI chat
+            reply.put("ready", r != null || hiddenTest());
+            reply.put("hidden", hiddenTest());
             Activity task = r != null ? r : last;
             if (task != null) {
                 reply.put("taskId", task.getTaskId());
@@ -224,9 +262,33 @@ public final class GuestInspector extends AppLifecycleCallback {
         }
     }
 
+    /** Tested behind the AI chat: the app's windows are hidden, the views get the events directly. */
+    private boolean hiddenTest() {
+        return hostBackground && resumed == null && last != null;
+    }
+
     private JSONObject execute(JSONObject request) throws Exception {
         String cmd = request.optString("cmd");
-        if (resumed == null && !cmd.equals("info") && !cmd.equals("size") && !cmd.equals("ui")) {
+        if (request.optBoolean("agent") && !agentSession) {
+            agentSession = true;
+            Activity r = resumed;
+            if (r != null) main.post(() -> ensurePill(r));
+        }
+        if (request.has("bg")) {
+            boolean bg = request.optBoolean("bg");
+            int epoch = request.optInt("epoch", 0);
+            if (bg && epoch != backgroundEpoch) userWatching = false;
+            backgroundEpoch = epoch;
+            hostBackground = bg;
+        }
+        if (hiddenTest() && !cmd.equals("info")) {
+            // a hidden window isn't measured / laid out by Android: do it, so bounds and pictures are current
+            onMain(() -> {
+                layOutHidden();
+                return null;
+            });
+        }
+        if (resumed == null && !hiddenTest() && !cmd.equals("info") && !cmd.equals("size") && !cmd.equals("ui")) {
             // its windows are hidden: touches would go to a screen nobody sees
             throw new IllegalStateException(BACKGROUND);
         }
@@ -264,7 +326,7 @@ public final class GuestInspector extends AppLifecycleCallback {
                 return new JSONObject();
             case "key": {
                 String key = request.getString("key");
-                if (injectWorks) {
+                if (injectWorks && !hiddenTest()) {
                     try {
                         instrumentation.sendKeyDownUpSync(keyCode(key));
                         return new JSONObject();
@@ -320,6 +382,90 @@ public final class GuestInspector extends AppLifecycleCallback {
         }
     }
 
+    /** Measures and lays out the hidden windows (activity, its dialogs) like Android would if they were on screen. */
+    private void layOutHidden() {
+        Activity a = last;
+        if (a == null || a.getWindow() == null) return;
+        DisplayMetrics m = new DisplayMetrics();
+        a.getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        for (Root r : roots()) {
+            View root = r.view;
+            int w = root.getWidth(), h = root.getHeight();
+            if (w <= 0 || h <= 0) {
+                w = m.widthPixels;
+                h = m.heightPixels;
+            }
+            if (!root.isLayoutRequested()) continue;
+            try {
+                root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                root.layout(root.getLeft(), root.getTop(), root.getLeft() + w, root.getTop() + h);
+            } catch (Throwable t) {
+                Log.w(TAG, "layout", t);
+            }
+        }
+    }
+
+    // ---- the "‹ AI Agent" chip: during an AI test, back to the chat without closing the app
+
+    private static final String PILL_TAG = "sketchware-agent-pill";
+    /** The AI Agent tests this app now (the host's calls say so). */
+    private volatile boolean agentSession;
+    /** Events the inspector injects itself must not press the chip (until this uptime). */
+    private volatile long injectingUntil;
+    private final java.util.WeakHashMap<Activity, View> pills = new java.util.WeakHashMap<>();
+
+    /** Main thread: a small chip on top of the app's screen; tap = back to the AI chat (the test goes on). */
+    private void ensurePill(Activity a) {
+        if (!agentSession || a == null || a.isFinishing() || pills.containsKey(a) || a.getWindow() == null) return;
+        View decor = a.getWindow().getDecorView();
+        if (decor.getWindowToken() == null) {
+            // not attached yet (first resume): a bit later
+            main.postDelayed(() -> {
+                if (resumed == a) ensurePill(a);
+            }, 400);
+            return;
+        }
+        float d = a.getResources().getDisplayMetrics().density;
+        TextView chip = new TextView(a);
+        chip.setTag(PILL_TAG);
+        chip.setText("\u2039  AI Agent");
+        chip.setTextColor(Color.WHITE);
+        chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        chip.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        chip.setPadding((int) (12 * d), (int) (6 * d), (int) (14 * d), (int) (6 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xCC00A884);
+        bg.setCornerRadius(20 * d);
+        chip.setBackground(bg);
+        chip.setOnClickListener(v -> {
+            if (SystemClock.uptimeMillis() < injectingUntil) return;
+            Activity top = resumed != null ? resumed : a;
+            try {
+                top.moveTaskToBack(true);
+            } catch (Throwable t) {
+                Log.w(TAG, "moveTaskToBack", t);
+            }
+        });
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                android.graphics.PixelFormat.TRANSLUCENT);
+        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+        int status = 0;
+        int id = a.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (id > 0) status = a.getResources().getDimensionPixelSize(id);
+        lp.y = status + (int) (4 * d);
+        lp.setTitle(PILL_TAG);
+        try {
+            a.getWindowManager().addView(chip, lp);
+            pills.put(a, chip);
+        } catch (Throwable t) {
+            Log.w(TAG, "chip", t);
+        }
+    }
+
     /** The windows of this process, bottom to top. */
     @SuppressWarnings("unchecked")
     private List<Root> roots() {
@@ -341,10 +487,18 @@ public final class GuestInspector extends AppLifecycleCallback {
         } catch (Throwable t) {
             Log.w(TAG, "WindowManagerGlobal", t);
         }
-        if (out.isEmpty()) {
+        boolean hidden = hiddenTest();
+        if (out.isEmpty() || hidden) {
+            // hidden behind the AI chat, Android made the activity's window invisible: it's still the bottom one
             Activity a = resumed != null ? resumed : last;
-            if (a != null && a.getWindow() != null) out.add(new Root(a.getWindow().getDecorView(), a.getWindow().getAttributes()));
+            if (a != null && a.getWindow() != null) {
+                View decor = a.getWindow().getDecorView();
+                boolean listed = false;
+                for (Root r : out) listed |= r.view == decor;
+                if (!listed) out.add(0, new Root(decor, a.getWindow().getAttributes()));
+            }
         }
+        out.removeIf(r -> PILL_TAG.equals(r.view.getTag()));
         return out;
     }
 
@@ -374,12 +528,17 @@ public final class GuestInspector extends AppLifecycleCallback {
         View root = requireRoot();
         StringBuilder sb = new StringBuilder("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">");
         int[] count = {0};
-        dumpView(root, sb, count);
+        dumpView(root, sb, count, true);
         return sb.append("</hierarchy>").toString();
     }
 
     private void dumpView(View v, StringBuilder sb, int[] count) {
-        if (v.getVisibility() != View.VISIBLE || count[0] >= MAX_NODES) return;
+        dumpView(v, sb, count, false);
+    }
+
+    /** The root may be invisible: Android hides the window of an activity tested behind the AI chat. */
+    private void dumpView(View v, StringBuilder sb, int[] count, boolean root) {
+        if ((!root && v.getVisibility() != View.VISIBLE) || count[0] >= MAX_NODES) return;
         count[0]++;
         int[] loc = new int[2];
         v.getLocationOnScreen(loc);
@@ -523,7 +682,16 @@ public final class GuestInspector extends AppLifecycleCallback {
      * keyboard, ripples, Compose gestures and predictive back behave like a finger; else straight to the views.
      */
     private void touch(int x1, int y1, int x2, int y2, int ms, int moves) throws Exception {
-        if (injectWorks) {
+        injectingUntil = Long.MAX_VALUE;
+        try {
+            touchNow(x1, y1, x2, y2, ms, moves);
+        } finally {
+            injectingUntil = SystemClock.uptimeMillis() + 500;
+        }
+    }
+
+    private void touchNow(int x1, int y1, int x2, int y2, int ms, int moves) throws Exception {
+        if (injectWorks && !hiddenTest()) {
             try {
                 long down = SystemClock.uptimeMillis();
                 inject(down, down, MotionEvent.ACTION_DOWN, x1, y1);
@@ -641,7 +809,7 @@ public final class GuestInspector extends AppLifecycleCallback {
         boolean handled = root.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
         handled |= root.dispatchKeyEvent(new KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0));
         if (!handled && code == KeyEvent.KEYCODE_BACK) {
-            Activity a = resumed;
+            Activity a = resumed != null ? resumed : hiddenTest() ? last : null;
             if (a != null && a.getWindow() != null && a.getWindow().getDecorView() == root) a.onBackPressed();
         }
     }
@@ -671,7 +839,8 @@ public final class GuestInspector extends AppLifecycleCallback {
                 return l;
             });
             Bitmap copy = null;
-            if (window != null && r.view == window.getDecorView() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // hidden behind the AI chat: its surface isn't drawn, the views are (software)
+            if (!hiddenTest() && window != null && r.view == window.getDecorView() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 copy = pixelCopy(window, r.view.getWidth(), r.view.getHeight());
             }
             if (copy != null) {

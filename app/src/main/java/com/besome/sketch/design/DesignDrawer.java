@@ -90,6 +90,8 @@ public class DesignDrawer extends LinearLayout {
             designActivity.toStringsTranslator();
         } else if (id == R.id.item_emulator_apps) {
             designActivity.toEmulatorApps();
+        } else if (id == R.id.item_dev_tools) {
+            designActivity.startActivity(new android.content.Intent(designActivity, pro.sketchware.devtools.DevToolsActivity.class));
         } else if (id == R.id.item_collection_manager) {
             designActivity.toCollectionManager();
         } else {
@@ -164,6 +166,7 @@ public class DesignDrawer extends LinearLayout {
         addDrawerItem(R.id.item_terminal_android, R.drawable.ic_mtrl_terminal, R.string.side_app_terminal_name, R.string.side_app_terminal_subtitle, content);
         addDrawerItem(R.id.item_ai_agent, R.drawable.ic_mtrl_ai, R.string.ai_agent_title, R.string.design_drawer_menu_ai_agent_subtitle, content);
         addDrawerItem(R.id.item_emulator_apps, R.drawable.ic_mtrl_android, R.string.emulator_title, R.string.emulator_subtitle, content);
+        addDrawerItem(R.id.item_dev_tools, R.drawable.ic_mtrl_build, R.string.devtools_title, R.string.devtools_drawer_subtitle, content);
 
         // if you want to show text "Global", uncomment next line
         // addDrawerSubheaderItem(R.string.design_drawer_menu_bottom_title, this);

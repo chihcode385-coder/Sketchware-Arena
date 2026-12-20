@@ -53,6 +53,12 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     private static final String EXTRA_SC_ID = "sc_id";
     private static final String EXTRA_PACKAGE = "package";
     private static final String EXTRA_LAYOUTS = "layouts";
+    private static final String EXTRA_SYSTEM = "system";
+    /** Dev Tools: a screen of any app, read by the assistant (handed over in memory: it holds a screenshot). */
+    @Nullable
+    private static LayoutInspector.Snapshot systemSnapshot;
+    /** Inspecting any app of the phone (Dev Tools) instead of the project's debug build: read-only, no capture. */
+    private boolean system;
     private static final int MENU_CAPTURE = 1;
     private static final int MENU_3D = 2;
     private static final int MENU_LIVE = 3;
@@ -99,6 +105,46 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         return intent;
     }
 
+    /** Dev Tools → Layout Inspector of the whole phone: shows a snapshot of any app's screen. */
+    public static Intent systemIntent(Context context, LayoutInspector.Snapshot snapshot) {
+        systemSnapshot = snapshot;
+        Intent intent = new Intent(context, LayoutInspectorActivity.class);
+        intent.putExtra(EXTRA_SYSTEM, true);
+        // its own task: back returns to the inspected app
+        intent.setData(android.net.Uri.parse("sketchware-inspector://phone"));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
+        return intent;
+    }
+
+    private void showSystemSnapshot() {
+        LayoutInspector.Snapshot result = systemSnapshot;
+        systemSnapshot = null;
+        if (result == null) {
+            if (snapshot == null) showStatus(getString(R.string.devtools_inspector_empty), false);
+            return;
+        }
+        snapshot = result;
+        selected = null;
+        collapsed.clear();
+        screen.setSnapshot(result);
+        String activity = result.activity;
+        int slash = activity.indexOf('/');
+        packageName = slash > 0 ? activity.substring(0, slash) : activity;
+        String cls = slash > 0 ? activity.substring(slash + 1) : "";
+        toolbar.setSubtitle(cls.isEmpty() ? packageName : packageName + " · " + cls.substring(cls.lastIndexOf('.') + 1));
+        showStatus(getString(R.string.inspector_status, result.all.size(), result.roots.size())
+                + (result.truncated ? " " + getString(R.string.inspector_truncated) : "")
+                + (result.picture == null ? "\n" + getString(R.string.devtools_no_screenshot) : ""), false);
+        select(null, true);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (system) showSystemSnapshot();
+    }
+
     private int dp(float value) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
     }
@@ -109,6 +155,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         scId = getIntent().getStringExtra(EXTRA_SC_ID);
         packageName = getIntent().getStringExtra(EXTRA_PACKAGE);
         layoutsDir = getIntent().getStringExtra(EXTRA_LAYOUTS);
+        system = getIntent().getBooleanExtra(EXTRA_SYSTEM, false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -170,7 +217,12 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
-        showStatus(getString(R.string.inspector_hint), true);
+        if (system) {
+            toolbar.setTitle(R.string.devtools_inspector_title);
+            showSystemSnapshot();
+        } else {
+            showStatus(getString(R.string.inspector_hint), true);
+        }
     }
 
     @Override
@@ -178,7 +230,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         super.onResume();
         resumed = true;
         // back from the app: show the screen that is open there now
-        if (!busy) capture(0, null, null);
+        if (!busy && !system) capture(0, null, null);
     }
 
     @Override
@@ -198,6 +250,14 @@ public class LayoutInspectorActivity extends AppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
+        if (system) {
+            menu.add(Menu.NONE, MENU_CAPTURE, Menu.NONE, R.string.devtools_inspect_again)
+                    .setIcon(R.drawable.ic_mtrl_refresh)
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+            menu.add(Menu.NONE, MENU_3D, Menu.NONE, R.string.inspector_3d).setCheckable(true).setChecked(screen.isThreeD());
+            menu.add(Menu.NONE, MENU_BOUNDS, Menu.NONE, R.string.inspector_bounds).setCheckable(true).setChecked(true);
+            return true;
+        }
         menu.add(Menu.NONE, MENU_CAPTURE, Menu.NONE, R.string.inspector_capture)
                 .setIcon(R.drawable.ic_mtrl_refresh)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -214,6 +274,16 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         switch (item.getItemId()) {
             case MENU_CAPTURE -> {
+                if (system) {
+                    // back to the app, then read its screen again
+                    moveTaskToBack(true);
+                    handler.postDelayed(() -> {
+                        if (!pro.sketchware.devtools.AssistInspectorService.inspect()) {
+                            SketchwareUtil.toastError(getString(R.string.devtools_assistant_not_ready));
+                        }
+                    }, 700);
+                    return true;
+                }
                 capture(0, null, null);
                 return true;
             }
@@ -271,7 +341,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     }
 
     private void capture(int view, @Nullable String property, @Nullable String value) {
-        if (busy) return;
+        if (busy || system) return;
         busy = true;
         progress.setVisibility(View.VISIBLE);
         LayoutInspector.capture(this, packageName, view, property, value, new LayoutInspector.Callback() {
@@ -529,7 +599,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
                                 () -> openSource((String) found[0], (Integer) found[1])));
                     }
                 }
-                if (snapshot != null && !snapshot.activity.isEmpty()) {
+                if (!system && snapshot != null && !snapshot.activity.isEmpty()) {
                     String activity = snapshot.activity.substring(snapshot.activity.lastIndexOf('.') + 1);
                     rows.add(new Action(getString(R.string.inspector_show_activity, activity),
                             () -> openSource(activity + ".java", 0)));

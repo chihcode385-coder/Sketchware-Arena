@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI Agent: test behind the chat -->
+    <string name="ai_agent_device_background">🧪 The test goes on in the background: the AI keeps using the app in the emulator behind this chat. Open the emulator to watch it.</string>
+
+    <!-- Dev Tools -->
+    <string name="devtools_title">Dev Tools</string>
+    <string name="devtools_drawer_subtitle">Tools for any app on the phone: Layout Inspector of the whole phone</string>
+    <string name="devtools_inspector_title">Layout Inspector (whole phone)</string>
+    <string name="devtools_inspector_subtitle">The same inspector as Run → Debug, for the screen of any app on the phone</string>
+    <string name="devtools_assistant_label">Sketchware Layout Inspector</string>
+    <string name="devtools_assistant_on">✓ Sketchware is the assistant app</string>
+    <string name="devtools_assistant_off">1. Make Sketchware the digital assistant app (instead of Google Assistant)</string>
+    <string name="devtools_open_assistant_settings">Settings</string>
+    <string name="devtools_change">Change</string>
+    <string name="devtools_pick_sketchware">Digital assistant app → choose Sketchware, and turn on \"Use text from screen\" and \"Use screenshot\"</string>
+    <string name="devtools_overlay_on">✓ Display over other apps is allowed</string>
+    <string name="devtools_overlay_off">2. Allow Display over other apps (for the floating bubble)</string>
+    <string name="devtools_allow">Allow</string>
+    <string name="devtools_bubble_switch">Floating inspect bubble over the apps</string>
+    <string name="devtools_inspector_how">In any app: long-press Home (or the assistant gesture / button), or tap the bubble. Sketchware reads that screen (views, ids, texts, sizes, colors, states) and opens it in the Layout Inspector: tap a view, browse the tree, turn it in 3D. Drag the bubble to move it, long-press it to remove it. Apps that protect their screens (banking, DRM) can\'t be read.</string>
+    <string name="devtools_coming_soon">Coming soon</string>
+    <string name="devtools_card_2">Tool 2</string>
+    <string name="devtools_card_3">Tool 3</string>
+    <string name="devtools_reading_screen">Reading the screen…</string>
+    <string name="devtools_no_structure">This screen couldn\'t be read: turn on \"Use text from screen\" in the assistant settings (some apps block it).</string>
+    <string name="devtools_no_screenshot">No screenshot: turn on \"Use screenshot\" in the assistant settings to see the picture.</string>
+    <string name="devtools_inspector_empty">Open an app, then long-press Home or tap the bubble.</string>
+    <string name="devtools_inspect_again">Inspect again</string>
+    <string name="devtools_need_overlay">Allow \"Display over other apps\" for Sketchware first</string>
+    <string name="devtools_need_assistant">Make Sketchware the assistant app first (Dev Tools)</string>
+    <string name="devtools_assistant_not_ready">The assistant isn\'t ready: choose Sketchware as the digital assistant app again</string>
+    <string name="devtools_bubble_channel">Dev Tools bubble</string>
+    <string name="devtools_bubble_title">Layout Inspector bubble</string>
+    <string name="devtools_bubble_text">Tap the bubble over any app to inspect its screen</string>
+    <string name="devtools_bubble_stop">Remove</string>
+    <string name="devtools_bubble_removed">Inspector bubble removed</string>
+</resources>

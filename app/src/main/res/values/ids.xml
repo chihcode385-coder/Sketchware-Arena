@@ -22,6 +22,7 @@
     <item name="item_logcat_reader" type="id" />
     <item name="item_terminal_android" type="id" />
     <item name="item_ai_agent" type="id" />
+    <item name="item_dev_tools" type="id" />
     <item name="item_file_manager" type="id" />
     <item name="item_android_modules" type="id" />
     <item name="item_apk_to_module" type="id" />

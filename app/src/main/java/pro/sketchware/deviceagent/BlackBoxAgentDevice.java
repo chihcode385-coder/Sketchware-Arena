@@ -36,6 +36,26 @@ public final class BlackBoxAgentDevice implements AgentDevice {
     private final File crashFile;
     @Nullable
     private String clearedLogcatCrash;
+    /** Test behind the AI chat (the user went back to it): the app's screens are kept hidden. */
+    private volatile boolean background;
+    private volatile int backgroundEpoch;
+
+    /**
+     * The user went back to the AI chat during the test (true), or the test is over (false). In the background the app
+     * keeps running hidden behind the chat and the AI keeps using it; screens it opens go back behind the chat.
+     */
+    public void setBackground(boolean background) {
+        if (background) backgroundEpoch++;
+        this.background = background;
+        try {
+            call("info"); // tell the app now (it hides its next screens)
+        } catch (IOException ignored) {
+        }
+    }
+
+    public boolean isBackground() {
+        return background;
+    }
 
     public BlackBoxAgentDevice(Context context, String packageName) {
         this.context = context.getApplicationContext();
@@ -97,7 +117,7 @@ public final class BlackBoxAgentDevice implements AgentDevice {
 
     private JSONObject call(String cmd, Object... keyValues) throws IOException {
         try {
-            JSONObject request = new JSONObject().put("cmd", cmd);
+            JSONObject request = new JSONObject().put("cmd", cmd).put("bg", background).put("epoch", backgroundEpoch).put("agent", true);
             for (int i = 0; i + 1 < keyValues.length; i += 2) request.put((String) keyValues[i], keyValues[i + 1]);
             return call(request, 40_000);
         } catch (JSONException e) {
@@ -105,10 +125,10 @@ public final class BlackBoxAgentDevice implements AgentDevice {
         }
     }
 
-    /** Whether the app's activity is the one on screen. */
+    /** Whether the app's activity is the one on screen (or tested hidden behind the AI chat). */
     private boolean resumed() {
         try {
-            return call("info").optBoolean("resumed");
+            return call("info").optBoolean("ready");
         } catch (IOException e) {
             return false;
         }
@@ -137,7 +157,7 @@ public final class BlackBoxAgentDevice implements AgentDevice {
             // after a crash: the crash is reported, the empty screen says it
             return new UiTree(new ArrayList<>(), "(" + packageName + " isn't running)", 0);
         }
-        if (!reply.optBoolean("resumed")) {
+        if (!reply.optBoolean("ready", reply.optBoolean("resumed"))) {
             return new UiTree(new ArrayList<>(), "another app (" + packageName + " is in the background)", 0);
         }
         UiTree tree = UiTree.parseUiAutomator(reply.optString("xml"), MAX_NODES);

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_agent_device_background">🧪 الاختبار مكمل في الخلفية: الذكاء الاصطناعي لسه بيستخدم التطبيق في المحاكي ورا الشات ده. افتح المحاكي لو عايز تتفرج.</string>
+
+    <string name="devtools_title">Dev Tools</string>
+    <string name="devtools_drawer_subtitle">أدوات لأي تطبيق على الهاتف: Layout Inspector للهاتف كله</string>
+    <string name="devtools_inspector_title">Layout Inspector (الهاتف كله)</string>
+    <string name="devtools_inspector_subtitle">نفس الـ Inspector بتاع تشغيل ← Debug، لشاشة أي تطبيق على الهاتف</string>
+    <string name="devtools_assistant_label">Sketchware Layout Inspector</string>
+    <string name="devtools_assistant_on">✓ Sketchware هو تطبيق المساعد</string>
+    <string name="devtools_assistant_off">١. خلّي Sketchware تطبيق المساعد الرقمي (بدل Google Assistant)</string>
+    <string name="devtools_open_assistant_settings">الإعدادات</string>
+    <string name="devtools_change">تغيير</string>
+    <string name="devtools_pick_sketchware">تطبيق المساعد الرقمي ← اختار Sketchware، وفعّل \"استخدام النص من الشاشة\" و\"استخدام لقطة الشاشة\"</string>
+    <string name="devtools_overlay_on">✓ الظهور فوق التطبيقات مسموح</string>
+    <string name="devtools_overlay_off">٢. اسمح بالظهور فوق التطبيقات (علشان الفقاعة العايمة)</string>
+    <string name="devtools_allow">سماح</string>
+    <string name="devtools_bubble_switch">فقاعة فحص عايمة فوق التطبيقات</string>
+    <string name="devtools_inspector_how">في أي تطبيق: اضغط مطوّلاً على زرار الهوم (أو إيماءة / زرار المساعد)، أو دوس على الفقاعة. Sketchware بيقرا الشاشة دي (العناصر، الـ ids، النصوص، المقاسات، الألوان، الحالات) ويفتحها في الـ Layout Inspector: دوس على أي عنصر، تصفّح الشجرة، ولفّها 3D. اسحب الفقاعة علشان تحركها، واضغط عليها مطوّلاً علشان تشيلها. التطبيقات اللي بتحمي شاشتها (البنوك، المحتوى المحمي) مش هتتقري.</string>
+    <string name="devtools_coming_soon">قريباً</string>
+    <string name="devtools_card_2">أداة ٢</string>
+    <string name="devtools_card_3">أداة ٣</string>
+    <string name="devtools_reading_screen">بقرا الشاشة…</string>
+    <string name="devtools_no_structure">مقدرتش أقرا الشاشة دي: فعّل \"استخدام النص من الشاشة\" في إعدادات المساعد (وفيه تطبيقات بتمنعه).</string>
+    <string name="devtools_no_screenshot">مفيش لقطة شاشة: فعّل \"استخدام لقطة الشاشة\" في إعدادات المساعد علشان تشوف الصورة.</string>
+    <string name="devtools_inspector_empty">افتح أي تطبيق، وبعدين اضغط مطوّلاً على الهوم أو دوس على الفقاعة.</string>
+    <string name="devtools_inspect_again">افحص تاني</string>
+    <string name="devtools_need_overlay">اسمح لـ Sketchware بـ \"الظهور فوق التطبيقات\" الأول</string>
+    <string name="devtools_need_assistant">خلّي Sketchware تطبيق المساعد الأول (Dev Tools)</string>
+    <string name="devtools_assistant_not_ready">المساعد مش جاهز: اختار Sketchware كتطبيق المساعد الرقمي تاني</string>
+    <string name="devtools_bubble_channel">فقاعة Dev Tools</string>
+    <string name="devtools_bubble_title">فقاعة الـ Layout Inspector</string>
+    <string name="devtools_bubble_text">دوس على الفقاعة فوق أي تطبيق علشان تفحص شاشته</string>
+    <string name="devtools_bubble_stop">إزالة</string>
+    <string name="devtools_bubble_removed">اتشالت فقاعة الفحص</string>
+</resources>
