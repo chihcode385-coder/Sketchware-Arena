@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dev Tools → Test conditions -->
+    <string name="devtools_conditions_title">Test conditions</string>
+    <string name="devtools_conditions_subtitle">See your app as other people do: dark mode, font &amp; display size, RTL, layout bounds, taps, animations</string>
+    <string name="devtools_conditions_open">Open</string>
+    <string name="devtools_conditions_needs">Needs Shizuku or Wireless debugging of this phone</string>
+    <string name="devtools_conditions_ready">Ready (through %1$s)</string>
+    <string name="devtools_conditions_active">⚠ %1$d setting(s) changed: open it to reset them</string>
+    <string name="devtools_conditions_connecting">Connecting…</string>
+    <string name="devtools_conditions_via">✓ Through %1$s. The changes apply to the whole phone until you reset them.</string>
+    <string name="devtools_conditions_no_shell">These settings need the shell: start Shizuku (and allow Sketchware), or set up Wireless debugging of this phone (Run options → Devices).</string>
+    <string name="devtools_conditions_shizuku_permission">Shizuku is running: allow Sketchware to use it.</string>
+    <string name="devtools_open_shizuku">Shizuku</string>
+    <string name="devtools_conditions_error">Failed: %1$s</string>
+    <string name="devtools_cond_section_look">Appearance</string>
+    <string name="devtools_cond_night">Dark mode</string>
+    <string name="devtools_cond_night_hint">The whole phone (apps that follow the system theme)</string>
+    <string name="devtools_cond_font">Font size</string>
+    <string name="devtools_cond_density">Display size</string>
+    <string name="devtools_cond_small">Small</string>
+    <string name="devtools_cond_default">Default</string>
+    <string name="devtools_cond_large">Large</string>
+    <string name="devtools_cond_larger">Larger</string>
+    <string name="devtools_cond_rtl">Force right-to-left layout</string>
+    <string name="devtools_cond_rtl_hint">Open the app again to see it (Arabic-style mirrored screens)</string>
+    <string name="devtools_cond_section_layout">Layout &amp; touches</string>
+    <string name="devtools_cond_bounds">Show layout bounds</string>
+    <string name="devtools_cond_bounds_hint">Margins, paddings and view edges over every app</string>
+    <string name="devtools_cond_touches">Show taps</string>
+    <string name="devtools_cond_pointer">Pointer location</string>
+    <string name="devtools_cond_pointer_hint">Coordinates and traces of every touch on top</string>
+    <string name="devtools_cond_section_speed">Speed &amp; rendering</string>
+    <string name="devtools_cond_anim">Animations</string>
+    <string name="devtools_cond_anim_off">Off</string>
+    <string name="devtools_cond_anim_slow">5× slow</string>
+    <string name="devtools_cond_overdraw">Show GPU overdraw</string>
+    <string name="devtools_cond_overdraw_hint">Blue / green / red: pixels painted 2, 3, 4+ times (red = wasted work)</string>
+    <string name="devtools_cond_profile">GPU rendering bars</string>
+    <string name="devtools_cond_profile_hint">A bar per frame: above the green line = a frame slower than 16 ms (jank)</string>
+    <string name="devtools_conditions_reset_all">Reset to the phone\'s settings</string>
+    <string name="devtools_conditions_reset_n">Reset %1$d changed setting(s)</string>
+    <string name="devtools_conditions_reset">Reset</string>
+    <string name="devtools_conditions_reset_done">Test conditions reset: the phone\'s own settings are back</string>
+    <string name="devtools_conditions_note">Sketchware remembers each setting\'s value before its first change; Reset (here or in the notification) puts them back. Some apps apply a change only after they are reopened.</string>
+    <string name="devtools_conditions_channel">Test conditions</string>
+    <string name="devtools_conditions_on">Test conditions on (%1$d)</string>
+    <string name="devtools_conditions_on_text">The phone\'s settings are changed for testing</string>
+</resources>

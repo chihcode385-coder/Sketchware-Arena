@@ -41,8 +41,8 @@ public final class PhoneAgentDevice implements AgentDevice {
     private static final int MAX_NODES = 300;
     private static final String DUMP = "/data/local/tmp/sk_agent_ui.xml";
 
-    /** Runs shell commands as the shell user. */
-    interface Shell {
+    /** Runs shell commands as the shell user (also used by Dev Tools → Test conditions). */
+    public interface Shell {
         String name();
 
         /** Text output; throws when the command fails. */
@@ -103,6 +103,23 @@ public final class PhoneAgentDevice implements AgentDevice {
             }
         }
         return null;
+    }
+
+    /** Shizuku runs, but Sketchware wasn't allowed to use it yet. */
+    public static boolean shizukuNeedsPermission() {
+        try {
+            return Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** A shell as the shell user (Shizuku first, else Wireless debugging of this phone), or null. Background thread. */
+    @Nullable
+    public static Shell openShell(Context context) {
+        if (shizukuReady()) return new ShizukuShell();
+        RemoteDeviceTarget target = selfTarget(context, true);
+        return target != null ? new AdbShell(context, target) : null;
     }
 
     /** The phone as a test device, or null when neither Shizuku nor Wireless debugging is available. Background thread. */

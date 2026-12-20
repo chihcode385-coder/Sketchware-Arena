@@ -538,6 +538,12 @@
             android:name="pro.sketchware.devtools.DevToolsActivity"
             android:exported="false" />
         <activity
+            android:name="pro.sketchware.devtools.TestConditionsActivity"
+            android:exported="false" />
+        <receiver
+            android:name="pro.sketchware.devtools.TestConditionsResetReceiver"
+            android:exported="false" />
+        <activity
             android:name="pro.sketchware.devtools.MeasureActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />

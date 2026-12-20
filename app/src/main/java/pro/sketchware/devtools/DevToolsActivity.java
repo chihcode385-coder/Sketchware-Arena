@@ -25,6 +25,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import pro.sketchware.R;
+import pro.sketchware.deviceagent.PhoneAgentDevice;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.UI;
 
@@ -80,7 +81,7 @@ public class DevToolsActivity extends AppCompatActivity {
 
         content.addView(inspectorCard());
         content.addView(measureCard());
-        content.addView(comingSoonCard(R.drawable.ic_mtrl_bug_report, getString(R.string.devtools_card_3)));
+        content.addView(conditionsCard());
         setContentView(root);
     }
 
@@ -230,6 +231,32 @@ public class DevToolsActivity extends AppCompatActivity {
         return card;
     }
 
+    /** 3. Test conditions: dark mode, font / display size, RTL, layout bounds, taps, animations, GPU. */
+    private View conditionsCard() {
+        MaterialCardView card = card();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(12));
+        card.addView(box);
+        box.addView(header(R.drawable.ic_mtrl_build, getString(R.string.devtools_conditions_title),
+                getString(R.string.devtools_conditions_subtitle)));
+        conditionsState = new TextView(this);
+        conditionsState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        conditionsState.setPadding(0, dp(10), 0, 0);
+        box.addView(conditionsState);
+        MaterialButton open = new MaterialButton(this);
+        open.setText(R.string.devtools_conditions_open);
+        open.setOnClickListener(v -> startActivity(new Intent(this, TestConditionsActivity.class)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        lp.gravity = Gravity.END;
+        box.addView(open, lp);
+        card.setOnClickListener(v -> open.performClick());
+        return card;
+    }
+
+    private TextView conditionsState;
+
     private TextView stepText() {
         TextView t = new TextView(this);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -265,6 +292,10 @@ public class DevToolsActivity extends AppCompatActivity {
         boolean overlay = Settings.canDrawOverlays(this);
         overlayState.setText(getString(overlay ? R.string.devtools_overlay_on : R.string.devtools_overlay_off));
         overlayButton.setVisibility(overlay ? View.GONE : View.VISIBLE);
+        int changed = TestConditions.changedCount(this);
+        String via = PhoneAgentDevice.availability(this);
+        conditionsState.setText(changed > 0 ? getString(R.string.devtools_conditions_active, changed)
+                : via.isEmpty() ? getString(R.string.devtools_conditions_needs) : getString(R.string.devtools_conditions_ready, via));
         updating = true;
         bubbleSwitch.setChecked(InspectorBubbleService.isRunning());
         bubbleSwitch.setEnabled(overlay);

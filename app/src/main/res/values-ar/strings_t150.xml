@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devtools_conditions_title">ظروف الاختبار</string>
+    <string name="devtools_conditions_subtitle">شوف تطبيقك زي ما الناس بتشوفه: الوضع الداكن، حجم الخط والعرض، RTL، حدود العناصر، اللمسات، الأنيميشن</string>
+    <string name="devtools_conditions_open">فتح</string>
+    <string name="devtools_conditions_needs">محتاج Shizuku أو التصحيح اللاسلكي للهاتف ده</string>
+    <string name="devtools_conditions_ready">جاهز (عن طريق %1$s)</string>
+    <string name="devtools_conditions_active">⚠ فيه %1$d إعداد متغيّر: افتحها علشان ترجّعهم</string>
+    <string name="devtools_conditions_connecting">بتوصّل…</string>
+    <string name="devtools_conditions_via">✓ عن طريق %1$s. التغييرات بتطبّق على الهاتف كله لحد ما ترجّعها.</string>
+    <string name="devtools_conditions_no_shell">الإعدادات دي محتاجة الـ shell: شغّل Shizuku (واسمح لـ Sketchware)، أو جهّز التصحيح اللاسلكي للهاتف ده (خيارات التشغيل ← الأجهزة).</string>
+    <string name="devtools_conditions_shizuku_permission">Shizuku شغال: اسمح لـ Sketchware يستخدمه.</string>
+    <string name="devtools_open_shizuku">Shizuku</string>
+    <string name="devtools_conditions_error">فشل: %1$s</string>
+    <string name="devtools_cond_section_look">الشكل</string>
+    <string name="devtools_cond_night">الوضع الداكن</string>
+    <string name="devtools_cond_night_hint">الهاتف كله (التطبيقات اللي بتمشي مع ثيم النظام)</string>
+    <string name="devtools_cond_font">حجم الخط</string>
+    <string name="devtools_cond_density">حجم العرض</string>
+    <string name="devtools_cond_small">صغير</string>
+    <string name="devtools_cond_default">افتراضي</string>
+    <string name="devtools_cond_large">كبير</string>
+    <string name="devtools_cond_larger">أكبر</string>
+    <string name="devtools_cond_rtl">إجبار الاتجاه من اليمين للشمال</string>
+    <string name="devtools_cond_rtl_hint">افتح التطبيق تاني علشان تشوفه (الشاشات بتتعكس زي العربي)</string>
+    <string name="devtools_cond_section_layout">العناصر واللمسات</string>
+    <string name="devtools_cond_bounds">إظهار حدود العناصر</string>
+    <string name="devtools_cond_bounds_hint">الهوامش والـ padding وحواف العناصر فوق كل التطبيقات</string>
+    <string name="devtools_cond_touches">إظهار اللمسات</string>
+    <string name="devtools_cond_pointer">موقع المؤشر</string>
+    <string name="devtools_cond_pointer_hint">إحداثيات ومسار كل لمسة فوق الشاشة</string>
+    <string name="devtools_cond_section_speed">السرعة والرسم</string>
+    <string name="devtools_cond_anim">الأنيميشن</string>
+    <string name="devtools_cond_anim_off">مقفول</string>
+    <string name="devtools_cond_anim_slow">أبطأ ٥×</string>
+    <string name="devtools_cond_overdraw">إظهار الرسم الزيادة (GPU overdraw)</string>
+    <string name="devtools_cond_overdraw_hint">أزرق / أخضر / أحمر: بكسلات اترسمت ٢ و٣ و٤+ مرات (الأحمر = شغل على الفاضي)</string>
+    <string name="devtools_cond_profile">أعمدة رسم الـ GPU</string>
+    <string name="devtools_cond_profile_hint">عمود لكل فريم: فوق الخط الأخضر = فريم أبطأ من 16ms (تقطيع)</string>
+    <string name="devtools_conditions_reset_all">رجّع إعدادات الهاتف</string>
+    <string name="devtools_conditions_reset_n">رجّع %1$d إعداد متغيّر</string>
+    <string name="devtools_conditions_reset">رجّع</string>
+    <string name="devtools_conditions_reset_done">ظروف الاختبار اترجعت: إعدادات الهاتف الأصلية رجعت</string>
+    <string name="devtools_conditions_note">Sketchware بيفتكر قيمة كل إعداد قبل أول تغيير ليه، وزرار الرجوع (هنا أو في الإشعار) بيرجّعها. فيه تطبيقات مش بتطبّق التغيير غير لما تتفتح تاني.</string>
+    <string name="devtools_conditions_channel">ظروف الاختبار</string>
+    <string name="devtools_conditions_on">ظروف الاختبار شغالة (%1$d)</string>
+    <string name="devtools_conditions_on_text">إعدادات الهاتف متغيّرة للاختبار</string>
+</resources>
