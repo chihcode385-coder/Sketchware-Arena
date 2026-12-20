@@ -97,6 +97,8 @@ public class MainDrawer extends NavigationView {
             activity.startActivity(intent);
         } else if (id == R.id.dev_tools) {
             activity.startActivity(new Intent(activity, pro.sketchware.devtools.DevToolsActivity.class));
+        } else if (id == R.id.termux_terminal) {
+            activity.startActivity(new Intent(activity, pro.sketchware.termux.TermuxTerminalActivity.class));
         } else if (id == R.id.drive_backup) {
             Intent intent = new Intent(activity, pro.sketchware.backup.DriveBackupActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);

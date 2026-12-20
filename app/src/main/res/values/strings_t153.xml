@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AI Agent: attach any file -->
+    <string name="ai_attach_title_any">Attach</string>
+    <string name="ai_attach_subtitle_any">Pictures are seen by models that read images; files are saved and the AI gets their path (and the text of small text files)</string>
+    <string name="ai_attach_files">Files</string>
+    <string name="ai_attach_files_desc">Any file: code, XML, JSON, a zip/aar library, a PDF…</string>
+    <string name="ai_attach_max_items">At most %1$d attachments per message</string>
+    <string name="ai_attach_file_failed">Couldn\'t add the file: %1$s</string>
+    <string name="ai_attach_remove_file">Remove file</string>
+
+    <!-- Termux Terminal -->
+    <string name="termux_title">Termux Terminal</string>
+    <string name="termux_drawer_subtitle">Real Termux (pkg, apt) inside Sketchware through PRoot</string>
+    <string name="termux_setup_title">Set up Termux</string>
+    <string name="termux_setup_message">This downloads the official Termux bootstrap (%1$s, about 30–40 MB) from GitHub and installs it inside Sketchware.\n\nTermux packages only work from /data/data/com.termux/files/usr, so every shell runs under PRoot with Sketchware\'s folder linked to that path: pkg, apt and the packages work as in the Termux app, without installing Termux.\n\nYour shared storage is in ~/storage (shared, downloads, sketchware).</string>
+    <string name="termux_setup_ready">Ready to install.</string>
+    <string name="termux_install">Install Termux</string>
+    <string name="termux_retry">Try again</string>
+    <string name="termux_connecting">Connecting to GitHub…</string>
+    <string name="termux_downloading">Downloading the bootstrap… %1$s / %2$s</string>
+    <string name="termux_extracting">Extracting… %1$d files</string>
+    <string name="termux_linking">Creating the links…</string>
+    <string name="termux_finishing">Finishing…</string>
+    <string name="termux_failed">Setup failed:\n%1$s</string>
+    <string name="termux_no_proot">PRoot (libproot.so) isn\'t in this build: the Termux Terminal can\'t run on this phone\'s architecture.</string>
+    <string name="termux_menu_keyboard">Keyboard</string>
+    <string name="termux_menu_paste">Paste</string>
+    <string name="termux_menu_new_session">New session</string>
+    <string name="termux_menu_close">Close session</string>
+    <string name="termux_menu_reinstall">Reinstall Termux</string>
+    <string name="termux_reinstall_confirm">The packages you installed (usr) are deleted and the bootstrap is downloaded again. Your home folder (~) is kept.</string>
+    <string name="termux_reinstall_ok">Reinstall</string>
+    <string name="termux_session_ended">The session ended (exit code %1$d).</string>
+    <string name="termux_copied">Copied</string>
+    <string name="termux_nothing_to_paste">Nothing to paste</string>
+</resources>

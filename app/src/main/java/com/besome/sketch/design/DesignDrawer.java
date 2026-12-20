@@ -82,6 +82,8 @@ public class DesignDrawer extends LinearLayout {
             designActivity.toLogReader();
         } else if (id == R.id.item_terminal_android) {
             designActivity.toTerminalAndroid();
+        } else if (id == R.id.item_termux_terminal) {
+            designActivity.startActivity(new android.content.Intent(designActivity, pro.sketchware.termux.TermuxTerminalActivity.class));
         } else if (id == R.id.item_ai_agent) {
             designActivity.toAiAgent();
         } else if (id == R.id.item_android_logcat) {
@@ -164,6 +166,7 @@ public class DesignDrawer extends LinearLayout {
         addDrawerItem(R.id.item_logcat_reader, R.drawable.ic_mtrl_article, R.string.design_drawer_menu_title_logcat_reader, R.string.design_drawer_menu_subtitle_logcat_reader, content);
         addDrawerItem(R.id.item_android_logcat, R.drawable.ic_mtrl_bug_report, R.string.logcat_title, R.string.design_drawer_menu_android_logcat_subtitle, content);
         addDrawerItem(R.id.item_terminal_android, R.drawable.ic_mtrl_terminal, R.string.side_app_terminal_name, R.string.side_app_terminal_subtitle, content);
+        addDrawerItem(R.id.item_termux_terminal, R.drawable.ic_mtrl_terminal, R.string.termux_title, R.string.termux_drawer_subtitle, content);
         addDrawerItem(R.id.item_ai_agent, R.drawable.ic_mtrl_ai, R.string.ai_agent_title, R.string.design_drawer_menu_ai_agent_subtitle, content);
         addDrawerItem(R.id.item_emulator_apps, R.drawable.ic_mtrl_android, R.string.emulator_title, R.string.emulator_subtitle, content);
         addDrawerItem(R.id.item_dev_tools, R.drawable.ic_mtrl_build, R.string.devtools_title, R.string.devtools_drawer_subtitle, content);

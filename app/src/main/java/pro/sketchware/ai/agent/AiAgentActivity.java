@@ -516,7 +516,8 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         inputLayout.setBoxCornerRadii(radius, radius, radius, radius);
         inputLayout.setBoxStrokeWidth(0);
         inputLayout.setBoxStrokeWidthFocused(0);
-        inputLayout.setBoxBackgroundColor(aiBubbleColor());
+        // the pill itself draws the rounded background (the attach button sits inside it, WhatsApp-like)
+        inputLayout.setBoxBackgroundColor(android.graphics.Color.TRANSPARENT);
         input = new TextInputEditText(inputLayout.getContext());
         input.setHint(R.string.ai_agent_message_hint);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -545,20 +546,36 @@ public class AiAgentActivity extends BaseAppCompatActivity {
             updateSendButton();
             if (added) warnIfNoVision();
         });
-        com.google.android.material.button.MaterialButton attach = new com.google.android.material.button.MaterialButton(this, null,
-                com.google.android.material.R.attr.materialIconButtonStyle);
-        attach.setIconResource(R.drawable.ic_mtrl_image);
-        attach.setIconTint(android.content.res.ColorStateList.valueOf(bubbleTimeColor()));
-        attach.setContentDescription(getString(R.string.ai_attach_title));
+        // Task 153: the attach button (pictures + any file) is inside the rounded pill, after the saved-prompts icon.
+        // Before it was a separate 44dp icon button left of the pill: its 48dp minimum and padding pushed the icon
+        // out of its own bounds, so it looked half hidden behind the pill.
+        LinearLayout pillBox = new LinearLayout(this);
+        pillBox.setGravity(Gravity.BOTTOM);
+        android.graphics.drawable.GradientDrawable pillBg = new android.graphics.drawable.GradientDrawable();
+        pillBg.setCornerRadius(radius);
+        pillBg.setColor(aiBubbleColor());
+        pillBox.setBackground(pillBg);
+        pillBox.setElevation(dp(1));
+        pillBox.addView(inputLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        android.widget.ImageButton attach = new android.widget.ImageButton(this);
+        attach.setImageResource(R.drawable.ic_mtrl_attach_file);
+        attach.setImageTintList(android.content.res.ColorStateList.valueOf(bubbleTimeColor()));
+        attach.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        attach.setPadding(0, 0, 0, 0);
+        TypedValue ripple = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+        attach.setBackgroundResource(ripple.resourceId);
+        attach.setContentDescription(getString(R.string.ai_attach_title_any));
         attach.setOnClickListener(v -> attachments.showPicker());
         attach.setOnLongClickListener(v -> {
             showVisionInfo();
             return true;
         });
-        LinearLayout.LayoutParams attachLp = new LinearLayout.LayoutParams(dp(44), dp(50));
-        attachLp.setMarginEnd(dp(2));
-        inputRow.addView(attach, attachLp);
-        inputRow.addView(inputLayout, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams attachLp = new LinearLayout.LayoutParams(dp(40), dp(50));
+        attachLp.setMarginEnd(dp(6));
+        attachLp.gravity = Gravity.BOTTOM;
+        pillBox.addView(attach, attachLp);
+        inputRow.addView(pillBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         sendButton = new com.google.android.material.floatingactionbutton.FloatingActionButton(this);
         sendButton.setCustomSize(dp(50));
         sendButton.setCompatElevation(dp(2));
@@ -879,9 +896,17 @@ public class AiAgentActivity extends BaseAppCompatActivity {
         List<AgentAttachments.Attachment> list = attachments.take();
         bubbleImages = new ArrayList<>();
         if (list.isEmpty()) return text;
-        for (AgentAttachments.Attachment a : list) bubbleImages.add(a.file);
+        boolean anyImage = false;
+        boolean anyFile = false;
+        for (AgentAttachments.Attachment a : list) {
+            bubbleImages.add(a.file);
+            if (a.isImage()) anyImage = true;
+            else anyFile = true;
+        }
         queuedImages.addAll(AgentAttachments.images(list));
-        String base = text.isEmpty() ? "(No text: look at the attached picture" + (list.size() > 1 ? "s" : "")
+        String what = anyImage && anyFile ? "attachments" : anyFile ? (list.size() > 1 ? "files" : "file")
+                : (list.size() > 1 ? "pictures" : "picture");
+        String base = text.isEmpty() ? "(No text: look at the attached " + what
                 + " and do what fits the project, or ask.)" : text;
         return base + AgentAttachments.describe(list);
     }

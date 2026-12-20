@@ -533,6 +533,13 @@
             android:name="pro.sketchware.projects.manager.AutoBackup"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Termux Terminal: the Termux bootstrap under PRoot with a fake /data/data/com.termux -->
+        <activity
+            android:name="pro.sketchware.termux.TermuxTerminalActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Dev Tools: Layout Inspector of the whole phone (Sketchware as the assistant app) + its floating bubble -->
         <activity
             android:name="pro.sketchware.devtools.DevToolsActivity"

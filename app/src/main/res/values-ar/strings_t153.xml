@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_attach_title_any">إرفاق</string>
+    <string name="ai_attach_subtitle_any">الصور يشوفها الموديل اللي بيقرا صور؛ الملفات بتتحفظ والـ AI بياخد مسارها (ونص الملفات النصية الصغيرة)</string>
+    <string name="ai_attach_files">ملفات</string>
+    <string name="ai_attach_files_desc">أي ملف: كود، XML، JSON، مكتبة zip/aar، PDF…</string>
+    <string name="ai_attach_max_items">بحد أقصى %1$d مرفقات في الرسالة</string>
+    <string name="ai_attach_file_failed">مقدرتش أضيف الملف: %1$s</string>
+    <string name="ai_attach_remove_file">شيل الملف</string>
+
+    <string name="termux_title">Termux Terminal</string>
+    <string name="termux_drawer_subtitle">Termux حقيقي (pkg و apt) جوه سكتشوير عن طريق PRoot</string>
+    <string name="termux_setup_title">تثبيت Termux</string>
+    <string name="termux_setup_message">هيتم تنزيل الـ bootstrap الرسمي بتاع Termux (%1$s، حوالي 30–40 ميجا) من GitHub وتثبيته جوه سكتشوير.\n\nباكدجات Termux بتشتغل بس من /data/data/com.termux/files/usr، فكل shell بيشتغل تحت PRoot وفولدر سكتشوير مربوط بالمسار ده: pkg و apt والباكدجات بتشتغل زي تطبيق Termux بالظبط من غير ما تثبته.\n\nالتخزين المشترك موجود في ~/storage (shared و downloads و sketchware).</string>
+    <string name="termux_setup_ready">جاهز للتثبيت.</string>
+    <string name="termux_install">ثبّت Termux</string>
+    <string name="termux_retry">حاول تاني</string>
+    <string name="termux_connecting">بيتصل بـ GitHub…</string>
+    <string name="termux_downloading">بينزّل الـ bootstrap… %1$s / %2$s</string>
+    <string name="termux_extracting">بيفك الضغط… %1$d ملف</string>
+    <string name="termux_linking">بيعمل اللينكات…</string>
+    <string name="termux_finishing">بيخلّص…</string>
+    <string name="termux_failed">التثبيت فشل:\n%1$s</string>
+    <string name="termux_no_proot">PRoot (libproot.so) مش موجود في النسخة دي: Termux Terminal مش هيشتغل على معمارية الموبايل ده.</string>
+    <string name="termux_menu_keyboard">الكيبورد</string>
+    <string name="termux_menu_paste">لصق</string>
+    <string name="termux_menu_new_session">جلسة جديدة</string>
+    <string name="termux_menu_close">اقفل الجلسة</string>
+    <string name="termux_menu_reinstall">إعادة تثبيت Termux</string>
+    <string name="termux_reinstall_confirm">الباكدجات اللي ثبتها (usr) هتتمسح والـ bootstrap هيتنزل تاني. فولدر الـ home (~) هيفضل زي ما هو.</string>
+    <string name="termux_reinstall_ok">أعد التثبيت</string>
+    <string name="termux_session_ended">الجلسة خلصت (كود الخروج %1$d).</string>
+    <string name="termux_copied">اتنسخ</string>
+    <string name="termux_nothing_to_paste">مفيش حاجة تتلصق</string>
+</resources>

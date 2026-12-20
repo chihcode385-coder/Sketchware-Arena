@@ -21,6 +21,7 @@
     <item name="item_xml_command_manager" type="id" />
     <item name="item_logcat_reader" type="id" />
     <item name="item_terminal_android" type="id" />
+    <item name="item_termux_terminal" type="id" />
     <item name="item_ai_agent" type="id" />
     <item name="item_dev_tools" type="id" />
     <item name="item_file_manager" type="id" />

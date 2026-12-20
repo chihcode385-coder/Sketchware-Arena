@@ -16,6 +16,11 @@
         android:title="@string/devtools_title" />
 
     <item
+        android:id="@+id/termux_terminal"
+        android:icon="@drawable/ic_mtrl_terminal"
+        android:title="@string/termux_title" />
+
+    <item
         android:id="@+id/drive_backup"
         android:icon="@drawable/ic_mtrl_cloud_upload"
         android:title="@string/drive_backup_title" />
