@@ -163,7 +163,10 @@ final class AssistInspectorSession extends VoiceInteractionSession {
             finishSession();
             return;
         }
-        Intent intent = LayoutInspectorActivity.systemIntent(c, snapshot);
+        // the tool chosen in Dev Tools: Layout Inspector, or Measure & colors
+        String tool = DevToolsActivity.bubbleTool(c);
+        Intent intent = tool.equals(DevToolsActivity.TOOL_INSPECTOR) ? LayoutInspectorActivity.systemIntent(c, snapshot)
+                : MeasureActivity.intent(c, snapshot, tool.equals(DevToolsActivity.TOOL_COLOR));
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startAssistantActivity(intent);

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dev Tools → Measure & colors -->
+    <string name="devtools_measure_title">Measure &amp; colors</string>
+    <string name="devtools_measure_subtitle">A ruler in dp between views and a color picker, on the screen of any app</string>
+    <string name="devtools_bubble_opens">The bubble and long-press Home open:</string>
+    <string name="devtools_tool_inspector">Inspector</string>
+    <string name="devtools_measure_tool">Ruler</string>
+    <string name="devtools_color_tool">Colors</string>
+    <string name="devtools_measure_how">Ruler: tap a view (blue), then another (pink): their sizes and the distances between them in dp (or the margins of one inside the other). Tap the same view again for its parent; drag anywhere for a free ruler. Colors: touch and drag over the picture, a magnifier picks the exact pixel; copy it as #RRGGBB, #AARRGGBB or 0xFF…, with the contrast against the previous color. Two fingers zoom and move. Uses the same setup as the Layout Inspector.</string>
+    <string name="devtools_fit">Fit</string>
+    <string name="devtools_open_inspector">Inspector</string>
+    <string name="devtools_parent">Parent</string>
+    <string name="devtools_clear">Clear</string>
+    <string name="devtools_copy">Copy</string>
+    <string name="devtools_copied">Copied: %1$s</string>
+    <string name="devtools_measure_hint">Tap a view, then another one, to measure between them. Drag for a free ruler.</string>
+    <string name="devtools_color_hint">Touch and drag over the picture to pick a color</string>
+    <string name="devtools_contrast">Contrast with %1$s: %2$s</string>
+</resources>

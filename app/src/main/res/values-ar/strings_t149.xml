@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devtools_measure_title">القياس والألوان</string>
+    <string name="devtools_measure_subtitle">مسطرة بالـ dp بين العناصر وقطّارة ألوان، على شاشة أي تطبيق</string>
+    <string name="devtools_bubble_opens">الفقاعة والضغط المطوّل على الهوم بيفتحوا:</string>
+    <string name="devtools_tool_inspector">Inspector</string>
+    <string name="devtools_measure_tool">المسطرة</string>
+    <string name="devtools_color_tool">الألوان</string>
+    <string name="devtools_measure_how">المسطرة: دوس على عنصر (أزرق)، وبعدين على عنصر تاني (وردي): يظهر مقاس كل واحد والمسافات بينهم بالـ dp (أو الهوامش لو واحد جوه التاني). دوس على نفس العنصر تاني علشان تختار الأب بتاعه، واسحب في أي مكان لمسطرة حرة. الألوان: المس واسحب على الصورة، والعدسة المكبّرة بتختار البكسل بالظبط؛ وتنسخه #RRGGBB أو #AARRGGBB أو 0xFF…، مع التباين مع اللون اللي قبله. بصباعين تكبّر وتحرّك. بتستخدم نفس تجهيز الـ Layout Inspector.</string>
+    <string name="devtools_fit">ملء</string>
+    <string name="devtools_open_inspector">Inspector</string>
+    <string name="devtools_parent">الأب</string>
+    <string name="devtools_clear">مسح</string>
+    <string name="devtools_copy">نسخ</string>
+    <string name="devtools_copied">اتنسخ: %1$s</string>
+    <string name="devtools_measure_hint">دوس على عنصر وبعدين على عنصر تاني علشان تقيس بينهم. اسحب لمسطرة حرة.</string>
+    <string name="devtools_color_hint">المس واسحب على الصورة علشان تختار لون</string>
+    <string name="devtools_contrast">التباين مع %1$s: %2$s</string>
+</resources>

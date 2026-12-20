@@ -35,6 +35,17 @@ import pro.sketchware.utility.UI;
  */
 public class DevToolsActivity extends AppCompatActivity {
 
+    private static final String PREFS = "devtools";
+    private static final String KEY_TOOL = "bubble_tool";
+    public static final String TOOL_INSPECTOR = "inspector";
+    public static final String TOOL_MEASURE = "measure";
+    public static final String TOOL_COLOR = "color";
+
+    /** What the bubble / long-press Home opens. */
+    public static String bubbleTool(android.content.Context context) {
+        return context.getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_TOOL, TOOL_INSPECTOR);
+    }
+
     private TextView assistantState;
     private MaterialButton assistantButton;
     private TextView overlayState;
@@ -68,7 +79,7 @@ public class DevToolsActivity extends AppCompatActivity {
         UI.addSystemWindowInsetToPadding(scroll, true, false, true, true);
 
         content.addView(inspectorCard());
-        content.addView(comingSoonCard(R.drawable.ic_mtrl_build, getString(R.string.devtools_card_2)));
+        content.addView(measureCard());
         content.addView(comingSoonCard(R.drawable.ic_mtrl_bug_report, getString(R.string.devtools_card_3)));
         setContentView(root);
     }
@@ -168,6 +179,50 @@ public class DevToolsActivity extends AppCompatActivity {
 
         TextView how = new TextView(this);
         how.setText(R.string.devtools_inspector_how);
+        how.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        how.setAlpha(0.8f);
+        how.setPadding(0, dp(8), 0, 0);
+        box.addView(how);
+        return card;
+    }
+
+    /** 2. Measure & colors: ruler in dp between views, color picker with a magnifier. */
+    private View measureCard() {
+        MaterialCardView card = card();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(12));
+        card.addView(box);
+        box.addView(header(R.drawable.ic_mtrl_pick_color, getString(R.string.devtools_measure_title),
+                getString(R.string.devtools_measure_subtitle)));
+        TextView opens = new TextView(this);
+        opens.setText(R.string.devtools_bubble_opens);
+        opens.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        opens.setPadding(0, dp(12), 0, dp(4));
+        box.addView(opens);
+        com.google.android.material.button.MaterialButtonToggleGroup group = new com.google.android.material.button.MaterialButtonToggleGroup(this);
+        group.setSingleSelection(true);
+        group.setSelectionRequired(true);
+        String[][] options = {{TOOL_INSPECTOR, getString(R.string.devtools_tool_inspector)},
+                {TOOL_MEASURE, getString(R.string.devtools_measure_tool)}, {TOOL_COLOR, getString(R.string.devtools_color_tool)}};
+        String current = bubbleTool(this);
+        for (String[] o : options) {
+            MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            b.setId(View.generateViewId());
+            b.setText(o[1]);
+            b.setTag(o[0]);
+            b.setAllCaps(false);
+            group.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (o[0].equals(current)) group.check(b.getId());
+        }
+        group.addOnButtonCheckedListener((g, id, checked) -> {
+            if (!checked) return;
+            Object tag = g.findViewById(id).getTag();
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TOOL, String.valueOf(tag)).apply();
+        });
+        box.addView(group, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView how = new TextView(this);
+        how.setText(R.string.devtools_measure_how);
         how.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         how.setAlpha(0.8f);
         how.setPadding(0, dp(8), 0, 0);

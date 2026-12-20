@@ -537,6 +537,10 @@
         <activity
             android:name="pro.sketchware.devtools.DevToolsActivity"
             android:exported="false" />
+        <activity
+            android:name="pro.sketchware.devtools.MeasureActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false" />
         <service
             android:name="pro.sketchware.devtools.AssistInspectorService"
             android:exported="true"

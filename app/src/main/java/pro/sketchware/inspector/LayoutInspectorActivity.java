@@ -65,6 +65,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     private static final int MENU_BOUNDS = 4;
     private static final int MENU_OPEN_APP = 5;
     private static final int MENU_IN_APP = 6;
+    private static final int MENU_MEASURE = 7;
     private static final long LIVE_INTERVAL = 1500;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -254,6 +255,9 @@ public class LayoutInspectorActivity extends AppCompatActivity {
             menu.add(Menu.NONE, MENU_CAPTURE, Menu.NONE, R.string.devtools_inspect_again)
                     .setIcon(R.drawable.ic_mtrl_refresh)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+            menu.add(Menu.NONE, MENU_MEASURE, Menu.NONE, R.string.devtools_measure_title)
+                    .setIcon(R.drawable.ic_mtrl_pick_color)
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
             menu.add(Menu.NONE, MENU_3D, Menu.NONE, R.string.inspector_3d).setCheckable(true).setChecked(screen.isThreeD());
             menu.add(Menu.NONE, MENU_BOUNDS, Menu.NONE, R.string.inspector_bounds).setCheckable(true).setChecked(true);
             return true;
@@ -285,6 +289,10 @@ public class LayoutInspectorActivity extends AppCompatActivity {
                     return true;
                 }
                 capture(0, null, null);
+                return true;
+            }
+            case MENU_MEASURE -> {
+                if (snapshot != null) startActivity(pro.sketchware.devtools.MeasureActivity.intent(this, snapshot, false));
                 return true;
             }
             case MENU_3D -> {
