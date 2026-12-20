@@ -136,6 +136,28 @@ public class DevToolsActivity extends AppCompatActivity {
         box.addView(header(R.drawable.ic_mtrl_search, getString(R.string.devtools_inspector_title),
                 getString(R.string.devtools_inspector_subtitle)));
 
+        // step 0 (Sketchware Arena): the accessibility service: views with their resource ids, no assistant needed
+        a11yState = stepText();
+        a11yButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        a11yButton.setText(R.string.devtools_allow);
+        a11yButton.setOnClickListener(v -> {
+            InspectorAccessibilityService.openSettings(this);
+            SketchwareUtil.toast(getString(R.string.devtools_a11y_pick));
+        });
+        box.addView(step(a11yState, a11yButton));
+        TextView a11yHint = new TextView(this);
+        a11yHint.setText(R.string.devtools_a11y_hint);
+        a11yHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        a11yHint.setAlpha(0.7f);
+        a11yHint.setPadding(0, 0, 0, dp(6));
+        a11yHint.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+        });
+        box.addView(a11yHint);
+
         // step 1: the assistant app
         assistantState = stepText();
         assistantButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -285,7 +307,13 @@ public class DevToolsActivity extends AppCompatActivity {
         return card;
     }
 
+    private TextView a11yState;
+    private MaterialButton a11yButton;
+
     private void refresh() {
+        boolean a11y = InspectorAccessibilityService.isEnabled(this);
+        a11yState.setText(getString(a11y ? R.string.devtools_a11y_on : R.string.devtools_a11y_off));
+        a11yButton.setText(a11y ? R.string.devtools_change : R.string.devtools_allow);
         boolean assistant = AssistInspectorService.isActive(this);
         assistantState.setText(getString(assistant ? R.string.devtools_assistant_on : R.string.devtools_assistant_off));
         assistantButton.setText(assistant ? R.string.devtools_change : R.string.devtools_open_assistant_settings);

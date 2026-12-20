@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dev Tools: accessibility service of the Layout Inspector -->
+    <string name="devtools_a11y_label">Sketchware Layout Inspector</string>
+    <string name="devtools_a11y_summary">Reads the views of the app on screen with their resource ids, when you ask</string>
+    <string name="devtools_a11y_description">Sketchware\'s Layout Inspector (Dev Tools) reads the screen and its content only when you tap the inspector bubble, the accessibility button or "Inspect again": the views of the app on screen with their resource ids (e.g. com.example:id/button1), texts, sizes and a screenshot. It doesn\'t control the phone, doesn\'t record what you type and sends nothing anywhere: everything stays on this phone.</string>
+    <string name="devtools_a11y_on">✓ Access to the screen and its content: on (views with their ids, no assistant needed)</string>
+    <string name="devtools_a11y_off">Access to the screen and its content (accessibility): gives the views\' resource ids (com.example:id/…) of any app</string>
+    <string name="devtools_a11y_pick">Choose \"Sketchware Layout Inspector\" (under Downloaded / Installed apps) and turn it on</string>
+    <string name="devtools_a11y_hint">Greyed out / \"Restricted setting\" (Android 13+)? Tap here → App info → ⋮ → Allow restricted settings, then turn it on again.</string>
+    <string name="devtools_a11y_nothing">Couldn\'t read the screen: open the app, then try again</string>
+</resources>

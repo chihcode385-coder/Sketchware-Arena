@@ -158,6 +158,9 @@ final class AssistInspectorSession extends VoiceInteractionSession {
         LayoutInspector.Snapshot snapshot;
         try {
             snapshot = AssistSnapshot.build(structures, screenshot, metrics);
+            // Sketchware Arena: views without an id in the assist structure get it from the accessibility service
+            LayoutInspector.Snapshot withIds = InspectorAccessibilityService.readTree();
+            if (withIds != null) AccessibilitySnapshot.addMissingIds(snapshot, withIds);
         } catch (Throwable e) {
             Toast.makeText(c, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
             finishSession();

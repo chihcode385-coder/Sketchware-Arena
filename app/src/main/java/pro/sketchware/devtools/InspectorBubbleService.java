@@ -232,6 +232,15 @@ public class InspectorBubbleService extends Service {
 
     /** Hides itself (so it isn't in the screenshot), then asks the assistant to read the screen. */
     private void inspect() {
+        // Sketchware Arena: the accessibility service reads the screen with the views' ids (no assistant needed)
+        if (InspectorAccessibilityService.isRunning()) {
+            setBubbleVisible(false);
+            main.postDelayed(() -> {
+                if (!InspectorAccessibilityService.inspect(opened -> setBubbleVisible(true))) setBubbleVisible(true);
+            }, 250);
+            main.postDelayed(() -> setBubbleVisible(true), 8000);
+            return;
+        }
         if (!AssistInspectorService.isActive(this)) {
             Toast.makeText(this, R.string.devtools_need_assistant, Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, DevToolsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

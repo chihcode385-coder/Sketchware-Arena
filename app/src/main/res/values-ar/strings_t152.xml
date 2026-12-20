@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devtools_a11y_label">Sketchware Layout Inspector</string>
+    <string name="devtools_a11y_summary">بيقرا عناصر التطبيق اللي على الشاشة مع الـ id بتاعها، لما إنت تطلب</string>
+    <string name="devtools_a11y_description">الـ Layout Inspector بتاع Sketchware (أدوات المطوّر) بيقرا الشاشة ومحتواها بس لما تدوس على فقاعة الفحص أو زرار إمكانية الوصول أو \"افحص تاني\": عناصر التطبيق اللي على الشاشة مع الـ resource id بتاعها (زي com.example:id/button1) والنصوص والمقاسات وصورة للشاشة. مش بيتحكم في الهاتف، ومش بيسجّل اللي بتكتبه، ومش بيبعت أي حاجة لأي مكان: كله بيفضل على الهاتف ده.</string>
+    <string name="devtools_a11y_on">✓ الوصول إلى الشاشة ومحتواها: شغال (العناصر مع الـ id بتاعها، من غير المساعد)</string>
+    <string name="devtools_a11y_off">الوصول إلى الشاشة ومحتواها (إمكانية الوصول): بيجيب الـ resource id بتاع العناصر (com.example:id/…) في أي تطبيق</string>
+    <string name="devtools_a11y_pick">اختار \"Sketchware Layout Inspector\" (تحت التطبيقات المنزّلة / المثبّتة) وشغّله</string>
+    <string name="devtools_a11y_hint">مقفول / \"إعداد محظور\" (أندرويد 13+)؟ دوس هنا ← معلومات التطبيق ← ⋮ ← السماح بالإعدادات المحظورة، وبعدين شغّله تاني.</string>
+    <string name="devtools_a11y_nothing">مقدرتش أقرا الشاشة: افتح التطبيق وجرّب تاني</string>
+</resources>

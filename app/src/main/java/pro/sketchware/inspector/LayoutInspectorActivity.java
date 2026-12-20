@@ -282,6 +282,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
                     // back to the app, then read its screen again
                     moveTaskToBack(true);
                     handler.postDelayed(() -> {
+                        if (pro.sketchware.devtools.InspectorAccessibilityService.inspect(null)) return;
                         if (!pro.sketchware.devtools.AssistInspectorService.inspect()) {
                             SketchwareUtil.toastError(getString(R.string.devtools_assistant_not_ready));
                         }
