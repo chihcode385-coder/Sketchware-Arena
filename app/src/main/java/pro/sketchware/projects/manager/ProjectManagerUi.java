@@ -119,7 +119,7 @@ public final class ProjectManagerUi {
 
         box.addView(PmUi.header(activity, activity.getString(R.string.pm_filter_language)));
         RadioGroup languages = new RadioGroup(activity);
-        String[] langValues = {null, ProjectLanguage.JAVA, ProjectLanguage.KOTLIN, ProjectLanguage.FLUTTER};
+        String[] langValues = {null, ProjectLanguage.JAVA, ProjectLanguage.KOTLIN, ProjectLanguage.FLUTTER, ProjectLanguage.WEB};
         for (int i = 0; i < langValues.length; i++) {
             RadioButton rb = new RadioButton(activity);
             rb.setId(2000 + i);
@@ -227,7 +227,7 @@ public final class ProjectManagerUi {
         });
         chips.addView(fav);
 
-        for (String language : new String[]{ProjectLanguage.JAVA, ProjectLanguage.KOTLIN, ProjectLanguage.FLUTTER}) {
+        for (String language : new String[]{ProjectLanguage.JAVA, ProjectLanguage.KOTLIN, ProjectLanguage.FLUTTER, ProjectLanguage.WEB}) {
             Chip c = chip(activity, activity.getString(ProjectLanguage.getTitle(language)), ProjectLanguage.getIcon(language), language.equals(FILTER.language));
             c.setOnClickListener(v -> {
                 FILTER.language = language.equals(FILTER.language) ? null : language;

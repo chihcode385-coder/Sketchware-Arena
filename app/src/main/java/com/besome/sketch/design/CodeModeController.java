@@ -145,6 +145,12 @@ final class CodeModeController {
             SketchwareUtil.toast(activity.getString(R.string.code_mode_flutter));
             return;
         }
+        if (ProjectLanguage.isWeb(scId)) {
+            // Sketchware Arena: the code of a web screen is its JavaScript file
+            pro.sketchware.web.WebFilesSheet.openJs(activity, scId,
+                    projectFile == null || projectFile.fileName == null ? "main" : projectFile.fileName);
+            return;
+        }
         active = true;
         selectedTab = startTab == 1 ? 1 : 0;
         buildUi();

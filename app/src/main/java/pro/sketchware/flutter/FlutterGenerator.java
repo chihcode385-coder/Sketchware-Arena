@@ -6346,6 +6346,11 @@ public final class FlutterGenerator {
         };
     }
 
+    /** Sketchware Arena (web projects): applies "convert" / "inject" of a view exactly like for Flutter. */
+    public void applyConvertAndInject(ViewBean v) {
+        normalize(v);
+    }
+
     /** Applies the class ("convert") and the XML attributes ("inject") of a view once (custom widgets). */
     private void normalize(ViewBean v) {
         if (v == null || !normalized.add(v)) return;

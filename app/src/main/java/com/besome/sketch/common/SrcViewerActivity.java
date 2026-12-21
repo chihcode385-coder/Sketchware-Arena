@@ -89,7 +89,18 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         k(); // show loading
 
         new Thread(() -> {
-            if (ProjectLanguage.isFlutter(sc_id)) {
+            if (ProjectLanguage.isWeb(sc_id)) {
+                /* Sketchware Arena: web project — the page, CSS and JavaScript of every screen */
+                ArrayList<SrcCodeBean> beans = new ArrayList<>();
+                try {
+                    for (Map.Entry<String, String> file : pro.sketchware.web.WebProject.sources(sc_id).entrySet()) {
+                        beans.add(new SrcCodeBean(file.getKey(), file.getValue()));
+                    }
+                } catch (Exception e) {
+                    beans.add(new SrcCodeBean("main.html", "<!-- Couldn't generate the website: " + e + " -->"));
+                }
+                sourceCodeBeans = beans;
+            } else if (ProjectLanguage.isFlutter(sc_id)) {
                 /* Flutter project: the design converted to Dart (lib/main.dart) + pubspec.yaml */
                 ArrayList<SrcCodeBean> beans = new ArrayList<>();
                 try {
@@ -208,6 +219,8 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
     private void loadLanguage() {
         if (currentFileName.endsWith(".dart")) {
             EditorUtils.loadDartConfig(binding.editor);
+        } else if (EditorUtils.isWebFile(currentFileName)) {
+            EditorUtils.loadWebConfig(binding.editor, currentFileName);
         } else if (currentFileName.endsWith(".yaml")) {
             EditorUtils.loadPlainConfig(binding.editor);
         } else if (currentFileName.endsWith(".xml")) {

@@ -34,6 +34,7 @@ import pro.sketchware.utility.UI;
 public class DesignDrawer extends LinearLayout {
     private final java.util.Map<Integer, DrawerItem> drawerItems = new java.util.HashMap<>();
     private boolean flutterMode;
+    private boolean webMode;
     @SuppressLint("NonConstantResourceId")
     private final View.OnClickListener drawerItemClickListener = v -> {
         Activity activity = (Activity) getContext();
@@ -51,7 +52,12 @@ public class DesignDrawer extends LinearLayout {
         } else if (id == R.id.item_font_manager) {
             designActivity.toFontManager();
         } else if (id == R.id.item_java_manager) {
-            designActivity.toJavaManager();
+            if (webMode) {
+                // Sketchware Arena: web project — JavaScript / CSS files of the website
+                pro.sketchware.web.WebFilesSheet.show(activity, DesignActivity.sc_id, null);
+            } else {
+                designActivity.toJavaManager();
+            }
         } else if (id == R.id.item_resource_manager) {
             designActivity.toResourceManager();
         } else if (id == R.id.item_resource_editor) {
@@ -221,6 +227,24 @@ public class DesignDrawer extends LinearLayout {
      */
     public void applyProjectLanguage() {
         boolean flutter = pro.sketchware.project.ProjectLanguage.isFlutter(DesignActivity.sc_id);
+        boolean web = pro.sketchware.project.ProjectLanguage.isWeb(DesignActivity.sc_id);
+        if (web != webMode) {
+            webMode = web;
+            // Sketchware Arena: web projects have no Android parts (manifest, permissions, libraries, AppCompat…)
+            for (int id : new int[]{R.id.item_appcompat_manager, R.id.item_xml_command_manager, R.id.item_android_modules,
+                    R.id.item_apk_to_module, R.id.item_library_manager, R.id.item_permission_manager,
+                    R.id.item_manifest_manager, R.id.item_code_shrinking_manager, R.id.item_used_custom_blocks}) {
+                DrawerItem item = drawerItems.get(id);
+                if (item != null) item.setVisibility(web ? GONE : VISIBLE);
+            }
+            DrawerItem javaItem = drawerItems.get(R.id.item_java_manager);
+            if (javaItem != null) {
+                javaItem.setContent(web ? R.drawable.ic_mtrl_web : R.drawable.ic_mtrl_java,
+                        Helper.getResString(javaItem, web ? R.string.web_files_title : R.string.text_title_menu_java),
+                        Helper.getResString(javaItem, web ? R.string.web_files_desc : R.string.text_subtitle_menu_java));
+            }
+            if (web) return;
+        }
         if (flutter == flutterMode) return;
         flutterMode = flutter;
         for (int id : new int[]{R.id.item_appcompat_manager, R.id.item_xml_command_manager, R.id.item_android_modules, R.id.item_apk_to_module}) {

@@ -314,7 +314,7 @@ public final class NewProjectOptions {
                     savedChip.setChecked(true);
                     String language = savedTemplate.language;
                     if (ProjectLanguage.JAVA.equals(language) || ProjectLanguage.KOTLIN.equals(language)
-                            || ProjectLanguage.FLUTTER.equals(language)) {
+                            || ProjectLanguage.FLUTTER.equals(language) || ProjectLanguage.WEB.equals(language)) {
                         host.setLanguage(language);
                     }
                     if (appName.getText().toString().trim().isEmpty()) appName.setText(savedTemplate.name);
@@ -914,9 +914,10 @@ public final class NewProjectOptions {
 
     public void onLanguageChanged(String language) {
         boolean flutter = ProjectLanguage.FLUTTER.equals(language);
+        boolean web = ProjectLanguage.WEB.equals(language);
         if (platformCard != null) platformCard.setVisibility(flutter ? View.VISIBLE : View.GONE);
-        if (androidCard != null) androidCard.setVisibility(flutter ? View.GONE : View.VISIBLE);
-        if (librariesCard != null) librariesCard.setVisibility(flutter ? View.GONE : View.VISIBLE);
+        if (androidCard != null) androidCard.setVisibility(flutter || web ? View.GONE : View.VISIBLE);
+        if (librariesCard != null) librariesCard.setVisibility(flutter || web ? View.GONE : View.VISIBLE);
     }
 
     // ------------------------------------------------------------------ names: package checks & suggestions

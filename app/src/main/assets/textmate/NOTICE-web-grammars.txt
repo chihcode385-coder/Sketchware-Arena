@@ -1,0 +1,2 @@
+javascript/, css/ and html/ grammars: from microsoft/vscode (extensions/*/syntaxes), MIT License,
+Copyright (c) 2015 - present Microsoft Corporation.

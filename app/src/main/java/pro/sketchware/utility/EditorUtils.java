@@ -83,6 +83,18 @@ public class EditorUtils {
         loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_DART), true);
     }
 
+    /** Sketchware Arena: JavaScript / CSS / HTML files (web projects). */
+    public static boolean isWebFile(String fileName) {
+        if (fileName == null) return false;
+        String n = fileName.toLowerCase(java.util.Locale.ROOT);
+        return n.endsWith(".js") || n.endsWith(".mjs") || n.endsWith(".css") || n.endsWith(".html") || n.endsWith(".htm");
+    }
+
+    /** Sketchware Arena: TextMate highlighting of JavaScript / CSS / HTML. */
+    public static void loadWebConfig(CodeEditor editor, String fileName) {
+        loadConfigByLanguage(editor, CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.webScope(fileName)), true);
+    }
+
     /** Plain text (e.g. pubspec.yaml) with the editor's colors. */
     public static void loadPlainConfig(CodeEditor editor) {
         loadConfigByLanguage(editor, new io.github.rosemoe.sora.lang.EmptyLanguage(), false);

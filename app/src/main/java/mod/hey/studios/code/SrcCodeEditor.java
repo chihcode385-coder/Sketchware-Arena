@@ -430,6 +430,14 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             binding.editor.setEditorLanguage(CodeAssistLanguages.xml(scId, completionFile));
             languageId = 2;
             textMateLanguage = true;
+        } else if (pro.sketchware.utility.EditorUtils.isWebFile(title)) {
+            /* Sketchware Arena: JavaScript / CSS / HTML of web projects */
+            try {
+                binding.editor.setEditorLanguage(mod.jbk.code.CodeEditorLanguages.loadTextMateLanguage(
+                        mod.jbk.code.CodeEditorLanguages.webScope(title)));
+                textMateLanguage = true;
+            } catch (Exception ignored) {
+            }
         } else if (title.endsWith(".dart")) {
             /* Dart manager of Flutter projects */
             try {

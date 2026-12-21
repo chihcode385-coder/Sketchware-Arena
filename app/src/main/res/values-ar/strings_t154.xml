@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_language_web">ويب (HTML / CSS / JS)</string>
+    <string name="project_language_web_desc">موقع ويب: كل شاشة تتحول لصفحة HTML مع الـ CSS بتاعها، والمنطق بتكتبه بـ JavaScript (من غير بلوكات)</string>
+    <string name="web_tab_js">JavaScript</string>
+    <string name="web_files_title">ملفات الويب</string>
+    <string name="web_files_subtitle">JavaScript الشاشات وملفاتك (style.css و common.js وبيانات…). اضغط مطولًا على ملف لحذفه.\n%1$s</string>
+    <string name="web_files_desc">ملفات JavaScript و CSS وباقي ملفات الموقع</string>
+    <string name="web_files_screen_js">كود %1$s</string>
+    <string name="web_files_delete_confirm">حذف الملف ده؟</string>
+    <string name="web_files_new">ملف جديد</string>
+    <string name="web_files_new_desc">style.css (لكل الصفحات)، common.js (لكل الصفحات)، JSON، مكتبات…</string>
+    <string name="web_files_new_message">style.css و common.js بيتربطوا بكل الصفحات تلقائيًا. باقي الملفات بتتنسخ في الموقع زي ما هي.</string>
+    <string name="web_files_bad_name">استخدم حروف وأرقام ونقطة و - و _ بس</string>
+    <string name="web_preview_title">معاينة</string>
+    <string name="web_preview_desc">ابنِ الموقع وافتحه</string>
+    <string name="web_reload">إعادة تحميل</string>
+    <string name="web_edit_js">تعديل JavaScript</string>
+    <string name="web_screens">الصفحات</string>
+    <string name="web_open_browser">فتح في المتصفح</string>
+    <string name="web_export_zip">تصدير ZIP</string>
+    <string name="web_console">الكونسول</string>
+    <string name="web_console_count">الكونسول: %1$d رسالة (اضغط للعرض، ومطولًا للمسح)</string>
+    <string name="web_console_errors">%1$d أخطاء</string>
+    <string name="web_build_failed">مقدرناش نبني الموقع</string>
+    <string name="web_export_done">الموقع اتحفظ كـ ZIP:\n%1$s\n\nفك الضغط وافتح index.html، أو ارفعه على أي استضافة.</string>
+    <string name="web_share">مشاركة</string>
+</resources>

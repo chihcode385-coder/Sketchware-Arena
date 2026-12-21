@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_language_web">Web (HTML / CSS / JS)</string>
+    <string name="project_language_web_desc">A website: every screen becomes an HTML page with its CSS, you write the logic in JavaScript (no blocks)</string>
+    <string name="web_tab_js">JavaScript</string>
+    <string name="web_files_title">Web files</string>
+    <string name="web_files_subtitle">JavaScript of the screens and your own files (style.css, common.js, data…). Long-press a file to delete it.\n%1$s</string>
+    <string name="web_files_desc">JavaScript, CSS and other files of the website</string>
+    <string name="web_files_screen_js">The code of %1$s</string>
+    <string name="web_files_delete_confirm">Delete this file?</string>
+    <string name="web_files_new">New file</string>
+    <string name="web_files_new_desc">style.css (every page), common.js (every page), JSON, libraries…</string>
+    <string name="web_files_new_message">style.css and common.js are linked by every page automatically. Other files are copied into the website as they are.</string>
+    <string name="web_files_bad_name">Use letters, digits, dot, - and _ only</string>
+    <string name="web_preview_title">Preview</string>
+    <string name="web_preview_desc">Build the website and open it</string>
+    <string name="web_reload">Reload</string>
+    <string name="web_edit_js">Edit JavaScript</string>
+    <string name="web_screens">Pages</string>
+    <string name="web_open_browser">Open in browser</string>
+    <string name="web_export_zip">Export ZIP</string>
+    <string name="web_console">Console</string>
+    <string name="web_console_count">Console: %1$d messages (tap to show, long-press to clear)</string>
+    <string name="web_console_errors">%1$d errors</string>
+    <string name="web_build_failed">Couldn\'t build the website</string>
+    <string name="web_export_done">The website was saved as a ZIP:\n%1$s\n\nUnzip it and open index.html, or upload it to any web hosting.</string>
+    <string name="web_share">Share</string>
+</resources>

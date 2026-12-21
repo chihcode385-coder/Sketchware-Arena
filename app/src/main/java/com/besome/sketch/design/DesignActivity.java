@@ -181,6 +181,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private static final int REQUEST_BLOCK_REFACTOR = 7322;
     private TextView fileName;
     private String currentJavaFileName;
+    /** Sketchware Arena: a web project (Run = website preview, the logic is JavaScript instead of blocks) */
+    private boolean webMode;
     private ViewEditorFragment viewTabAdapter;
     private FloatingProgressWindow fProgress;
     private boolean buildCancelReceiverRegistered;
@@ -327,7 +329,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             boolean enabled = false;
             try {
                 enabled = pro.sketchware.build.BackgroundPrebuild.isEnabled(scId)
-                        && !ProjectLanguage.isFlutter(scId)
+                        && !ProjectLanguage.isFlutter(scId) && !ProjectLanguage.isWeb(scId)
                         && !GradleBuildMode.isGradle(scId) && !GradleBuildMode.isTerminal(scId) && !GradleBuildMode.isGitHub(scId)
                         && !GradleBuildMode.isRelease(scId, GradleBuildMode.BUILD_SYSTEM_SKETCHWARE);
                 if (enabled) signature = pro.sketchware.build.BackgroundPrebuild.signature(scId);
@@ -1261,6 +1263,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 codeMode.apply(() -> btnRun.performClick());
                 return;
             }
+            if (webMode) {
+                // Sketchware Arena: web project — build the website and preview it (no APK)
+                saveProjectThen(() -> pro.sketchware.web.WebPreviewActivity.open(this, sc_id, currentWebScreen()));
+                return;
+            }
             startRunLogs();
 
             RemoteDeviceTarget runTarget = null;
@@ -1287,6 +1294,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         btnRun.setOnLongClickListener(v -> {
             if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
                 return false;
+            }
+            if (webMode) {
+                pro.sketchware.web.WebFilesSheet.show(this, sc_id,
+                        () -> saveProjectThen(() -> pro.sketchware.web.WebPreviewActivity.open(this, sc_id, currentWebScreen())));
+                return true;
             }
             showBuildSystemSheet();
             return true;
@@ -1340,7 +1352,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                             ? getSupportActionBar().getTitle().toString() : null));
             return true;
         });
-        if (!ProjectLanguage.isFlutter(sc_id)) {
+        if (!ProjectLanguage.isFlutter(sc_id) && !ProjectLanguage.isWeb(sc_id)) {
             // Sketchware Arena: Jetpack Compose @Preview functions (and setting Compose up)
             bottomMenu.add(Menu.NONE, 42, Menu.NONE, R.string.compose_preview_title).setOnMenuItemClickListener(item -> {
                 openComposePreview(false);
@@ -1529,6 +1541,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
             @Override
             public void onPageSelected(int position) {
+                if (webMode && position != 0) {
+                    // Sketchware Arena: web project — the logic is the screen's JavaScript file, not blocks
+                    viewPager.post(() -> {
+                        viewPager.setCurrentItem(0, false);
+                        pro.sketchware.web.WebFilesSheet.openJs(DesignActivity.this, sc_id, currentWebScreen());
+                    });
+                    return;
+                }
                 if (currentTabNumber == 1) {
                     if (eventTabAdapter != null) {
                         eventTabAdapter.c();
@@ -1571,6 +1591,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         viewPager.getAdapter().notifyDataSetChanged();
         binding.tabLayout.setupWithViewPager(viewPager);
+        webMode = ProjectLanguage.isWeb(sc_id);
+        if (webMode) applyWebTabs();
         codeMode = new CodeModeController(this, sc_id, new CodeModeController.Host() {
             @Override
             public void onCodeApplied(boolean viewsChanged, boolean logicChanged) {
@@ -1908,9 +1930,23 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         dialog.show();
     }
 
+    /** Sketchware Arena (web projects): the tabs are View + JavaScript (the Component tab doesn't apply). */
+    private void applyWebTabs() {
+        com.google.android.material.tabs.TabLayout.Tab js = binding.tabLayout.getTabAt(1);
+        if (js != null) js.setText(R.string.web_tab_js);
+        com.google.android.material.tabs.TabLayout.Tab components = binding.tabLayout.getTabAt(2);
+        if (components != null) components.view.setVisibility(View.GONE);
+    }
+
+    /** Sketchware Arena (web projects): the screen shown in the Designer ({@code main}, {@code second}…). */
+    private String currentWebScreen() {
+        if (projectFile != null && projectFile.fileName != null && !projectFile.fileName.isEmpty()) return projectFile.fileName;
+        return "main";
+    }
+
     private void showCurrentActivitySrcCode() {
         if (projectFile == null) return;
-        if (ProjectLanguage.isFlutter(sc_id)) {
+        if (ProjectLanguage.isFlutter(sc_id) || ProjectLanguage.isWeb(sc_id)) {
             // the screens of a Flutter project are Dart (lib/main.dart), shown by the source viewer
             toSourceCodeViewer();
             return;
@@ -3009,7 +3045,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      */
     @Nullable
     RemoteDeviceTarget autoDebugTarget(@Nullable RemoteDeviceTarget runTarget) {
-        if (q == null || ProjectLanguage.isFlutter(sc_id)) return null;
+        if (q == null || ProjectLanguage.isFlutter(sc_id) || ProjectLanguage.isWeb(sc_id)) return null;
         if (GradleBuildMode.isGradle(sc_id) || GradleBuildMode.isTerminal(sc_id) || GradleBuildMode.isGitHub(sc_id)) return null;
         if (GradleBuildMode.isRelease(sc_id, GradleBuildMode.BUILD_SYSTEM_SKETCHWARE)) return null;
         if (runTarget != null) return runTarget;

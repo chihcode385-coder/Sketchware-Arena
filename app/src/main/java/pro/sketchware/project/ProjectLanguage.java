@@ -28,6 +28,8 @@ public final class ProjectLanguage {
     public static final String JAVA = "java";
     public static final String KOTLIN = "kotlin";
     public static final String FLUTTER = "flutter";
+    /** Sketchware Arena: a website — the screens become HTML + CSS pages, the logic is JavaScript (no blocks). */
+    public static final String WEB = "web";
 
     private static final Map<String, String> METADATA_CACHE = new ConcurrentHashMap<>();
 
@@ -88,12 +90,18 @@ public final class ProjectLanguage {
         return switch (value.trim().toLowerCase()) {
             case KOTLIN -> KOTLIN;
             case FLUTTER -> FLUTTER;
+            case WEB -> WEB;
             default -> JAVA;
         };
     }
 
     public static boolean isFlutter(@Nullable String scId) {
         return FLUTTER.equals(get(scId));
+    }
+
+    /** A web project: HTML / CSS pages from the Designer + one JavaScript file per screen. */
+    public static boolean isWeb(@Nullable String scId) {
+        return WEB.equals(get(scId));
     }
 
     /**
@@ -109,6 +117,7 @@ public final class ProjectLanguage {
         return switch (language) {
             case KOTLIN -> R.string.project_language_kotlin;
             case FLUTTER -> R.string.project_language_flutter;
+            case WEB -> R.string.project_language_web;
             default -> R.string.project_language_java;
         };
     }
@@ -118,6 +127,7 @@ public final class ProjectLanguage {
         return switch (language) {
             case KOTLIN -> R.string.project_language_kotlin_desc;
             case FLUTTER -> R.string.project_language_flutter_desc;
+            case WEB -> R.string.project_language_web_desc;
             default -> R.string.project_language_java_desc;
         };
     }
@@ -127,6 +137,7 @@ public final class ProjectLanguage {
         return switch (language) {
             case KOTLIN -> R.drawable.ic_mtrl_kotlin;
             case FLUTTER -> R.drawable.ic_lang_flutter;
+            case WEB -> R.drawable.ic_mtrl_web;
             default -> R.drawable.ic_mtrl_java;
         };
     }
@@ -138,6 +149,7 @@ public final class ProjectLanguage {
     @NonNull
     public static String getSourceFileName(@Nullable String scId, @NonNull String javaFileName) {
         if (isFlutter(scId) && javaFileName.endsWith(".java")) return dartFileName(javaFileName);
+        if (isWeb(scId) && javaFileName.endsWith(".java")) return pro.sketchware.web.WebProject.pageFileName(javaFileName);
         if (isKotlin(scId) && javaFileName.endsWith(".java")) {
             return javaFileName.substring(0, javaFileName.length() - 5) + ".kt";
         }

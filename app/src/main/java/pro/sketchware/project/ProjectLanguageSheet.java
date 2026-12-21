@@ -27,7 +27,8 @@ public class ProjectLanguageSheet {
     private static final String[] LANGUAGES = {
             ProjectLanguage.JAVA,
             ProjectLanguage.KOTLIN,
-            ProjectLanguage.FLUTTER
+            ProjectLanguage.FLUTTER,
+            ProjectLanguage.WEB
     };
 
     public static void show(@NonNull Context context, @NonNull String current, @NonNull OnLanguageSelected callback) {

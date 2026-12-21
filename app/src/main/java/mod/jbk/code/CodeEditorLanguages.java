@@ -13,6 +13,9 @@ public class CodeEditorLanguages {
     public static final String SCOPE_NAME_KOTLIN = "source.kotlin";
     public static final String SCOPE_NAME_XML = "text.xml";
     public static final String SCOPE_NAME_DART = "source.dart";
+    public static final String SCOPE_NAME_JS = "source.js";
+    public static final String SCOPE_NAME_CSS = "source.css";
+    public static final String SCOPE_NAME_HTML = "text.html.basic";
     private static final String TAG = "CodeEditorLanguages";
 
     static {
@@ -29,6 +32,14 @@ public class CodeEditorLanguages {
             // fall-through
         }
 
+    }
+
+    /** Sketchware Arena: the TextMate scope of a web file (.js / .css / .html). */
+    public static String webScope(String fileName) {
+        String n = fileName == null ? "" : fileName.toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith(".css")) return SCOPE_NAME_CSS;
+        if (n.endsWith(".html") || n.endsWith(".htm")) return SCOPE_NAME_HTML;
+        return SCOPE_NAME_JS;
     }
 
     public static Language loadTextMateLanguage(String scopeName) {

@@ -84,6 +84,9 @@ public final class AiCodeTools {
         if (n.endsWith(".dart")) return "dart";
         if (n.endsWith(".xml")) return "xml";
         if (n.endsWith(".json")) return "json";
+        if (n.endsWith(".js") || n.endsWith(".mjs")) return "javascript";
+        if (n.endsWith(".css")) return "css";
+        if (n.endsWith(".html") || n.endsWith(".htm")) return "html";
         if (n.endsWith(".gradle") || n.endsWith(".kts")) return "groovy";
         return "java";
     }

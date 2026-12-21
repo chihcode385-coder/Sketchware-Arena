@@ -188,7 +188,8 @@ public final class AgentWorkspace {
                     : "Sketchware copies files it generates into app/src/main when the user builds again with the Gradle build "
                     + "system, but only files whose generated content changed — edits to other files are kept.\n");
         }
-        return "# Sketchware project " + scId + " (decrypted data files)\n\n"
+        return webReadme()
+                + "# Sketchware project " + scId + " (decrypted data files)\n\n"
                 + "You edit these files; Sketchware encrypts them back into the project when you are done:\n"
                 + "- logic    : blocks. Sections start with a line `@<Activity>.java_<suffix>`:\n"
                 + "    `_var` lines `type:name` (variables), `_list` lines `type:name` (lists), `_func` lines `name:spec` (More Blocks),\n"
@@ -233,6 +234,25 @@ public final class AgentWorkspace {
                 + "fix the blocks / files above instead (it is regenerated on every build).\n\n"
                 + "Rules: every JSON line must stay valid JSON on ONE line, keep the section headers, don't reorder sections, keep ids unique.\n"
                 + "Tools: grep -n, sed -n 'a,bp', and to edit, python3 if available, otherwise sed or rewriting a whole section with a heredoc.\n";
+    }
+
+    /** Sketchware Arena: what is different in a web project (the logic is JavaScript, not blocks). */
+    private String webReadme() {
+        if (!pro.sketchware.project.ProjectLanguage.isWeb(scId)) return "";
+        File code = pro.sketchware.web.WebProject.codeDir(scId);
+        return "# THIS IS A WEB PROJECT (HTML / CSS / JavaScript website)\n\n"
+                + "Sketchware converts every screen of the Designer (layouts/<screen>.xml, `view`) to <screen>.html + <screen>.css:\n"
+                + "plain web elements whose HTML id is the view's id (button1, textview1, edittext1…). Blocks are NOT used: never write\n"
+                + "blocks/ or the `logic` file for this project.\n"
+                + "THE LOGIC IS JAVASCRIPT, edited live in " + code.getAbsolutePath() + ":\n"
+                + "- <screen>.js : the code of <screen>.html (main.js = main.html), loaded at the end of <body>, so\n"
+                + "    document.getElementById(\"button1\") works right away. Other screens: location.href = \"second.html\".\n"
+                + "- style.css (optional): linked by every page after the generated CSS. common.js (optional): loaded before <screen>.js.\n"
+                + "- any other file there (JSON, images, libraries) is copied into the website as it is.\n"
+                + "CheckBox / Switch / RadioButton: the <input> has the id, its label is <id>-label. Spinner = <select>, SeekBar =\n"
+                + "<input type=range>, ListView/GridView = <div class=sw-list> + <template id=\"sw-item-<custom view>\"> (views in it\n"
+                + "have class=<id>). The generated website (read-only, rebuilt on every Run): "
+                + pro.sketchware.web.WebProject.outputDir(scId).getAbsolutePath() + "\n\n";
     }
 
     // ------------------------------------------------------------------ changes

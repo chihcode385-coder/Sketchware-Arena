@@ -518,6 +518,7 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
         int color = switch (language) {
             case pro.sketchware.project.ProjectLanguage.KOTLIN -> night ? 0xFFB39DFF : 0xFF7F52FF;
             case pro.sketchware.project.ProjectLanguage.FLUTTER -> night ? 0xFF54C5F8 : 0xFF0175C2;
+            case pro.sketchware.project.ProjectLanguage.WEB -> night ? 0xFFFFB74D : 0xFFE65100;
             default -> night ? 0xFFFFB74D : 0xFFE76F00;
         };
         view.setText(pro.sketchware.project.ProjectLanguage.getTitle(language));

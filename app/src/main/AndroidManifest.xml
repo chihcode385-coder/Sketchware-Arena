@@ -533,6 +533,12 @@
             android:name="pro.sketchware.projects.manager.AutoBackup"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Web projects: the website built from the Designer + JavaScript, in a WebView -->
+        <activity
+            android:name="pro.sketchware.web.WebPreviewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Termux Terminal: the Termux bootstrap under PRoot with a fake /data/data/com.termux -->
         <activity
             android:name="pro.sketchware.termux.TermuxTerminalActivity"
