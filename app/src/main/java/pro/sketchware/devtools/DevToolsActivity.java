@@ -82,6 +82,7 @@ public class DevToolsActivity extends AppCompatActivity {
         content.addView(inspectorCard());
         content.addView(measureCard());
         content.addView(conditionsCard());
+        content.addView(adbCard());
         setContentView(root);
     }
 
@@ -278,6 +279,31 @@ public class DevToolsActivity extends AppCompatActivity {
     }
 
     private TextView conditionsState;
+    private TextView adbState;
+
+    /** 4. ADB Tool: saved adb commands over the real ADB protocol. */
+    private View adbCard() {
+        MaterialCardView card = card();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(12));
+        card.addView(box);
+        box.addView(header(R.drawable.ic_mtrl_terminal, getString(R.string.adbtool_title),
+                getString(R.string.adbtool_card_subtitle)));
+        adbState = new TextView(this);
+        adbState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        adbState.setPadding(0, dp(10), 0, 0);
+        box.addView(adbState);
+        MaterialButton open = new MaterialButton(this);
+        open.setText(R.string.adbtool_open);
+        open.setOnClickListener(v -> startActivity(new Intent(this, AdbToolActivity.class)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        lp.gravity = Gravity.END;
+        box.addView(open, lp);
+        card.setOnClickListener(v -> open.performClick());
+        return card;
+    }
 
     private TextView stepText() {
         TextView t = new TextView(this);
@@ -324,6 +350,10 @@ public class DevToolsActivity extends AppCompatActivity {
         String via = PhoneAgentDevice.availability(this);
         conditionsState.setText(changed > 0 ? getString(R.string.devtools_conditions_active, changed)
                 : via.isEmpty() ? getString(R.string.devtools_conditions_needs) : getString(R.string.devtools_conditions_ready, via));
+        pro.sketchware.core.debug.RemoteDebugManager adb = pro.sketchware.core.debug.RemoteDebugManager.get(this);
+        adbState.setText(getString(R.string.adbtool_card_state, AdbToolActivity.savedCount(this),
+                adb.getActiveTarget() != null ? getString(R.string.adbtool_connected, adb.getConnectedName())
+                        : getString(R.string.adbtool_not_connected_title)));
         updating = true;
         bubbleSwitch.setChecked(InspectorBubbleService.isRunning());
         bubbleSwitch.setEnabled(overlay);

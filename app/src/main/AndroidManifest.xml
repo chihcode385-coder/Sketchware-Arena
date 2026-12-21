@@ -569,6 +569,10 @@
             android:name="pro.sketchware.devtools.TestConditionsResetReceiver"
             android:exported="false" />
         <activity
+            android:name="pro.sketchware.devtools.AdbToolActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name="pro.sketchware.devtools.MeasureActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />

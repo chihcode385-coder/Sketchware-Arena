@@ -29,6 +29,9 @@ public final class RemoteAdbCommands {
 
     public RemoteAdbCommands(Transport transport) { this.transport = transport; }
 
+    /** Sketchware Arena (Dev Tools → ADB Tool): opens any ADB service stream (shell,v2:, exec:, sync:, reboot:, jdwp:…). */
+    public Channel open(String service) throws Exception { return transport.open(service); }
+
     public int currentUser() throws Exception {
         String result = shell("am get-current-user").trim();
         if (!result.matches("[0-9]{1,6}")) throw new IOException("Cannot determine device user: " + result);
