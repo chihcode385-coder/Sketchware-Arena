@@ -784,11 +784,32 @@ public final class RemoteDebugManager {
         public int read() throws IOException {
             byte[] one = new byte[1];
             while (true) {
-                int n = in.read(one, 0, 1);
+                int n = read(one, 0, 1);
                 if (n < 0) return -1;
                 if (n == 1) return one[0] & 0xFF;
             }
         }
+
+        /**
+         * libadb throws IOException("Stream closed.") when the device closes the stream while a read waits for
+         * data, instead of returning -1: that is the normal end of a command (exec:, abb_exec:…), not an error.
+         * A lost connection closes the streams the same way; callers that need a complete answer check for it.
+         */
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            try {
+                return in.read(b, off, len);
+            } catch (IOException e) {
+                if (isEndOfStream(e)) return -1;
+                throw e;
+            }
+        }
+    }
+
+    /** The "Stream closed." libadb throws for the end of a stream. */
+    public static boolean isEndOfStream(Throwable e) {
+        String message = e == null ? null : e.getMessage();
+        return message != null && message.startsWith("Stream closed") && e.getCause() == null;
     }
 
     private RemoteAdbCommands commands() {

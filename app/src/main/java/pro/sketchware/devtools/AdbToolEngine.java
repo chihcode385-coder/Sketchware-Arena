@@ -128,14 +128,85 @@ final class AdbToolEngine {
                 return 1;
             } catch (Exception e) {
                 if (stopped) break;
-                String m = e.getMessage();
-                out.stderr("adb: error: " + (m == null || m.isEmpty() ? e.getClass().getSimpleName() : m) + "\n");
+                printError(e);
                 code = 1;
             } finally {
+                service = null;
                 out.progress(null);
             }
         }
         return stopped ? 130 : code;
+    }
+
+    /** A failure inside the device task: keeps the original exception (class, cause, stack) for the details. */
+    static final class DeviceException extends IOException {
+        DeviceException(Throwable cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    /** A failure of the connection itself (connecting, timeout, lost connection), reported by RemoteDebugManager. */
+    static final class ConnectionException extends IOException {
+        ConnectionException(String message) {
+            super(message);
+        }
+    }
+
+    /** The ADB service of the running command (for the error details). */
+    private volatile String service;
+
+    private static String message(Throwable t) {
+        String m = t.getMessage();
+        return m == null || m.isBlank() ? t.getClass().getSimpleName() : m.trim();
+    }
+
+    /** What an error from libadb / adbd means. */
+    @Nullable
+    private static String hint(Throwable root) {
+        String m = root.getMessage() == null ? "" : root.getMessage();
+        if (m.startsWith("Stream closed")) {
+            return "adbd closed this stream before Sketchware finished with it: the command ended early, adbd refused it, "
+                    + "or the connection dropped.";
+        }
+        if (m.contains("actively rejected")) {
+            return "adbd refused this service: this Android version doesn't have it, or it needs root (adb root) "
+                    + "or a debuggable build.";
+        }
+        if (m.contains("connection closed")) return "The device closed the stream before the answer was complete.";
+        if (root instanceof java.net.SocketException || root instanceof java.io.EOFException) {
+            return "The connection to the device dropped. Check Wireless debugging is still on and try again.";
+        }
+        if (root instanceof SecurityException) return "Android refused the request (permission).";
+        return null;
+    }
+
+    /** "adb: error: …" and, under it, what failed: the service, the exception chain and where it was thrown. */
+    private void printError(Exception e) {
+        Throwable root = e instanceof DeviceException && e.getCause() != null ? e.getCause() : e;
+        out.stderr("adb: error: " + message(root) + "\n");
+        StringBuilder d = new StringBuilder();
+        String h = hint(root);
+        if (h != null) d.append("  ").append(h).append('\n');
+        String s = service;
+        if (s != null) d.append("  ADB service: ").append(s.replace('\u0000', ' ')).append('\n');
+        if (e instanceof ConnectionException) {
+            RemoteDeviceTarget t = target();
+            if (t != null) d.append("  device: ").append(t.displayName()).append(" (").append(t.host).append(':').append(t.port).append(")\n");
+            String status = manager.getStatus();
+            if (status != null && !status.isEmpty()) d.append("  connection: ").append(status).append('\n');
+        }
+        StackTraceElement[] stack = root.getStackTrace();
+        boolean ours = root instanceof IOException && stack.length > 0
+                && stack[0].getClassName().startsWith(AdbToolEngine.class.getName());
+        if (!ours && !(e instanceof ConnectionException)) {
+            int depth = 0;
+            for (Throwable t = root; t != null && depth < 4; t = t.getCause(), depth++) {
+                d.append(depth == 0 ? "  " : "  caused by: ").append(t.getClass().getName()).append(": ")
+                        .append(t.getMessage()).append('\n');
+            }
+            for (int i = 0; i < Math.min(5, stack.length); i++) d.append("    at ").append(stack[i]).append('\n');
+        }
+        if (d.length() > 0) out.info(d.toString());
     }
 
     // ------------------------------------------------------------------ tokens
@@ -358,11 +429,20 @@ final class AdbToolEngine {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<T> result = new AtomicReference<>();
         AtomicReference<String> error = new AtomicReference<>();
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        RemoteDebugManager.DeviceTask<T> wrapped = (c, user) -> {
+            try {
+                return task.run(c, user);
+            } catch (Exception e) {
+                thrown.set(e);
+                throw e;
+            }
+        };
         boolean started = false;
         inDeviceCall = true;
         try {
             for (int i = 0; i < 20 && !started && !stopped; i++) {
-                started = manager.run(target, TIMEOUT, task, new RemoteDebugManager.DeviceCallback<T>() {
+                started = manager.run(target, TIMEOUT, wrapped, new RemoteDebugManager.DeviceCallback<T>() {
                     @Override
                     public void onResult(T r) {
                         result.set(r);
@@ -390,7 +470,11 @@ final class AdbToolEngine {
             inDeviceCall = false;
             channel.set(null);
         }
-        if (error.get() != null && !stopped) throw new IOException(error.get());
+        if (error.get() != null && !stopped) {
+            Throwable t = thrown.get();
+            if (t != null) throw new DeviceException(t);
+            throw new ConnectionException(error.get());
+        }
         return result.get();
     }
 
@@ -411,6 +495,7 @@ final class AdbToolEngine {
 
     private RemoteAdbCommands.Channel open(RemoteAdbCommands c, String service) throws Exception {
         if (stopped) throw new IOException("stopped");
+        this.service = service;
         RemoteAdbCommands.Channel ch = c.open(service);
         channel.set(ch);
         if (stopped) {
@@ -515,8 +600,12 @@ final class AdbToolEngine {
     private int shellV2(RemoteAdbCommands c, String command) throws Exception {
         RemoteAdbCommands.Channel ch = open(c, "shell,v2,raw:" + command);
         try {
-            ch.output().write(new byte[]{4, 0, 0, 0, 0}); // no stdin: commands reading it see EOF
-            ch.output().flush();
+            try {
+                ch.output().write(new byte[]{4, 0, 0, 0, 0}); // no stdin: commands reading it see EOF
+                ch.output().flush();
+            } catch (IOException finishedAlready) {
+                // a quick command can end (and adbd close the stream) before this: its output is still queued
+            }
             InputStream in = ch.input();
             Text stdout = new Text(), stderr = new Text();
             BinarySink binary = null;
@@ -564,13 +653,26 @@ final class AdbToolEngine {
                 }
             }
             if (binary != null) binary.finish();
-            return 0;
+            if (stopped) return 130;
+            out.info("(adbd closed the stream without sending the exit code)\n");
+            return 255;
         } catch (IOException e) {
             if (stopped) return 130;
             throw e;
         } finally {
             close(ch);
         }
+    }
+
+    private static String readRest(InputStream in) {
+        ByteArrayOutputStream answer = new ByteArrayOutputStream();
+        try {
+            byte[] r = new byte[4096];
+            int n;
+            while ((n = in.read(r)) >= 0 && answer.size() < 65536) answer.write(r, 0, n);
+        } catch (IOException ignored) {
+        }
+        return new String(answer.toByteArray(), StandardCharsets.UTF_8).trim();
     }
 
     private int rawRest(InputStream in) throws IOException {
@@ -707,8 +809,17 @@ final class AdbToolEngine {
             while (sent < size) {
                 int n = file.read(buffer, 0, (int) Math.min(buffer.length, size - sent));
                 if (n < 0) throw new IOException("the APK changed while uploading");
-                ch.output().write(buffer, 0, n);
-                ch.output().flush();
+                try {
+                    ch.output().write(buffer, 0, n);
+                    ch.output().flush();
+                } catch (IOException closed) {
+                    // the package manager stopped reading (bad flag, no space…): show its answer
+                    String answer = readRest(ch.input());
+                    if (answer.isEmpty()) throw closed;
+                    out.progress(null);
+                    out.stderr(answer + "\n");
+                    return 1;
+                }
                 sent += n;
                 int percent = (int) (sent * 100 / size);
                 if (percent != lastPercent) {
