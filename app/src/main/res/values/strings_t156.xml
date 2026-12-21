@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Task 156: Code Inspector (Layout Inspector ▸ Code) -->
+    <string name="code_inspector_tab">Code</string>
+    <string name="code_inspector_element">Element code</string>
+    <string name="code_inspector_trace">Live trace</string>
+    <string name="code_inspector_show_blocks">Show its blocks (Code)</string>
+    <string name="code_inspector_class">View class: %1$s</string>
+    <string name="code_inspector_other_apps">Blocks are shown for the views of your Sketchware projects (debug build run from Sketchware). Other apps only show the view\'s class.</string>
+    <string name="code_inspector_pick">Tap a view on the screen to see its blocks: its events, and the blocks of other events that use it.</string>
+    <string name="code_inspector_no_id">This view has no id, so no blocks use it. Select its parent or another view.</string>
+    <string name="code_inspector_no_screen">The screen %1$s isn\'t in this project.</string>
+    <string name="code_inspector_no_events">#%1$s has no events on this screen.</string>
+    <string name="code_inspector_empty_event">No blocks in this event.</string>
+    <string name="code_inspector_open">Open in editor</string>
+    <string name="code_inspector_used_in">Other blocks using #%1$s (%2$d)</string>
+    <string name="code_inspector_in_event">in %1$s</string>
+    <string name="code_inspector_last_run">Last run %1$s · %2$d ran · %3$d skipped (faded)</string>
+    <string name="code_inspector_apply_hint">Changed the blocks? Send them to the running app.</string>
+    <string name="code_inspector_apply">Apply changes</string>
+    <string name="code_inspector_from">Opened from the Code Inspector</string>
+    <string name="code_trace_record">Record</string>
+    <string name="code_trace_stop">Stop</string>
+    <string name="code_trace_clear">Clear</string>
+    <string name="code_trace_open_app">Open app</string>
+    <string name="code_trace_switch">Record blocks in Run builds</string>
+    <string name="code_trace_switch_note">Takes effect with the next Run of the project.</string>
+    <string name="code_trace_no_map">Run the project once from Sketchware (debug build of a Java project) to trace its blocks.</string>
+    <string name="code_trace_off">The trace is off for this project: turn it on above, then Run the project again.</string>
+    <string name="code_trace_idle">Press Record, use the app, then come back here: every event that ran is listed in order, with the blocks that ran and the ones that were skipped.</string>
+    <string name="code_trace_started">Recording: use the app, then come back here</string>
+    <string name="code_trace_recording">Recording… use the app, then come back. %1$d events so far.</string>
+    <string name="code_trace_missing">The app running now has no trace: Run the project again from Sketchware.</string>
+    <string name="code_trace_other_build">The app running now is from another build (or Apply Changes): Run the project again to trace it.</string>
+    <string name="code_trace_lost">Some older blocks were dropped (more than 4096 ran since the last look).</string>
+    <string name="code_trace_no_agent">The app isn\'t a debug build run from Sketchware, or it isn\'t installed.</string>
+    <string name="code_trace_error">Couldn\'t read the trace: %1$s</string>
+    <string name="code_trace_only">Only events of / using #%1$s</string>
+    <string name="code_trace_run_summary">%1$d blocks ran · %2$d skipped</string>
+    <string name="code_trace_ran_order">Order the blocks ran in:</string>
+    <string name="code_trace_ran_last">Ran last: %1$s</string>
+    <string name="code_trace_none">Nothing ran yet.</string>
+</resources>

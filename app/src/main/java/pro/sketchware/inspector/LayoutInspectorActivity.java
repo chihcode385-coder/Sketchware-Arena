@@ -81,6 +81,8 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     private InspectorScreenView screen;
     private TabLayout tabs;
     private RecyclerView list;
+    /** Code Inspector: the "Code" tab */
+    private CodeInspectorPanel codePanel;
     private final TreeAdapter treeAdapter = new TreeAdapter();
     private final AttributesAdapter attributesAdapter = new AttributesAdapter();
     @Nullable
@@ -195,9 +197,14 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         tabs = new TabLayout(this);
         tabs.addTab(tabs.newTab().setText(R.string.inspector_components));
         tabs.addTab(tabs.newTab().setText(R.string.inspector_attributes));
+        tabs.addTab(tabs.newTab().setText(R.string.code_inspector_tab));
         tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
+                boolean code = tab.getPosition() == 2;
+                list.setVisibility(code ? View.GONE : View.VISIBLE);
+                codePanel.setVisible(code);
+                if (code) return;
                 list.setAdapter(tab.getPosition() == 0 ? treeAdapter : attributesAdapter);
                 if (tab.getPosition() == 0) scrollToSelected();
             }
@@ -216,6 +223,8 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         list.setLayoutManager(new LinearLayoutManager(this));
         list.setAdapter(treeAdapter);
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        codePanel = new CodeInspectorPanel(this, scId, packageName, system);
+        root.addView(codePanel.view(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
         if (system) {
@@ -230,6 +239,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        codePanel.onResume();
         // back from the app: show the screen that is open there now
         if (!busy && !system) capture(0, null, null);
     }
@@ -237,6 +247,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         resumed = false;
+        codePanel.onPause();
         super.onPause();
     }
 
@@ -244,6 +255,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
     protected void onDestroy() {
         live = false;
         handler.removeCallbacksAndMessages(null);
+        if (codePanel != null) codePanel.destroy();
         super.onDestroy();
     }
 
@@ -399,6 +411,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
         for (LayoutInspector.Node p = node == null ? null : node.parent; p != null; p = p.parent) collapsed.remove(p.hash);
         treeAdapter.rebuild();
         attributesAdapter.rebuild();
+        codePanel.update(snapshot, node);
         if (!fromCode && node != null && tabs.getSelectedTabPosition() == 0) scrollToSelected();
     }
 
@@ -578,6 +591,7 @@ public class LayoutInspectorActivity extends AppCompatActivity {
                 screen.select(node, false);
                 rebuild();
                 attributesAdapter.rebuild();
+                codePanel.update(snapshot, node);
             });
             holder.itemView.setOnLongClickListener(v -> {
                 if (node.children.isEmpty()) return false;
@@ -607,6 +621,12 @@ public class LayoutInspectorActivity extends AppCompatActivity {
                         rows.add(new Action(getString(R.string.inspector_show_in_layout, found[0], found[1]),
                                 () -> openSource((String) found[0], (Integer) found[1])));
                     }
+                }
+                if (!system && selected.id != null && !selected.compose) {
+                    rows.add(new Action(getString(R.string.code_inspector_show_blocks), () -> {
+                        TabLayout.Tab code = tabs.getTabAt(2);
+                        if (code != null) code.select();
+                    }));
                 }
                 if (!system && snapshot != null && !snapshot.activity.isEmpty()) {
                     String activity = snapshot.activity.substring(snapshot.activity.lastIndexOf('.') + 1);

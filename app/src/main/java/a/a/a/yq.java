@@ -814,12 +814,22 @@ public class yq {
         // Debug builds of Java projects record which generated line belongs to which block, so crashes
         // can point at the block (see pro.sketchware.crash.BlockLineMap). The code itself is unchanged.
         boolean recordBlockMap = exportingType == ExportType.DEBUG_APP && !ProjectLanguage.isKotlin(sc_id);
-        if (recordBlockMap) pro.sketchware.crash.BlockLineMap.begin(sc_id);
+        if (recordBlockMap) {
+            pro.sketchware.crash.BlockLineMap.begin(sc_id);
+            // Code Inspector: debug builds also record which blocks ran (Layout Inspector ▸ Code ▸ Live trace)
+            if (pro.sketchware.inspector.LayoutInspector.isTraceEnabled(pro.sketchware.SketchApplication.getContext(), sc_id)) {
+                pro.sketchware.crash.BlockLineMap.enableTrace(packageName);
+            }
+        }
         ArrayList<SrcCodeBean> srcCodeBeans;
         try {
             srcCodeBeans = a(projectFileManager, projectDataManger, builtInLibraryManager);
             for (SrcCodeBean bean : srcCodeBeans) {
                 bean.source = pro.sketchware.crash.BlockLineMap.process(bean.srcFileName, bean.source);
+            }
+            if (pro.sketchware.crash.BlockLineMap.hasTrace()) {
+                srcCodeBeans.add(new SrcCodeBean(pro.sketchware.crash.BlockLineMap.TRACE_CLASS + ".java",
+                        pro.sketchware.crash.BlockLineMap.traceSource(packageName)));
             }
         } finally {
             if (recordBlockMap) writeBlockLineMap(pro.sketchware.crash.BlockLineMap.end());

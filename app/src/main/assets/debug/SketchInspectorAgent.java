@@ -109,6 +109,26 @@ public class SketchInspectorAgent extends ContentProvider {
                 setResultData(String.valueOf(t));
                 return;
             }
+            if ("trace".equals(intent.getStringExtra("command"))) {
+                // Code Inspector: which blocks ran (no screen needed)
+                int code = RESULT_OK;
+                String data = null;
+                try {
+                    ZipOutputStream zip = new ZipOutputStream(out);
+                    zip.putNextEntry(new ZipEntry("trace.json"));
+                    zip.write(readTrace(intent.getLongExtra("since", -1)).getBytes("UTF-8"));
+                    zip.closeEntry();
+                    zip.finish();
+                } catch (Throwable t) {
+                    code = RESULT_FAILED;
+                    data = String.valueOf(t);
+                } finally {
+                    closeQuietly(out);
+                }
+                setResultCode(code);
+                setResultData(data);
+                return;
+            }
             Activity activity = current == null ? null : current.get();
             if (activity == null || activity.isFinishing()) {
                 closeQuietly(out);
@@ -178,6 +198,43 @@ public class SketchInspectorAgent extends ContentProvider {
                 }
             }, TAG).start();
         }
+    }
+
+    // ------------------------------------------------------------------ Code Inspector
+
+    private static final String BLOCK_MAP_ASSET = "sketchware/blockmap.json";
+    private static final String ACTION_OPEN_BLOCK = "pro.sketchware.action.OPEN_BLOCK";
+    private static JSONObject blockMap;
+    private static boolean blockMapRead;
+    /** "Clear" in the bubble: counts start here */
+    private static long traceBase;
+
+    /** The recorder added by the generator to debug builds (SketchTrace), as JSON; {"missing":true} without it. */
+    static String readTrace(long since) {
+        try {
+            Class<?> recorder = Class.forName("<?package_name?>.SketchTrace");
+            return (String) recorder.getMethod("read", long.class).invoke(null, since);
+        } catch (Throwable t) {
+            return "{\"missing\":true}";
+        }
+    }
+
+    /** generated line → block map of this build (also names the blocks of the trace) */
+    static JSONObject blockMap(Context context) {
+        if (blockMapRead) return blockMap;
+        blockMapRead = true;
+        try {
+            java.io.InputStream in = context.getAssets().open(BLOCK_MAP_ASSET);
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) bytes.write(buffer, 0, n);
+            in.close();
+            blockMap = new JSONObject(new String(bytes.toByteArray(), "UTF-8"));
+        } catch (Throwable t) {
+            blockMap = null;
+        }
+        return blockMap;
     }
 
     private static void closeQuietly(OutputStream out) {
@@ -811,6 +868,9 @@ public class SketchInspectorAgent extends ContentProvider {
         boolean header;
         boolean dim;
         boolean current;
+        /** Code tab: white text, and what a tap does */
+        boolean bright;
+        Runnable click;
         WeakReference<View> view;
     }
 
@@ -835,6 +895,7 @@ public class SketchInspectorAgent extends ContentProvider {
         private final TextView subtitle;
         private final TextView propsTab;
         private final TextView treeTab;
+        private final TextView codeTab;
         private final TextView boundsButton;
         private final ListView list;
         private final RowAdapter adapter = new RowAdapter();
@@ -843,6 +904,7 @@ public class SketchInspectorAgent extends ContentProvider {
         private boolean showBounds;
         private boolean panelTop;
         private boolean treeMode;
+        private boolean codeMode;
         private WeakReference<View> selected = new WeakReference<View>(null);
         private WeakReference<View> measured = new WeakReference<View>(null);
 
@@ -907,12 +969,14 @@ public class SketchInspectorAgent extends ContentProvider {
             buttons.setOrientation(LinearLayout.HORIZONTAL);
             propsTab = button(tr("Attributes", "الخصائص"));
             treeTab = button(tr("Tree", "الشجرة"));
+            codeTab = button(tr("Code", "الكود"));
             TextView parent = button(tr("Parent ↑", "الأب ↑"));
             boundsButton = button(tr("Bounds", "الحدود"));
             TextView move = button("⇅");
             TextView close = button("✕");
             buttons.addView(propsTab);
             buttons.addView(treeTab);
+            buttons.addView(codeTab);
             buttons.addView(parent);
             buttons.addView(boundsButton);
             View space = new View(activity);
@@ -941,6 +1005,7 @@ public class SketchInspectorAgent extends ContentProvider {
                 @Override
                 public void onClick(View v) {
                     treeMode = false;
+                    codeMode = false;
                     refreshPanel(false);
                 }
             });
@@ -948,7 +1013,16 @@ public class SketchInspectorAgent extends ContentProvider {
                 @Override
                 public void onClick(View v) {
                     treeMode = true;
+                    codeMode = false;
                     refreshPanel(true);
+                }
+            });
+            codeTab.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    codeMode = true;
+                    treeMode = false;
+                    refreshPanel(false);
                 }
             });
             parent.setOnClickListener(new OnClickListener() {
@@ -983,7 +1057,9 @@ public class SketchInspectorAgent extends ContentProvider {
                 @Override
                 public void onItemClick(android.widget.AdapterView<?> parent, View row, int position, long id) {
                     Row item = adapter.getItem(position);
-                    if (item.view != null && item.view.get() != null) {
+                    if (item.click != null) {
+                        item.click.run();
+                    } else if (item.view != null && item.view.get() != null) {
                         select(item.view.get());
                     } else if (item.property != null) {
                         editValue(item);
@@ -1118,8 +1194,9 @@ public class SketchInspectorAgent extends ContentProvider {
         }
 
         private void updateButtons() {
-            propsTab.setTextColor(treeMode ? 0xFFBDC1C6 : 0xFF8AB4F8);
+            propsTab.setTextColor(treeMode || codeMode ? 0xFFBDC1C6 : 0xFF8AB4F8);
             treeTab.setTextColor(treeMode ? 0xFF8AB4F8 : 0xFFBDC1C6);
+            codeTab.setTextColor(codeMode ? 0xFF8AB4F8 : 0xFFBDC1C6);
             boundsButton.setTextColor(showBounds ? 0xFF8AB4F8 : 0xFFBDC1C6);
         }
 
@@ -1255,7 +1332,9 @@ public class SketchInspectorAgent extends ContentProvider {
             List<Row> rows = new ArrayList<Row>();
             View view = selected.get();
             int current = -1;
-            if (treeMode) {
+            if (codeMode) {
+                codeRows(view, rows);
+            } else if (treeMode) {
                 current = tree(content(), 0, rows, view);
             } else if (view != null) {
                 try {
@@ -1304,6 +1383,200 @@ public class SketchInspectorAgent extends ContentProvider {
             }
             adapter.set(rows);
             if (scrollToCurrent && current >= 0) list.setSelection(Math.max(0, current - 3));
+        }
+
+        // ---------------------------------------------------------- the Code tab
+
+        private Row header(String name) {
+            Row row = new Row();
+            row.name = name;
+            row.header = true;
+            return row;
+        }
+
+        private Row info(String name) {
+            Row row = new Row();
+            row.name = name;
+            return row;
+        }
+
+        private Row blockRow(final String scId, final String file, final String target, final String event,
+                             final String blockId, final String text, String value) {
+            Row row = new Row();
+            row.name = text;
+            row.value = value;
+            row.bright = true;
+            row.click = new Runnable() {
+                @Override
+                public void run() {
+                    openBlock(scId, file, target, event, blockId, text);
+                }
+            };
+            return row;
+        }
+
+        private void openBlock(String scId, String file, String target, String event, String blockId, String text) {
+            Intent open = new Intent(ACTION_OPEN_BLOCK);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            open.putExtra("sc_id", scId);
+            open.putExtra("java", file);
+            open.putExtra("target", target);
+            open.putExtra("event", event);
+            open.putExtra("block", blockId);
+            open.putExtra("block_text", text);
+            open.putExtra("error", tr("Code Inspector", "فاحص الكود"));
+            try {
+                getContext().startActivity(open);
+            } catch (Throwable t) {
+                toast(tr("Sketchware isn't installed on this device", "Sketchware مش متثبت على الجهاز ده"));
+            }
+        }
+
+        private String eventLabel(String target, String event) {
+            if ("moreBlock".equals(event)) return "More Block " + target;
+            if ("initializeLogic".equals(event)) return "onCreate";
+            return target.equals(event) ? event : target + " · " + event;
+        }
+
+        private boolean mentions(String text, String word) {
+            int at = text.indexOf(word);
+            while (at >= 0) {
+                boolean before = at == 0 || !Character.isJavaIdentifierPart(text.charAt(at - 1));
+                int end = at + word.length();
+                boolean after = end >= text.length() || !Character.isJavaIdentifierPart(text.charAt(end));
+                if (before && after) return true;
+                at = text.indexOf(word, at + 1);
+            }
+            return false;
+        }
+
+        /** The selected view's events with their blocks, the other blocks using it, and the blocks that ran last. */
+        private void codeRows(View view, List<Row> rows) {
+            JSONObject map = blockMap(getContext());
+            JSONObject files = map == null ? null : map.optJSONObject("files");
+            if (files == null) {
+                rows.add(info(tr("This build has no block map: Run the project from Sketchware (Java, debug build).",
+                        "البيلد ده ملوش خريطة بلوكات: اعمل Run للمشروع من Sketchware (Java، بيلد debug).")));
+                return;
+            }
+            String scId = map.optString("sc_id");
+            // recorder: how often each block ran (since "Clear") and the last ones
+            JSONArray traceIds = map.optJSONArray("trace");
+            JSONArray entries = null;
+            boolean traceOk = false;
+            try {
+                JSONObject trace = new JSONObject(readTrace(Math.max(0, traceBase)));
+                traceOk = !trace.optBoolean("missing") && traceIds != null
+                        && trace.optLong("token") == map.optLong("trace_token", -1);
+                entries = trace.optJSONArray("entries");
+            } catch (Throwable ignored) {
+            }
+            java.util.HashMap<String, Integer> counts = new java.util.HashMap<String, Integer>();
+            if (traceOk && entries != null) {
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONArray e = entries.optJSONArray(i);
+                    JSONArray t = e == null ? null : traceIds.optJSONArray(e.optInt(1));
+                    if (t == null) continue;
+                    String key = t.optString(0) + "|" + t.optString(1) + "|" + t.optString(2) + "|" + t.optString(3);
+                    Integer old = counts.get(key);
+                    counts.put(key, old == null ? 1 : old + 1);
+                }
+            }
+            String screen = activity.getClass().getSimpleName() + ".java";
+            List<String> names = new ArrayList<String>();
+            if (files.has(screen)) names.add(screen);
+            Iterator<String> keys = files.keys();
+            while (keys.hasNext()) {
+                String name = keys.next();
+                if (!name.equals(screen)) names.add(name);
+            }
+            String id = view == null ? null : idOf(view);
+            if (view != null && id == null) {
+                rows.add(info(tr("This view has no id, so no blocks use it.", "الـ View ده ملوش id، فمفيش بلوكات بتستخدمه.")));
+            }
+            if (id != null) {
+                rows.add(header(tr("Blocks of #", "بلوكات #") + id));
+                int found = 0;
+                List<Row> usages = new ArrayList<Row>();
+                for (String name : names) {
+                    JSONObject file = files.optJSONObject(name);
+                    JSONArray events = file == null ? null : file.optJSONArray("events");
+                    JSONArray blocks = file == null ? null : file.optJSONArray("blocks");
+                    if (events == null || blocks == null) continue;
+                    for (int e = 0; e < events.length(); e++) {
+                        JSONArray ev = events.optJSONArray(e);
+                        if (ev == null) continue;
+                        String target = ev.optString(2);
+                        String event = ev.optString(3);
+                        boolean own = target.equals(id) || target.equals("_drawer_" + id);
+                        boolean headerAdded = false;
+                        for (int b = 0; b < blocks.length(); b++) {
+                            JSONArray block = blocks.optJSONArray(b);
+                            if (block == null || block.optInt(1) != e) continue;
+                            String blockId = block.optString(2);
+                            String text = block.optString(3);
+                            Integer ran = counts.get(name + "|" + target + "|" + event + "|" + blockId);
+                            String value = ran == null ? null : "✓ ×" + ran;
+                            if (own) {
+                                if (!headerAdded) {
+                                    Row h = info("▸ " + event + (name.equals(screen) ? "" : "  (" + name.replace(".java", "") + ")"));
+                                    h.bright = true;
+                                    rows.add(h);
+                                    headerAdded = true;
+                                }
+                                Row row = blockRow(scId, name, target, event, blockId, "    " + text, value);
+                                rows.add(row);
+                                found++;
+                            } else if (mentions(text, id)) {
+                                usages.add(blockRow(scId, name, target, event, blockId, text,
+                                        eventLabel(target, event) + (value == null ? "" : "  " + value)));
+                            }
+                        }
+                    }
+                }
+                if (found == 0) rows.add(info(tr("No event of this view has blocks.", "مفيش حدث للـ View ده فيه بلوكات.")));
+                if (!usages.isEmpty()) {
+                    rows.add(header(tr("Other blocks using #", "بلوكات تانية بتستخدم #") + id + "  (" + usages.size() + ")"));
+                    rows.addAll(usages);
+                }
+            }
+            rows.add(header(tr("Last blocks that ran", "آخر بلوكات اتنفذت")));
+            if (traceIds == null) {
+                rows.add(info(tr("The trace is off for this build (Layout Inspector ▸ Code ▸ Live trace).",
+                        "التتبع مقفول في البيلد ده (فاحص الواجهة ▸ الكود ▸ التتبع المباشر).")));
+                return;
+            }
+            if (!traceOk) {
+                rows.add(info(tr("The app changed since it was built (Apply Changes): Run it again to trace.",
+                        "التطبيق اتغير من ساعة ما اتبنى (Apply Changes): اعمل Run تاني عشان التتبع.")));
+                return;
+            }
+            Row clear = info(tr("⟲ Clear", "⟲ مسح"));
+            clear.bright = true;
+            clear.click = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        traceBase = new JSONObject(readTrace(-1)).optLong("count");
+                    } catch (Throwable ignored) {
+                    }
+                    refreshPanel(false);
+                }
+            };
+            rows.add(clear);
+            int shown = 0;
+            java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
+            for (int i = entries == null ? -1 : entries.length() - 1; i >= 0 && shown < 60; i--, shown++) {
+                JSONArray e = entries.optJSONArray(i);
+                JSONArray t = e == null ? null : traceIds.optJSONArray(e.optInt(1));
+                if (t == null) continue;
+                String target = t.optString(1);
+                String event = t.optString(2);
+                rows.add(blockRow(scId, t.optString(0), target, event, t.optString(3), t.optString(4),
+                        format.format(new java.util.Date(e.optLong(2))) + "  " + eventLabel(target, event)));
+            }
+            if (shown == 0) rows.add(info(tr("Nothing ran yet: use the app, then look here again.",
+                    "لسه مفيش حاجة اتنفذت: استخدم التطبيق وبعدين ارجع هنا.")));
         }
 
         private Row attrRow(String name, String value, String property) {
@@ -1444,7 +1717,7 @@ public class SketchInspectorAgent extends ContentProvider {
                     view.setTextColor(row.dim ? 0xFF80868B : Color.WHITE);
                     view.setPadding((int) ((4 + row.depth * 10) * dp), (int) (5 * dp), (int) (4 * dp), (int) (5 * dp));
                     text.append(row.name);
-                    if (row.view == null) {
+                    if (row.view == null && !row.bright) {
                         text.setSpan(new android.text.style.ForegroundColorSpan(0xFFBDC1C6), 0, text.length(), 0);
                     }
                     if (row.value != null) {

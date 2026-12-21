@@ -84,6 +84,17 @@ public final class LayoutInspector {
                 .putBoolean("in_app:" + scId, enabled).apply();
     }
 
+    /** Code Inspector: debug builds record which blocks ran (per project; on unless turned off). */
+    public static boolean isTraceEnabled(@Nullable Context context, @Nullable String scId) {
+        if (context == null) return true;
+        return context.getSharedPreferences("layout_inspector", Context.MODE_PRIVATE).getBoolean("trace:" + scId, true);
+    }
+
+    public static void setTraceEnabled(Context context, @Nullable String scId, boolean enabled) {
+        context.getSharedPreferences("layout_inspector", Context.MODE_PRIVATE).edit()
+                .putBoolean("trace:" + scId, enabled).apply();
+    }
+
     /** {@link #capture} with this "property" shows ("true") or hides the bubble in the running app. */
     public static final String IN_APP_PROPERTY = "@in_app_overlay";
 
@@ -173,6 +184,95 @@ public final class LayoutInspector {
         } catch (Exception e) {
             answered[0] = true;
             callback.onError(String.valueOf(e), false, false);
+            return;
+        }
+        handler.postDelayed(timeout, 15000);
+    }
+
+    public interface TraceCallback {
+        /** the JSON of the app's recorder ({"token", "count", "first", "entries": [[seq, id, time]…]}, or {"missing": true}) */
+        void onTrace(JSONObject trace);
+
+        void onError(@Nullable String message, boolean noAgent);
+    }
+
+    /**
+     * Code Inspector: asks the app's agent which blocks ran from {@code since} on (a sequence number of the
+     * recorder; -1 only returns the current count).
+     */
+    public static void trace(Activity activity, String packageName, long since, TraceCallback callback) {
+        Handler handler = new Handler(Looper.getMainLooper());
+        File dir = activity.getExternalFilesDir("inspector");
+        if (dir == null) dir = new File(activity.getCacheDir(), "inspector");
+        dir.mkdirs();
+        File file = new File(dir, "trace.zip");
+        Uri uri;
+        try {
+            FileUtil.writeFile(file.getAbsolutePath(), "");
+            uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".provider", file);
+            activity.grantUriPermission(packageName, uri,
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception e) {
+            callback.onError(String.valueOf(e), false);
+            return;
+        }
+        boolean[] answered = {false};
+        Runnable timeout = () -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            callback.onError("The app did not answer", false);
+        };
+        Intent intent = new Intent(ACTION)
+                .setComponent(new ComponentName(packageName, packageName + "." + AGENT + "$Receiver"))
+                .setData(uri)
+                .putExtra("command", "trace")
+                .putExtra("since", since)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND);
+        try {
+            activity.sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent result) {
+                    if (answered[0]) return;
+                    answered[0] = true;
+                    handler.removeCallbacks(timeout);
+                    int code = getResultCode();
+                    String data = getResultData();
+                    if (code == RESULT_OK) {
+                        new Thread(() -> {
+                            JSONObject trace = null;
+                            try (ZipInputStream zip = new ZipInputStream(new FileInputStream(file))) {
+                                ZipEntry entry;
+                                while ((entry = zip.getNextEntry()) != null) {
+                                    if (entry.getName().equals("trace.json")) {
+                                        trace = new JSONObject(new String(readAll(zip), StandardCharsets.UTF_8));
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                            }
+                            // an agent from before the Code Inspector answers with a snapshot
+                            JSONObject answer = trace;
+                            handler.post(() -> {
+                                if (answer != null) {
+                                    callback.onTrace(answer);
+                                } else {
+                                    try {
+                                        callback.onTrace(new JSONObject().put("missing", true));
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            });
+                        }, "LayoutInspector").start();
+                    } else if (code == 0) {
+                        callback.onError(null, true);
+                    } else {
+                        callback.onError(data != null ? data : "error " + code, false);
+                    }
+                }
+            }, handler, 0, null, null);
+        } catch (Exception e) {
+            answered[0] = true;
+            callback.onError(String.valueOf(e), false);
             return;
         }
         handler.postDelayed(timeout, 15000);

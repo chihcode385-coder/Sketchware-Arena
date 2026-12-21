@@ -235,6 +235,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         reopen.removeExtra(EXTRA_AI_FIX);
         reopen.removeExtra(EXTRA_OPEN_BLOCK);
         reopen.removeExtra(EXTRA_OPEN_LOCATION);
+        reopen.removeExtra(EXTRA_APPLY_CHANGES);
         reopen.putExtra("sc_id", sc_id);
         if (rebuild) reopen.putExtra(EXTRA_AI_FIX_BUILD, true);
         B = true;
@@ -646,6 +647,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     /** Bundle extra: open a place of the project once it's loaded (build error → layout): kind="layout", xml. */
     public static final String EXTRA_OPEN_LOCATION = "open_location";
+    /** Boolean extra: Apply Changes to the running app (Code Inspector, after editing a block). */
+    public static final String EXTRA_APPLY_CHANGES = "apply_changes";
     /** Boolean extra: start "AI Fix" for the last build error once the project is loaded. */
     public static final String EXTRA_AI_FIX = "ai_fix";
     /** Boolean extra (internal): the AI agent changed the project, build again to check its fix. */
@@ -777,6 +780,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         reopen.removeExtra(EXTRA_AI_FIX);
         reopen.removeExtra(EXTRA_OPEN_BLOCK);
         reopen.removeExtra(EXTRA_OPEN_LOCATION);
+        reopen.removeExtra(EXTRA_APPLY_CHANGES);
         reopen.putExtra("sc_id", sc_id);
         if (sheetOpen) reopen.putExtra(EXTRA_AI_BUILD_SHEET, true);
         B = true;
@@ -796,6 +800,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         super.onNewIntent(intent);
         if (intent == null || (intent.getBundleExtra(EXTRA_OPEN_BLOCK) == null
                 && intent.getBundleExtra(EXTRA_OPEN_LOCATION) == null
+                && !intent.getBooleanExtra(EXTRA_APPLY_CHANGES, false)
                 && !intent.getBooleanExtra(EXTRA_AI_FIX, false))) return;
         String requested = intent.getStringExtra("sc_id");
         if (requested != null && requested.equals(sc_id)) {
@@ -818,6 +823,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
     private void maybeOpenPendingBlock() {
         Intent pending = getIntent();
+        if (pending.getBooleanExtra(EXTRA_APPLY_CHANGES, false)) {
+            pending.removeExtra(EXTRA_APPLY_CHANGES);
+            applyChanges(ApplyChanges.Mode.AUTO);
+            return;
+        }
         if (pending.getBooleanExtra(EXTRA_AI_FIX_BUILD, false)) {
             pending.removeExtra(EXTRA_AI_FIX_BUILD);
             buildForAiFix();

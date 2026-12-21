@@ -7,9 +7,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,11 +59,14 @@ public final class BlockLineMap {
         final int event;
         final String blockId;
         final String text;
+        /** a trace call may be put in front of it (not code blocks such as "add source directly") */
+        final boolean traceable;
 
-        Block(int event, String blockId, String text) {
+        Block(int event, String blockId, String text, boolean traceable) {
             this.event = event;
             this.blockId = blockId;
             this.text = text;
+            this.traceable = traceable;
         }
     }
 
@@ -69,6 +75,11 @@ public final class BlockLineMap {
         final List<Event> events = new ArrayList<>();
         final List<Block> blocks = new ArrayList<>();
         final Map<String, JSONObject> files = new LinkedHashMap<>();
+        /** Code Inspector trace: class of the generated recorder, or null when off */
+        String traceClass;
+        long traceToken;
+        /** trace id -> [file, target, event, blockId, text] */
+        final JSONArray trace = new JSONArray();
 
         Session(String scId) {
             this.scId = scId;
@@ -89,7 +100,9 @@ public final class BlockLineMap {
         try {
             JSONObject files = new JSONObject();
             for (Map.Entry<String, JSONObject> e : s.files.entrySet()) files.put(e.getKey(), e.getValue());
-            return new JSONObject().put("sc_id", s.scId).put("version", 1).put("files", files);
+            JSONObject map = new JSONObject().put("sc_id", s.scId).put("version", 1).put("files", files);
+            if (s.trace.length() > 0) map.put("trace", s.trace).put("trace_token", s.traceToken);
+            return map;
         } catch (JSONException e) {
             return null;
         }
@@ -97,6 +110,97 @@ public final class BlockLineMap {
 
     public static boolean isActive() {
         return SESSION.get() != null;
+    }
+
+    // ------------------------------------------------------------------ Code Inspector trace
+
+    /** Name of the class the generator adds to debug builds that record which blocks ran. */
+    public static final String TRACE_CLASS = "SketchTrace";
+
+    /**
+     * Code Inspector: while recording, {@link #process} also puts a call that records the block in front of the
+     * first line of every statement block (on the same line, so line numbers and the crash map don't change).
+     */
+    public static void enableTrace(String packageName) {
+        Session s = SESSION.get();
+        if (s == null || packageName == null || packageName.isEmpty()) return;
+        s.traceClass = packageName + "." + TRACE_CLASS;
+        s.traceToken = (new java.util.Random().nextLong() & 0x000FFFFFFFFFFFFFL) | 1L;
+    }
+
+    /** @return true if {@link #process} added trace calls, so the {@link #traceSource} class must be added */
+    public static boolean hasTrace() {
+        Session s = SESSION.get();
+        return s != null && s.trace.length() > 0;
+    }
+
+    /** Source of the recorder class called by the trace calls. */
+    public static String traceSource(String packageName) {
+        Session s = SESSION.get();
+        long token = s == null ? 0 : s.traceToken;
+        return "package " + packageName + ";\n\n"
+                + "/** Sketchware Arena (debug builds only): which blocks ran, read by the Code Inspector. Generated. */\n"
+                + "public final class " + TRACE_CLASS + " {\n"
+                + "    public static final long TOKEN = " + token + "L;\n"
+                + "    private static final int SIZE = 4096;\n"
+                + "    private static final int[] IDS = new int[SIZE];\n"
+                + "    private static final long[] TIMES = new long[SIZE];\n"
+                + "    private static long count;\n\n"
+                + "    private " + TRACE_CLASS + "() {\n    }\n\n"
+                + "    public static void t(int id) {\n"
+                + "        long now = System.currentTimeMillis();\n"
+                + "        synchronized (IDS) {\n"
+                + "            int i = (int) (count % SIZE);\n"
+                + "            IDS[i] = id;\n"
+                + "            TIMES[i] = now;\n"
+                + "            count++;\n"
+                + "        }\n"
+                + "    }\n\n"
+                + "    /** JSON of the entries from {@code since} on ([seq, id, time]); none if since < 0. */\n"
+                + "    public static String read(long since) {\n"
+                + "        StringBuilder sb = new StringBuilder(256);\n"
+                + "        synchronized (IDS) {\n"
+                + "            long first = Math.max(0, count - SIZE);\n"
+                + "            sb.append(\"{\\\"token\\\":\").append(TOKEN).append(\",\\\"count\\\":\").append(count)\n"
+                + "                    .append(\",\\\"first\\\":\").append(first).append(\",\\\"entries\\\":[\");\n"
+                + "            if (since >= 0) {\n"
+                + "                long from = Math.max(since, first);\n"
+                + "                for (long seq = from; seq < count; seq++) {\n"
+                + "                    int i = (int) (seq % SIZE);\n"
+                + "                    if (seq > from) sb.append(',');\n"
+                + "                    sb.append('[').append(seq).append(',').append(IDS[i]).append(',').append(TIMES[i]).append(']');\n"
+                + "                }\n"
+                + "            }\n"
+                + "            sb.append(\"]}\");\n"
+                + "        }\n"
+                + "        return sb.toString();\n"
+                + "    }\n"
+                + "}\n";
+    }
+
+    private static final Set<String> NO_TRACE_WORDS = new HashSet<>(Arrays.asList("else", "catch", "finally", "case",
+            "default", "public", "private", "protected", "static", "abstract", "class", "interface", "enum", "import",
+            "package", "extends", "implements", "throws", "native", "transient", "volatile", "strictfp", "record"));
+
+    /**
+     * Whether a statement can safely be put in front of {@code line}: the previous code line ends a statement or
+     * opens / closes a block, and the line starts a statement (not "else", a declaration, a label…).
+     */
+    static boolean canTrace(@Nullable String previous, String line) {
+        String t = line.trim();
+        if (t.isEmpty() || previous == null || previous.isEmpty() || previous.contains("//")) return false;
+        char last = previous.charAt(previous.length() - 1);
+        if (last != '{' && last != '}' && last != ';') return false;
+        char c = t.charAt(0);
+        if (c != '(' && !Character.isJavaIdentifierStart(c)) return false;
+        int end = 0;
+        while (end < t.length() && Character.isJavaIdentifierPart(t.charAt(end))) end++;
+        String word = t.substring(0, end);
+        if (NO_TRACE_WORDS.contains(word)) return false;
+        if (word.equals("while") && last == '}') return false; // the end of a do-while
+        if (t.startsWith("super(") || t.startsWith("this(") || t.startsWith("super (") || t.startsWith("this (")) return false;
+        // labels ("outer:") are skipped too, they must stay right in front of their loop
+        return end >= t.length() || t.charAt(end) != ':' || t.startsWith(word + "::");
     }
 
     /** @return an event id for {@link #blockMarker}/{@link #endMarker}, or -1 if not recording */
@@ -108,9 +212,14 @@ public final class BlockLineMap {
     }
 
     public static String blockMarker(int eventId, String blockId, String text) {
+        return blockMarker(eventId, blockId, text, true);
+    }
+
+    /** @param traceable false for code blocks ("add source directly"…): no trace call in front of them */
+    public static String blockMarker(int eventId, String blockId, String text, boolean traceable) {
         Session s = SESSION.get();
         if (s == null || eventId < 0) return "";
-        s.blocks.add(new Block(eventId, blockId, text.length() > 160 ? text.substring(0, 157) + "…" : text));
+        s.blocks.add(new Block(eventId, blockId, text.length() > 160 ? text.substring(0, 157) + "…" : text, traceable));
         return "/*@swb:" + (s.blocks.size() - 1) + "*/";
     }
 
@@ -145,15 +254,19 @@ public final class BlockLineMap {
         StringBuilder out = new StringBuilder(code.length());
         int line = 1;
         int start = 0;
+        String previous = null;
         while (start <= code.length()) {
             int nl = code.indexOf('\n', start);
             String text = nl < 0 ? code.substring(start) : code.substring(start, nl);
             if (text.contains("/*@sw")) {
                 Matcher m = MARKER.matcher(text);
+                int outermost = -1;
                 while (m.find()) {
                     int id = Integer.parseInt(m.group(2));
                     if ("b".equals(m.group(1))) {
                         if (id < s.blocks.size()) {
+                            // markers are appended: the last one on a line belongs to the block the line starts with
+                            outermost = id;
                             blockLines.add(new int[]{line, id});
                             int ev = s.blocks.get(id).event;
                             int[] range = eventRanges.get(ev);
@@ -167,7 +280,19 @@ public final class BlockLineMap {
                     }
                 }
                 text = m.reset().replaceAll("");
+                if (s.traceClass != null && outermost >= 0 && s.blocks.get(outermost).traceable
+                        && canTrace(previous, text.replace("\r", ""))) {
+                    Block b = s.blocks.get(outermost);
+                    Event ev = s.events.get(b.event);
+                    int traceId = s.trace.length();
+                    s.trace.put(new JSONArray().put(fileName).put(ev.target).put(ev.event).put(b.blockId).put(b.text));
+                    int indent = 0;
+                    while (indent < text.length() && Character.isWhitespace(text.charAt(indent))) indent++;
+                    text = text.substring(0, indent) + s.traceClass + ".t(" + traceId + ");" + text.substring(indent);
+                }
             }
+            String trimmed = text.trim();
+            if (!trimmed.isEmpty()) previous = trimmed;
             out.append(text);
             if (nl < 0) break;
             out.append('\n');

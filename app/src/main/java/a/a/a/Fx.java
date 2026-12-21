@@ -97,7 +97,7 @@ public class Fx {
             code = "(" + opcode + ")";
         } else if (mapEventId >= 0 && !code.isEmpty() && isStatementBlock(bean)) {
             code = pro.sketchware.crash.BlockLineMap.markFirstLine(code,
-                    pro.sketchware.crash.BlockLineMap.blockMarker(mapEventId, bean.id, describeBlock(bean, 0)));
+                    pro.sketchware.crash.BlockLineMap.blockMarker(mapEventId, bean.id, describeBlock(bean, 0), !isCodeBlock(bean)));
         }
 
         if (bean.nextBlock >= 0) {
@@ -105,6 +105,12 @@ public class Fx {
         }
 
         return code;
+    }
+
+    /** Code blocks ("add source directly"…) can be anything, the Code Inspector's trace leaves them alone. */
+    private static boolean isCodeBlock(BlockBean bean) {
+        String op = bean.opCode == null ? "" : bean.opCode.toLowerCase(java.util.Locale.ROOT);
+        return op.contains("addsourcedirectly") || op.startsWith("asd") || op.equals("addcustomcode");
     }
 
     private static boolean isStatementBlock(BlockBean bean) {

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="code_inspector_tab">الكود</string>
+    <string name="code_inspector_element">كود العنصر</string>
+    <string name="code_inspector_trace">التتبع المباشر</string>
+    <string name="code_inspector_show_blocks">اعرض البلوكات بتاعته (الكود)</string>
+    <string name="code_inspector_class">كلاس الـ View: %1$s</string>
+    <string name="code_inspector_other_apps">البلوكات بتظهر لعناصر مشاريع Sketchware بتاعتك بس (بيلد debug متشغل من Sketchware). التطبيقات التانية بيظهر فيها كلاس الـ View بس.</string>
+    <string name="code_inspector_pick">اضغط على أي View في الشاشة عشان تشوف البلوكات بتاعته: الأحداث بتاعته، والبلوكات في الأحداث التانية اللي بتستخدمه.</string>
+    <string name="code_inspector_no_id">الـ View ده ملوش id، فمفيش بلوكات بتستخدمه. اختار الأب بتاعه أو View تاني.</string>
+    <string name="code_inspector_no_screen">الشاشة %1$s مش موجودة في المشروع ده.</string>
+    <string name="code_inspector_no_events">#%1$s ملوش أحداث في الشاشة دي.</string>
+    <string name="code_inspector_empty_event">مفيش بلوكات في الحدث ده.</string>
+    <string name="code_inspector_open">افتح في المحرر</string>
+    <string name="code_inspector_used_in">بلوكات تانية بتستخدم #%1$s (%2$d)</string>
+    <string name="code_inspector_in_event">في %1$s</string>
+    <string name="code_inspector_last_run">آخر تشغيل %1$s · %2$d اتنفذ · %3$d اتخطّى (باهت)</string>
+    <string name="code_inspector_apply_hint">غيّرت البلوكات؟ ابعتها للتطبيق وهو شغال.</string>
+    <string name="code_inspector_apply">طبّق التغييرات</string>
+    <string name="code_inspector_from">اتفتح من فاحص الكود</string>
+    <string name="code_trace_record">سجّل</string>
+    <string name="code_trace_stop">وقّف</string>
+    <string name="code_trace_clear">امسح</string>
+    <string name="code_trace_open_app">افتح التطبيق</string>
+    <string name="code_trace_switch">سجّل البلوكات في بيلدات الـ Run</string>
+    <string name="code_trace_switch_note">هيشتغل مع الـ Run الجاي للمشروع.</string>
+    <string name="code_trace_no_map">اعمل Run للمشروع مرة من Sketchware (بيلد debug لمشروع Java) عشان تتبع البلوكات بتاعته.</string>
+    <string name="code_trace_off">التتبع مقفول للمشروع ده: افتحه من فوق، وبعدين اعمل Run تاني.</string>
+    <string name="code_trace_idle">دوس سجّل، استخدم التطبيق، وارجع هنا: كل حدث اتنفذ هيظهر بالترتيب، مع البلوكات اللي اتنفذت واللي اتخطّت.</string>
+    <string name="code_trace_started">بيسجّل: استخدم التطبيق وارجع هنا</string>
+    <string name="code_trace_recording">بيسجّل… استخدم التطبيق وارجع. %1$d حدث لحد دلوقتي.</string>
+    <string name="code_trace_missing">التطبيق الشغال دلوقتي مفيهوش تتبع: اعمل Run للمشروع تاني من Sketchware.</string>
+    <string name="code_trace_other_build">التطبيق الشغال دلوقتي من بيلد تاني (أو Apply Changes): اعمل Run تاني عشان تتبعه.</string>
+    <string name="code_trace_lost">شوية بلوكات قديمة راحت (أكتر من 4096 اتنفذوا من آخر مرة).</string>
+    <string name="code_trace_no_agent">التطبيق مش بيلد debug متشغل من Sketchware، أو مش متثبت.</string>
+    <string name="code_trace_error">مقدرتش أقرا التتبع: %1$s</string>
+    <string name="code_trace_only">الأحداث بتاعة / اللي بتستخدم #%1$s بس</string>
+    <string name="code_trace_run_summary">%1$d بلوك اتنفذ · %2$d اتخطّى</string>
+    <string name="code_trace_ran_order">ترتيب تنفيذ البلوكات:</string>
+    <string name="code_trace_ran_last">آخر واحد اتنفذ: %1$s</string>
+    <string name="code_trace_none">لسه مفيش حاجة اتنفذت.</string>
+</resources>
