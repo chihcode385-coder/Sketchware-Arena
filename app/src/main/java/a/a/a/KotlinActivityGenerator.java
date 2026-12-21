@@ -299,7 +299,7 @@ public class KotlinActivityGenerator {
         ArrayList<BlockBean> onCreateBlocks = allBlocks == null ? null : allBlocks.get("onCreate_initializeLogic");
         Set<String> onCreateImports = new LinkedHashSet<>();
         String initializeLogicBody = KotlinBlockGenerator.generate(activityName, buildConfig, onCreateBlocks,
-                isViewBindingEnabled, onCreateImports);
+                isViewBindingEnabled, onCreateImports, "onCreate", "initializeLogic");
         for (String anImport : onCreateImports) addImport(anImport);
 
         Map<String, List<String>> lifecycleExtras = new HashMap<>();

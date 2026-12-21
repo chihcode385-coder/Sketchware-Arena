@@ -67,6 +67,10 @@ public class KotlinBlockGenerator {
     private Map<String, BlockBean> blockMap;
     private String moreBlock = "";
     private ArrayList<HashMap<String, Object>> extraBlockData;
+    /** Event this code belongs to, for the block line map of debug builds (see pro.sketchware.crash.BlockLineMap). */
+    private String mapTarget;
+    private String mapEvent;
+    private int mapEventId = -1;
 
     public KotlinBlockGenerator(String activityName, jq buildConfig, ArrayList<BlockBean> eventBlocks,
                                 boolean isViewBindingEnabled, Set<String> imports) {
@@ -87,12 +91,30 @@ public class KotlinBlockGenerator {
      */
     public static String generate(String activityName, jq buildConfig, ArrayList<BlockBean> blocks,
                                   boolean isViewBindingEnabled, Set<String> imports) {
+        return generate(activityName, buildConfig, blocks, isViewBindingEnabled, imports, null, null);
+    }
+
+    /**
+     * Like {@link #generate(String, jq, ArrayList, boolean, Set)}, tagging the code with the event it belongs to
+     * ({@code targetId}, {@code eventName} as in the project data). Only has an effect while a debug build records
+     * the block line map (crash → block, Code Inspector); the generated code itself never changes.
+     */
+    public static String generate(String activityName, jq buildConfig, ArrayList<BlockBean> blocks,
+                                  boolean isViewBindingEnabled, Set<String> imports, String targetId, String eventName) {
         if (blocks == null || blocks.isEmpty()) return "";
         try {
-            return new KotlinBlockGenerator(activityName, buildConfig, blocks, isViewBindingEnabled, imports).generate();
+            return new KotlinBlockGenerator(activityName, buildConfig, blocks, isViewBindingEnabled, imports)
+                    .forEvent(targetId, eventName).generate();
         } catch (Exception e) {
             return "// Failed to generate Kotlin code for this event's blocks: " + e.toString().replace('\n', ' ');
         }
+    }
+
+    /** See {@link a.a.a.Fx#forEvent}. */
+    public KotlinBlockGenerator forEvent(String targetId, String eventName) {
+        mapTarget = targetId;
+        mapEvent = eventName;
+        return this;
     }
 
     public String generate() {
@@ -102,7 +124,11 @@ public class KotlinBlockGenerator {
             blockMap.put(bean.id, bean);
         }
         imports.addAll(DEFAULT_IMPORTS);
+        mapEventId = pro.sketchware.crash.BlockLineMap.startEvent(mapTarget, mapEvent);
         String code = generateBlock(eventBlocks.get(0), "");
+        if (mapEventId >= 0 && !code.isEmpty()) {
+            code += pro.sketchware.crash.BlockLineMap.endMarker(mapEventId);
+        }
         code = code.replace("$className", activityName)
                 .replace("$context", isActivity ? "this@" + activityName : "requireContext()");
         if (!isActivity) code = toFragmentCode(code);
@@ -121,6 +147,9 @@ public class KotlinBlockGenerator {
         String code = opcode;
         if (needsParentheses(bean.opCode, parentOpcode)) {
             code = "(" + opcode + ")";
+        } else if (mapEventId >= 0 && !code.isEmpty() && isStatementBlock(bean)) {
+            code = pro.sketchware.crash.BlockLineMap.markFirstLine(code,
+                    pro.sketchware.crash.BlockLineMap.blockMarker(mapEventId, bean.id, describeBlock(bean, 0), !isCodeBlock(bean)));
         }
         if (bean.nextBlock >= 0) {
             String next = generateBlock(String.valueOf(bean.nextBlock), moreBlock);
@@ -132,6 +161,44 @@ public class KotlinBlockGenerator {
     private String generateBlock(String blockId, String parentOpcode) {
         BlockBean bean = blockMap.get(blockId);
         return bean == null ? "" : generateBlock(bean, parentOpcode);
+    }
+
+    /** Code blocks ("add source directly"…) can be anything, the Code Inspector's trace leaves them alone. */
+    private static boolean isCodeBlock(BlockBean bean) {
+        String op = bean.opCode == null ? "" : bean.opCode.toLowerCase(Locale.ROOT);
+        return op.contains("addsourcedirectly") || op.startsWith("asd") || op.equals("addcustomcode");
+    }
+
+    private static boolean isStatementBlock(BlockBean bean) {
+        String type = bean.type;
+        return " ".equals(type) || "c".equals(type) || "e".equals(type) || "f".equals(type);
+    }
+
+    /** Readable one-line text of a block for the block line map: its spec with the parameters filled in. */
+    private String describeBlock(BlockBean bean, int depth) {
+        String spec = bean.spec == null || bean.spec.isEmpty() ? bean.opCode : bean.spec;
+        if (spec == null) return "";
+        StringBuilder sb = new StringBuilder();
+        Matcher m = PARAM_TYPES.matcher(spec);
+        int last = 0;
+        int i = 0;
+        while (m.find()) {
+            sb.append(spec, last, m.start());
+            String p = bean.parameters != null && i < bean.parameters.size() ? bean.parameters.get(i) : "";
+            if (p == null || p.isEmpty()) {
+                p = "_";
+            } else if (p.charAt(0) == '@') {
+                BlockBean nested = blockMap.get(p.substring(1));
+                p = nested == null || depth >= 2 ? "(…)" : "(" + describeBlock(nested, depth + 1) + ")";
+            } else if ("%s".equals(m.group())) {
+                p = "\"" + p + "\"";
+            }
+            sb.append(p);
+            i++;
+            last = m.end();
+        }
+        sb.append(spec.substring(last));
+        return sb.toString().replace('\n', ' ').trim();
     }
 
     private String subStack(int id) {

@@ -24,7 +24,7 @@
     <string name="code_trace_open_app">افتح التطبيق</string>
     <string name="code_trace_switch">سجّل البلوكات في بيلدات الـ Run</string>
     <string name="code_trace_switch_note">هيشتغل مع الـ Run الجاي للمشروع.</string>
-    <string name="code_trace_no_map">اعمل Run للمشروع مرة من Sketchware (بيلد debug لمشروع Java) عشان تتبع البلوكات بتاعته.</string>
+    <string name="code_trace_no_map">اعمل Run للمشروع مرة من Sketchware (بيلد debug، Java أو Kotlin) عشان تتبع البلوكات بتاعته.</string>
     <string name="code_trace_off">التتبع مقفول للمشروع ده: افتحه من فوق، وبعدين اعمل Run تاني.</string>
     <string name="code_trace_idle">دوس سجّل، استخدم التطبيق، وارجع هنا: كل حدث اتنفذ هيظهر بالترتيب، مع البلوكات اللي اتنفذت واللي اتخطّت.</string>
     <string name="code_trace_started">بيسجّل: استخدم التطبيق وارجع هنا</string>

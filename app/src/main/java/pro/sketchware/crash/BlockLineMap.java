@@ -203,6 +203,81 @@ public final class BlockLineMap {
         return end >= t.length() || t.charAt(end) != ':' || t.startsWith(word + "::");
     }
 
+    /**
+     * Key of a generated file in the map: its name, except Kotlin screens ({@code MainActivity.kt}) which use the
+     * screen's Java name ({@code MainActivity.java}) like the project data, the Code Inspector and crash frames do.
+     */
+    public static String mapKey(String fileName) {
+        return fileName != null && fileName.endsWith(".kt") ? fileName.substring(0, fileName.length() - 3) + ".java" : fileName;
+    }
+
+    private static final Set<String> KOTLIN_KEYWORDS = new HashSet<>(Arrays.asList("as", "break", "class", "continue",
+            "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null", "object", "package", "return",
+            "super", "this", "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while"));
+
+    /** {@code com.my.in.SketchTrace} → {@code com.my.`in`.SketchTrace} (package parts that are Kotlin keywords). */
+    static String kotlinName(String dotted) {
+        StringBuilder sb = new StringBuilder(dotted.length() + 4);
+        for (String part : dotted.split("\\.")) {
+            if (sb.length() > 0) sb.append('.');
+            sb.append(KOTLIN_KEYWORDS.contains(part) ? "`" + part + "`" : part);
+        }
+        return sb.toString();
+    }
+
+    private static final Set<String> KOTLIN_NO_TRACE_WORDS = new HashSet<>(Arrays.asList("else", "catch", "finally",
+            "fun", "class", "object", "interface", "companion", "init", "constructor", "import", "package", "public",
+            "private", "protected", "internal", "override", "open", "abstract", "final", "sealed", "data", "enum",
+            "inner", "annotation", "lateinit", "const", "inline", "infix", "operator", "suspend", "tailrec", "external",
+            "get", "set", "where", "by", "in", "is", "as", "typealias", "actual", "expect", "vararg", "noinline",
+            "crossinline", "reified", "out"));
+    private static final Pattern KOTLIN_LAMBDA_HEADER = Pattern.compile(".*\\{[^{}\"]*->$");
+    private static final Pattern KOTLIN_BRACELESS_HEADER = Pattern.compile("^(?:\\}\\s*)?(?:else\\s+)?(?:if|for|while)\\s*\\(.*\\)$");
+
+    /**
+     * Kotlin version of {@link #canTrace}: Kotlin statements don't end with ';', so the previous code line must end
+     * a statement (not an operator, ',' or '(' that continues an expression), open a block or a lambda
+     * ({@code { _view ->}), and must not be the header of a brace-less if / else / for / while. The line itself
+     * must start a statement: not a declaration, else / catch, a label, or a continuation ({@code .x}, {@code ?:}…).
+     */
+    static boolean canTraceKotlin(@Nullable String previous, String line) {
+        String t = line.trim();
+        if (t.isEmpty() || previous == null || previous.isEmpty() || previous.contains("//")) return false;
+        String p = previous.trim();
+        char last = p.charAt(p.length() - 1);
+        if (p.endsWith("->")) {
+            if (!KOTLIN_LAMBDA_HEADER.matcher(p).matches()) return false; // a when branch: its body is the next line
+        } else if (last != '{' && last != '}' && last != ';' && last != ')' && last != ']' && last != '"'
+                && last != '\'' && !Character.isJavaIdentifierPart(last)) {
+            return false; // operator, ',', '(', '=', ':' … : the expression continues on this line
+        }
+        if (p.endsWith("else") && (p.length() == 4 || !Character.isJavaIdentifierPart(p.charAt(p.length() - 5)))) {
+            return false; // "else" / "} else" without a brace
+        }
+        if (p.endsWith("try") || p.endsWith("do")) {
+            String w = p.replaceFirst("^\\}\\s*", "");
+            if (w.equals("try") || w.equals("do")) return false;
+        }
+        if (last == ')' && KOTLIN_BRACELESS_HEADER.matcher(p).matches()) return false; // "if (x)" with the body below
+        // annotations and modifiers alone on the previous line belong to this line
+        if (p.charAt(0) == '@' && !p.contains(" ")) return false;
+        char c = t.charAt(0);
+        if (!Character.isJavaIdentifierStart(c)) return false; // ".", "?.", "?:", "&&", ")", "(", "@", "}"…
+        int end = 0;
+        while (end < t.length() && Character.isJavaIdentifierPart(t.charAt(end))) end++;
+        String word = t.substring(0, end);
+        if (KOTLIN_NO_TRACE_WORDS.contains(word)) return false;
+        if (word.equals("while") && last == '}') return false; // the end of a do-while
+        if (end < t.length()) {
+            char after = t.charAt(end);
+            // labels ("outer@ for") must stay in front of their loop; this@X, return@x, super@X are fine
+            if (after == '@' && !(word.equals("this") || word.equals("return") || word.equals("super")
+                    || word.equals("break") || word.equals("continue"))) return false;
+        }
+        // a leading word that is a binary operator continues the previous line ("x\n  in list", "?: …" handled above)
+        return true;
+    }
+
     /** @return an event id for {@link #blockMarker}/{@link #endMarker}, or -1 if not recording */
     public static int startEvent(@Nullable String target, @Nullable String event) {
         Session s = SESSION.get();
@@ -243,11 +318,15 @@ public final class BlockLineMap {
         return MARKER.matcher(code).replaceAll("");
     }
 
-    /** Records the marker lines of a generated file and returns the file without markers. */
+    /** Records the marker lines of a generated Java or Kotlin file and returns the file without markers. */
     public static String process(String fileName, String code) {
         Session s = SESSION.get();
         if (code.indexOf("/*@sw") < 0) return code;
-        if (s == null || !fileName.endsWith(".java")) return strip(code);
+        boolean kotlin = fileName.endsWith(".kt");
+        if (s == null || !(kotlin || fileName.endsWith(".java"))) return strip(code);
+        // Kotlin screens are stored under the screen's Java name, like everything else that names a screen
+        String key = mapKey(fileName);
+        String traceCall = s.traceClass == null ? null : (kotlin ? kotlinName(s.traceClass) : s.traceClass) + ".t(";
 
         Map<Integer, int[]> eventRanges = new LinkedHashMap<>(); // event -> [start, end]
         List<int[]> blockLines = new ArrayList<>(); // [line, blockIndex]
@@ -280,15 +359,16 @@ public final class BlockLineMap {
                     }
                 }
                 text = m.reset().replaceAll("");
-                if (s.traceClass != null && outermost >= 0 && s.blocks.get(outermost).traceable
-                        && canTrace(previous, text.replace("\r", ""))) {
+                if (traceCall != null && outermost >= 0 && s.blocks.get(outermost).traceable
+                        && (kotlin ? canTraceKotlin(previous, text.replace("\r", ""))
+                        : canTrace(previous, text.replace("\r", "")))) {
                     Block b = s.blocks.get(outermost);
                     Event ev = s.events.get(b.event);
                     int traceId = s.trace.length();
-                    s.trace.put(new JSONArray().put(fileName).put(ev.target).put(ev.event).put(b.blockId).put(b.text));
+                    s.trace.put(new JSONArray().put(key).put(ev.target).put(ev.event).put(b.blockId).put(b.text));
                     int indent = 0;
                     while (indent < text.length() && Character.isWhitespace(text.charAt(indent))) indent++;
-                    text = text.substring(0, indent) + s.traceClass + ".t(" + traceId + ");" + text.substring(indent);
+                    text = text.substring(0, indent) + traceCall + traceId + ");" + text.substring(indent);
                 }
             }
             String trimmed = text.trim();
@@ -317,7 +397,7 @@ public final class BlockLineMap {
                 blocks.put(new JSONArray().put(bl[0]).put(idx).put(b.blockId).put(b.text));
             }
             if (blocks.length() > 0) {
-                s.files.put(fileName, new JSONObject().put("events", events).put("blocks", blocks));
+                s.files.put(key, new JSONObject().put("events", events).put("blocks", blocks));
             }
         } catch (JSONException ignored) {
         }

@@ -126,7 +126,8 @@ public class KotlinEventGenerator {
         if (blocks == null) return "";
         ArrayList<BlockBean> eventBlocks = blocks.get(targetId + "_" + eventName);
         if (eventBlocks == null || eventBlocks.isEmpty()) return "";
-        return KotlinBlockGenerator.generate(projectFileBean.getActivityName(), buildConfig, eventBlocks, isViewBindingEnabled, imports);
+        return KotlinBlockGenerator.generate(projectFileBean.getActivityName(), buildConfig, eventBlocks, isViewBindingEnabled, imports,
+                targetId, eventName);
     }
 
     private String getViewRef(String targetId) {

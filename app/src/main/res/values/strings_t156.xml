@@ -25,7 +25,7 @@
     <string name="code_trace_open_app">Open app</string>
     <string name="code_trace_switch">Record blocks in Run builds</string>
     <string name="code_trace_switch_note">Takes effect with the next Run of the project.</string>
-    <string name="code_trace_no_map">Run the project once from Sketchware (debug build of a Java project) to trace its blocks.</string>
+    <string name="code_trace_no_map">Run the project once from Sketchware (debug build, Java or Kotlin) to trace its blocks.</string>
     <string name="code_trace_off">The trace is off for this project: turn it on above, then Run the project again.</string>
     <string name="code_trace_idle">Press Record, use the app, then come back here: every event that ran is listed in order, with the blocks that ran and the ones that were skipped.</string>
     <string name="code_trace_started">Recording: use the app, then come back here</string>

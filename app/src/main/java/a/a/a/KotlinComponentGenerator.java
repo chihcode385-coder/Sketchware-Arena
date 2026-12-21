@@ -96,7 +96,7 @@ public class KotlinComponentGenerator {
             for (EventBean event : events) {
                 if (event.eventType == EventBean.EVENT_TYPE_COMPONENT) {
                     componentEvents.computeIfAbsent(event.targetId, k -> new LinkedHashMap<>())
-                            .put(event.eventName.trim(), blockComment(event.targetId + "_" + event.eventName));
+                            .put(event.eventName.trim(), blockComment(event.targetId, event.eventName));
                 }
             }
         }
@@ -238,10 +238,11 @@ public class KotlinComponentGenerator {
     /**
      * @return Kotlin code generated from the blocks of an event / More Block / onBindCustomView
      */
-    private String blockComment(String key) {
-        ArrayList<BlockBean> eventBlocks = blocks.get(key);
+    private String blockComment(String target, String event) {
+        ArrayList<BlockBean> eventBlocks = blocks.get(target + "_" + event);
         if (eventBlocks == null || eventBlocks.isEmpty()) return "";
-        return KotlinBlockGenerator.generate(projectFileBean.getActivityName(), buildConfig, eventBlocks, isViewBindingEnabled, imports);
+        return KotlinBlockGenerator.generate(projectFileBean.getActivityName(), buildConfig, eventBlocks, isViewBindingEnabled, imports,
+                target, event);
     }
 
     private String body(String componentId, String eventName) {
@@ -1111,7 +1112,7 @@ public class KotlinComponentGenerator {
         String javaReturnType = ReturnMoreblockManager.getMbTypeCode(moreBlockName);
         boolean hasReturn = !(javaReturnType.equals("void") || javaReturnType.trim().isEmpty());
         String returnType = hasReturn ? toKotlinType(javaReturnType) : null;
-        String body = blockComment(moreBlockName + "_moreBlock");
+        String body = blockComment(moreBlockName, "moreBlock");
         StringBuilder sb = new StringBuilder();
         sb.append("fun ").append(functionName).append("(").append(parameters).append(")");
         if (hasReturn) sb.append(": ").append(returnType);
@@ -1162,7 +1163,7 @@ public class KotlinComponentGenerator {
         String itemLayout = viewBean.customView;
         String className = Lx.a(viewBean.id, isViewBindingEnabled);
         String bindingName = ViewBindingBuilder.generateFileNameForLayout(itemLayout);
-        String onBind = blockComment(viewBean.id + "_onBindCustomView");
+        String onBind = blockComment(viewBean.id, "onBindCustomView");
         usedEvents.add(viewBean.id + " onBindCustomView");
         String views = getItemViewsCode(itemLayout);
         String data = "ArrayList<HashMap<String, Any>>";

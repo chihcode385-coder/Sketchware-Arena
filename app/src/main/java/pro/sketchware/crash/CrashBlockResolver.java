@@ -17,7 +17,7 @@ import pro.sketchware.utility.FileUtil;
  */
 public final class CrashBlockResolver {
 
-    private static final Pattern FRAME = Pattern.compile("\\(([A-Za-z0-9_$]+\\.java):(\\d+)\\)");
+    private static final Pattern FRAME = Pattern.compile("\\(([A-Za-z0-9_$]+\\.(?:java|kt)):(\\d+)\\)");
 
     private CrashBlockResolver() {
     }
@@ -67,7 +67,7 @@ public final class CrashBlockResolver {
     /** Resolves the first "File.java:line" frame of a single log line, or null. */
     @Nullable
     public static Location resolveLine(String scId, String logLine) {
-        if (scId == null || logLine == null || logLine.indexOf(".java:") < 0) return null;
+        if (scId == null || logLine == null || (logLine.indexOf(".java:") < 0 && logLine.indexOf(".kt:") < 0)) return null;
         Matcher m = FRAME.matcher(logLine);
         while (m.find()) {
             Location loc = resolve(scId, m.group(1), Integer.parseInt(m.group(2)));
@@ -99,12 +99,13 @@ public final class CrashBlockResolver {
         for (int s = sections.length - 1; s >= 0; s--) {
             Matcher m = FRAME.matcher(sections[s]);
             while (m.find()) {
-                JSONObject file = files.optJSONObject(m.group(1));
+                String key = BlockLineMap.mapKey(m.group(1));
+                JSONObject file = files.optJSONObject(key);
                 if (file == null) continue;
                 Location loc = lookup(file, Integer.parseInt(m.group(2)));
                 if (loc == null) continue;
                 loc.scId = scId;
-                loc.javaName = m.group(1);
+                loc.javaName = key;
                 return loc;
             }
         }
@@ -114,6 +115,7 @@ public final class CrashBlockResolver {
     /** Resolves a single "File.java:line" position. */
     @Nullable
     public static Location resolve(String scId, String javaName, int line) {
+        javaName = BlockLineMap.mapKey(javaName);
         JSONObject map = loadMap(scId);
         if (map == null) return null;
         JSONObject files = map.optJSONObject("files");

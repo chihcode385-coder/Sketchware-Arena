@@ -143,7 +143,7 @@ public final class ErrorLocator {
         String className = name.replaceAll("\\.(java|kt)$", "");
         ProjectFileBean activity = activityByJava(className + ".java");
 
-        CrashBlockResolver.Location block = name.endsWith(".java") && e.line > 0
+        CrashBlockResolver.Location block = (name.endsWith(".java") || name.endsWith(".kt")) && e.line > 0
                 ? CrashBlockResolver.resolve(scId, name, e.line) : null;
         File generated = findFile(generatedJavaDir, name, e.path);
         if (generated == null) generated = findBySuffix(gradleDir, e.path);

@@ -811,9 +811,9 @@ public class yq {
      * Generates the project's files, such as layouts, Java files, but also build.gradle and secrets.xml.
      */
     public void b(hC projectFileManager, eC projectDataManger, iC projectLibraryManager, BuiltInLibraryManager builtInLibraryManager) {
-        // Debug builds of Java projects record which generated line belongs to which block, so crashes
+        // Debug builds of Java and Kotlin projects record which generated line belongs to which block, so crashes
         // can point at the block (see pro.sketchware.crash.BlockLineMap). The code itself is unchanged.
-        boolean recordBlockMap = exportingType == ExportType.DEBUG_APP && !ProjectLanguage.isKotlin(sc_id);
+        boolean recordBlockMap = exportingType == ExportType.DEBUG_APP;
         if (recordBlockMap) {
             pro.sketchware.crash.BlockLineMap.begin(sc_id);
             // Code Inspector: debug builds also record which blocks ran (Layout Inspector ▸ Code ▸ Live trace)

@@ -38,7 +38,7 @@ public class DebugActivity extends Activity {
     /** Written by Sketchware for debug builds: generated line -> block (see BlockLineMap in Sketchware). */
     private static final String BLOCK_MAP_ASSET = "sketchware/blockmap.json";
     private static final String ACTION_OPEN_BLOCK = "pro.sketchware.action.OPEN_BLOCK";
-    private static final Pattern FRAME = Pattern.compile("\\(([A-Za-z0-9_$]+\\.java):(\\d+)\\)");
+    private static final Pattern FRAME = Pattern.compile("\\(([A-Za-z0-9_$]+)\\.(?:java|kt):(\\d+)\\)");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -204,12 +204,13 @@ public class DebugActivity extends Activity {
             BlockLocation first = null;
             Matcher m = FRAME.matcher(sections[s]);
             while (m.find()) {
-                JSONObject file = files.optJSONObject(m.group(1));
+                // Kotlin screens (MainActivity.kt) are stored under their Java name too
+                JSONObject file = files.optJSONObject(m.group(1) + ".java");
                 if (file == null) continue;
                 BlockLocation loc = lookup(file, Integer.parseInt(m.group(2)));
                 if (loc == null) continue;
                 loc.scId = scId;
-                loc.file = m.group(1);
+                loc.file = m.group(1) + ".java";
                 if (first == null) {
                     first = loc;
                 } else if (!(loc.target.equals(first.target) && loc.event.equals(first.event) && loc.blockId.equals(first.blockId))) {
