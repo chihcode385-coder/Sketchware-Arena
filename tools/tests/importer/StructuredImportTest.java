@@ -23,8 +23,8 @@ public class StructuredImportTest {
        score = score + 1.0
      }
      override fun onSaveInstanceState(state: Bundle) {
-       super.onSaveInstanceState(state)
        state.putString("title", title)
+       super.onSaveInstanceState(state)
      }
      private fun refresh(label: String) {
        title = label
@@ -80,6 +80,27 @@ public class StructuredImportTest {
   check(!locals.warnings.isEmpty(),"unsupported code not explained");
   var early=new JavaLogicConverter(context()).convert("class MainActivity extends Activity { double a=5; double b=observe(); double observe(){return a;} void onCreate(Bundle x){super.onCreate(x);} }","MainActivity");
   check(early.variables.stream().anyMatch(v->v.type==6&&v.name.contains("double a")),"indirect field initializer observer ignored");
+  var ordering=new JavaLogicConverter(context()).convert("class MainActivity extends Activity { double a=5; { a=7; } double b=a; void onCreate(Bundle x){super.onCreate(x);} }","MainActivity");
+  check(ordering.variables.stream().noneMatch(v->v.name.contains("a")||v.name.contains("b")),"Java initializer order split across fields and raw members");
+  String orderedSource=ordering.moreBlocks.stream().flatMap(b->b.blocks.stream()).flatMap(b->b.parameters.stream()).reduce("",(a,b)->a+b);
+  check(orderedSource.indexOf("a = 5") < orderedSource.indexOf("a = 7") && orderedSource.indexOf("a = 7") < orderedSource.indexOf("b = a"),"Java construction order changed");
+  var ktOrder=new SourceActivityConverter(context(),true).convert("""
+   class MainActivity : Activity() {
+     private var a: Double = 5.0
+     init { a = 7.0 }
+     private var b: Double = a
+     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState) }
+   }
+   ""","MainActivity");
+  check(ktOrder.variables.stream().noneMatch(v->v.name.equals("a")||v.name.contains("double a")),"Kotlin init order split");
+  var superOrder=new SourceActivityConverter(context(),true).convert("""
+   class MainActivity : Activity() {
+     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState) }
+     override fun onResume() { println("before"); super.onResume() }
+     override fun onSaveInstanceState(state: Bundle) { super.onSaveInstanceState(state); state.clear() }
+   }
+   ""","MainActivity");
+  check(superOrder.events.stream().noneMatch(e->e.bean.eventName.equals("onResume")||e.bean.eventName.equals("onSaveInstanceState")),"non-template super ordering silently changed");
   check(mod.hey.studios.moreblock.ReturnMoreblockManager.getMbTypeCode("scale[d|int]").equals("int"),"generator does not preserve exact return type");
   System.out.println("PASS Kotlin/Java: Variables, initial values, lifecycle events, separate MoreBlocks, Int preservation and call adaptation");
  }

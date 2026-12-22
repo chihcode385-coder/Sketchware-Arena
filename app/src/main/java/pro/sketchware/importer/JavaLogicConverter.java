@@ -289,7 +289,9 @@ public class JavaLogicConverter {
         sourceClass = clazz;
         // 3) Fields -> variables, lists, components or custom variables
         Map<String, String> pendingComponentFields = new HashMap<>();
-        for (FieldDeclaration field : clazz.getFields()) {
+        boolean orderedInitialization = clazz.getMembers().stream().anyMatch(m -> m instanceof com.github.javaparser.ast.body.InitializerDeclaration);
+        if (orderedInitialization) result.warnings.add("Fields and initializer blocks kept together as source to preserve construction order");
+        else for (FieldDeclaration field : clazz.getFields()) {
             convertField(field, viewFieldNames, pendingComponentFields);
         }
 
@@ -306,7 +308,7 @@ public class JavaLogicConverter {
             String name = m.getNameAsString();
             if (LIFECYCLE_EVENTS.contains(name) && isLifecycleOverride(m)) {
                 lifecycleMethods.add(m);
-            } else if (nameCounts.get(name) == 1 && !SKETCHWARE_RESERVED_METHODS.contains(name)
+            } else if (!LIFECYCLE_EVENTS.contains(name) && nameCounts.get(name) == 1 && !SKETCHWARE_RESERVED_METHODS.contains(name)
                     && MoreBlockSig.from(m) != null) {
                 moreBlockMethods.add(m);
             } else {
@@ -358,11 +360,18 @@ public class JavaLogicConverter {
         // 8) Everything else is kept as-is
         for (MethodDeclaration m : rawMethods) {
             m.getAnnotations().removeIf(a -> a.getNameAsString().equals("Override"));
-            result.warnings.add("Method " + m.getNameAsString() + " kept as source: override, overload, modifiers or signature has no safe MoreBlock representation");
+            result.warnings.add("Method " + m.getNameAsString() + " kept as source: override, overload, super-call order, modifiers or signature has no safe event/MoreBlock representation");
             addRawMember(m.toString());
         }
         for (BodyDeclaration<?> member : clazz.getMembers()) {
-            if (member instanceof FieldDeclaration || member instanceof MethodDeclaration) continue;
+            if (member instanceof MethodDeclaration) continue;
+            if (member instanceof FieldDeclaration field) {
+                if (!orderedInitialization) continue;
+                FieldDeclaration copy = field.clone();
+                copy.getVariables().removeIf(v -> viewFieldNames.contains(v.getNameAsString()) || ctx.views.containsKey(v.getNameAsString()));
+                if (!copy.getVariables().isEmpty()) addRawMember(copy.toString());
+                continue;
+            }
             if (member instanceof ConstructorDeclaration c) {
                 c.setName(ctx.activityName);
                 result.warnings.add("Constructor of " + originalSimpleName + " kept as custom code");
@@ -1038,7 +1047,7 @@ public class JavaLogicConverter {
     // ---------------------------------------------------------------- lifecycle events
 
     private static boolean isLifecycleOverride(MethodDeclaration m) {
-        if (!m.getType().isVoidType() || m.isStatic() || m.getBody().isEmpty()) return false;
+        if (!m.getType().isVoidType() || m.isStatic() || m.getBody().isEmpty() || !lifecycleSuperFits(m)) return false;
         if (m.getNameAsString().equals("onActivityResult")) {
             return m.getParameters().size() == 3 && m.getParameter(0).getTypeAsString().equals("int")
                     && m.getParameter(1).getTypeAsString().equals("int") && m.getParameter(2).getTypeAsString().endsWith("Intent");
@@ -1047,6 +1056,22 @@ public class JavaLogicConverter {
             return m.getParameters().size() == 1 && m.getParameter(0).getTypeAsString().endsWith("Bundle");
         }
         return m.getParameters().isEmpty();
+    }
+
+    private static boolean lifecycleSuperFits(MethodDeclaration m) {
+        String name = m.getNameAsString();
+        if (name.equals("onBackPressed")) return true; // Its template does not inject super.
+        NodeList<Statement> statements = m.getBody().get().getStatements();
+        if (statements.isEmpty()) return false;
+        int edge = Set.of("onSaveInstanceState", "onRestoreInstanceState").contains(name) ? statements.size() - 1 : 0;
+        Statement stmt = statements.get(edge);
+        if (!(stmt instanceof ExpressionStmt es) || !(es.getExpression() instanceof MethodCallExpr call)
+                || !call.getNameAsString().equals(name) || call.getScope().isEmpty() || !(call.getScope().get() instanceof SuperExpr)
+                || call.getArguments().size() != m.getParameters().size()) return false;
+        for (int i = 0; i < call.getArguments().size(); i++)
+            if (!(call.getArgument(i) instanceof NameExpr n) || !n.getNameAsString().equals(m.getParameter(i).getNameAsString())) return false;
+        return m.getBody().get().findAll(MethodCallExpr.class).stream().filter(c -> c.getNameAsString().equals(name)
+                && c.getScope().isPresent() && c.getScope().get() instanceof SuperExpr).count() == 1;
     }
 
     private void convertLifecycle(MethodDeclaration m) {

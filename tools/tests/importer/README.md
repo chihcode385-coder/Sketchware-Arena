@@ -12,7 +12,9 @@ Variables kept typed, Activity lifecycle extraction, separate MoreBlocks,
 parameter/return kinds, native calls/reporters and raw Kotlin numeric call
 adaptation. Negative cases cover local shadowing, dependent/indirect field
 initializers, Long parameter precision, unsupported overloads, string templates
-and arbitrary Kotlin property expressions. `d|int` is checked against the actual
+arbitrary Kotlin property expressions, interleaved init/field construction order,
+and lifecycle super-call ordering. Events whose injected-super template would
+change the call order stay as source with a warning. `d|int` is checked against the actual
 return-type manager so integral returns are not emitted as Double.
 
 Conversion is intentionally conservative. Integral Variables use editable typed

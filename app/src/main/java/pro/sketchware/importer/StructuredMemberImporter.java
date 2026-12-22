@@ -50,7 +50,7 @@ final class StructuredMemberImporter {
         }
         String all = String.join("\n", members) + "\n" + String.join("\n", logic);
         for (Function f : parsed.values()) {
-            if (eventParams(f) != null) continue;
+            if (eventParams(f) != null || SIMPLE_EVENTS.contains(f.name) || Set.of("onPostCreate", "onSaveInstanceState", "onRestoreInstanceState", "onActivityResult").contains(f.name)) continue;
             if (f.override || counts.getOrDefault(f.name, 0) != 1 || counts.containsKey("_" + f.name)
                     || kotlin && (f.body.contains("$") || all.contains("${") || Pattern.compile("\\b(?:fun|class|object)\\b").matcher(new String(SourceActivityConverter.mask(f.body, true))).find()) || Pattern.compile("::\\s*" + Pattern.quote(f.name) + "\\b").matcher(new String(SourceActivityConverter.mask(all, kotlin))).find()) continue;
             try {
@@ -113,7 +113,7 @@ final class StructuredMemberImporter {
                     result.moreBlocks.add(def);
                     continue;
                 }
-                result.warnings.add("Method " + f.name + " kept as source: override/overload, reference or signature cannot safely become a MoreBlock");
+                result.warnings.add("Method " + f.name + " kept as source: override/overload, super-call order, reference or signature cannot safely become an event/MoreBlock");
             } else result.warnings.add("Class member kept as source (unsupported declaration/accessor): " + firstLine(member));
             remaining.add(safeSource(member));
         }
@@ -223,6 +223,13 @@ final class StructuredMemberImporter {
 
     private String[] eventParams(Function f) {
         if (!(f.returns.equals("Unit") || f.returns.equals("void"))) return null;
+        if (!f.name.equals("onBackPressed")) {
+            List<String> body = statements(f.body);
+            if (body.isEmpty()) return null;
+            int edge = Set.of("onSaveInstanceState", "onRestoreInstanceState").contains(f.name) ? body.size() - 1 : 0;
+            String expected = "super." + f.name + "(" + String.join(",", f.names) + ")";
+            if (!new String(SourceActivityConverter.mask(body.get(edge), kotlin)).replaceAll("[\\s;]", "").equals(expected)) return null;
+        }
         if (SIMPLE_EVENTS.contains(f.name) && f.names.isEmpty()) return new String[0];
         if (Set.of("onPostCreate", "onSaveInstanceState", "onRestoreInstanceState").contains(f.name) && f.names.size() == 1
                 && f.types.get(0).replace("?", "").endsWith("Bundle"))
@@ -234,6 +241,12 @@ final class StructuredMemberImporter {
     }
 
     private boolean field(String member, List<String> members) {
+        // Splitting fields away from init blocks changes declaration-order execution, even for literals.
+        for (String other : members) {
+            String flat = new String(SourceActivityConverter.mask(other, kotlin)).trim();
+            if (kotlin ? flat.matches("(?s)^(?:init\\s*\\{|constructor\\s*\\().*")
+                    : flat.startsWith("{") || flat.matches("(?s)^static\\s*\\{.*")) return false;
+        }
         if (!kotlin) {
             try {
                 FieldDeclaration declaration = new JavaParser().parseBodyDeclaration(member).getResult()
