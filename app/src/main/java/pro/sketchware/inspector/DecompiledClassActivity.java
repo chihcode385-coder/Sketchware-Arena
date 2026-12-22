@@ -58,7 +58,7 @@ public class DecompiledClassActivity extends AppCompatActivity {
                 File dir = new File(getCacheDir(), "inspector-code").getCanonicalFile();
                 File file = new File(path == null ? "" : path).getCanonicalFile();
                 if (!dir.equals(file.getParentFile()) || !file.getName().endsWith(".java")
-                        || file.length() > (4L << 20)) throw new java.io.IOException("Code cache unavailable; reopen from Inspector");
+                        || file.length() > (1L << 20)) throw new java.io.IOException("Code cache unavailable; reopen from Inspector");
                 String code = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;

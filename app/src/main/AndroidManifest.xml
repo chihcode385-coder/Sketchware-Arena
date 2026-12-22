@@ -50,6 +50,10 @@
             android:name="pro.sketchware.debugger.DebuggerActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <service
+            android:name="pro.sketchware.inspector.InspectorCodeService"
+            android:process=":inspector_code"
+            android:exported="false" />
         <activity
             android:name="pro.sketchware.inspector.DecompiledClassActivity"
             android:exported="false" />

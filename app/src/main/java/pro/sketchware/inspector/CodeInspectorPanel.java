@@ -66,6 +66,7 @@ final class CodeInspectorPanel {
     private boolean destroyed;
     private boolean apkLoading;
     private String apkKey;
+    private String apkApprovedClass;
     private String apkError;
     private InstalledAppCode.Result apkCode;
     private List<CodeReferences.Match> apkMatches = new ArrayList<>();
@@ -332,6 +333,15 @@ final class CodeInspectorPanel {
         content.addView(note(activity.getString(R.string.code_apk_disclaimer)));
         if (cls.isEmpty()) {
             content.addView(note(activity.getString(R.string.code_apk_unknown)));
+            return;
+        }
+        String approved = pkg + "/" + cls;
+        if (!approved.equals(apkApprovedClass)) {
+            content.addView(note(activity.getString(R.string.code_apk_memory_note)));
+            content.addView(textButton(activity.getString(R.string.code_apk_load), v -> {
+                apkApprovedClass = approved;
+                rebuild();
+            }));
             return;
         }
         String key = pkg + "/" + cls + "|" + (node == null ? "" : node.attribute("id")) + "|" + (node == null ? "" : node.id);

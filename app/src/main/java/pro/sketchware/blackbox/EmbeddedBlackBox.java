@@ -84,6 +84,7 @@ public final class EmbeddedBlackBox {
     public static boolean isIdeSideProcess(String name) {
         return name.endsWith(pro.sketchware.compose.ComposePreviewActivity.PROCESS_SUFFIX)
                 || name.endsWith(pro.sketchware.apk.module.ApkDecompileService.PROCESS_SUFFIX)
+                || name.endsWith(pro.sketchware.inspector.InspectorCodeService.PROCESS_SUFFIX)
                 || name.endsWith(":junit");
     }
 

@@ -58,7 +58,8 @@ public class SketchApplication extends Application {
             return;
         }
         mApplicationContext = getApplicationContext();
-        if (EmbeddedBlackBox.currentProcessName().endsWith(pro.sketchware.apk.module.ApkDecompileService.PROCESS_SUFFIX)) {
+        if (EmbeddedBlackBox.currentProcessName().endsWith(pro.sketchware.apk.module.ApkDecompileService.PROCESS_SUFFIX)
+                || EmbeddedBlackBox.currentProcessName().endsWith(pro.sketchware.inspector.InspectorCodeService.PROCESS_SUFFIX)) {
             /* APK → Module decompiler: needs no IDE setup, and handles its own crashes (the screen shows them) */
             super.onCreate();
             return;
