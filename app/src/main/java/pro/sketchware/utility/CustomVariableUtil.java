@@ -1,5 +1,6 @@
 package pro.sketchware.utility;
 
+import pro.sketchware.importer.KotlinPropertyDeclaration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,6 +19,8 @@ public class CustomVariableUtil {
     private static final int VARIABLE_INITIALIZER = 5;
 
     public static String getVariableModifier(String input) {
+        KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(input);
+        if (property != null) return (property.modifiers + (property.immutable ? " final" : "")).trim();
         Matcher matcher = getMatcher(input);
         if (matcher.find()) {
             String variableType = matcher.group(VARIABLE_TYPE);
@@ -33,6 +36,8 @@ public class CustomVariableUtil {
     }
 
     public static String getVariableType(String input) {
+        KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(input);
+        if (property != null) return property.paletteType();
         Matcher matcher = getMatcher(input);
         if (matcher.find()) {
             return removeSpaces(matcher.group(VARIABLE_TYPE));
@@ -41,6 +46,8 @@ public class CustomVariableUtil {
     }
 
     public static String getVariableName(String input) {
+        KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(input);
+        if (property != null) return property.name;
         Matcher matcher = getMatcher(input);
         if (matcher.find()) {
             return matcher.group(VARIABLE_NAME);
@@ -49,6 +56,8 @@ public class CustomVariableUtil {
     }
 
     public static String getVariableInitializer(String input) {
+        KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(input);
+        if (property != null) return property.initializer;
         Matcher matcher = getMatcher(input);
         if (matcher.find()) {
             return matcher.group(VARIABLE_INITIALIZER);

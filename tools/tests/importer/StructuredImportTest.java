@@ -75,8 +75,9 @@ public class StructuredImportTest {
    }
    ""","MainActivity");
   check(locals.initializeLogic.stream().noneMatch(b->b.opCode.equals("setVarInt")&&b.parameters.contains("9.0")),"local shadow assigned to project field");
-  check(locals.moreBlocks.stream().noneMatch(b->b.name.startsWith("fetch")||b.name.startsWith("literal")||b.name.startsWith("exact")),"unsafe overload/template/Long converted");
-  check(locals.variables.stream().noneMatch(v->v.type==6&&v.name.contains("complex")),"arbitrary Kotlin initializer fed into Java declaration parser");
+  check(locals.moreBlocks.stream().noneMatch(b->b.name.startsWith("fetch")||b.name.startsWith("exact")),"unsafe overload/Long converted");
+  check(locals.variables.stream().anyMatch(v->v.type==6&&KotlinPropertyDeclaration.parse(v.name)!=null&&KotlinPropertyDeclaration.parse(v.name).source.contains("complex: Int = produce().toInt()")),"complex Kotlin initializer not stored losslessly as a native property");
+  check(locals.moreBlocks.stream().anyMatch(b->b.name.equals("literal[String]")),"template function not retained as a MoreBlock with local aliases");
   check(!locals.warnings.isEmpty(),"unsupported code not explained");
   var early=new JavaLogicConverter(context()).convert("class MainActivity extends Activity { double a=5; double b=observe(); double observe(){return a;} void onCreate(Bundle x){super.onCreate(x);} }","MainActivity");
   check(early.variables.stream().anyMatch(v->v.type==6&&v.name.contains("double a")),"indirect field initializer observer ignored");

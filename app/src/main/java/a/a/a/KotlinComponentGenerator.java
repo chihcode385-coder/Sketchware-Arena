@@ -26,6 +26,7 @@ import mod.hey.studios.moreblock.ReturnMoreblockManager;
 import mod.hey.studios.project.ProjectSettings;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.utility.CustomVariableUtil;
+import pro.sketchware.importer.KotlinPropertyDeclaration;
 
 /**
  * Kotlin version of what {@link Jx} / {@link Lx} / {@link Hx} generate for Java projects for:
@@ -337,18 +338,7 @@ public class KotlinComponentGenerator {
                         fields.add("// Invalid custom variable: " + value);
                     }
                 }
-                case 6 -> {
-                    String declaration = value.endsWith(";") ? value.substring(0, value.length() - 1) : value;
-                    String variableType = CustomVariableUtil.getVariableType(declaration);
-                    String variableName = CustomVariableUtil.getVariableName(declaration);
-                    if (variableType == null || variableName == null) {
-                        fields.add("// Java variable not converted: " + value);
-                    } else {
-                        String modifiers = CustomVariableUtil.getVariableModifier(declaration);
-                        fields.add(declareProperty(modifiers == null ? "private" : modifiers,
-                                variableType, variableName, CustomVariableUtil.getVariableInitializer(declaration)));
-                    }
-                }
+                case 6 -> fields.add(customVariableDeclaration(value));
                 case 9 -> addImport(value);
                 default -> fields.add("// Variable not converted: " + value);
             }
@@ -362,6 +352,19 @@ public class KotlinComponentGenerator {
                 default -> fields.add("// List not converted: " + list.second);
             }
         }
+    }
+
+    /** Type-6 Variables may contain a native Kotlin property. Never translate/re-time its initializer. */
+    static String customVariableDeclaration(String value) {
+        KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(value);
+        if (property != null) return property.source;
+        String declaration = value.endsWith(";") ? value.substring(0, value.length() - 1) : value;
+        String type = CustomVariableUtil.getVariableType(declaration);
+        String name = CustomVariableUtil.getVariableName(declaration);
+        if (type == null || name == null) return "// Java variable not converted: " + value;
+        String modifiers = CustomVariableUtil.getVariableModifier(declaration);
+        return declareProperty(modifiers == null ? "private" : modifiers, type, name,
+                CustomVariableUtil.getVariableInitializer(declaration));
     }
 
     /**

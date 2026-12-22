@@ -52,7 +52,7 @@ final class StructuredMemberImporter {
         for (Function f : parsed.values()) {
             if (eventParams(f) != null || SIMPLE_EVENTS.contains(f.name) || Set.of("onPostCreate", "onSaveInstanceState", "onRestoreInstanceState", "onActivityResult").contains(f.name)) continue;
             if (f.override || counts.getOrDefault(f.name, 0) != 1 || counts.containsKey("_" + f.name)
-                    || kotlin && (f.body.contains("$") || all.contains("${") || Pattern.compile("\\b(?:fun|class|object)\\b").matcher(new String(SourceActivityConverter.mask(f.body, true))).find()) || Pattern.compile("::\\s*" + Pattern.quote(f.name) + "\\b").matcher(new String(SourceActivityConverter.mask(all, kotlin))).find()) continue;
+                    || kotlin && (Pattern.compile("\\b(?:fun|class|object)\\b").matcher(new String(SourceActivityConverter.mask(f.body, true))).find()) || Pattern.compile("::\\s*" + Pattern.quote(f.name) + "\\b").matcher(new String(SourceActivityConverter.mask(all, kotlin))).find()) continue;
             try {
                 StringBuilder sig = new StringBuilder("private ").append(javaType(f.returns)).append(' ').append(f.name).append('(');
                 for (int i = 0; i < f.names.size(); i++) {
@@ -100,6 +100,9 @@ final class StructuredMemberImporter {
                         if (cast != null) {
                             if (kotlin) prologue.add("val " + name + ": " + f.types.get(p) + " = " + sw + ".to" + f.types.get(p) + "()");
                             else prologue.add(cast + " " + name + " = (" + cast + ") " + sw + ";");
+                        } else if (kotlin && f.body.contains("$")) {
+                            // Keep Kotlin string-template identifiers and named scopes intact.
+                            prologue.add("val " + name + " = " + sw);
                         } else {
                             f.body = parser.replaceCode(f.body, name, sw);
                             if (f.sig.paramKinds.get(p) != 'm') args.put(sw, f.sig.paramKinds.get(p));
@@ -260,6 +263,16 @@ final class StructuredMemberImporter {
                 return true;
             } catch (RuntimeException error) { return false; }
         }
+        KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(member);
+        if (property == null) return false;
+        if (simpleKotlinField(member, members)) return true;
+        result.variables.add(new JavaLogicConverter.VarDef(JavaLogicConverter.VAR_CUSTOM, property.storageValue()));
+        result.notes.add("Kotlin variable " + property.name + " keeps its original declaration/initializer at construction time"
+                + (property.declaredType == null ? "; Kotlin infers its type (generic object slot in the palette)" : "; type: " + property.declaredType));
+        return true;
+    }
+
+    private boolean simpleKotlinField(String member, List<String> members) {
         Matcher m = Pattern.compile("(?s)^(?:(?:private|public|protected|internal|lateinit|const|final)\\s+)*(val|var)\\s+(\\w+)\\s*(?::\\s*([\\w.<>?, ]+?))?\\s*(?:=\\s*(.+))?$").matcher(member.trim());
         if (!m.matches()) return false;
         String name = m.group(2), value = m.group(4), type = m.group(3) == null ? null : m.group(3).trim();
