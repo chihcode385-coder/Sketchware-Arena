@@ -18,11 +18,12 @@ public class InspectorCodeService extends Service {
         busy = true;
         String pkg = message.getData().getString("package");
         String cls = message.getData().getString("class");
+        boolean kotlin = message.getData().getBoolean("kotlin", false);
         Messenger reply = message.replyTo;
         new Thread(null, () -> {
             Bundle data = new Bundle();
             try {
-                InstalledAppCode.Result result = InstalledAppCode.loadLocal(this, pkg, cls);
+                InstalledAppCode.Result result = InstalledAppCode.loadLocal(this, pkg, cls, kotlin);
                 data.putString("path", result.file.getAbsolutePath());
             } catch (OutOfMemoryError oom) {
                 // Reporting may itself fail at zero heap. Binder death is also handled by the caller.

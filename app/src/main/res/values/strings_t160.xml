@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="code_apk_kotlin">Kotlin (approx.)</string>
+    <string name="code_apk_kotlin_note">Approximate Java → Kotlin conversion, NOT the original Kotlin source and not guaranteed to compile. Coroutines, nullability and lambdas may differ. If conversion fails, select Java. References and line numbers are recomputed for this display.</string>
+    <string name="code_apk_binding_note">Views: direct id lookups and subsequent calls / property uses. ViewBinding: up to 8 directly referenced *Binding classes, with candidate id → constructor field mapping from DEX. This is best-effort, not a runtime trace; obfuscation, aliases, custom bindings and optimized code may remain unresolved. Each source has its own header; line numbers refer to this combined display.</string>
+</resources>

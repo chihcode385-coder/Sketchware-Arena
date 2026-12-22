@@ -67,6 +67,7 @@ final class CodeInspectorPanel {
     private boolean apkLoading;
     private String apkKey;
     private String apkApprovedClass;
+    private boolean apkKotlin;
     private String apkError;
     private InstalledAppCode.Result apkCode;
     private List<CodeReferences.Match> apkMatches = new ArrayList<>();
@@ -335,6 +336,26 @@ final class CodeInspectorPanel {
             content.addView(note(activity.getString(R.string.code_apk_unknown)));
             return;
         }
+        MaterialButtonToggleGroup language = new MaterialButtonToggleGroup(activity);
+        language.setSingleSelection(true);
+        language.setSelectionRequired(true);
+        MaterialButton java = outlinedButton("Java", null);
+        MaterialButton kotlin = outlinedButton(activity.getString(R.string.code_apk_kotlin), null);
+        java.setId(View.generateViewId());
+        kotlin.setId(View.generateViewId());
+        language.addView(java, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        language.addView(kotlin, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        language.check(apkKotlin ? kotlin.getId() : java.getId());
+        language.addOnButtonCheckedListener((g, id, checked) -> {
+            if (!checked) return;
+            boolean selected = id == kotlin.getId();
+            if (selected == apkKotlin) return;
+            apkKotlin = selected;
+            handler.post(this::rebuild);
+        });
+        content.addView(language);
+        if (apkKotlin) content.addView(note(activity.getString(R.string.code_apk_kotlin_note)));
+        content.addView(note(activity.getString(R.string.code_apk_binding_note)));
         String approved = pkg + "/" + cls;
         if (!approved.equals(apkApprovedClass)) {
             content.addView(note(activity.getString(R.string.code_apk_memory_note)));
@@ -344,7 +365,7 @@ final class CodeInspectorPanel {
             }));
             return;
         }
-        String key = pkg + "/" + cls + "|" + (node == null ? "" : node.attribute("id")) + "|" + (node == null ? "" : node.id);
+        String key = pkg + "/" + cls + "|" + apkKotlin + "|" + (node == null ? "" : node.attribute("id")) + "|" + (node == null ? "" : node.id);
         if (!key.equals(apkKey) && !apkLoading) {
             apkKey = key;
             apkCode = null;
@@ -354,6 +375,7 @@ final class CodeInspectorPanel {
             android.content.Context app = activity.getApplicationContext();
             String selectedPkg = pkg;
             String selectedClass = cls;
+            boolean selectedKotlin = apkKotlin;
             LayoutInspector.Node selectedNode = node;
             InstalledAppCode.WORKER.execute(() -> {
                 InstalledAppCode.Result result = null;
@@ -362,7 +384,7 @@ final class CodeInspectorPanel {
                 List<CodeReferences.Match> matches = new ArrayList<>();
                 try {
                     resource = selectedNode == null ? 0 : InstalledAppCode.resourceId(app, selectedPkg, selectedNode);
-                    result = InstalledAppCode.load(app, selectedPkg, selectedClass);
+                    result = InstalledAppCode.load(app, selectedPkg, selectedClass, selectedKotlin);
                     if (selectedNode != null) matches = CodeReferences.find(result.code, selectedNode.id, resource);
                 } catch (Exception | LinkageError | OutOfMemoryError t) {
                     error = t instanceof OutOfMemoryError ? "Not enough memory to index this APK" : String.valueOf(t.getMessage());
@@ -393,7 +415,7 @@ final class CodeInspectorPanel {
         }
         if (apkCode == null) return;
         String className = cls;
-        String query = CodeReferences.query(node == null ? null : node.id, apkResource);
+        String query = CodeReferences.query(apkCode.code, node == null ? null : node.id, apkResource);
         java.io.File file = apkCode.file;
         content.addView(textButton(activity.getString(R.string.code_apk_full), v -> openClass(file, className, query, 1)));
         String simple = cls.substring(cls.lastIndexOf('.') + 1);
@@ -434,6 +456,11 @@ final class CodeInspectorPanel {
         intent.putExtra("class", cls);
         intent.putExtra("query", query);
         intent.putExtra("line", line);
+        String component = snapshot == null ? "" : snapshot.activity;
+        int slash = component.indexOf('/');
+        intent.putExtra("package", slash > 0 ? component.substring(0, slash) : packageName);
+        intent.putExtra("resource_name", node == null ? null : node.id);
+        intent.putExtra("resource_id", apkResource);
         activity.startActivity(intent);
     }
 

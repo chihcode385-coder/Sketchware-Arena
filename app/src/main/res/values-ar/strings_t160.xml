@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="code_apk_kotlin">Kotlin (تقريبي)</string>
+    <string name="code_apk_kotlin_note">تحويل تقريبي من Java إلى Kotlin، مش سورس Kotlin الأصلي ومش مضمون يتبني. الـcoroutines والـnullability والـlambdas ممكن تختلف. لو التحويل فشل اختار Java. مواضع الاستخدام وأرقام السطور بتتحسب تاني للعرض الحالي.</string>
+    <string name="code_apk_binding_note">Views: البحث بالـid واستدعاءات الدوال والخصائص على العنصر. ViewBinding: لحد ٨ كلاسات *Binding مرتبطة مباشرة، مع تتبّع تقريبي للـid لبارامتر الـconstructor ثم اسم الحقل من DEX. ده مش تتبّع تشغيل فعلي؛ التشويش والـaliases والـbindings المخصصة وتحسين الكود ممكن يمنعوا الربط. كل سورس ليه عنوان، وأرقام السطور للعرض المجمّع.</string>
+</resources>

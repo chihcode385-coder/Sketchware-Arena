@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_apk_activity">الـActivity: %1$s</string>
-    <string name="code_apk_disclaimer">Java مُعاد بناؤه للقراءة فقط، مش السورس الأصلي. مواضع الاستخدام والـlisteners تقريبية، ومش دليل على الكود اللي اتنفّذ. بنستخرج الـActivity والكلاسات الداخلية بس قبل تحميلهم في JADX. مش بنحمّل باقي الاعتماديات ولا الـFragments ولا كود Dart أو JavaScript أو native.</string>
+    <string name="code_apk_disclaimer">Java مُعاد بناؤه للقراءة فقط، مش السورس الأصلي. مواضع الاستخدام والـlisteners تقريبية، ومش دليل على الكود اللي اتنفّذ. بنستخرج الـActivity والكلاسات الداخلية وكلاسات Binding المرتبطة مباشرة قبل تحميلهم في JADX. مش بنحمّل باقي الاعتماديات ولا الـFragments ولا كود Dart أو JavaScript أو native.</string>
     <string name="code_apk_unknown">اسم كلاس الـActivity مش متاح. فعّل خدمة تسهيلات الاستخدام لـSketchware، ارجع للتطبيق وغيّر الشاشة وافحص تاني، أو استخدم المساعد الرقمي. عنوان النافذة مش اسم كلاس.</string>
     <string name="code_apk_loading">جاري استخراج الـActivity والكلاسات الداخلية وفك الكود في عملية منفصلة… النتيجة بتتخزّن محليًا. العملية ليها مهلة ٩٠ ثانية.</string>
     <string name="code_apk_failed">مش قادر أقرأ الكلاس: %1$s. ممكن الـAPK محمي أو مش متاح أو كبير على الذاكرة. مفيش محاولة لتجاوز الحماية.</string>
     <string name="code_apk_retry">جرّب تاني</string>
-    <string name="code_apk_full">افتح الكلاس كامل (للقراءة بس)</string>
+    <string name="code_apk_full">افتح سورس الـActivity والـBinding (للقراءة بس)</string>
     <string name="code_apk_obfuscated">اسم الكلاس شكله متشوّش. مش ممكن نرجّع الأسماء الأصلية، وممكن أسماء تانية كمان تكون متشوّشة.</string>
     <string name="code_apk_no_id">مفيش resource id قابل للحل. عناصر Compose وFlutter وReact Native والعناصر المتولّدة وtest tags ممكن متتقابلش مع R.id. لسه تقدر تفتح كلاس الـActivity.</string>
     <string name="code_apk_no_refs">ملقيناش استخدام للـid في الـActivity ده. ممكن الكود في Fragment أو كلاس أب أو ViewBinding أو كلاس تاني أو native، أو اتشال بالتحسين. ده مش معناه إن العنصر ملوش كود.</string>
@@ -14,6 +14,6 @@
     <string name="code_apk_at_line">افتح عند سطر %1$d في الكود المفكوك</string>
     <string name="code_apk_next">استخدام الـid التالي</string>
     <string name="code_apk_pick">اختار عنصر علشان ندور على استخدامات الـid بتاعه.</string>
-    <string name="code_apk_memory_note">فك الكود بيستهلك ذاكرة إضافية. بيشتغل بطلبك بس، في عملية منفصلة بتتقفل بعد النتيجة، على الـActivity والكلاسات الداخلية بس. بعض الاعتماديات ممكن متظهرش. الأحجام الكبيرة بتترفض لحماية الذاكرة.</string>
+    <string name="code_apk_memory_note">فك الكود بيستهلك ذاكرة إضافية. بيشتغل بطلبك بس، في عملية منفصلة بتتقفل بعد النتيجة، على الـActivity والكلاسات الداخلية ولحد ٨ كلاسات Binding مرتبطة مباشرة. بعض الاعتماديات ممكن متظهرش. الأحجام الكبيرة بتترفض لحماية الذاكرة.</string>
     <string name="code_apk_load">حمّل كود الـActivity في عملية منفصلة</string>
 </resources>

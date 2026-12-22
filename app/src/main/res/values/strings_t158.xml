@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="code_apk_activity">Activity: %1$s</string>
-    <string name="code_apk_disclaimer">Read-only, reconstructed Java (not the original source). References and listener contexts are best-effort, not proof of which code ran. Only the Activity and its nested classes are extracted before JADX loads them. Other dependencies, Fragments and native/Dart/JS code are not loaded.</string>
+    <string name="code_apk_disclaimer">Read-only, reconstructed Java (not the original source). References and listener contexts are best-effort, not proof of which code ran. The Activity family and directly referenced Binding classes are extracted before JADX loads them. Other dependencies, Fragments and native/Dart/JS code are not loaded.</string>
     <string name="code_apk_unknown">The Activity class is not available. Enable the Sketchware accessibility service, return to the app, change screens and inspect again; or use the digital assistant. A window title is not a class name.</string>
     <string name="code_apk_loading">Extracting the Activity family and decompiling it in a separate process… Results are cached locally. The worker times out after 90 seconds.</string>
     <string name="code_apk_failed">Could not read this class: %1$s. The APK may be protected, unavailable or too large. No protection bypass is attempted.</string>
     <string name="code_apk_retry">Retry</string>
-    <string name="code_apk_full">Open full class (read-only)</string>
+    <string name="code_apk_full">Open Activity + Binding sources (read-only)</string>
     <string name="code_apk_obfuscated">This class name looks obfuscated. Original names cannot be restored; other names may also be obfuscated.</string>
     <string name="code_apk_no_id">No resolvable resource id. Compose, Flutter, React Native, generated views and test tags may not map to R.id. You can still open the Activity class.</string>
     <string name="code_apk_no_refs">No matching id reference in this Activity. The code may be in a Fragment, a superclass, ViewBinding, another class, native code or removed by optimization. This does not mean the element has no code.</string>
@@ -14,6 +14,6 @@
     <string name="code_apk_at_line">Open at decompiled line %1$d</string>
     <string name="code_apk_next">Next id reference</string>
     <string name="code_apk_pick">Select an element to look for its id references.</string>
-    <string name="code_apk_memory_note">Decompiling uses extra memory. It runs only when requested, in a separate disposable process, on the Activity and its nested classes. Dependencies outside this slice may be unresolved. Oversized inputs are rejected.</string>
+    <string name="code_apk_memory_note">Decompiling uses extra memory. It runs only when requested, in a separate disposable process, on the Activity family plus at most 8 directly referenced Binding classes. Dependencies outside this slice may be unresolved. Oversized inputs are rejected.</string>
     <string name="code_apk_load">Load Activity code (separate process)</string>
 </resources>

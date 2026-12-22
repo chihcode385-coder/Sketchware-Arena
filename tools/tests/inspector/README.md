@@ -55,3 +55,43 @@ Device-only regression checklist (not claimed by the desktop tests):
 - Timeout/unbind must dispose of the worker; repeat requests must not accumulate processes.
 - Confirm the worker is not mistaken for a BlackBox engine process.
 - Java/Kotlin Sketchware block view and trace remain unchanged.
+
+## Task 160: approximate Kotlin + Views / ViewBinding
+
+- The Inspector Code tab and full read-only source viewer offer Java / Kotlin (approx.).
+  Conversion uses the existing offline JavaToKotlin converter in the disposable worker,
+  max 200k Java characters per class. Failure leaves Java selectable, never silently
+  labels Java as Kotlin. This is display-only reconstruction, not recovered original source.
+- Source cache v3 separates .java / .kt variants, max 1 MiB combined source per variant,
+  16 MiB aggregate. Kotlin references are recomputed against the converted source;
+  changing language never reuses a Java line number for Kotlin.
+- Slicing makes a second bounded pass for at most 8 directly referenced *Binding types
+  (fields, method return types / parameters, and DEX type / field / method references).
+  No recursive dependency closure; the existing 32 MiB DEX, 128-class and 100k-instruction
+  safety limits and 90-second worker timeout remain unchanged.
+- BindingFieldIndex follows common generated bind() numeric-id lookups through result
+  registers to constructor arguments, then the constructor's iput fields. This is a
+  best-effort straight-line provenance analysis, not general control-flow execution.
+  No guessed snake_case -> camelCase mapping is used. DEX-proven candidate mappings
+  are displayed as Inspector ViewBinding comments before the source headers.
+- CodeReferences follows direct findViewById/findChildViewById assignments, id locals,
+  simple View aliases and binding fields to other calls/properties/argument uses,
+  not just click listeners. Textual scopes/aliases and optimized code are not exact.
+- Multiple class sources have separate headers and package lines in one read-only
+  display; this bundle is not a single compilable Java/Kotlin file. Lines refer to the
+  combined display. Fragments, native/Dart/JS/Compose resource-less code remain outside
+  this implementation; obfuscated Binding type names may not be discovered.
+
+New pure JVM fixtures: binding-smali/BindingActivity and Unrelated go in the split APK;
+binding-smali/ScreenBinding and UnreferencedBinding go in the base APK. BindingKotlinTest
+asserts that the second pass includes exactly the Activity + referenced Binding (and
+not the unrelated classes), follows 0x7f080123 to confirmAction (a deliberately different
+name), displays Java + approximate Kotlin and finds binding aliases/other View calls.
+Use the project's original javaparser-core 3.28.2 Maven JAR before Android-extracted
+classes on a desktop JVM; extracted D8-desugared parser classes are not desktop bytecode.
+No kotlinc or Android runtime is required by these tests.
+
+Additional device checks: toggle Java/Kotlin both in the Code panel and full viewer;
+verify syntax highlighting, Next reference, correct jump lines, conversion failure ->
+Java fallback, switching language/selection during a pending load, cache reopening,
+and no automatic full-APK load or main-process OOM regression.

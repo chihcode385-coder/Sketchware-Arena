@@ -21,6 +21,22 @@ public class CodeReferencesTest {
   check(refs.get(1).excerpt.contains("doSomething();"));
   check(CodeReferences.find("R.id.button10", "button1",id).isEmpty());
   check(CodeReferences.find("findViewById(R.id.button1)","button1",0).size()==1);
+  String viewCode = "int viewId = 2131231011;\nTextView label = findViewById(viewId);\nlabel.setText(\"x\");\nconsume(label);";
+  Pattern allCalls = Pattern.compile(CodeReferences.query(viewCode, "button1", id));
+  check(allCalls.matcher("label.getText()").find());
+  check(allCalls.matcher("label.setVisibility(8)").find());
+  check(allCalls.matcher("consume(label)").find());
+  check(!allCalls.matcher("labelOther.setText(\"x\")").find());
+  String kotlin = "val label: TextView = findViewById<TextView>(2131231011)\nlabel.text = \"x\"";
+  Pattern kotlinCalls = Pattern.compile(CodeReferences.query(kotlin, "button1", id));
+  check(kotlinCalls.matcher("label.text").find());
+  String binding = "// Inspector ViewBinding: 2131231011 demo.ScreenBinding.confirmAction\nval selected: Button = binding.confirmAction\nselected.text = \"x\"";
+  Pattern bindingCalls = Pattern.compile(CodeReferences.query(binding, "button1", id));
+  check(bindingCalls.matcher("selected.setOnLongClickListener(listener)").find());
+  check(bindingCalls.matcher("binding.confirmAction.isEnabled").find());
+  check(!bindingCalls.matcher("binding.confirmActionOther").find());
+  String notView = "int viewId = R.id.button1;";
+  check(!Pattern.compile(CodeReferences.query(notView, "button1", id)).matcher("viewId.toString()").find());
   System.out.println("CodeReferences tests passed");
  }
 }

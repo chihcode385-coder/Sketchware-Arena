@@ -598,6 +598,46 @@ public final class ApkDecompiler {
         }
     }
 
+    /** Inspector bundle: already sliced input, Activity plus up to eight referenced Binding classes. */
+    public static String inspectSources(File slice, List<String> classes, File work, boolean kotlin) throws IOException {
+        Path config = dir(new File(work, "config"));
+        Path cache = dir(new File(work, "cache"));
+        Path temp = dir(new File(work, "temp"));
+        IJadxFilesGetter files = new IJadxFilesGetter() {
+            public Path getConfigDir() { return config; }
+            public Path getCacheDir() { return cache; }
+            public Path getTempDir() { return temp; }
+        };
+        if (classes.isEmpty() || classes.size() > 9) throw new IOException("Invalid source count");
+        JadxArgs args = baseArgs(slice, 1, files, false, false);
+        args.setSkipResources(true);
+        args.setReplaceConsts(false);
+        args.setClassFilter(n -> classes.stream().anyMatch(c -> n.equals(c) || n.startsWith(c + "$")));
+        StringBuilder out = new StringBuilder();
+        try (JadxDecompiler jadx = new JadxDecompiler(args)) {
+            jadx.load();
+            for (String name : classes) {
+                JavaClass cls = jadx.searchJavaClassByOrigFullName(name);
+                if (cls == null) throw new IOException("Class unavailable: " + name);
+                String code = cls.getCode();
+                if (code == null || code.trim().isEmpty()) throw new IOException("No code: " + name);
+                if (kotlin) {
+                    if (code.length() > 200000) throw new IOException("Class too large for Kotlin conversion; use Java");
+                    try {
+                        pro.sketchware.apk.module.kotlin.JavaToKotlin.Project project = new pro.sketchware.apk.module.kotlin.JavaToKotlin.Project();
+                        project.scan(code);
+                        code = pro.sketchware.apk.module.kotlin.JavaToKotlin.convert(code, project);
+                    } catch (pro.sketchware.apk.module.kotlin.JavaToKotlin.ConversionException e) {
+                        throw new IOException("Kotlin conversion failed for " + name + "; select Java. " + e.getMessage(), e);
+                    }
+                }
+                out.append("\n// ── Inspector source: ").append(name).append(kotlin ? ".kt" : ".java").append(" ──\n").append(code).append('\n');
+                if (out.length() > 800000) throw new IOException("Combined source exceeds inspection safety limit");
+            }
+        }
+        return out.toString();
+    }
+
     private static JadxArgs baseArgs(File apk, int threads, IJadxFilesGetter files, boolean light, boolean usage) {
         JadxArgs args = new JadxArgs();
         if (light) Collections.addAll(args.getDisabledPasses(), CODE_PASSES);

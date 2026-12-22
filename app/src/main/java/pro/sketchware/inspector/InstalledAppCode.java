@@ -48,7 +48,7 @@ final class InstalledAppCode {
     }
 
     /** Called only from WORKER. IPC carries a path/error, never a multi-MB Java source string. */
-    static Result load(Context context, String pkg, String cls) throws Exception {
+    static Result load(Context context, String pkg, String cls, boolean kotlin) throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("Use the code worker");
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<String> path = new AtomicReference<>();
@@ -79,6 +79,7 @@ final class InstalledAppCode {
                     Bundle data = new Bundle();
                     data.putString("package", pkg);
                     data.putString("class", cls);
+                    data.putBoolean("kotlin", kotlin);
                     request.setData(data);
                     request.replyTo = reply;
                     new Messenger(binder).send(request);
@@ -120,13 +121,13 @@ final class InstalledAppCode {
         }
     }
 
-    static Result loadLocal(Context context, String pkg, String cls) throws Exception {
+    static Result loadLocal(Context context, String pkg, String cls, boolean kotlin) throws Exception {
         PackageInfo info = context.getPackageManager().getPackageInfo(pkg, 0);
         ApplicationInfo app = info.applicationInfo;
         List<File> inputs = new ArrayList<>();
         inputs.add(new File(app.sourceDir));
         if (app.splitSourceDirs != null) for (String split : app.splitSourceDirs) inputs.add(new File(split));
-        StringBuilder signature = new StringBuilder("inspector-v2-sliced|").append(pkg).append('|').append(cls)
+        StringBuilder signature = new StringBuilder("inspector-v3-binding|").append(pkg).append('|').append(cls)
                 .append('|').append(info.lastUpdateTime).append('|').append((android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode));
         for (File file : inputs) {
             if (!file.isFile() || !file.canRead()) throw new IOException("APK not readable: " + file.getName());
@@ -137,7 +138,7 @@ final class InstalledAppCode {
         for (byte b : hash) key.append(String.format(java.util.Locale.US, "%02x", b & 255));
         File dir = new File(context.getCacheDir(), "inspector-code");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create code cache");
-        File target = new File(dir, key + ".java");
+        File target = new File(dir, key + (kotlin ? ".kt" : ".java"));
         if (target.isFile() && target.length() > 0 && target.length() <= MAX_CLASS) {
             String code = new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8);
             target.setLastModified(System.currentTimeMillis());
@@ -147,7 +148,8 @@ final class InstalledAppCode {
         delete(work); // Recover leftovers if the previous disposable process was killed.
         try {
             File slice = InspectorDexSlice.extract(inputs, cls, work);
-            String code = ApkDecompiler.inspectClass(java.util.Collections.singletonList(slice), cls, work);
+            String mapping = BindingFieldIndex.comments(slice);
+            String code = mapping + ApkDecompiler.inspectSources(slice, InspectorDexSlice.sourceClasses(slice, cls), work, kotlin);
             byte[] bytes = code.getBytes(StandardCharsets.UTF_8);
             if (bytes.length > MAX_CLASS) throw new IOException("Decompiled class is too large (over 1 MB)");
             File tmp = new File(dir, key + ".tmp");
