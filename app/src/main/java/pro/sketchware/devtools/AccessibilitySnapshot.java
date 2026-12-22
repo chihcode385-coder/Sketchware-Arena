@@ -26,6 +26,11 @@ import pro.sketchware.inspector.LayoutInspector;
  */
 final class AccessibilitySnapshot {
 
+    private static String component(String pkg) {
+        String cls = InspectorAccessibilityService.activityOf(pkg);
+        return cls == null ? pkg : pkg + "/" + cls;
+    }
+
     private static final int MAX_NODES = 6000;
 
     private final LayoutInspector.Snapshot snapshot = new LayoutInspector.Snapshot();
@@ -60,9 +65,7 @@ final class AccessibilitySnapshot {
             CharSequence pkg = root.getPackageName();
             if (pkg != null && own.contentEquals(pkg)) continue;
             if (type == AccessibilityWindowInfo.TYPE_APPLICATION && s.activity.isEmpty() && pkg != null) {
-                s.activity = pkg.toString();
-                CharSequence title = window.getTitle();
-                if (title != null && title.length() > 0) s.activity += " · " + title;
+                s.activity = component(pkg.toString());
             }
             b.window(window, root);
             any = true;
@@ -71,7 +74,7 @@ final class AccessibilitySnapshot {
             // no window list (old phones / service not ready): the active window only
             AccessibilityNodeInfo root = service.getRootInActiveWindow();
             if (root != null && (root.getPackageName() == null || !own.contentEquals(root.getPackageName()))) {
-                if (root.getPackageName() != null) s.activity = root.getPackageName().toString();
+                if (root.getPackageName() != null) s.activity = component(root.getPackageName().toString());
                 b.window(null, root);
             }
         }

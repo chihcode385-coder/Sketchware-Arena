@@ -51,6 +51,9 @@
             android:exported="false"
             android:launchMode="singleTop" />
         <activity
+            android:name="pro.sketchware.inspector.DecompiledClassActivity"
+            android:exported="false" />
+        <activity
             android:name="pro.sketchware.inspector.LayoutInspectorActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />

@@ -571,6 +571,33 @@ public final class ApkDecompiler {
      * @param light true: the resources step (no code passes, no Kotlin metadata)
      * @param usage false: without the usage data (memory)
      */
+    /** Inspector: load installed base/split APKs, request only one class (not a project export).
+     * JADX still has to index DEX types and may load dependencies; the filter is not a memory sandbox. */
+    public static String inspectClass(List<File> apks, String className, File work) throws IOException {
+        Path config = dir(new File(work, "config"));
+        Path cache = dir(new File(work, "cache"));
+        Path temp = dir(new File(work, "temp"));
+        IJadxFilesGetter files = new IJadxFilesGetter() {
+            public Path getConfigDir() { return config; }
+            public Path getCacheDir() { return cache; }
+            public Path getTempDir() { return temp; }
+        };
+        JadxArgs args = baseArgs(apks.get(0), 1, files, false, false);
+        args.setInputFiles(apks);
+        args.setSkipResources(true);
+        // Keep numeric resource ids too: named resource fields are not present in every APK.
+        args.setReplaceConsts(false);
+        args.setClassFilter(n -> n.equals(className) || n.startsWith(className + "$"));
+        try (JadxDecompiler jadx = new JadxDecompiler(args)) {
+            jadx.load();
+            JavaClass cls = jadx.searchJavaClassByOrigFullName(className);
+            if (cls == null) throw new IOException("Activity class not found in installed DEX: " + className);
+            String code = cls.getCode();
+            if (code == null || code.trim().isEmpty()) throw new IOException("JADX returned no code");
+            return code;
+        }
+    }
+
     private static JadxArgs baseArgs(File apk, int threads, IJadxFilesGetter files, boolean light, boolean usage) {
         JadxArgs args = new JadxArgs();
         if (light) Collections.addAll(args.getDisabledPasses(), CODE_PASSES);

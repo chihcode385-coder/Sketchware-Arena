@@ -63,6 +63,14 @@ final class CodeInspectorPanel {
     private final LinearLayout content;
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
 
+    private boolean destroyed;
+    private boolean apkLoading;
+    private String apkKey;
+    private String apkError;
+    private InstalledAppCode.Result apkCode;
+    private List<CodeReferences.Match> apkMatches = new ArrayList<>();
+    private int apkResource;
+
     private boolean visible;
     private boolean resumed;
     /** 0: element code, 1: live trace */
@@ -124,7 +132,8 @@ final class CodeInspectorPanel {
     }
 
     void update(@Nullable LayoutInspector.Snapshot snapshot, @Nullable LayoutInspector.Node node) {
-        boolean sameNode = node != null && this.node != null && node.hash == this.node.hash;
+        boolean sameNode = node != null && this.node != null && node.hash == this.node.hash
+                && snapshot != null && this.snapshot != null && snapshot.activity.equals(this.snapshot.activity);
         this.snapshot = snapshot;
         this.node = node;
         if (!visible) return;
@@ -143,6 +152,7 @@ final class CodeInspectorPanel {
     }
 
     void destroy() {
+        destroyed = true;
         recording = false;
         handler.removeCallbacksAndMessages(null);
     }
@@ -214,7 +224,8 @@ final class CodeInspectorPanel {
     private void rebuild() {
         int y = scroll.getScrollY();
         content.removeAllViews();
-        addModeSwitch();
+        if (projectMode()) addModeSwitch();
+        else mode = 0;
         if (edited && projectMode()) addApplyCard();
         if (mode == 0) {
             buildElementCode();
@@ -265,9 +276,7 @@ final class CodeInspectorPanel {
 
     private void buildElementCode() {
         if (!projectMode()) {
-            if (node != null) content.addView(header(node.simpleName()));
-            if (node != null) content.addView(note(activity.getString(R.string.code_inspector_class, node.className)));
-            content.addView(note(activity.getString(R.string.code_inspector_other_apps)));
+            buildInstalledCode();
             return;
         }
         if (node == null) {
@@ -285,6 +294,7 @@ final class CodeInspectorPanel {
                     snapshot == null ? "?" : snapshot.activity)));
             return;
         }
+        content.addView(note(pro.sketchware.project.ProjectLanguage.getSourceFileName(scId, screen.getJavaName())));
         CodeIndex.Result result;
         try {
             result = CodeIndex.find(scId, screen, node.id);
@@ -292,6 +302,7 @@ final class CodeInspectorPanel {
             content.addView(note(String.valueOf(t)));
             return;
         }
+        content.addView(note(pro.sketchware.project.ProjectLanguage.getSourceFileName(scId, screen.getJavaName())));
         if (trace == null) trace = BlockTrace.load(scId);
         if (result.events.isEmpty()) {
             content.addView(note(activity.getString(R.string.code_inspector_no_events, node.id)));
@@ -301,6 +312,119 @@ final class CodeInspectorPanel {
             content.addView(header(activity.getString(R.string.code_inspector_used_in, node.id, result.usages.size())));
             for (CodeIndex.Usage usage : result.usages) addUsageCard(usage);
         }
+    }
+
+    private void buildInstalledCode() {
+        String component = snapshot == null ? "" : snapshot.activity;
+        int slash = component.indexOf('/');
+        String pkg = slash > 0 ? component.substring(0, slash) : packageName;
+        int title = pkg.indexOf(" · ");
+        if (title > 0) pkg = pkg.substring(0, title);
+        String cls = slash > 0 ? component.substring(slash + 1) : "";
+        if (cls.startsWith(".")) cls = pkg + cls;
+        // Project-agent snapshots already supply a fully-qualified activity; accessibility titles do not.
+        if (cls.isEmpty() && !system && component.startsWith(pkg + ".")) cls = component;
+        content.addView(header(activity.getString(R.string.code_apk_activity, cls.isEmpty() ? "?" : cls)));
+        if (node != null) {
+            content.addView(note(activity.getString(R.string.code_inspector_class, node.className)));
+            content.addView(note("id: " + (node.attribute("id") == null ? String.valueOf(node.id) : node.attribute("id"))));
+        }
+        content.addView(note(activity.getString(R.string.code_apk_disclaimer)));
+        if (cls.isEmpty()) {
+            content.addView(note(activity.getString(R.string.code_apk_unknown)));
+            return;
+        }
+        String key = pkg + "/" + cls + "|" + (node == null ? "" : node.attribute("id")) + "|" + (node == null ? "" : node.id);
+        if (!key.equals(apkKey) && !apkLoading) {
+            apkKey = key;
+            apkCode = null;
+            apkError = null;
+            apkMatches = new ArrayList<>();
+            apkLoading = true;
+            android.content.Context app = activity.getApplicationContext();
+            String selectedPkg = pkg;
+            String selectedClass = cls;
+            LayoutInspector.Node selectedNode = node;
+            InstalledAppCode.WORKER.execute(() -> {
+                InstalledAppCode.Result result = null;
+                String error = null;
+                int resource = 0;
+                List<CodeReferences.Match> matches = new ArrayList<>();
+                try {
+                    resource = selectedNode == null ? 0 : InstalledAppCode.resourceId(app, selectedPkg, selectedNode);
+                    result = InstalledAppCode.load(app, selectedPkg, selectedClass);
+                    if (selectedNode != null) matches = CodeReferences.find(result.code, selectedNode.id, resource);
+                } catch (Exception | LinkageError | OutOfMemoryError t) {
+                    error = t instanceof OutOfMemoryError ? "Not enough memory to index this APK" : String.valueOf(t.getMessage());
+                }
+                final InstalledAppCode.Result loaded = result;
+                final String failure = error;
+                final int resolved = resource;
+                final List<CodeReferences.Match> found = matches;
+                handler.post(() -> {
+                    if (destroyed || activity.isDestroyed()) return;
+                    apkLoading = false;
+                    apkCode = loaded;
+                    apkError = failure;
+                    apkResource = resolved;
+                    apkMatches = found;
+                    if (visible) rebuild(); // If selection changed while loading, request that selection now.
+                });
+            });
+        }
+        if (apkLoading || !key.equals(apkKey)) {
+            content.addView(note(activity.getString(R.string.code_apk_loading)));
+            return;
+        }
+        if (apkError != null) {
+            content.addView(note(activity.getString(R.string.code_apk_failed, apkError)));
+            content.addView(textButton(activity.getString(R.string.code_apk_retry), v -> { apkKey = null; rebuild(); }));
+            return;
+        }
+        if (apkCode == null) return;
+        String className = cls;
+        String query = CodeReferences.query(node == null ? null : node.id, apkResource);
+        java.io.File file = apkCode.file;
+        content.addView(textButton(activity.getString(R.string.code_apk_full), v -> openClass(file, className, query, 1)));
+        String simple = cls.substring(cls.lastIndexOf('.') + 1);
+        if (simple.length() <= 2) content.addView(note(activity.getString(R.string.code_apk_obfuscated)));
+        if (node != null && apkResource == 0 && node.id != null
+                && node.id.matches("[a-zA-Z_][a-zA-Z_0-9]*"))
+            content.addView(note(activity.getString(R.string.code_apk_no_id)));
+        if (node == null) {
+            content.addView(note(activity.getString(R.string.code_apk_pick)));
+        } else if (node.id == null || apkResource == 0 && !node.id.matches("[a-zA-Z_][a-zA-Z_0-9]*")) {
+            content.addView(note(activity.getString(R.string.code_apk_no_id)));
+        } else if (apkMatches.isEmpty()) {
+            content.addView(note(activity.getString(R.string.code_apk_no_refs)));
+        } else {
+            content.addView(header(activity.getString(R.string.code_apk_refs)));
+            for (CodeReferences.Match match : apkMatches) {
+                LinearLayout card = card();
+                TextView code = text(match.excerpt, 12, false);
+                code.setTypeface(Typeface.MONOSPACE);
+                code.setTextIsSelectable(true);
+                // Highlight exact id occurrences. The arrow also marks related listener registrations.
+                android.text.SpannableString highlighted = new android.text.SpannableString(match.excerpt);
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(query).matcher(match.excerpt);
+                while (matcher.find()) highlighted.setSpan(new android.text.style.BackgroundColorSpan(0x4466bbff),
+                        matcher.start(), matcher.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                code.setText(highlighted);
+                card.addView(code);
+                card.addView(textButton(activity.getString(R.string.code_apk_at_line, match.line),
+                        v -> openClass(file, className, query, match.line)));
+                content.addView(card);
+            }
+        }
+    }
+
+    private void openClass(java.io.File file, String cls, String query, int line) {
+        Intent intent = new Intent(activity, DecompiledClassActivity.class);
+        intent.putExtra("path", file.getAbsolutePath());
+        intent.putExtra("class", cls);
+        intent.putExtra("query", query);
+        intent.putExtra("line", line);
+        activity.startActivity(intent);
     }
 
     @Nullable
@@ -322,6 +446,8 @@ final class CodeInspectorPanel {
         top.addView(textButton(activity.getString(R.string.code_inspector_open),
                 v -> jump(event.screen.getJavaName(), event.target, event.event, firstBlock, null)));
         card.addView(top);
+        card.addView(note(pro.sketchware.project.ProjectLanguage.getSourceFileName(scId, event.screen.getJavaName())
+                + " · " + CodeIndex.eventLabel(event.target, event.event)));
         BlockTrace.Run run = lastRun(event.screen.getJavaName(), event.target, event.event);
         Set<String> skipped = null;
         if (run != null && trace != null) {

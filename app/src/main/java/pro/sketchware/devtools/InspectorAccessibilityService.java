@@ -55,9 +55,32 @@ public class InspectorAccessibilityService extends AccessibilityService {
         }
     }
 
+    // Only component names are remembered in RAM, not screen contents or an event history.
+    private static final java.util.Map<String, String> activities = new java.util.LinkedHashMap<>();
+
+    @Nullable
+    static synchronized String activityOf(String pkg) {
+        return activities.get(pkg);
+    }
+
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // nothing: the screen is only read when the user asks (bubble, accessibility button, "inspect again")
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || event.getPackageName() == null || event.getClassName() == null) return;
+        String pkg = event.getPackageName().toString();
+        String cls = event.getClassName().toString();
+        if (cls.startsWith(".")) cls = pkg + cls;
+        try {
+            android.content.pm.ActivityInfo info = getPackageManager().getActivityInfo(new ComponentName(pkg, cls), 0);
+            synchronized (InspectorAccessibilityService.class) {
+                if (activities.size() >= 32 && !activities.containsKey(pkg)) {
+                    activities.remove(activities.keySet().iterator().next());
+                }
+                activities.put(pkg, info.targetActivity == null ? info.name : info.targetActivity);
+            }
+        } catch (Exception ignored) {
+            // Dialogs and view class names are not activities. Never replace a known activity with one.
+        }
     }
 
     @Override
@@ -77,7 +100,10 @@ public class InspectorAccessibilityService extends AccessibilityService {
     }
 
     private void release() {
-        if (instance == this) instance = null;
+        if (instance == this) {
+            instance = null;
+            synchronized (InspectorAccessibilityService.class) { activities.clear(); }
+        }
         if (Build.VERSION.SDK_INT >= 26 && buttonCallback != null) {
             try {
                 getAccessibilityButtonController().unregisterAccessibilityButtonCallback(buttonCallback);
