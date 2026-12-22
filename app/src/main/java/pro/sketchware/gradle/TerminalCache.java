@@ -17,7 +17,7 @@ public final class TerminalCache {
             gradle.startParameter.buildCacheEnabled = true
             gradle.settingsEvaluated { settings ->
                 settings.buildCache {
-                    local { directory = new File(System.getenv('SW_BUILD_CACHE')); enabled = true }
+                    local { directory = new File(System.getenv('SW_BUILD_CACHE') ?: new File(gradle.gradleUserHomeDir, 'sketchware-build-cache').path); enabled = true }
                 }
             }
             SW_GRADLE

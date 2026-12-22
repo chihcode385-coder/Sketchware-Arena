@@ -249,7 +249,7 @@ public final class TerminalBuild {
                 step "Syncing the project to $WORK"
                 mkdir -p "$WORK"
                 rsync -a --checksum --no-times --omit-dir-times --delete --exclude '/.kotlin' --exclude '/.sw-cache' --exclude '/build' --exclude '/app/build' --exclude '/.gradle' --exclude '/.sketchware' \\
-                  --exclude '/*/build' --exclude '/local.properties' --exclude '/gradle.properties' "$SRC/" "$WORK/" || fail "rsync failed"
+                  --exclude 'build/' --exclude '.gradle/' --exclude '.kotlin/' --exclude '/local.properties' --exclude '/gradle.properties' "$SRC/" "$WORK/" || fail "rsync failed"
                 # Seed only THIS project's existing outputs once; never transplant another app's build tree.
                 if [ ! -d "$WORK/$MODULE/build" ] && [ -d "$SRC/$MODULE/build" ]; then
                   mkdir -p "$WORK/$MODULE/build"
