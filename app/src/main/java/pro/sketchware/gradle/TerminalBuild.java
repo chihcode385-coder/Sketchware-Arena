@@ -32,7 +32,7 @@ public final class TerminalBuild {
      * aapt2 ({@code $SRC/.sketchware/aapt2} → {@code $SDK/sketchware/aapt2}). Needs {@code SDK}, {@code SRC},
      * {@code COMPILE_SDK} and the step/ok/fail helpers.
      */
-    public static final String TOOLCHAIN = """
+    public static final String TOOLCHAIN = String.join("", """
                 # ---------------------------------------------------------------- tools (first run only)
                 pick_java() {
                   JAVA_HOME=""
@@ -55,6 +55,7 @@ public final class TerminalBuild {
                 export JAVA_HOME
                 export PATH="$JAVA_HOME/bin:$PATH"
                 ok "JDK: $JAVA_HOME"
+                """, TerminalCache.SHELL, """
 
                 # ---------------------------------------------------------------- Android SDK
                 export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
@@ -130,7 +131,7 @@ public final class TerminalBuild {
                   cp -f "$SRC/.sketchware/aapt2" "$SDK/sketchware/aapt2" && chmod 755 "$SDK/sketchware/aapt2"
                 fi
                 ok "Android SDK: $SDK"
-                """;
+                """);
 
     private TerminalBuild() {
     }
@@ -247,30 +248,40 @@ public final class TerminalBuild {
                 # ---------------------------------------------------------------- project
                 step "Syncing the project to $WORK"
                 mkdir -p "$WORK"
-                rsync -a --delete --exclude '/build' --exclude '/app/build' --exclude '/.gradle' --exclude '/.sketchware' \\
-                  --exclude '/*/build' --exclude '/local.properties' "$SRC/" "$WORK/" || fail "rsync failed"
+                rsync -a --checksum --no-times --omit-dir-times --delete --exclude '/.kotlin' --exclude '/.sw-cache' --exclude '/build' --exclude '/app/build' --exclude '/.gradle' --exclude '/.sketchware' \\
+                  --exclude '/*/build' --exclude '/local.properties' --exclude '/gradle.properties' "$SRC/" "$WORK/" || fail "rsync failed"
+                # Seed only THIS project's existing outputs once; never transplant another app's build tree.
+                if [ ! -d "$WORK/$MODULE/build" ] && [ -d "$SRC/$MODULE/build" ]; then
+                  mkdir -p "$WORK/$MODULE/build"
+                  rsync -a "$SRC/$MODULE/build/" "$WORK/$MODULE/build/" || fail "Cannot seed this project's outputs"
+                fi
+                ok "Reusing this project's build outputs and .gradle state in $WORK"
                 if [ "$USE_WRAPPER" = 1 ] && [ -f "$WORK/gradlew" ] && [ -f "$WORK/gradle/wrapper/gradle-wrapper.properties" ]; then
                   GRADLE_CMD=(bash "$WORK/gradlew")
                   ok "Using the project's Gradle wrapper ($(grep -o 'gradle-[0-9.]*' "$WORK/gradle/wrapper/gradle-wrapper.properties" | head -1))"
                 fi
-                echo "sdk.dir=$SDK" > "$WORK/local.properties"
+                printf 'sdk.dir=%s\\n' "$SDK" > "$WORK/local.properties.tmp.$$"
+                sw_replace_if_changed "$WORK/local.properties.tmp.$$" "$WORK/local.properties"
                 GP="$WORK/gradle.properties"
-                touch "$GP"
+                GP_SOURCE="$SRC/gradle.properties"
+                [ -f "$GP_SOURCE" ] || GP_SOURCE=/dev/null
                 # older projects: the last line had no newline, so appended keys were glued to it ("trueandroid.…")
-                sed -i -E 's/^(.+[^[:space:]])(android\\.aapt2FromMavenOverride=|org\\.gradle\\.jvmargs=)/\\1\\n\\2/' "$GP"
-                if [ -n "$(tail -c1 "$GP")" ]; then echo >> "$GP"; fi
-                sed -i '/^android.aapt2FromMavenOverride/d;/^org.gradle.jvmargs/d;/^org.gradle.daemon/d' "$GP"
-                if [ -x "$SDK/sketchware/aapt2" ]; then echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$GP"; fi
+                sed -E 's/^(.+[^[:space:]])(android\\.aapt2FromMavenOverride=|org\\.gradle\\.jvmargs=)/\\1\\n\\2/' "$GP_SOURCE" > "$GP.fix.$$"
+                sed '/^android.aapt2FromMavenOverride/d;/^org.gradle.jvmargs/d;/^org.gradle.daemon/d' "$GP.fix.$$" > "$GP.tmp.$$"
+                rm -f "$GP.fix.$$"
+                if [ -s "$GP.tmp.$$" ] && [ -n "$(tail -c1 "$GP.tmp.$$")" ]; then echo >> "$GP.tmp.$$"; fi
+                if [ -x "$SDK/sketchware/aapt2" ]; then echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2" >> "$GP.tmp.$$"; fi
                 # Gradle in English (an Arabic/Persian locale of the phone breaks the build) and without a daemon
                 export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
                 export GRADLE_OPTS="$JAVA_OPTS"
-                echo "org.gradle.jvmargs=$JAVA_OPTS" >> "$GP"
-                echo "org.gradle.daemon=false" >> "$GP"
+                echo "org.gradle.jvmargs=$JAVA_OPTS" >> "$GP.tmp.$$"
+                echo "org.gradle.daemon=false" >> "$GP.tmp.$$"
+                sw_replace_if_changed "$GP.tmp.$$" "$GP"
 
                 step "Building with Gradle (verbose: --info --stacktrace; the first build downloads the dependencies and takes a while)"
                 cd "$WORK" || fail "cd failed"
                 step "Gradle task: $TASK"
-                "${GRADLE_CMD[@]}" --no-daemon "$TASK" "${INIT_ARGS[@]}" --console=plain --info --stacktrace || fail "Gradle build failed (see the log above)"
+                "${GRADLE_CMD[@]}" --no-daemon --build-cache "$TASK" "${INIT_ARGS[@]}" --console=plain --info --stacktrace || fail "Gradle build failed (see the log above)"
 
                 APK=$(find "$WORK/$MODULE/build/outputs/apk" -name '*.apk' -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
                 [ -f "$APK" ] || APK=$(find "$WORK" -path '*/build/outputs/apk/*' -name '*.apk' -not -path '*/.gradle/*' -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)

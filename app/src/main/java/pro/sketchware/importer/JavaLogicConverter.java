@@ -191,7 +191,8 @@ public class JavaLogicConverter {
             "getDisplayHeightPixels", "getAllKeysFromMap");
 
     private static final Set<String> LIFECYCLE_EVENTS = Set.of(
-            "onBackPressed", "onPostCreate", "onStart", "onResume", "onPause", "onStop", "onDestroy");
+            "onBackPressed", "onPostCreate", "onStart", "onResume", "onPause", "onStop", "onDestroy",
+            "onActivityResult", "onSaveInstanceState", "onRestoreInstanceState");
 
     private static final Set<Integer> CHECKABLE_VIEW_TYPES = Set.of(11, 13);
     private static final Set<Integer> TEXT_INPUT_VIEW_TYPES = Set.of(5, 23, 24);
@@ -214,6 +215,8 @@ public class JavaLogicConverter {
 
     private BlockSink sink;
     private boolean bindingConverted;
+    private ClassOrInterfaceDeclaration sourceClass;
+    private final List<Statement> fieldAssignments = new ArrayList<>();
 
     public JavaLogicConverter(Context ctx) {
         this.ctx = ctx;
@@ -283,6 +286,7 @@ public class JavaLogicConverter {
         applyClassRenames(clazz, originalSimpleName);
         applyLayoutRenames(clazz);
 
+        sourceClass = clazz;
         // 3) Fields -> variables, lists, components or custom variables
         Map<String, String> pendingComponentFields = new HashMap<>();
         for (FieldDeclaration field : clazz.getFields()) {
@@ -330,6 +334,11 @@ public class JavaLogicConverter {
             convertOnCreate(onCreate, pendingComponentFields);
         } else {
             result.warnings.add(originalSimpleName + " has no onCreate(Bundle) method");
+            if (!fieldAssignments.isEmpty()) {
+                sink = new BlockSink();
+                convertStatements(fieldAssignments);
+                result.initializeLogic = sink.blocks;
+            }
         }
         // Components declared but never initialized in onCreate stay custom variables
         for (Map.Entry<String, String> pending : pendingComponentFields.entrySet()) {
@@ -349,6 +358,7 @@ public class JavaLogicConverter {
         // 8) Everything else is kept as-is
         for (MethodDeclaration m : rawMethods) {
             m.getAnnotations().removeIf(a -> a.getNameAsString().equals("Override"));
+            result.warnings.add("Method " + m.getNameAsString() + " kept as source: override, overload, modifiers or signature has no safe MoreBlock representation");
             addRawMember(m.toString());
         }
         for (BodyDeclaration<?> member : clazz.getMembers()) {
@@ -645,6 +655,15 @@ public class JavaLogicConverter {
             Optional<Expression> init = v.getInitializer();
             String initText = init.map(e -> e.toString().replace(" ", "")).orElse(null);
 
+            if (plain && init.isPresent() && canMoveLiteralInitializer(v)) {
+                int nativeType = type.equals("double") ? VAR_NUMBER : type.equals("String") ? VAR_STRING : type.equals("boolean") ? VAR_BOOLEAN : -1;
+                if (nativeType >= 0) {
+                    addVariable(nativeType, name, nativeType == VAR_NUMBER ? 'd' : nativeType == VAR_STRING ? 's' : 'b');
+                    fieldAssignments.add(parseStatement(name + " = " + init.get() + ";"));
+                    result.notes.add("Variable " + name + " imported with its initial value at the start of onCreate");
+                    continue;
+                }
+            }
             if (plain) {
                 switch (type) {
                     case "boolean" -> {
@@ -705,6 +724,27 @@ public class JavaLogicConverter {
             }
             addCustomField(fieldText(field, v));
         }
+    }
+
+    private boolean canMoveLiteralInitializer(VariableDeclarator variable) {
+        Expression init = variable.getInitializer().orElse(null);
+        if (!(init instanceof StringLiteralExpr || init instanceof BooleanLiteralExpr || init instanceof DoubleLiteralExpr
+                || init instanceof IntegerLiteralExpr || init instanceof UnaryExpr u && (u.getExpression() instanceof DoubleLiteralExpr || u.getExpression() instanceof IntegerLiteralExpr))) return false;
+        if (sourceClass == null || !sourceClass.getConstructors().isEmpty()
+                || sourceClass.getMembers().stream().anyMatch(m -> m instanceof com.github.javaparser.ast.body.InitializerDeclaration)) return false;
+        String name = variable.getNameAsString();
+        for (FieldDeclaration field : sourceClass.getFields()) for (VariableDeclarator other : field.getVariables()) {
+            if (other == variable || other.getInitializer().isEmpty()) continue;
+            Expression expression = other.getInitializer().get();
+            if (!expression.findAll(MethodCallExpr.class).isEmpty() || !expression.findAll(ObjectCreationExpr.class).isEmpty()) return false;
+            if (other.getInitializer().get().findAll(NameExpr.class).stream().anyMatch(n -> n.getNameAsString().equals(name))
+                    || other.getInitializer().get().findAll(FieldAccessExpr.class).stream().anyMatch(n -> n.getNameAsString().equals(name))) return false;
+        }
+        // Overrides outside the known post-onCreate lifecycle may observe a field during construction.
+        for (MethodDeclaration method : sourceClass.getMethods())
+            if (method.getAnnotations().stream().anyMatch(a -> a.getNameAsString().equals("Override"))
+                    && !method.getNameAsString().equals("onCreate") && !LIFECYCLE_EVENTS.contains(method.getNameAsString())) return false;
+        return true;
     }
 
     private void addVariable(int type, String name, char typeChar) {
@@ -780,7 +820,7 @@ public class JavaLogicConverter {
     private void convertOnCreate(MethodDeclaration onCreate, Map<String, String> pendingComponents) {
         BlockStmt body = onCreate.getBody().get();
         String savedStateName = onCreate.getParameter(0).getNameAsString();
-        List<Statement> logic = new ArrayList<>();
+        List<Statement> logic = new ArrayList<>(fieldAssignments);
         boolean superCalled = false;
         for (Statement stmt : body.getStatements()) {
             if (stmt instanceof ExpressionStmt es) {
@@ -999,7 +1039,11 @@ public class JavaLogicConverter {
 
     private static boolean isLifecycleOverride(MethodDeclaration m) {
         if (!m.getType().isVoidType() || m.isStatic() || m.getBody().isEmpty()) return false;
-        if (m.getNameAsString().equals("onPostCreate")) {
+        if (m.getNameAsString().equals("onActivityResult")) {
+            return m.getParameters().size() == 3 && m.getParameter(0).getTypeAsString().equals("int")
+                    && m.getParameter(1).getTypeAsString().equals("int") && m.getParameter(2).getTypeAsString().endsWith("Intent");
+        }
+        if (Set.of("onPostCreate", "onSaveInstanceState", "onRestoreInstanceState").contains(m.getNameAsString())) {
             return m.getParameters().size() == 1 && m.getParameter(0).getTypeAsString().endsWith("Bundle");
         }
         return m.getParameters().isEmpty();
@@ -1008,16 +1052,20 @@ public class JavaLogicConverter {
     private void convertLifecycle(MethodDeclaration m) {
         String name = m.getNameAsString();
         BlockStmt body = m.getBody().get();
+        String[] eventParams = switch (name) {
+            case "onPostCreate" -> new String[]{"_savedInstanceState"};
+            case "onSaveInstanceState" -> new String[]{"outState"};
+            case "onRestoreInstanceState" -> new String[]{"savedInstanceState"};
+            case "onActivityResult" -> new String[]{"_requestCode", "_resultCode", "_data"};
+            default -> new String[0];
+        };
+        for (int i = 0; i < eventParams.length; i++) renameNameInside(body, m.getParameter(i).getNameAsString(), eventParams[i]);
         List<Statement> statements = new ArrayList<>(body.getStatements());
         if (!name.equals("onBackPressed")) {
             // Sketchware's template already calls super.<name>(...)
             statements.removeIf(s -> s instanceof ExpressionStmt es && es.getExpression() instanceof MethodCallExpr call
                     && call.getNameAsString().equals(name) && call.getScope().isPresent()
                     && call.getScope().get() instanceof SuperExpr);
-        }
-        if (name.equals("onPostCreate")) {
-            String param = m.getParameter(0).getNameAsString();
-            if (!param.equals("_savedInstanceState")) renameNameInside(body, param, "_savedInstanceState");
         }
         EventDef def = new EventDef();
         def.bean = new EventBean(EventBean.EVENT_TYPE_ACTIVITY, 0, name, name);
@@ -1054,6 +1102,7 @@ public class JavaLogicConverter {
                 case "void" -> " ";
                 case "String" -> "s";
                 case "double" -> "d";
+                case "int", "float", "short", "byte" -> "d|" + ret;
                 case "boolean" -> "b";
                 case "HashMap<String,Object>" -> "a|Map";
                 case "ArrayList<String>" -> "l|List String";
@@ -1072,7 +1121,8 @@ public class JavaLogicConverter {
                     case "String" -> kind = 's';
                     case "double" -> kind = 'd';
                     case "boolean" -> kind = 'b';
-                    case "int", "long", "float", "short", "byte" -> {
+                    // Long -> Double loses integer precision above 2^53; retain such methods as source.
+                    case "int", "float", "short", "byte" -> {
                         kind = 'd';
                         cast = type;
                     }
@@ -1220,6 +1270,32 @@ public class JavaLogicConverter {
             if (p.getNameAsString().equals(name)) return true;
         }
         return false;
+    }
+
+    static BlockBean nativeStatement(Context ctx, Result environment, BlockSink target, String code,
+                                     Map<String, Character> arguments, char returns, Set<String> shadowed,
+                                     Map<String, MoreBlockSig> functions) {
+        if (!ctx.convertBlocks) return null;
+        JavaLogicConverter converter = new JavaLogicConverter(ctx);
+        for (VarDef v : environment.variables) {
+            char kind = v.type == VAR_STRING ? 's' : v.type == VAR_NUMBER ? 'd' : v.type == VAR_BOOLEAN ? 'b' : '?';
+            if (kind != '?' && !shadowed.contains(v.name)) converter.varTypes.put(v.name, kind);
+        }
+        for (ComponentDef c : environment.components) converter.componentTypes.put(c.id, c.type);
+        for (VarDef l : environment.lists) converter.listTypes.put(l.name, l.type);
+        converter.moreBlockSigs.putAll(functions);
+        converter.currentArgs = arguments;
+        converter.currentReturn = returns;
+        converter.sink = target;
+        int size = target.blocks.size(), next = target.nextId;
+        try {
+            BlockBean root = converter.tryConvertStatement(parseStatement(code.endsWith(";") || code.endsWith("}") ? code : code + ";"));
+            if (root != null && target.blocks.subList(size, target.blocks.size()).stream()
+                    .noneMatch(b -> b.opCode.equals("addSourceDirectly") || b.opCode.startsWith("asd"))) return root;
+        } catch (RuntimeException ignored) { }
+        while (target.blocks.size() > size) target.blocks.remove(target.blocks.size() - 1);
+        target.nextId = next;
+        return null;
     }
 
     private static Statement parseStatement(String code) {

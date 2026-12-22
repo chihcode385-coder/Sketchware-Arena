@@ -40,6 +40,7 @@ public class SourceActivityConverter {
     private final JavaLogicConverter.Result result = new JavaLogicConverter.Result();
     private final List<String> rawMembers = new ArrayList<>();
     private final Set<String> onCreateLocals = new HashSet<>();
+    private StructuredMemberImporter structured;
 
     /** Kotlin code found outside the activity class, null if there is none. */
     public String topLevelCode;
@@ -250,6 +251,9 @@ public class SourceActivityConverter {
             for (String stmt : processedLogic) fixed.add(replaceCode(stmt, savedStateName, "savedInstanceState"));
             processedLogic = fixed;
         }
+
+        structured = new StructuredMemberImporter(ctx, result, this, kotlin);
+        processedMembers = structured.organize(processedMembers, processedLogic);
 
         // Locals of onCreate: listeners using them must stay in onCreate
         for (String stmt : processedLogic) {
@@ -487,7 +491,12 @@ public class SourceActivityConverter {
     // ------------------------------------------------------------------ blocks
 
     private BlockBean sourceBlock(JavaLogicConverter.BlockSink sink, String code) {
+        if (structured != null) {
+            BlockBean nativeBlock = structured.eventStatement(sink, code);
+            if (nativeBlock != null) return nativeBlock;
+        }
         result.sourceStatements++;
+        if (structured != null) code = structured.safeSource(code);
         String text = code.startsWith("@") ? " " + code : code;
         return sink.add("addSourceDirectly", " ", "", "add source directly %s.inputOnly", text);
     }
@@ -632,7 +641,7 @@ public class SourceActivityConverter {
         return -1;
     }
 
-    private static int matching(char[] m, int open) {
+    static int matching(char[] m, int open) {
         int depth = 0;
         for (int i = open; i < m.length; i++) {
             char c = m[i];
@@ -664,7 +673,7 @@ public class SourceActivityConverter {
     }
 
     /** Replaces the identifier {@code from} (not preceded by '.') with {@code to}, outside literals. */
-    private String replaceCode(String code, String from, String to) {
+    String replaceCode(String code, String from, String to) {
         char[] m = mask(code, kotlin);
         Matcher matcher = Pattern.compile("(?<![\\w.$])" + Pattern.quote(from) + "\\b").matcher(code);
         StringBuilder sb = new StringBuilder();

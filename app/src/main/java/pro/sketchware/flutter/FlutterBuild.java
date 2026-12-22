@@ -177,7 +177,7 @@ public final class FlutterBuild {
             fi
             export PATH="$FLUTTER/bin:$PATH"
             export FLUTTER_SUPPRESS_ANALYTICS=true
-            export PUB_CACHE=/root/.pub-cache
+            # PUB_CACHE comes from TerminalCache (shared across projects).
             export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
             if [ ! -f "$FLUTTER/.sketchware-ready" ]; then
               step "Preparing Flutter (downloads the Dart SDK and the Android engine, first time only)"
@@ -202,14 +202,20 @@ public final class FlutterBuild {
             ANDROID_EXCLUDES=(--exclude '/android')
             if [ -f "$SRC/sketchware/keep_android" ]; then
               ANDROID_EXCLUDES=(--exclude '/android/.gradle' --exclude '/android/build' --exclude '/android/app/build' \\
-                --exclude '/android/local.properties' --exclude '/android/.kotlin')
+                --exclude '/android/local.properties' --exclude '/android/gradle.properties' --exclude '/android/.kotlin')
             fi
             # runners of other platforms added by flutter create (web, linux) are kept in $WORK
             for p in web linux windows macos ios; do
               [ -d "$SRC/$p" ] || ANDROID_EXCLUDES+=(--exclude "/$p")
             done
-            rsync -a --delete "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
+            [ -f "$SRC/pubspec.lock" ] || ANDROID_EXCLUDES+=(--exclude '/pubspec.lock')
+            rsync -a --checksum --no-times --omit-dir-times --delete "${ANDROID_EXCLUDES[@]}" --exclude '/.sw-cache'  --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
               --exclude '/.flutter-plugins*' --exclude '/.metadata' "$SRC/" "$WORK/" || fail "rsync failed"
+            if [ ! -d "$WORK/build" ] && [ -d "$SRC/build" ]; then
+              mkdir -p "$WORK/build"
+              rsync -a "$SRC/build/" "$WORK/build/" || fail "Cannot seed this project's Flutter outputs"
+            fi
+            ok "Reusing this project's build/, .dart_tool/ and Android .gradle state in $WORK"
             cd "$WORK" || fail "cd failed"
             # Gradle in English (an Arabic/Persian locale of the phone breaks the build) and without a daemon
             export JAVA_OPTS='-Xmx1536m -Dfile.encoding=UTF-8 -Duser.country -Duser.language=en -Duser.variant'
@@ -231,9 +237,9 @@ public final class FlutterBuild {
               flutter config --enable-web >/dev/null 2>&1
               add_platform web
               step "flutter pub get"
-              flutter pub get || fail "flutter pub get failed (see the log above)"
+              sw_pub_get || fail "flutter pub get failed (see the log above)"
               step "Building for the web: flutter build web --release (the first build downloads the web SDK)"
-              flutter build web --release || fail "Flutter web build failed (see the log above)"
+              flutter build web --no-pub --release || fail "Flutter web build failed (see the log above)"
               WEB_OUT="$SRC/.sketchware/web"
               rm -rf "$WEB_OUT"
               mkdir -p "$WEB_OUT" || fail "Can't create $WEB_OUT"
@@ -261,9 +267,9 @@ public final class FlutterBuild {
               flutter config --enable-linux-desktop >/dev/null 2>&1
               add_platform linux
               step "flutter pub get"
-              flutter pub get || fail "flutter pub get failed (see the log above)"
+              sw_pub_get || fail "flutter pub get failed (see the log above)"
               step "Building the Linux desktop app: flutter build linux --release"
-              flutter build linux --release || fail "Flutter Linux build failed (see the log above)"
+              flutter build linux --no-pub --release || fail "Flutter Linux build failed (see the log above)"
               BUNDLE=$(ls -d build/linux/*/release/bundle 2>/dev/null | head -1)
               [ -d "$BUNDLE" ] || fail "No Linux bundle was produced"
               ARCH=$(basename "$(dirname "$(dirname "$BUNDLE")")")
@@ -421,7 +427,7 @@ public final class FlutterBuild {
               flutter config --enable-windows-desktop >/dev/null 2>&1
               add_platform windows
               step "flutter pub get"
-              flutter pub get || fail "flutter pub get failed (see the log above)"
+              sw_pub_get || fail "flutter pub get failed (see the log above)"
 
               local E base ENG WRAP HOSTENG tmp
               E=$(tr -d '[:space:]' < "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
@@ -478,7 +484,7 @@ public final class FlutterBuild {
               else
                 step "Compiling the Dart code: flutter build bundle --debug --target-platform windows-x64"
                 rm -rf build/flutter_assets
-                flutter build bundle --debug --target-platform windows-x64 || fail "flutter build bundle failed (see the log above)"
+                flutter build bundle --no-pub --debug --target-platform windows-x64 || fail "flutter build bundle failed (see the log above)"
                 [ -f build/flutter_assets/kernel_blob.bin ] || fail "No kernel_blob.bin was produced"
               fi
 
@@ -632,7 +638,7 @@ public final class FlutterBuild {
               ios_llvm || fail "llvm-mc / ld64.lld not found (apt-get install llvm lld)"
               add_platform ios
               step "flutter pub get"
-              flutter pub get || fail "flutter pub get failed (see the log above)"
+              sw_pub_get || fail "flutter pub get failed (see the log above)"
 
               E=$(tr -d '[:space:]' < "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
               [ -n "$E" ] || E=$(tr -d '[:space:]' < "$FLUTTER/bin/internal/engine.version" 2>/dev/null)
@@ -695,7 +701,7 @@ public final class FlutterBuild {
               rm -rf "$base"; mkdir -p "$base"
               ASSETS="$base/flutter_assets"
               step "Building the assets (flutter build bundle --release --target-platform ios)"
-              flutter build bundle --release --target-platform=ios --asset-dir="$ASSETS" \\
+              flutter build bundle --no-pub --release --target-platform=ios --asset-dir="$ASSETS" \\
                 || fail "Building the assets failed (see the log above)"
               rm -f "$ASSETS/kernel_blob.bin" "$ASSETS/isolate_snapshot_data" "$ASSETS/vm_snapshot_data"
 
@@ -848,7 +854,7 @@ public final class FlutterBuild {
                 || fail "llvm-lipo not found (apt-get install llvm)"
               add_platform macos
               step "flutter pub get"
-              flutter pub get || fail "flutter pub get failed (see the log above)"
+              sw_pub_get || fail "flutter pub get failed (see the log above)"
 
               E=$(tr -d '[:space:]' < "$FLUTTER/bin/cache/engine.stamp" 2>/dev/null)
               [ -n "$E" ] || E=$(tr -d '[:space:]' < "$FLUTTER/bin/internal/engine.version" 2>/dev/null)
@@ -911,7 +917,7 @@ public final class FlutterBuild {
               rm -rf "$base"; mkdir -p "$base"
               ASSETS="$base/flutter_assets"
               step "Building the assets (flutter build bundle --release --target-platform darwin)"
-              flutter build bundle --release --target-platform=darwin --asset-dir="$ASSETS" \\
+              flutter build bundle --no-pub --release --target-platform=darwin --asset-dir="$ASSETS" \\
                 || fail "Building the assets failed (see the log above)"
               rm -f "$ASSETS/kernel_blob.bin" "$ASSETS/isolate_snapshot_data" "$ASSETS/vm_snapshot_data"
 
@@ -1019,22 +1025,28 @@ public final class FlutterBuild {
               exit 0
             fi
 
-            bash sketchware/configure_android.sh --no-ndk || fail "flutter create failed"
-            echo "sdk.dir=$SDK" > android/local.properties
-            echo "flutter.sdk=$FLUTTER" >> android/local.properties
+            sw_configure_android || fail "Android configuration failed"
+            printf 'sdk.dir=%s\\nflutter.sdk=%s\\n' "$SDK" "$FLUTTER" > android/local.properties.tmp.$$
+            sw_replace_if_changed android/local.properties.tmp.$$ android/local.properties
             P=android/gradle.properties
-            touch "$P"
-            sed -i '/^org.gradle.jvmargs/d;/^android.aapt2FromMavenOverride/d;/^kotlin.compiler.execution.strategy/d;/^org.gradle.daemon/d' "$P"
-            if [ -n "$(tail -c1 "$P")" ]; then echo >> "$P"; fi
+            [ -f "$P" ] || : > "$P"
+            P_SOURCE="$P"
+            if [ -f "$SRC/sketchware/keep_android" ]; then
+              P_SOURCE="$SRC/android/gradle.properties"
+              [ -f "$P_SOURCE" ] || P_SOURCE=/dev/null
+            fi
+            sed '/^org.gradle.jvmargs/d;/^android.aapt2FromMavenOverride/d;/^kotlin.compiler.execution.strategy/d;/^org.gradle.daemon/d' "$P_SOURCE" > "$P.tmp.$$"
+            if [ -s "$P.tmp.$$" ] && [ -n "$(tail -c1 "$P.tmp.$$")" ]; then echo >> "$P.tmp.$$"; fi
             {
               echo "org.gradle.jvmargs=$JAVA_OPTS"
               echo "org.gradle.daemon=false"
               echo "kotlin.compiler.execution.strategy=in-process"
               [ -x "$SDK/sketchware/aapt2" ] && echo "android.aapt2FromMavenOverride=$SDK/sketchware/aapt2"
-            } >> "$P"
+            } >> "$P.tmp.$$"
+            sw_replace_if_changed "$P.tmp.$$" "$P"
 
             step "flutter pub get"
-            flutter pub get || fail "flutter pub get failed (see the log above)"
+            sw_pub_get || fail "flutter pub get failed (see the log above)"
 
             if [ -s sketchware/build_flags ] && [ "$MODE" != release ]; then
               echo "Code shrinking: obfuscation ($(cat sketchware/build_flags)) applies to release builds"
@@ -1186,20 +1198,20 @@ public final class FlutterBuild {
                 step "Building the APK (release, arm64; the release compiler runs through qemu and takes a while)"
               fi
               # shellcheck disable=SC2046
-              if ! flutter build apk -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null); then
+              if ! flutter build apk --no-pub -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null); then
                 fix_ndk_strip && step "The NDK's strip tool was replaced"
-                flutter build apk -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null) \\
+                flutter build apk --no-pub -v --release --target-platform android-arm64 $(cat sketchware/build_flags 2>/dev/null) \\
                   || fail "Flutter release build failed (see the log above)"
               fi
               APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/app-release.apk "$WORK"/build/app/outputs/apk/release/*.apk 2>/dev/null | head -1)
             else
               step "Building the APK (debug, arm64, verbose -v; the first build downloads Gradle and takes a while)"
-              if ! flutter build apk -v --debug --target-platform android-arm64; then
+              if ! flutter build apk --no-pub -v --debug --target-platform android-arm64; then
                 # the first build can download the NDK during the build: fix its strip tool and build again
                 fix_ndk_strip && step "The NDK's strip tool was replaced"
                 if ! gradle_build; then
                   fix_ndk_strip
-                  flutter build apk -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
+                  flutter build apk --no-pub -v --debug --target-platform android-arm64 || fail "Flutter build failed (see the log above)"
                 fi
               fi
               APK=$(ls -t "$WORK"/build/app/outputs/flutter-apk/*.apk 2>/dev/null | head -1)

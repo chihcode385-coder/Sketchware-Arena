@@ -290,6 +290,10 @@ public final class CodeImportSheet {
         } else if (kotlinProject && !kotlinSource) {
             sb.append("\n\n").append(activity.getString(R.string.code_import_kotlin_warning));
         }
+        if (!r.notes.isEmpty()) {
+            sb.append("\n\n");
+            for (String note : r.notes) sb.append("• ").append(note).append('\n');
+        }
         if (!r.warnings.isEmpty()) {
             sb.append("\n\n").append(activity.getString(R.string.code_import_warnings)).append('\n');
             int shown = 0;

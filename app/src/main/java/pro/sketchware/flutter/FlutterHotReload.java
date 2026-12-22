@@ -213,14 +213,14 @@ public final class FlutterHotReload {
               ANDROID_EXCLUDES=(--exclude '/android')
               [ -f "$SRC/sketchware/keep_android" ] && ANDROID_EXCLUDES=(--exclude '/android/.gradle' --exclude '/android/build' \\
                 --exclude '/android/app/build' --exclude '/android/local.properties' --exclude '/android/.kotlin')
-              rsync -a "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
+              rsync -a --checksum --no-times --omit-dir-times "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
                 --exclude '/.flutter-plugins*' --exclude '/.metadata' "$SRC/" "$WORK/"
             }
             step "Syncing the project to $WORK"
             sync_sources || fail "rsync failed"
             cd "$WORK" || fail "cd failed"
             PUB_SUM=$(md5sum pubspec.yaml 2>/dev/null)
-            flutter pub get >/dev/null 2>&1 || flutter pub get || fail "flutter pub get failed"
+            sw_pub_get || fail "flutter pub get failed"
 
             # "This phone" custom device: flutter attach needs a device, the app is reached through --debug-url
             flutter config --enable-custom-devices >/dev/null 2>&1

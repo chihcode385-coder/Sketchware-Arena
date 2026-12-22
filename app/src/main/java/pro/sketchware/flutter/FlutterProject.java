@@ -408,7 +408,9 @@ public final class FlutterProject {
     private static void write(File file, String content) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Can't create " + parent);
-        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (file.isFile() && java.util.Arrays.equals(Files.readAllBytes(file.toPath()), bytes)) return;
+        Files.write(file.toPath(), bytes);
     }
 
     private static void deleteRecursively(File file) {
