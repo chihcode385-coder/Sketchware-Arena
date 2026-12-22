@@ -213,13 +213,12 @@ public final class FlutterHotReload {
               ANDROID_EXCLUDES=(--exclude '/android')
               [ -f "$SRC/sketchware/keep_android" ] && ANDROID_EXCLUDES=(--exclude '/android/.gradle' --exclude '/android/build' \\
                 --exclude '/android/app/build' --exclude '/android/local.properties' --exclude '/android/.kotlin')
-              rsync -a --checksum --no-times --omit-dir-times "${ANDROID_EXCLUDES[@]}" --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
+              rsync -a --checksum --no-times --omit-dir-times "${ANDROID_EXCLUDES[@]}" --exclude '/.sw-cache' --exclude '/build' --exclude '/.dart_tool' --exclude '/.sketchware' \\
                 --exclude '/.flutter-plugins*' --exclude '/.metadata' "$SRC/" "$WORK/"
             }
             step "Syncing the project to $WORK"
             sync_sources || fail "rsync failed"
             cd "$WORK" || fail "cd failed"
-            PUB_SUM=$(md5sum pubspec.yaml 2>/dev/null)
             sw_pub_get || fail "flutter pub get failed"
 
             # "This phone" custom device: flutter attach needs a device, the app is reached through --debug-url
@@ -277,12 +276,15 @@ public final class FlutterHotReload {
                 if [ "$ATTACHED" = 1 ] && [ -n "$REQ" ] && [ "$REQ" != "$LAST_REQ" ]; then
                   LAST_REQ=$REQ
                   MODE=${REQ%% *}
-                  sync_sources
-                  NEW_SUM=$(md5sum pubspec.yaml 2>/dev/null)
-                  if [ "$NEW_SUM" != "$PUB_SUM" ]; then
-                    PUB_SUM=$NEW_SUM
-                    step "pubspec.yaml changed: flutter pub get (new packages need a new build to add native code)"
-                    flutter pub get >/dev/null 2>&1
+                  if ! sync_sources; then
+                    status error "Source synchronization failed"
+                    continue
+                  fi
+                  # Reuse the same manifest/lock/SDK/path validation as a full build.
+                  # New native packages still require rebuilding and installing the app.
+                  if ! sw_pub_get; then
+                    status error "Package resolution failed; check the Terminal log"
+                    continue
                   fi
                   START=$(wc -l < "$LOG")
                   if [ "$MODE" = R ]; then kill -USR2 "$(cat "$PIDF")"; WANT=Restarted; else kill -USR1 "$(cat "$PIDF")"; WANT=Reloaded; fi

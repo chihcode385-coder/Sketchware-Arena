@@ -156,7 +156,7 @@ public final class FlutterBuild {
 
             # ---------------------------------------------------------------- Flutter SDK
             NEED=""
-            for t in git xz:xz-utils zip unzip curl; do
+            for t in git xz:xz-utils zip unzip curl python3; do
               c=${t%%:*}; p=${t#*:}
               command -v "$c" >/dev/null 2>&1 || NEED="$NEED $p"
             done
