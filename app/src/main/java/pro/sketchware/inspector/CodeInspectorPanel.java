@@ -339,13 +339,13 @@ final class CodeInspectorPanel {
         MaterialButtonToggleGroup language = new MaterialButtonToggleGroup(activity);
         language.setSingleSelection(true);
         language.setSelectionRequired(true);
-        MaterialButton java = outlinedButton("Java", null);
+        MaterialButton javaOption = outlinedButton("Java", null);
         MaterialButton kotlin = outlinedButton(activity.getString(R.string.code_apk_kotlin), null);
-        java.setId(View.generateViewId());
+        javaOption.setId(View.generateViewId());
         kotlin.setId(View.generateViewId());
-        language.addView(java, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        language.addView(javaOption, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         language.addView(kotlin, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        language.check(apkKotlin ? kotlin.getId() : java.getId());
+        language.check(apkKotlin ? kotlin.getId() : javaOption.getId());
         language.addOnButtonCheckedListener((g, id, checked) -> {
             if (!checked) return;
             boolean selected = id == kotlin.getId();
