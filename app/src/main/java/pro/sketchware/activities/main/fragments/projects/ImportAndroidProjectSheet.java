@@ -513,10 +513,14 @@ public class ImportAndroidProjectSheet {
         appendLog("Screens:           " + report.activities);
         appendLog("Custom views:      " + report.customViews);
         appendLog("Views (Design):    " + report.views);
+        appendLog("Variables:         " + report.variables);
+        appendLog("Lists:             " + report.lists);
+        appendLog("Components:        " + report.components);
         appendLog("Events:            " + report.events);
         appendLog("More blocks:       " + report.moreBlocks);
         appendLog("Statements:        " + report.blockStatements + " as blocks, "
                 + report.sourceStatements + " as source-code blocks");
+        appendLog("Unsupported members kept as source: " + report.rawMembers);
         appendLog("Java files copied: " + report.javaFiles);
         appendLog("Resource files:    " + report.resourceFiles);
         appendLog("Local libraries:   " + report.libraries + " (downloaded like the Library Manager)");

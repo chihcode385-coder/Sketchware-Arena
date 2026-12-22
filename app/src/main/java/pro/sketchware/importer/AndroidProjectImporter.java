@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.util.Pair;
 
-import com.besome.sketch.beans.ComponentBean;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ProjectLibraryBean;
 import com.besome.sketch.beans.ProjectResourceBean;
@@ -116,6 +115,10 @@ public class AndroidProjectImporter {
         public int sourceStatements;
         public int moreBlocks;
         public int events;
+        public int variables;
+        public int lists;
+        public int components;
+        public int rawMembers;
         public int javaFiles;
         public int resourceFiles;
         /** local libraries downloaded and enabled for the project */
@@ -325,6 +328,9 @@ public class AndroidProjectImporter {
 
         // ------------------------------------------------ 4. logic
         listener.onProgress(40, "logic");
+        log(ActivityImportPipeline.DESCRIPTION);
+        log(options.convertBlocks ? "Native statement blocks enabled; unsupported code falls back individually"
+                : "Native statement blocks disabled by the import option; structured Variables/events/MoreBlocks retained");
         Set<String> packagesWithSources = new HashSet<>();
         for (String fqcn : info.sourceFiles.keySet()) {
             if (convertedFqcns.contains(fqcn)) continue;
@@ -348,60 +354,33 @@ public class AndroidProjectImporter {
             ctx.screenNames = screenNames;
             ctx.packagesWithSources = packagesWithSources;
             ctx.convertBlocks = options.convertBlocks;
-            String source;
+            JavaLogicConverter.Result result;
             try {
-                source = AndroidProjectScanner.readText(plan.info.sourceFile);
+                ActivityImportPipeline.Conversion conversion = ActivityImportPipeline.convertFile(ctx,
+                        plan.info.sourceFile, plan.info.simpleName());
+                result = conversion.logic;
+                String extras = conversion.extrasSource(packageName);
+                if (extras != null) kotlinExtras.put(plan.newClassName + "Extras.kt", extras);
             } catch (IOException e) {
                 warn("Couldn't read " + plan.info.sourceFile + ": " + e.getMessage()
                         + " - " + plan.newClassName + " was created without its code");
                 plan.converted = true;
                 continue;
-            }
-            boolean kotlin = plan.info.isKotlin();
-            JavaLogicConverter.Result result = null;
-            SourceActivityConverter sourceConverter = null;
-            try {
-                if (kotlin) {
-                    sourceConverter = new SourceActivityConverter(ctx, true);
-                    result = sourceConverter.convert(source, plan.info.simpleName());
-                } else {
-                    try {
-                        result = new JavaLogicConverter(ctx).convert(source, plan.info.simpleName());
-                    } catch (Exception javaParserFailed) {
-                        // Keep the screen: the code is kept as source blocks / custom members instead
-                        sourceConverter = new SourceActivityConverter(ctx, false);
-                        result = sourceConverter.convert(source, plan.info.simpleName());
-                        result.warnings.add("Blocks couldn't be created (" + javaParserFailed.getMessage()
-                                + "), the code was kept as source blocks");
-                    }
-                }
-            } catch (Exception first) {
-                // Every activity becomes a screen: retry with source blocks only
+            } catch (ActivityImportPipeline.ConversionException failedConversion) {
+                // The structural converter already falls back per statement/member. Do not retry the entire
+                // Activity with native conversion switched off or discard a partially imported screen silently.
+                result = new JavaLogicConverter.Result();
+                String keep = plan.newClassName + "_original_" + (plan.info.isKotlin() ? "kt" : "java") + ".txt";
+                boolean kept = false;
                 try {
-                    ctx.convertBlocks = false;
-                    sourceConverter = new SourceActivityConverter(ctx, kotlin);
-                    result = sourceConverter.convert(source, plan.info.simpleName());
-                    result.warnings.add("Converted with source blocks only (" + first.getMessage() + ")");
-                } catch (Exception second) {
-                    sourceConverter = null;
-                    result = new JavaLogicConverter.Result();
-                    String keep = plan.newClassName + "_original_" + (kotlin ? "kt" : "java") + ".txt";
-                    try {
-                        writeText(new File(new File(dataDir, "files/java"), keep), source);
-                    } catch (IOException ignored) {
-                    }
-                    result.warnings.add("The code couldn't be converted (" + second.getMessage()
-                            + "), the screen was created with its layout only - the original code is in the Java manager as "
-                            + keep);
+                    writeText(new File(new File(dataDir, "files/java"), keep), AndroidProjectScanner.readText(plan.info.sourceFile));
+                    kept = true;
+                } catch (IOException preserveFailed) {
+                    result.warnings.add("Couldn't preserve the original Activity source: " + preserveFailed.getMessage());
                 }
-            }
-            if (sourceConverter != null && kotlin && sourceConverter.topLevelCode != null) {
-                StringBuilder extras = new StringBuilder("package ").append(packageName).append("\n\n");
-                for (String imp : new LinkedHashSet<>(sourceConverter.topLevelImports)) {
-                    extras.append("import ").append(imp).append('\n');
-                }
-                extras.append('\n').append(sourceConverter.topLevelCode).append('\n');
-                kotlinExtras.put(plan.newClassName + "Extras.kt", extras.toString());
+                result.warnings.add("The code couldn't be converted (" + failedConversion.getMessage()
+                        + "), the screen was created with its layout only"
+                        + (kept ? " - original source in the Java manager: " + keep : " - original source remains at " + plan.info.sourceFile));
             }
             try {
                 applyLogic(dataManager, plan, result);
@@ -813,24 +792,15 @@ public class AndroidProjectImporter {
 
     private void applyLogic(eC dm, ScreenPlan plan, JavaLogicConverter.Result result) {
         String java = plan.newClassName + ".java";
-        for (JavaLogicConverter.VarDef v : result.variables) dm.c(java, v.type, v.name);
-        for (JavaLogicConverter.VarDef l : result.lists) dm.b(java, l.type, l.name);
-        for (JavaLogicConverter.ComponentDef c : result.components) {
-            dm.h.computeIfAbsent(java, k -> new ArrayList<>()).add(new ComponentBean(c.type, c.id, c.param1));
+        ImportedLogicWriter.applyResult(dm, java, result, true);
+        for (JavaLogicConverter.VarDef variable : result.variables) {
+            if (variable.type != JavaLogicConverter.VAR_IMPORT) report.variables++;
         }
-        for (JavaLogicConverter.EventDef e : result.events) {
-            dm.a(java, e.bean);
-            dm.a(java, e.key(), e.blocks);
-            report.events++;
-        }
-        for (JavaLogicConverter.MoreBlockDef mb : result.moreBlocks) {
-            dm.a(java, mb.name, mb.spec);
-            dm.a(java, mb.name + "_moreBlock", mb.blocks);
-            report.moreBlocks++;
-        }
-        if (!result.initializeLogic.isEmpty()) {
-            dm.a(java, "onCreate_initializeLogic", result.initializeLogic);
-        }
+        report.lists += result.lists.size();
+        report.components += result.components.size();
+        report.rawMembers += result.rawMembers;
+        report.events += result.events.size();
+        report.moreBlocks += result.moreBlocks.size();
         report.blockStatements += result.blockStatements;
         report.sourceStatements += result.sourceStatements;
         if (result.detectedLayout != null && plan.layoutName != null && !result.detectedLayout.equals(plan.layoutName)

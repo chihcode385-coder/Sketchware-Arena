@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_android_convert_blocks">تحويل تعليمات Java وKotlin إلى بلوكات</string>
+</resources>

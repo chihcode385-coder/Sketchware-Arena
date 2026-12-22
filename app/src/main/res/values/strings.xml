@@ -1009,7 +1009,7 @@ ACTION_VIEW
     <string name="import_android_project_name">Project name</string>
     <string name="import_android_app_name">App name</string>
     <string name="import_android_package_name">Package name</string>
-    <string name="import_android_convert_blocks">Convert Java code to blocks</string>
+    <string name="import_android_convert_blocks">Convert Java / Kotlin statements to blocks</string>
     <string name="import_android_copy_resources">Copy resources, assets and native libraries</string>
     <string name="import_android_keep_original">Keep the original Android Studio project too</string>
     <string name="import_android_build_with">Build with</string>
