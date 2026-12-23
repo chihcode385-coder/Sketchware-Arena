@@ -73,6 +73,12 @@ public final class BlockImportRecoveryTest {
         var report=new ProjectLibraryDownloader.DownloadReport();check(report.complete(),"empty checked report succeeds");
         report.names.add("partial");report.failed.add("missing transitive");check(!report.complete(),"partial result never succeeds");
         var r=new BlockTester.Result(false,false,"missing","",missing);rejectMutation(r.unavailableDependencies);
+        for (String state : List.of("errors","pending","skipped","")) check(!BlockDependencyRecovery.canPublish(state,true),"unverified recovery is not published: "+state);
+        check(!BlockDependencyRecovery.canPublish(null,true),"untested recovery is not published");
+        check(BlockDependencyRecovery.canPublish("ok",true),"verified recovery publishable");
+        check(!BlockDependencyRecovery.canPublish("pending",false),"stopped before first test is not published");
+        check(!BlockDependencyRecovery.canPublish("errors",false),"ordinary compiler failure is not published");
+        check(BlockDependencyRecovery.canPublish(null,false),"explicitly disabled auto test remains supported");
         compileRecoveryFixture();
         System.out.println("BlockImportRecoveryTest PASS ("+assertions+" assertions)");
     }

@@ -8,7 +8,7 @@ classes. Desktop Java 17+ is needed to compile the regression source. Android
 D8 dependencies may require the JVM bytecode-verification compatibility flags
 used by the other headless tests.
 
-88 assertions cover:
+97 assertions cover:
 - a single block, exported array and AI `{ "blocks": [...] }` wrapper;
 - preservation of language, code, imports, type/typeName, if/else spec2, files,
   dependencies and translations, with no adoption of local AI chat identities;
@@ -20,6 +20,7 @@ used by the other headless tests.
 - strict complete Maven-coordinate parsing instead of substring matching;
 - recovery policy bans unavailable artifacts even under another version, requires
   actual implementation/import/helper rewrites and prohibits fake success/no-op;
+- publication gating for pending/stopped/skipped/error recovery drafts;
 - structured failed/partial dependency results instead of log-prefix guessing;
 - the **real BlockTester screen generator and ECJ compile method**: missing-library
   fixture fails; deleting only its dependency still fails; rewriting to a Java

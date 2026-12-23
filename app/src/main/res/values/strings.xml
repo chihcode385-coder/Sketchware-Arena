@@ -2584,4 +2584,5 @@ ACTION_VIEW
     <string name="block_json_import_desc">Validate and import blocks into this folder; existing names are skipped</string>
     <string name="block_json_import_confirm">Import %1$d block(s) into this folder?\n%2$d existing name(s) will be skipped; nothing will be overwritten.\n\nOnly the file format is validated. Imported code is not compiled or run. Only import code you trust.</string>
     <string name="block_json_import_done">Imported %1$d block(s); skipped %2$d duplicate name(s).</string>
+    <string name="block_ai_unpublished_draft">Draft — changes not published</string>
 </resources>

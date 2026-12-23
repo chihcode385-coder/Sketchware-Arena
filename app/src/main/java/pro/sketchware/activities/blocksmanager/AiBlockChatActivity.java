@@ -97,7 +97,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         /** name in block.json when saved (it never changes: projects use the block by its name) */
         @Nullable
         String savedName;
-        /** null = not tested, "ok", "skipped", "errors" */
+        /** null = not tested, "pending", "ok", "skipped", "errors" */
         @Nullable
         String test;
         String testMessage = "";
@@ -612,7 +612,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 if (!savedName.isEmpty()) {
                     for (HashMap<String, Object> c : current) {
                         if (savedName.equals(String.valueOf(c.get("name")))) {
-                            if (!b.requiresVerifiedRecovery || "ok".equals(m.get("test"))) b.block = new HashMap<>(c);
+                            if (BlockDependencyRecovery.canPublish(BlockChatStore.string(m, "test"), b.requiresVerifiedRecovery)) b.block = new HashMap<>(c);
                             b.savedName = savedName;
                             break;
                         }
@@ -781,7 +781,9 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         TextView state = new TextView(this);
         state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         state.setPadding(0, dp(2), 0, 0);
-        String saved = b.savedName == null ? getString(R.string.ai_block_chat_not_saved) : getString(R.string.ai_block_chat_saved_short);
+        String saved = !BlockDependencyRecovery.canPublish(b.test, b.requiresVerifiedRecovery)
+                ? getString(R.string.block_ai_unpublished_draft)
+                : b.savedName == null ? getString(R.string.ai_block_chat_not_saved) : getString(R.string.ai_block_chat_saved_short);
         String test;
         if ("ok".equals(b.test)) test = getString(R.string.ai_block_chat_test_ok);
         else if ("errors".equals(b.test)) test = getString(R.string.ai_block_chat_test_errors);
@@ -1034,6 +1036,8 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private void testAndFix(AiClient client, List<ChatBlock> changed, AnswerView view, int myTurn) {
         stopFix = false;
         fixing = true;
+        // If Stop arrives before the first test, do not publish an untested replacement.
+        for (ChatBlock b : changed) b.test = "pending";
         try {
             fixBlocks(client, changed, view, myTurn);
         } finally {
@@ -1743,7 +1747,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             }
             String folder = folders != null && !BlockFoldersStore.isRoot(folderId) && folders.exists(folderId) ? folderId : BlockFoldersStore.ROOT;
             for (ChatBlock b : changed) {
-                if ("errors".equals(b.test) || (b.requiresVerifiedRecovery && !"ok".equals(b.test))) {
+                if (!BlockDependencyRecovery.canPublish(b.test, b.requiresVerifiedRecovery)) {
                     view.log("⚠ " + b.name() + ": not published; repair is not verified. Existing saved block was left unchanged.");
                     continue;
                 }

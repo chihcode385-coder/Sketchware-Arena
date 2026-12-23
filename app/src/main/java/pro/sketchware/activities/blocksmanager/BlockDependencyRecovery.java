@@ -24,6 +24,9 @@ public final class BlockDependencyRecovery {
         return false;
     }
     private static String ga(String c){String[] p=c.split(":");return p.length<2?c:p[0]+":"+p[1];}
+    public static boolean canPublish(String test, boolean recovery) {
+        return !"errors".equals(test) && !"pending".equals(test) && (!recovery || "ok".equals(test));
+    }
     public static String prompt(Set<String> unavailable){
         return "DEPENDENCY RECOVERY REQUIRED. These dependencies could not be resolved: "+String.join(", ",unavailable)
                 +". The user wants the block to work WITHOUT them. Rewrite the actual implementation using Android/Java/Kotlin platform APIs or self-contained helper source. "
