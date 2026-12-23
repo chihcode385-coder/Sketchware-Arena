@@ -38,7 +38,6 @@ public final class BlockTester {
 
     public static final String TEST_PACKAGE = "com.arena.blocktest";
     private static final String TEST_CLASS = "TestActivity";
-    private static final Pattern COORDINATE = Pattern.compile("([A-Za-z0-9_.\\-]+):([A-Za-z0-9_.\\-]+):([A-Za-z0-9_.+\\-]+)");
     private static final Pattern PARAM = Pattern.compile("%(s|d|b|m\\.[A-Za-z0-9_]+)");
 
     /** The resources of the dummy project (blocks may use R.drawable.%s with a drawable parameter). */
@@ -61,14 +60,21 @@ public final class BlockTester {
     public static final class Result {
         /** compiled without errors */
         public final boolean ok;
-        /** not tested (Kotlin / Dart block, or the compiler isn't available) */
+        /** not tested (Dart block, or compiler preparation/execution wasn't available) */
         public final boolean skipped;
         /** the compiler's errors, short and readable ("" when ok) */
         public final String errors;
         /** the dummy screen the block was tested in */
         public final String source;
+        /** Structured unresolved roots, not scraped log prefixes. */
+        public final Set<String> unavailableDependencies;
 
         Result(boolean ok, boolean skipped, String errors, String source) {
+            this(ok, skipped, errors, source, java.util.Collections.emptySet());
+        }
+
+        Result(boolean ok, boolean skipped, String errors, String source, Set<String> unavailable) {
+            this.unavailableDependencies = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(unavailable));
             this.ok = ok;
             this.skipped = skipped;
             this.errors = errors;
@@ -82,7 +88,7 @@ public final class BlockTester {
      */
     @NonNull
     public static Result test(@NonNull Context context, @NonNull Map<String, Object> block, @Nullable Log log) {
-        File root = new File(context.getCacheDir(), "block_test");
+        File root = new File(context.getCacheDir(), "block_test/" + java.util.UUID.randomUUID());
         try {
             return testIn(context, block, log, root);
         } finally {
@@ -99,6 +105,8 @@ public final class BlockTester {
         boolean kotlin = BlockLanguages.KOTLIN.equals(language);
         Log out = log == null ? line -> {
         } : log;
+        DependencyCheck checked = resolveDependencies(context, block, out);
+        if (!checked.problems.isEmpty()) return dependencyFailure(checked);
         try {
             out.log("🧪 Preparing the dummy project…");
             BuiltInLibraries.extractCompileAssets();
@@ -120,34 +128,10 @@ public final class BlockTester {
             File jar = new File(lib, "classes.jar");
             if (jar.isFile()) classpath.append(':').append(jar.getAbsolutePath());
         }
-        String dependencies = BlockAttachments.dependencies(block);
-        List<String> libraryProblems = new ArrayList<>();
-        if (!dependencies.trim().isEmpty()) {
-            List<ProjectLibraryDownloader.Coordinate> coordinates = new ArrayList<>();
-            Matcher m = COORDINATE.matcher(dependencies);
-            while (m.find()) coordinates.add(new ProjectLibraryDownloader.Coordinate(m.group(1), m.group(2), m.group(3)));
-            if (!coordinates.isEmpty()) {
-                // Sketchware Arena: libraries downloaded by an earlier test are used again (no new download)
-                List<String> names = cachedLibraries(context, coordinates);
-                if (names != null) {
-                    out.log("📦 The block's libraries were downloaded before: " + coordinates);
-                } else {
-                    out.log("📦 Downloading the block's libraries: " + coordinates);
-                    names = ProjectLibraryDownloader.downloadOnly(coordinates, message -> {
-                        if (message.startsWith("!")) {
-                            out.log("   " + message);
-                            libraryProblems.add(message.substring(1).trim());
-                        }
-                    });
-                    // only a complete download is reused (else a missing library would look "downloaded before")
-                    if (libraryProblems.isEmpty()) rememberLibraries(context, coordinates, names);
-                }
-                File localLibs = new File(SketchwarePaths.getRootPath(), "libs/local_libs");
-                for (String name : names) {
-                    File jar = new File(localLibs, name + "/classes.jar");
-                    if (jar.isFile()) classpath.append(':').append(jar.getAbsolutePath());
-                }
-            }
+        File localLibs = new File(SketchwarePaths.getRootPath(), "libs/local_libs");
+        for (String name : checked.names) {
+            File jar = new File(localLibs, name + "/classes.jar");
+            if (jar.isFile()) classpath.append(':').append(jar.getAbsolutePath());
         }
 
         // the block's files, in the dummy project's package
@@ -225,15 +209,6 @@ public final class BlockTester {
             }
             deleteRecursively(classes);
             if (xmlErrors.length() > 0) errors = (xmlErrors + errors).trim();
-            if (!libraryProblems.isEmpty()) {
-                // the AI must hear about it: it's often why the imports don't resolve
-                StringBuilder lib = new StringBuilder("ERROR in dependencies (Maven)\n");
-                for (String p : libraryProblems) lib.append(p).append('\n');
-                lib.append("The block's \"dependencies\" couldn't be downloaded. Use Maven coordinates that really exist ")
-                        .append("(Maven Central, Google, JitPack), e.g. one of the available ones listed, and code for that ")
-                        .append("library's real classes and methods.\n----------\n");
-                errors = (lib + errors).trim();
-            }
             if (errors.isEmpty()) {
                 out.log("✅ The block compiles");
                 return new Result(true, false, "", screen);
@@ -246,6 +221,53 @@ public final class BlockTester {
         }
     }
 
+    private static final class DependencyCheck {
+        final List<String> names = new ArrayList<>(), problems = new ArrayList<>();
+        final Set<String> unavailable = new LinkedHashSet<>();
+    }
+
+    /** Also used when automatic compiler testing was disabled: dependency recovery must still run. */
+    public static Result checkDependencies(Context context, Map<String, Object> block, @Nullable Log log) {
+        if (BlockLanguages.DART.equals(BlockLanguages.of(block))) return new Result(true, false, "", "");
+        DependencyCheck checked = resolveDependencies(context, block, log == null ? line -> {} : log);
+        return checked.problems.isEmpty() ? new Result(true, false, "", "") : dependencyFailure(checked);
+    }
+
+    private static Result dependencyFailure(DependencyCheck checked) {
+        return new Result(false, false, "ERROR in dependencies (Maven)\n" + String.join("\n", checked.problems)
+                + "\n" + BlockDependencyRecovery.prompt(checked.unavailable), "", checked.unavailable);
+    }
+
+    private static DependencyCheck resolveDependencies(Context context, Map<String, Object> block, Log out) {
+        DependencyCheck checked = new DependencyCheck();
+        String dependencies = BlockAttachments.dependencies(block);
+        if (dependencies.trim().isEmpty()) return checked;
+        List<ProjectLibraryDownloader.Coordinate> coordinates = new ArrayList<>();
+        try {
+            for (String value : BlockDependencyRecovery.coordinates(dependencies)) {
+                String[] p = value.split(":", 3);
+                coordinates.add(new ProjectLibraryDownloader.Coordinate(p[0], p[1], p[2]));
+            }
+        } catch (IllegalArgumentException invalid) {
+            checked.problems.add(invalid.getMessage());checked.unavailable.add(dependencies.trim());return checked;
+        }
+        if (coordinates.isEmpty()) return checked;
+        List<String> names = cachedLibraries(context, coordinates);
+        if (names != null) {
+            out.log("📦 The block's complete dependency set was downloaded before: " + coordinates);
+            checked.names.addAll(names);return checked;
+        }
+        try {
+            out.log("📦 Resolving the block's dependencies: " + coordinates);
+            ProjectLibraryDownloader.DownloadReport report = ProjectLibraryDownloader.downloadOnlyChecked(coordinates, out::log);
+            checked.names.addAll(report.names);checked.problems.addAll(report.failed);checked.unavailable.addAll(report.unavailable);
+            if (report.complete()) rememberLibraries(context, coordinates, report.names);
+        } catch (Exception failed) {
+            checked.problems.add(String.valueOf(failed.getMessage()));for (var c : coordinates) checked.unavailable.add(c.toString());
+        }
+        return checked;
+    }
+
     // ------------------------------------------------------------------ downloaded libraries
 
     private static File librariesFile(Context context) {
@@ -256,7 +278,7 @@ public final class BlockTester {
         List<String> parts = new ArrayList<>();
         for (ProjectLibraryDownloader.Coordinate c : coordinates) parts.add(c.toString());
         java.util.Collections.sort(parts);
-        return String.join(",", parts);
+        return "checked-v2:" + String.join(",", parts);
     }
 
     /** The local libraries an earlier test downloaded for these coordinates, if they are all still there; else null. */
@@ -275,11 +297,10 @@ public final class BlockTester {
         List<String> names = new ArrayList<>();
         for (String name : value.split(",")) {
             if (name.isEmpty()) continue;
-            // the folder of the library is still there (libraries without classes have no classes.dex, so
-            // LibraryInstaller.isPrepared would always download them again)
+            // Only prepared compiler inputs may satisfy a cached dependency set.
             File dir = new File(SketchwarePaths.getRootPath(), "libs/local_libs/" + name);
-            String[] content = dir.list();
-            if (content == null || content.length == 0) return null;
+            if (!new File(dir, "classes.jar").isFile() || !new File(dir, "classes.dex").isFile()
+                    || new File(dir, "classes.dex").length() == 0) return null;
             names.add(name);
         }
         return names.isEmpty() ? null : names;
@@ -560,9 +581,10 @@ public final class BlockTester {
         try (PrintWriter outWriter = new PrintWriter(nothing); PrintWriter errWriter = new PrintWriter(errStream)) {
             org.eclipse.jdt.internal.compiler.batch.Main main =
                     new org.eclipse.jdt.internal.compiler.batch.Main(outWriter, errWriter, false, null, null);
-            main.compile(args.toArray(new String[0]));
+            boolean compiled = main.compile(args.toArray(new String[0]));
             errWriter.flush();
-            if (main.globalErrorsCount == 0) return "";
+            if (compiled && main.globalErrorsCount == 0) return "";
+            if (err.length() == 0) err.append("ERROR: compiler did not complete successfully");
         }
         String text = new String(err.toString().getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         String prefix = new File(root, "src").getAbsolutePath() + "/";

@@ -101,6 +101,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         @Nullable
         String test;
         String testMessage = "";
+        boolean requiresVerifiedRecovery;
         /** folder path the AI asked for ("Network/HTTP"), applied when the block is saved */
         @Nullable
         String folderPath;
@@ -257,7 +258,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private EditText input;
     private ImageButton send;
     private MaterialButton stop;
-    /** test-and-fix runs; Stop then ends the fixing but keeps (and saves) the last version */
+    /** test-and-fix runs; Stop keeps the draft, but never publishes an unverified repair. */
     private volatile boolean fixing;
     private volatile boolean stopFix;
     private LinearProgressIndicator progress;
@@ -561,6 +562,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 m.put("block", new HashMap<>(b.block));
                 if (b.test != null) m.put("test", b.test);
                 m.put("testMessage", b.testMessage);
+                m.put("requiresVerifiedRecovery", b.requiresVerifiedRecovery);
                 savedBlocks.add(m);
             }
         }
@@ -605,11 +607,12 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 HashMap<String, Object> block = new HashMap<>();
                 for (Map.Entry<?, ?> e : rawMap.entrySet()) block.put(String.valueOf(e.getKey()), e.getValue());
                 ChatBlock b = new ChatBlock(key, block);
+                b.requiresVerifiedRecovery = Boolean.TRUE.equals(m.get("requiresVerifiedRecovery"));
                 String savedName = BlockChatStore.string(m, "savedName");
                 if (!savedName.isEmpty()) {
                     for (HashMap<String, Object> c : current) {
                         if (savedName.equals(String.valueOf(c.get("name")))) {
-                            b.block = new HashMap<>(c);
+                            if (!b.requiresVerifiedRecovery || "ok".equals(m.get("test"))) b.block = new HashMap<>(c);
                             b.savedName = savedName;
                             break;
                         }
@@ -981,6 +984,18 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 }
             }
             if (autoTest) testAndFix(client, changed, view, myTurn);
+            else {
+                List<ChatBlock> recover = new ArrayList<>();
+                for (ChatBlock b : changed) {
+                    BlockTester.Result dependency = BlockTester.checkDependencies(this, b.block, view::log);
+                    if (!dependency.ok) {
+                        b.test = "errors"; b.testMessage = dependency.errors;
+                        b.requiresVerifiedRecovery = true;
+                    }
+                    if (b.requiresVerifiedRecovery) recover.add(b);
+                }
+                if (!recover.isEmpty()) testAndFix(client, recover, view, myTurn);
+            }
             if (myTurn != turn) return;
             handler.post(() -> {
                 if (myTurn != turn || isFinishing()) return;
@@ -1031,6 +1046,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         for (ChatBlock b : changed) {
             int failedCalls = 0;
             BlockTester.Result result = null;
+            Set<String> unavailable = new java.util.LinkedHashSet<>();
             for (int attempt = 0; ; attempt++) {
                 if (myTurn != turn) return;
                 if (stopFix) {
@@ -1040,6 +1056,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 view.log("🧪 " + getString(R.string.ai_block_chat_log_testing, b.name()));
                 BlockTester.Result previous = result;
                 result = BlockTester.test(this, b.block, line -> view.log("   " + line));
+                unavailable.addAll(result.unavailableDependencies);
+                if (!unavailable.isEmpty()) b.requiresVerifiedRecovery = true;
+                // Keep recovery instructions across later compile errors, not just the first missing download.
+                if (!unavailable.isEmpty()) result = new BlockTester.Result(result.ok, result.skipped,
+                        result.errors, result.source, unavailable);
                 if (result.skipped) {
                     b.test = "skipped";
                     b.testMessage = result.errors;
@@ -1111,6 +1132,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 + (lastFixProblem == null ? "" : "\n\nYour previous answer couldn't be used: " + lastFixProblem
                 + ". Answer with ONE valid JSON object only, no text around it, and check that every string, [ and { "
                 + "is closed.");
+        if (!result.unavailableDependencies.isEmpty()) prompt += "\n\n" + BlockDependencyRecovery.prompt(result.unavailableDependencies);
         try {
             String answer = client.chat(SYSTEM, java.util.Collections.singletonList(AiClient.Message.user(prompt)));
             Parsed parsed;
@@ -1129,6 +1151,17 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             HashMap<String, Object> fixed = parsed.blocks.get(0);
             for (HashMap<String, Object> candidate : parsed.blocks) {
                 if (b.name().equals(String.valueOf(candidate.get("name")))) fixed = candidate;
+            }
+            if (!BlockLanguages.of(b.block).equals(BlockLanguages.of(fixed))) {
+                lastFixProblem = "Keep the original programming language"; return null;
+            }
+            if (!result.unavailableDependencies.isEmpty()) {
+                if (BlockDependencyRecovery.stillUses(BlockAttachments.dependencies(fixed), result.unavailableDependencies)) {
+                    lastFixProblem = "The rewrite still depends on the unavailable artifact. Rewrite without it."; return null;
+                }
+                for (String key : new String[]{"spec", "spec2", "type", "typeName"}) {
+                    if (b.block.containsKey(key)) fixed.put(key, b.block.get(key));
+                }
             }
             fixed.remove("_replaces");
             Object folderPath = fixed.remove("_folder");
@@ -1710,6 +1743,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             }
             String folder = folders != null && !BlockFoldersStore.isRoot(folderId) && folders.exists(folderId) ? folderId : BlockFoldersStore.ROOT;
             for (ChatBlock b : changed) {
+                if ("errors".equals(b.test) || (b.requiresVerifiedRecovery && !"ok".equals(b.test))) {
+                    view.log("⚠ " + b.name() + ": not published; repair is not verified. Existing saved block was left unchanged.");
+                    continue;
+                }
                 HashMap<String, Object> existing = null;
                 if (b.savedName != null) {
                     for (HashMap<String, Object> candidate : all) {

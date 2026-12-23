@@ -577,14 +577,14 @@ public final class ProjectLibraryDownloader {
     private static Downloaded cachedDownload(Coordinate c, int minSdk) {
         Properties p = readDownloads();
         for (int api = minSdk; api >= 1; api--) {
-            String value = p.getProperty(c + "@" + api);
+            String value = p.getProperty("checked-v2:" + c + "@" + api);
             if (value == null) continue;
             String[] parts = value.split("\\|", -1);
             Downloaded d = new Downloaded();
             boolean complete = true;
             for (String name : parts[0].split(",")) {
                 if (name.isEmpty()) continue;
-                if (!hasContent(new File(LibraryInstaller.localLibsDir(), name))) {
+                if (!LibraryInstaller.isPrepared(name)) {
                     complete = false;
                     break;
                 }
@@ -601,7 +601,7 @@ public final class ProjectLibraryDownloader {
                                                       java.util.Collection<String> upgradedBuiltIns) {
         if (names == null || names.isEmpty()) return;
         Properties p = readDownloads();
-        p.setProperty(c + "@" + minSdk, String.join(",", new LinkedHashSet<>(names)) + "|"
+        p.setProperty("checked-v2:" + c + "@" + minSdk, String.join(",", new LinkedHashSet<>(names)) + "|"
                 + (upgradedBuiltIns == null ? "" : String.join(",", upgradedBuiltIns)));
         File file = downloadsFile();
         File dir = file.getParentFile();
@@ -619,19 +619,26 @@ public final class ProjectLibraryDownloader {
      *
      * @return the names of the local libraries (folders of {@code libs/local_libs})
      */
-    public static List<String> downloadOnly(List<Coordinate> coordinates, Logger logger) {
-        List<String> names = new ArrayList<>();
-        if (coordinates.isEmpty()) return names;
+    public static final class DownloadReport {
+        public final List<String> names = new ArrayList<>();
+        public final List<String> failed = new ArrayList<>();
+        public final Set<String> unavailable = new java.util.LinkedHashSet<>();
+        public boolean complete() { return failed.isEmpty(); }
+    }
+
+    /** Checked result for callers that must not silently continue with a partial dependency set. */
+    public static DownloadReport downloadOnlyChecked(List<Coordinate> coordinates, Logger logger) {
+        DownloadReport report = new DownloadReport();
+        if (coordinates.isEmpty()) return report;
         try {
             BuiltInLibraries.maybeExtractAndroidJar();
             BuiltInLibraries.maybeExtractCoreLambdaStubsJar();
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         BuildSettings buildSettings = new BuildSettings("block_test");
         java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
         java.util.HashSet<String> done = new java.util.HashSet<>();
         for (Coordinate c : coordinates) {
-            if (!done.add(c.toString())) continue; // the same library twice: download it once
+            if (!done.add(c.toString())) continue;
             Downloaded cached = cachedDownload(c, 21);
             if (cached != null) {
                 logger.log("✓ " + c + ": downloaded before, not downloaded again");
@@ -640,10 +647,22 @@ public final class ProjectLibraryDownloader {
             }
             LibraryInstaller.Result result = download(c, buildSettings, 21, null, logger);
             if (result.failed.isEmpty()) rememberDownload(c, 21, result.names, java.util.Collections.emptyList());
+            else {
+                report.unavailable.add(c.toString());
+                for (String failure : result.failed) {
+                    report.failed.add(c + " -> " + failure);
+                    logger.log("! " + failure);
+                }
+            }
             unique.addAll(result.names);
         }
-        names.addAll(unique);
-        return names;
+        report.names.addAll(unique);
+        return report;
+    }
+
+    /** Compatibility entry for project attachment paths; strict block testing uses downloadOnlyChecked. */
+    public static List<String> downloadOnly(List<Coordinate> coordinates, Logger logger) {
+        return downloadOnlyChecked(coordinates, logger).names;
     }
 
     /**
@@ -668,7 +687,12 @@ public final class ProjectLibraryDownloader {
                     List.of(new LibraryResolver.Coord(c.group, c.artifact, c.version, "", "")), options);
             for (String e : resolution.errors) logger.log("! " + e);
             for (String w : resolution.warnings) logger.log("⚠ " + w);
-            if (resolution.rootFailed()) return empty;
+            // Resolver failures (including missing transitives) are not an empty successful install.
+            if (resolution.rootFailed() || !resolution.errors.isEmpty()) {
+                empty.failed.addAll(resolution.errors);
+                if (empty.failed.isEmpty()) empty.failed.add(c + ": dependency resolution failed");
+                return empty;
+            }
             logger.log("  " + LibraryInstaller.summary(resolution));
             Set<String> announced = new java.util.HashSet<>();
             LibraryInstaller.Result result = LibraryInstaller.install(resolution, buildSettings, new LibraryInstaller.Listener() {
@@ -693,9 +717,12 @@ public final class ProjectLibraryDownloader {
             return result;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            empty.failed.add(c + ": download interrupted");
             return empty;
         } catch (Throwable t) {
-            logger.log("! Downloading " + c + " failed: " + t.getMessage());
+            String failure = "Downloading " + c + " failed: " + t.getMessage();
+            logger.log("! " + failure);
+            empty.failed.add(failure);
             return empty;
         }
     }
