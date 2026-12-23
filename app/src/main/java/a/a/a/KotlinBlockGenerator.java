@@ -633,6 +633,14 @@ public class KotlinBlockGenerator {
                 // emitted as class members / initializer code by KotlinActivityGenerator
                 opcode = "";
                 break;
+            case "asdBoolean": {
+                // Raw, typed condition used by imported Kotlin callback branches. Do not quote it or
+                // pass it through Java Boolean/Double rewrites: Kotlin's nullable smart casts matter.
+                String raw = bean.parameters.isEmpty() ? "" : bean.parameters.get(0);
+                String prefix = pro.sketchware.importer.KotlinCallbackBody.CONDITION_PREFIX;
+                opcode = raw.startsWith(prefix) ? raw.substring(prefix.length()) : getCodeExtraBlock(bean);
+                break;
+            }
             case "addSourceDirectly": {
                 String source = bean.parameters.isEmpty() ? null : bean.parameters.get(0);
                 if (source != null) {

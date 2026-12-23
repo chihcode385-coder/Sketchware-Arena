@@ -11,16 +11,21 @@ class ActivityResultContracts {
         override fun result(input: Uri?) = input
     }
 }
+fun interface ActivityResultCallback<O> { fun onActivityResult(result: O) }
 class ActivityResultLauncher<I>(private val callback: (I) -> Unit) {
     fun launch(input: I) { callback(input) }
 }
 open class Activity {
     init { Recording.events.add("base") }
-    fun <I, O> registerForActivityResult(contract: ActivityResultContract<I, O>, callback: (O) -> Unit): ActivityResultLauncher<I> {
+    fun <I, O> registerForActivityResult(contract: ActivityResultContract<I, O>, callback: ActivityResultCallback<O>): ActivityResultLauncher<I> {
         Recording.events.add("register")
-        return ActivityResultLauncher { input -> callback(contract.result(input)) }
+        return ActivityResultLauncher { input -> callback.onActivityResult(contract.result(input)) }
     }
+    fun getApplicationContext(): Activity = this
     open fun onCreate(savedInstanceState: Bundle?) {}
+}
+object SketchwareUtil {
+    fun showMessage(context: Activity, message: String) { Recording.events.add("toast:$message") }
 }
 object Toast {
     const val LENGTH_SHORT = 0

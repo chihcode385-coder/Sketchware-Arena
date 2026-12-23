@@ -94,3 +94,89 @@ The last test compiles the actual generated properties/MoreBlocks and checks
 callback null/non-null branches, generic launcher inference, Arabic text,
 initialization/delegation timing and template values. The Android-shaped test
 doubles are JVM-only and do **not** test a real Android document picker/lifecycle.
+
+## Import preview / selective source update / report (task164)
+
+Phone folders, phone ZIPs and GitHub archives use `AndroidProjectImporter.preview`
+(headless constructor available) before any project registration. The exact
+prepared Activity conversions are reused at commit; changed source/layout files
+or options invalidate that preview. The UI shows every Variable, event and
+MoreBlock, class-member source rows, reasons/warnings and destinations. Code
+import has the same inventory and an explicit Before / After selection review.
+
+`ImportReviewModel`, `ImportReviewStore` and `ImportProjectAccess` provide:
+
+* Stable member identities (type-6 Variable name, MoreBlock base name, event key),
+  full source baselines and structural block-graph comparison that ignores only
+  renumbering, palette colors and UI state — not code, specs or graph edges.
+* New/clean source changes selected by default; local edits/deletions, unknown
+  ownership and simultaneous changes kept by default. No append duplication.
+  Source removals are reported and retained, never automatically deleted.
+* Explicit field-order review: initialization order is executable semantics.
+  Local/unimported fields keep their slots; local-order conflicts require consent.
+  New Variables/callbacks require their order/body dependencies to be selected.
+* Per-item selection including custom Variables, return-tag/spec changes, empty
+  MoreBlocks, events, initializeLogic, and generated/pasted Java-manager helpers.
+* Stale project/history rechecks, a pre-update model/history/helper-file recovery
+  directory, batch rollback on failure, actual eC `.j()` project-data persistence,
+  reload verification and `.k()` recovery-copy synchronization. Preview never
+  switches jC's globally open project merely to inspect another project.
+* A saved, actionable source report: current MoreBlock/event targets are resolved
+  at tap time; missing/skipped/deleted targets are explained instead of opening an
+  invalid editor. Preserved source resolves to its current block ID. Variables,
+  Lists and Components open the corresponding palette and focus/flash their tag.
+
+The existing-project option is deliberately **logic-only**, across uniquely
+matched existing screens. New imports record original FQCN→screen and layout
+renames. Older projects without history can match an exact Activity class name;
+unknown/renamed screens are skipped with a warning (use per-screen Code import
+or a new project import). Designer layouts/resources, project settings and the
+kept original Gradle project are not overwritten. Thus these changes affect
+Sketchware-generated builds, not the separate preserved original Gradle build.
+A member/type change can still require manual changes to its locally edited
+callers. A saved report describes the last source; it does not claim that a
+user-skipped source change was applied.
+
+### Typed ActivityResult callback blocks
+
+For a known Android `ActivityResultContracts` registration with an explicitly
+named, simple typed parameter, native conversion extracts a callback MoreBlock
+returning `(OriginalType) -> Unit`. The registration remains a property initializer
+at construction time and delegates each result to that lambda. Each invocation
+keeps its own typed local argument — no global argument fields, String coercion,
+registration moved to onCreate, or numeric narrowing. The first source block is
+a versioned signature comment; keep it when editing the body. Ordinary supported
+statements become real blocks; other statements remain individual source blocks.
+
+This extends task163's unchanged-source property handling only for that validated
+subset. Implicit/generic/destructured parameters, unknown contracts, labeled or
+non-local control flow, unsupported initialization ordering, and source-only
+conversion stay exact source. It is not general Java/Kotlin callback conversion.
+
+### Regression commands
+
+Compile `ImportReviewTest.java` alongside the production importer/review classes
+and the same real eC/beans/dependencies as the preceding suites, then run:
+
+```
+java -cp "$TEST_CP" pro.sketchware.importer.ImportReviewTest
+java -cp "$TEST_CP" a.a.a.KotlinCallbackImportTest "$TMP/MainActivity.kt"
+```
+
+The first suite exercises real models and local files: no-write review,
+idempotence, local edits/deletions/conflicts, signatures/empty functions,
+field-order changes, source-file updates, concurrent history changes,
+stale/batch rollback, real project-data save + reload, dependency checks,
+recovery copies and navigation targets. The SAF suite also tests headless
+phone/GitHub preview parity, native callback statements plus source fallback,
+typed metadata, conservative callback rejection, source-only mode and actual
+Kotlin output. The Kotlin smoke-test command above now uses an Android-shaped
+**SAM callback interface**, not just a Kotlin function parameter. Tests remain
+JVM-only: no Android picker, lifecycle, UI-tap or physical-device claim.
+
+Callback `if` / `else` containers also become editable C blocks. Their conditions
+use a marked raw Kotlin Boolean reporter to retain null checks and smart casts;
+branches are converted statement-by-statement. Unmarked existing `asdBoolean`
+blocks retain their previous generator behavior. Ambiguous dangling-else syntax
+and overly deep nesting stay source. The SAF runtime test covers both branches,
+including a native Toast inside `else` and a preserved custom Uri-taking call.

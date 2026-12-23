@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_review_title">مراجعة تغييرات السورس</string>
+    <string name="import_review_explanation">اختار العناصر اللي هتتضاف أو تتحدّث. تعديلاتك والعناصر اللي ملهاش سجل استيراد مش متحدّدة تلقائيًا. مفيش تكرار أو حذف تلقائي. راجع قبل / بعد؛ بيتحفظ نسخة استرجاع قبل التنفيذ.</string>
+    <string name="import_review_preview">معاينة الاستيراد</string>
+    <string name="import_review_preview_note">معاينة فقط: لسه مفيش حاجة اتحفظت. كل عنصر موضّح مكانه، وزر السبب / الكود بيشرح الأجزاء المحفوظة كسورس.</string>
+    <string name="import_review_report">تقرير الاستيراد — افتح العنصر</string>
+    <string name="import_review_report_note">اضغط على عنصر لفتح شاشته أو الحدث أو MoreBlock أو قائمة المتغيرات. عناصر السورس بتفتح البلوك المحفوظ. ده تقرير آخر سورس؛ العناصر اللي استبعدتها مش معناها إنها اتطبّقت.</string>
+    <string name="import_review_reason">السبب / الكود</string>
+    <string name="import_review_diff">قبل / بعد · التفاصيل</string>
+    <string name="import_review_apply">تطبيق التغييرات المحدّدة</string>
+    <string name="import_review_confirm">تطبيق %1$d عنصر محدّد، منهم %2$d تعارض؟ العناصر غير المحددة والمحذوفة من السورس هتفضل موجودة. تغيير نوع أو توقيع دالة ممكن يحتاج تعديل أماكن استخدامها.</string>
+    <string name="import_review_add">جديد</string>
+    <string name="import_review_update">السورس اتغيّر</string>
+    <string name="import_review_conflict">تعارض — الاحتفاظ بتعديلك افتراضيًا</string>
+    <string name="import_review_local">تعديل أو حذف محلي — الاحتفاظ بيه</string>
+    <string name="import_review_same">بدون تغيير</string>
+    <string name="import_review_removed">اتحذف من السورس — محفوظ محليًا</string>
+    <string name="import_review_failed">تعذّرت مراجعة الاستيراد</string>
+    <string name="import_review_source">كود محفوظ</string>
+    <string name="import_review_no_report">مفيش تقرير محفوظ لسه. استورد السورس عشان يتعمل تقرير.</string>
+    <string name="import_review_palette_focus">العنصر موجود في قائمة المتغيرات أو القوائم أو المكوّنات المفتوحة. اسمه موضّح فوق.</string>
+    <string name="import_review_existing">تحديث المنطق في مشروع موجود</string>
+    <string name="import_review_new">إنشاء مشروع جديد</string>
+    <string name="import_review_update_scope">تحديث المنطق فقط: مطابقة الشاشات الموجودة ومراجعة تغييرات عناصرها. التصميم والموارد والإعدادات ومشروع Gradle الأصلي مش بيتكتب عليهم؛ الشاشات الجديدة أو اللي اسمها اتغيّر محتاجة استيراد جديد. التعديلات تخص البناء المولّد من Sketchware، مش نسخة Gradle الأصلية.</string>
+    <string name="import_review_no_matching">مفيش شاشات موجودة مطابقة بشكل واضح. مفيش حاجة اتغيّرت. استورد كمشروع جديد أو حدّث كل شاشة من استيراد الكود.</string>
+    <string name="import_review_backup">تم التحديث. نسخة الاسترجاع: %1$s</string>
+    <string name="import_review_busy">تجهيز المعاينة بدون تعديل المشروع…</string>
+    <string name="import_review_not_applied">العنصر ده متطبّقش أو اتحذف محليًا. ملوش مكان حالي في المشروع عشان نفتحه.</string>
+</resources>

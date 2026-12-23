@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_review_title">Review source changes</string>
+    <string name="import_review_explanation">Choose members to add or replace. Local edits and unknown ownership are unchecked conflicts. Nothing is appended or automatically deleted. Open Before / After for each change. A recovery copy is saved before applying.</string>
+    <string name="import_review_preview">Import preview</string>
+    <string name="import_review_preview_note">Read-only preview: nothing has been written. Each row shows its destination; Why / Source explains unsupported code and preserved declarations.</string>
+    <string name="import_review_report">Import report — open item</string>
+    <string name="import_review_report_note">Tap a row to open its screen/event/MoreBlock or Variables palette. Source rows open the preserved member block. This is the last source report, not a claim that skipped changes were applied.</string>
+    <string name="import_review_reason">Why / Source</string>
+    <string name="import_review_diff">Before / After · details</string>
+    <string name="import_review_apply">Apply selected changes</string>
+    <string name="import_review_confirm">Replace or add %1$d selected member(s), including %2$d conflict(s)? Unselected items and source removals are kept. Changing a type/signature may require fixing its callers.</string>
+    <string name="import_review_add">New</string>
+    <string name="import_review_update">Source changed</string>
+    <string name="import_review_conflict">Conflict — keep local by default</string>
+    <string name="import_review_local">Local edit/deletion — keep</string>
+    <string name="import_review_same">Unchanged</string>
+    <string name="import_review_removed">Removed from source — kept locally</string>
+    <string name="import_review_failed">Import review failed</string>
+    <string name="import_review_source">Preserved source</string>
+    <string name="import_review_no_report">No saved report yet. Re-import source to create one.</string>
+    <string name="import_review_palette_focus">The item is in the open Variables / Lists / Components palette. Its name is shown above.</string>
+    <string name="import_review_existing">Update logic in an existing project</string>
+    <string name="import_review_new">Create a new project</string>
+    <string name="import_review_update_scope">Logic-only update: match existing screens and review member changes. Layouts, resources, settings and the original Gradle tree are not overwritten; new/renamed screens need a new import. Changes affect Sketchware-generated builds, not the kept original Gradle build.</string>
+    <string name="import_review_no_matching">No uniquely matching existing screens. Nothing was changed. Import as a new project, or import each screen source from Code import.</string>
+    <string name="import_review_backup">Updated. Recovery copy: %1$s</string>
+    <string name="import_review_busy">Preparing read-only preview…</string>
+    <string name="import_review_not_applied">The source item was not applied, or was removed locally. Nothing to open in the current project.</string>
+</resources>

@@ -413,6 +413,12 @@
                         tools:text="&gt; Scanning..." />
                 </androidx.core.widget.NestedScrollView>
             </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/import_project_report"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:text="@string/import_review_report" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

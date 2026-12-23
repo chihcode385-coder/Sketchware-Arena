@@ -143,6 +143,9 @@ public class AndroidProjectImporter {
         this.listener = listener;
     }
 
+    /** Headless read-only preview. run() requires the Context constructor. */
+    public AndroidProjectImporter(Listener listener) { this.context = null; this.listener = listener; }
+
     public static AndroidProjectScanner.ProjectInfo scan(File root, Listener listener) throws IOException {
         return new AndroidProjectScanner(listener::onLog).scan(root);
     }
@@ -152,6 +155,7 @@ public class AndroidProjectImporter {
     private static class ScreenPlan {
         AndroidProjectScanner.ActivityInfo info;
         String fileName;
+        String sourceText;
         String newClassName;
         String layoutName;
         String xmlName;
@@ -169,7 +173,60 @@ public class AndroidProjectImporter {
         listener.onWarning(message);
     }
 
+    /** Prepared conversions are the exact logic shown in the read-only preview, reused at commit. */
+    private final Map<String, ActivityImportPipeline.Conversion> prepared = new LinkedHashMap<>();
+    private AndroidProjectScanner.ProjectInfo preparedInfo;
+    private String preparedOptions;
+    private final Map<File, String> preparedInputs = new LinkedHashMap<>();
+    private void verifyPreparedInputs() throws IOException {
+        for (Map.Entry<File, String> entry : preparedInputs.entrySet())
+            if (!entry.getValue().equals(AndroidProjectScanner.readText(entry.getKey())))
+                throw new IOException("Source/layout changed after preview: " + entry.getKey() + ". Preview again; nothing was created.");
+    }
+    public List<ImportReviewUi.ReportScreen> preview(AndroidProjectScanner.ProjectInfo info, Options options) throws Exception {
+        prepared.clear(); preparedInputs.clear(); preparedInfo = null;
+        List<ScreenPlan> plans = planScreens(info);
+        String pkg = isEmpty(options.packageName) ? info.codePackage() : options.packageName.trim();
+        Map<String, String> simple = new LinkedHashMap<>(), fqcn = new LinkedHashMap<>(), layouts = new HashMap<>();
+        Set<String> names = new HashSet<>(), packages = new HashSet<>();
+        for (ScreenPlan p : plans) {
+            simple.put(p.info.simpleName(), p.newClassName); fqcn.put(p.info.className, pkg + "." + p.newClassName);
+            names.add(p.newClassName); if (p.layoutName != null) layouts.put(p.layoutName, p.fileName);
+        }
+        for (String source : info.sourceFiles.keySet()) if (!fqcn.containsKey(source)) {
+            int dot = source.lastIndexOf('.'); if (dot > 0) packages.add(source.substring(0, dot));
+        }
+        List<ImportReviewUi.ReportScreen> out = new ArrayList<>();
+        for (ScreenPlan p : plans) {
+            File layout = p.layoutName == null ? null : info.layouts.get(p.layoutName);
+            preparedInputs.put(p.info.sourceFile, p.sourceText);
+            if (layout != null) preparedInputs.put(layout, AndroidProjectScanner.readText(layout));
+            if (layout != null) try { for (ViewBean v : parseLayout(layout, p.xmlName, null)) p.viewTypes.put(v.id, v.type); }
+            catch (Exception invalid) { warn("Preview: " + p.newClassName + " layout could not be parsed: " + invalid.getMessage()); }
+            JavaLogicConverter.Context ctx = new JavaLogicConverter.Context();
+            ctx.activityName = p.newClassName; ctx.targetPackage = pkg; ctx.convertBlocks = options.convertBlocks;
+            ctx.views = p.viewTypes; ctx.classRenames = simple; ctx.fqcnRenames = fqcn; ctx.layoutRenames = layouts;
+            ctx.screenNames = names; ctx.packagesWithSources = packages;
+            ActivityImportPipeline.Conversion c = ActivityImportPipeline.convert(ctx, p.sourceText, p.info.simpleName(), p.info.isKotlin());
+            prepared.put(p.info.className, c);
+            List<ImportReviewModel.Item> items = ImportReviewModel.fromResult(c.logic);
+            String extras = c.extrasSource(pkg);
+            if (extras != null) items.add(ImportReviewStore.sourceFile(p.newClassName + "Extras.kt", extras));
+            out.add(new ImportReviewUi.ReportScreen(p.bean, items, c.logic.warnings));
+        }
+        if (out.isEmpty()) throw new IOException("No convertible Activities to preview. Nothing was created.");
+        verifyPreparedInputs();
+        preparedInfo = info;
+        preparedOptions = ImportReviewModel.JSON.toJson(options);
+        return out;
+    }
+
     public Report run(AndroidProjectScanner.ProjectInfo info, Options options) throws Exception {
+        if (context == null) throw new IllegalStateException("Read-only preview importer cannot create projects");
+        if (preparedInfo == info) {
+            if (!ImportReviewModel.JSON.toJson(options).equals(preparedOptions)) throw new IOException("Import options changed after preview. Preview again.");
+            verifyPreparedInputs();
+        }
         String packageName = isEmpty(options.packageName) ? info.codePackage() : options.packageName.trim();
         if (packageName.isEmpty()) packageName = "com.my.importedapp";
         String appName = isEmpty(options.appName) ? info.appLabel : options.appName.trim();
@@ -356,7 +413,8 @@ public class AndroidProjectImporter {
             ctx.convertBlocks = options.convertBlocks;
             JavaLogicConverter.Result result;
             try {
-                ActivityImportPipeline.Conversion conversion = ActivityImportPipeline.convertFile(ctx,
+                ActivityImportPipeline.Conversion conversion = preparedInfo == info ? prepared.get(plan.info.className) : null;
+                if (conversion == null) conversion = ActivityImportPipeline.convertFile(ctx,
                         plan.info.sourceFile, plan.info.simpleName());
                 result = conversion.logic;
                 String extras = conversion.extrasSource(packageName);
@@ -660,6 +718,7 @@ public class AndroidProjectImporter {
             }
             ScreenPlan plan = new ScreenPlan();
             plan.info = a;
+            plan.sourceText = text;
             String fileName;
             if (!hasMain && a.launcher) {
                 fileName = "main";
@@ -777,7 +836,7 @@ public class AndroidProjectImporter {
         if (views == null) views = new ArrayList<>();
         Pair<String, Map<String, String>> root = parser.getRootAttributes();
         if (root == null) throw new IOException("empty layout");
-        rootManager.set(xmlName, InjectRootLayoutManager.toRoot(root));
+        if (rootManager != null) rootManager.set(xmlName, InjectRootLayoutManager.toRoot(root));
         return views;
     }
 
@@ -793,6 +852,12 @@ public class AndroidProjectImporter {
     private void applyLogic(eC dm, ScreenPlan plan, JavaLogicConverter.Result result) {
         String java = plan.newClassName + ".java";
         ImportedLogicWriter.applyResult(dm, java, result, true);
+        try {
+            ImportReviewStore history = new ImportReviewStore(report.scId);
+            if (plan.layoutName != null) history.state.layoutRenames.put(plan.layoutName, plan.fileName);
+            history.recordInitial(java, plan.info.className, result, dm);
+        }
+        catch (IOException historyError) { warn("Import report/history could not be saved: " + historyError.getMessage()); }
         for (JavaLogicConverter.VarDef variable : result.variables) {
             if (variable.type != JavaLogicConverter.VAR_IMPORT) report.variables++;
         }

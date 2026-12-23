@@ -2290,6 +2290,36 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         loadEventBlocksTask.execute();
 
         z();
+        String importFocus = getIntent().getStringExtra("import_focus_item");
+        if (importFocus != null) {
+            getIntent().removeExtra("import_focus_item");
+            binding.getRoot().post(() -> {
+                int importCategory = getIntent().getIntExtra("import_focus_category", 0);
+                a(importCategory, importCategory == 1 ? 0xffcc5b22 : 0xffee7d16);
+                e(true);
+                String importValue = getIntent().getStringExtra("import_focus_value");
+                m.postDelayed(() -> {
+                    View item = findImportPaletteItem(m, importValue);
+                    if (item != null) {
+                        item.requestRectangleOnScreen(new android.graphics.Rect(0, 0, item.getWidth(), item.getHeight()), false);
+                        ObjectAnimator flash = ObjectAnimator.ofFloat(item, View.ALPHA, 1f, 0.25f);
+                        flash.setDuration(250); flash.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                        flash.setRepeatCount(5); flash.start();
+                    }
+                    pro.sketchware.utility.SketchwareUtil.toast(importFocus);
+                }, 300);
+            });
+        }
+    }
+
+    private static View findImportPaletteItem(View root, String value) {
+        if (value == null) return null;
+        if (value.equals(root.getTag())) return root;
+        if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            View found = findImportPaletteItem(group.getChildAt(i), value);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     @Override

@@ -1,7 +1,6 @@
 package pro.sketchware.importer;
 
 import android.app.Activity;
-import android.util.Pair;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -13,15 +12,12 @@ import com.besome.sketch.beans.EventBean;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ViewBean;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import a.a.a.MapUtils;
 import a.a.a.eC;
@@ -56,6 +52,8 @@ public final class CodeImportSheet {
     private String presetLabel;
     @Nullable
     private JavaLogicConverter.Result result;
+    private int conversionGeneration;
+    private String sourceClass;
     /** The converted source was Kotlin */
     private boolean kotlinSource;
     /** Kotlin declarations outside the activity class, written to <Activity>Extras.kt on import */
@@ -107,6 +105,11 @@ public final class CodeImportSheet {
         });
         binding.cancel.setOnClickListener(v -> dialog.dismiss());
         binding.importButton.setOnClickListener(v -> confirmImport());
+        dialog.findViewById(R.id.import_preview).setOnClickListener(v -> {
+            if (result != null) ImportReviewUi.inventory(activity, null, java.util.Collections.singletonList(
+                    new ImportReviewUi.ReportScreen(projectFile, ImportReviewModel.fromResult(result), result.warnings)), null);
+        });
+        dialog.findViewById(R.id.import_last_report).setOnClickListener(v -> ImportReviewUi.savedReport(activity, scId, projectFile));
         dialog.show();
         if (presetSource != null) {
             binding.fileName.setText(presetLabel);
@@ -137,6 +140,7 @@ public final class CodeImportSheet {
     }
 
     private void convertSource(@Nullable String text, @Nullable File file) {
+        final int generation = ++conversionGeneration;
         result = null;
         binding.importButton.setEnabled(false);
         binding.progress.setVisibility(View.VISIBLE);
@@ -149,6 +153,9 @@ public final class CodeImportSheet {
         new Thread(() -> {
             JavaLogicConverter.Result converted = null;
             String error = null;
+            boolean convertedKotlin = false;
+            String convertedExtras = null, convertedClass = null;
+            java.util.List<PastedSourceSplitter.Unit> convertedFiles = null;
             try {
                 // several files pasted together / markdown around the code: keep the Activity, the other files go
                 // to the Java manager
@@ -171,30 +178,33 @@ public final class CodeImportSheet {
                     conversion.logic.warnings.add(0, "Incomplete source: missing closing braces were added before import");
                 }
                 converted = conversion.logic;
-                kotlinSource = conversion.kotlin;
-                kotlinExtras = conversion.extrasSource(ctx.targetPackage);
+                convertedKotlin = conversion.kotlin;
+                convertedExtras = conversion.extrasSource(ctx.targetPackage);
+                convertedClass = simpleName;
                 if (!split.extras.isEmpty()) {
                     StringBuilder names = new StringBuilder();
                     for (PastedSourceSplitter.Unit unit : split.extras) {
                         if (names.length() > 0) names.append(", ");
                         names.append(unit.fileName);
                     }
-                    converted.warnings.add(0, split.extras.size() + " other file(s) found in the code, they will be added to the Java manager: " + names);
-                    extraFiles = split.extras;
+                    converted.warnings.add(0, split.extras.size() + " other file(s) found in the code, reviewed separately as Java manager helper files: " + names);
+                    convertedFiles = split.extras;
                 }
             } catch (Throwable e) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
             }
             JavaLogicConverter.Result finalResult = converted;
             String finalError = error;
+            final boolean finalKotlin = convertedKotlin;
+            final String finalExtras = convertedExtras, finalClass = convertedClass;
+            final java.util.List<PastedSourceSplitter.Unit> finalFiles = convertedFiles;
             activity.runOnUiThread(() -> {
-                if (!dialog.isShowing()) return;
+                if (!dialog.isShowing() || generation != conversionGeneration) return;
+                kotlinSource = finalKotlin; kotlinExtras = finalExtras; extraFiles = finalFiles; sourceClass = finalClass;
                 binding.progress.setVisibility(View.GONE);
                 binding.summary.setVisibility(View.VISIBLE);
                 if (finalResult == null) {
                     binding.summary.setText(activity.getString(R.string.code_import_failed, finalError));
-                    binding.modeLabel.setVisibility(View.GONE);
-                    binding.mode.setVisibility(View.GONE);
                     return;
                 }
                 result = finalResult;
@@ -280,45 +290,7 @@ public final class CodeImportSheet {
         }
         binding.summary.setText(sb.toString().trim());
 
-        int conflicts = conflicts(r);
-        binding.modeLabel.setVisibility(conflicts > 0 ? View.VISIBLE : View.GONE);
-        binding.mode.setVisibility(conflicts > 0 ? View.VISIBLE : View.GONE);
-        if (conflicts > 0) binding.modeLabel.setText(activity.getString(R.string.code_import_existing, conflicts));
-    }
-
-    /** Number of imported events / More Blocks that already exist in the screen. */
-    private int conflicts(JavaLogicConverter.Result r) {
-        eC dm = jC.a(scId);
-        String jn = projectFile.getJavaName();
-        int count = 0;
-        Set<String> events = existingEventKeys(dm, jn);
-        for (JavaLogicConverter.EventDef e : r.events) if (events.contains(e.key())) count++;
-        Set<String> moreBlocks = existingMoreBlocks(dm, jn);
-        for (JavaLogicConverter.MoreBlockDef mb : r.moreBlocks) if (moreBlocks.contains(baseName(mb.name))) count++;
-        if (!r.initializeLogic.isEmpty()) {
-            ArrayList<BlockBean> current = dm.a(jn, "onCreate_initializeLogic");
-            if (current != null && !current.isEmpty()) count++;
-        }
-        return count;
-    }
-
-    private static Set<String> existingEventKeys(eC dm, String jn) {
-        Set<String> keys = new HashSet<>();
-        ArrayList<EventBean> events = dm.g(jn);
-        if (events != null) for (EventBean e : events) keys.add(e.targetId + "_" + e.eventName);
-        return keys;
-    }
-
-    private static Set<String> existingMoreBlocks(eC dm, String jn) {
-        Set<String> names = new HashSet<>();
-        ArrayList<Pair<String, String>> moreBlocks = dm.i(jn);
-        if (moreBlocks != null) for (Pair<String, String> mb : moreBlocks) names.add(baseName(mb.first));
-        return names;
-    }
-
-    private static String baseName(String moreBlockName) {
-        int bracket = moreBlockName.indexOf('[');
-        return bracket > 0 ? moreBlockName.substring(0, bracket) : moreBlockName;
+        // All member kinds now use the selective three-way review, never blanket append/replace.
     }
 
     // ------------------------------------------------------------------ import
@@ -326,49 +298,26 @@ public final class CodeImportSheet {
     private void confirmImport() {
         JavaLogicConverter.Result r = result;
         if (r == null) return;
-        boolean replace = binding.mode.getVisibility() == View.VISIBLE
-                && binding.mode.getCheckedButtonId() == R.id.mode_replace;
-        if (!replace) {
-            apply(r, false);
-            return;
+        if (kotlinSource && !pro.sketchware.project.ProjectLanguage.isKotlin(scId)) {
+            SketchwareUtil.toastError(activity.getString(kotlinSource ? R.string.code_import_kotlin_in_java : R.string.code_import_kotlin_warning));
+            return; // Custom declarations/callbacks must never be silently generated in the wrong language.
         }
-        new MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.code_import_replace)
-                .setMessage(R.string.code_import_replace_message)
-                .setPositiveButton(R.string.code_import_replace, (d, w) -> apply(r, true))
-                .setNegativeButton(R.string.common_word_cancel, null)
-                .show();
-    }
-
-    private void apply(JavaLogicConverter.Result r, boolean replace) {
-        int added;
         try {
             eC dm = jC.a(scId);
-            added = applyResult(dm, projectFile.getJavaName(), r, replace);
-            dm.k();
-            if (kotlinSource && kotlinExtras != null) {
-                String jn = projectFile.getJavaName();
-                String name = (jn.endsWith(".java") ? jn.substring(0, jn.length() - 5) : jn) + "Extras.kt";
-                File out = new File(a.a.a.wq.b(scId), "files/java/" + name);
-                //noinspection ResultOfMethodCallIgnored
-                out.getParentFile().mkdirs();
-                java.nio.file.Files.write(out.toPath(), kotlinExtras.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            if (extraFiles != null) {
-                for (PastedSourceSplitter.Unit unit : extraFiles) {
-                    File out = new File(a.a.a.wq.b(scId), "files/java/" + unit.fileName);
-                    //noinspection ResultOfMethodCallIgnored
-                    out.getParentFile().mkdirs();
-                    java.nio.file.Files.write(out.toPath(), unit.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-            }
-        } catch (Exception e) {
-            SketchwareUtil.toastError(activity.getString(R.string.code_import_failed, String.valueOf(e.getMessage())));
-            return;
+            ImportReviewStore store = new ImportReviewStore(scId);
+            Map<String, String> files = new java.util.LinkedHashMap<>();
+            if (kotlinSource && kotlinExtras != null) files.put(projectFile.getJavaName().replaceFirst("\\.java$", "") + "Extras.kt", kotlinExtras);
+            if (extraFiles != null) for (PastedSourceSplitter.Unit unit : extraFiles) files.put(unit.fileName, unit.text);
+            ImportReviewStore.Screen review = store.screen(projectFile, r, sourceClass, dm, files);
+            ImportReviewUi.review(activity, java.util.Collections.singletonList(review), choices -> {
+                store.commit(dm, java.util.Collections.singletonList(review), choices, true);
+                dialog.dismiss();
+                onImported.run();
+                ImportReviewUi.savedReport(activity, scId, projectFile);
+            });
+        } catch (Exception error) {
+            SketchwareUtil.toastError(activity.getString(R.string.code_import_failed, String.valueOf(error.getMessage())));
         }
-        dialog.dismiss();
-        onImported.run();
-        SketchwareUtil.toast(activity.getString(R.string.code_import_done, added));
     }
 
     /**

@@ -1112,6 +1112,14 @@ public class KotlinComponentGenerator {
             parameters.append(parameter);
         }
 
+        String[] callback = pro.sketchware.importer.KotlinCallbackBody.signature(
+                projectDataManager.a(javaName, moreBlockName + "_moreBlock"));
+        if (callback != null) {
+            return "private fun " + functionName + "(): (" + callback[1] + ") -> Unit {" + EOL
+                    + "return { " + callback[0] + ": " + callback[1] + " ->" + EOL
+                    + blockComment(moreBlockName, "moreBlock") + EOL + "}" + EOL + "}" + EOL;
+        }
+
         String javaReturnType = ReturnMoreblockManager.getMbTypeCode(moreBlockName);
         boolean hasReturn = !(javaReturnType.equals("void") || javaReturnType.trim().isEmpty());
         String returnType = hasReturn ? toKotlinType(javaReturnType) : null;

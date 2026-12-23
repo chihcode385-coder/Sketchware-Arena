@@ -20,6 +20,7 @@ final class StructuredMemberImporter {
     private final Map<String, JavaLogicConverter.MoreBlockSig> functions = new LinkedHashMap<>();
     private final Map<String, String> renamed = new LinkedHashMap<>();
     private final List<String> initialValues = new ArrayList<>();
+    private final Set<String> callbackShadows = new HashSet<>();
     private Set<String> eventShadows = new HashSet<>();
     private static final Set<String> SIMPLE_EVENTS = Set.of("onResume", "onPause", "onStart", "onStop", "onDestroy", "onBackPressed");
 
@@ -131,6 +132,10 @@ final class StructuredMemberImporter {
     }
 
     private BlockBean nativeBlock(JavaLogicConverter.BlockSink sink, String code, Map<String, Character> args, char returns, Set<String> shadowed) {
+        if (kotlin && ctx.convertBlocks && !callbackShadows.isEmpty()) {
+            BlockBean conditional = callbackConditional(sink, code, args, returns, shadowed);
+            if (conditional != null) return conditional;
+        }
         if (kotlin && (code.contains("$") || new String(SourceActivityConverter.mask(code, true)).matches("(?s).*\\b(?:val|var|fun|when|is|as)\\b.*"))) return null;
         BlockBean block = JavaLogicConverter.nativeStatement(ctx, result, sink, code.trim(), args, returns, shadowed, functions);
         if (block != null) result.blockStatements++;
@@ -140,17 +145,76 @@ final class StructuredMemberImporter {
     private ArrayList<BlockBean> blocks(List<String> statements, Map<String, Character> args, char returns) {
         JavaLogicConverter.BlockSink sink = new JavaLogicConverter.BlockSink();
         Set<String> shadowed = shadows(String.join("\n", statements));
+        shadowed.addAll(callbackShadows);
+        chain(sink, statements, args, returns, shadowed);
+        return sink.blocks;
+    }
+
+    private int callbackDepth;
+    private int chain(JavaLogicConverter.BlockSink sink, List<String> statements, Map<String, Character> args,
+                      char returns, Set<String> shadowed) {
         BlockBean previous = null;
+        int first = -1;
         for (String text : statements) {
             BlockBean b = nativeBlock(sink, text, args, returns, shadowed);
             if (b == null) {
                 result.sourceStatements++;
                 b = sink.add("addSourceDirectly", " ", "", "add source directly %s.inputOnly", safeSource(text).startsWith("@") ? " " + safeSource(text) : safeSource(text));
             }
+            if (first < 0) first = Integer.parseInt(b.id);
             if (previous != null) previous.nextBlock = Integer.parseInt(b.id);
             previous = b;
         }
-        return sink.blocks;
+        return first;
+    }
+
+    /** Keep Kotlin conditions exact (including nullable-argument smart casts), while allowing supported
+     * statements inside either branch to become editable blocks. Ambiguous dangling-else syntax stays source. */
+    private BlockBean callbackConditional(JavaLogicConverter.BlockSink sink, String code, Map<String, Character> args,
+                                          char returns, Set<String> shadowed) {
+        if (callbackDepth >= 24) return null;
+        String text = code.trim(), mask = new String(SourceActivityConverter.mask(text, true));
+        Matcher header = Pattern.compile("^if\\s*\\(").matcher(mask);
+        if (!header.find()) return null;
+        int close = SourceActivityConverter.matching(mask.toCharArray(), header.end() - 1);
+        if (close < 0) return null;
+        int otherwise = -1;
+        for (int i = close + 1; i < mask.length(); i++) {
+            char c = mask.charAt(i);
+            if (c == '(' || c == '[' || c == '{') {
+                int end = SourceActivityConverter.matching(mask.toCharArray(), i);
+                if (end < 0) return null;
+                i = end;
+            } else if (mask.startsWith("else", i) && (i == 0 || !Character.isJavaIdentifierPart(mask.charAt(i - 1)))
+                    && (i + 4 == mask.length() || !Character.isJavaIdentifierPart(mask.charAt(i + 4)))) { otherwise = i; break; }
+        }
+        String thenPart = text.substring(close + 1, otherwise < 0 ? text.length() : otherwise).trim();
+        if (new String(SourceActivityConverter.mask(thenPart, true)).trim().startsWith("if")) return null;
+        List<String> yes = callbackBranch(thenPart);
+        List<String> no = otherwise < 0 ? Collections.emptyList() : callbackBranch(text.substring(otherwise + 4).trim());
+        if (yes == null || no == null) return null;
+        BlockBean root = otherwise < 0 ? sink.add("if", "c", "", "if %b then") : sink.add("ifElse", "e", "", "if %b then");
+        String condition = safeSource(text.substring(header.end(), close));
+        BlockBean predicate = sink.add("asdBoolean", "b", "", "boolean %s.inputOnly", KotlinCallbackBody.CONDITION_PREFIX + condition);
+        root.parameters.add("@" + predicate.id);
+        result.blockStatements++; result.sourceStatements++;
+        callbackDepth++;
+        try {
+            root.subStack1 = chain(sink, yes, args, returns, shadowed);
+            if (otherwise >= 0) root.subStack2 = chain(sink, no, args, returns, shadowed);
+        } finally { callbackDepth--; }
+        return root;
+    }
+
+    private List<String> callbackBranch(String source) {
+        String masked = new String(SourceActivityConverter.mask(source, true)).trim();
+        if (masked.isEmpty()) return null;
+        if (masked.charAt(0) == '{') {
+            int begin = source.indexOf('{'), end = SourceActivityConverter.matching(SourceActivityConverter.mask(source, true), begin);
+            if (end < 0 || !new String(SourceActivityConverter.mask(source.substring(end + 1), true)).trim().isEmpty()) return null;
+            return statements(source.substring(begin + 1, end));
+        }
+        return Collections.singletonList(source);
     }
 
     private Set<String> shadows(String code) {
@@ -266,6 +330,24 @@ final class StructuredMemberImporter {
         KotlinPropertyDeclaration property = KotlinPropertyDeclaration.parse(member);
         if (property == null) return false;
         if (simpleKotlinField(member, members)) return true;
+        KotlinCallbackBody callback = ctx.convertBlocks ? KotlinCallbackBody.parse(property) : null;
+        if (callback != null && members.stream().noneMatch(m -> Pattern.compile("\\b_?" + Pattern.quote(callback.name) + "\\b").matcher(m).find())) {
+            JavaLogicConverter.MoreBlockDef def = new JavaLogicConverter.MoreBlockDef();
+            def.name = callback.name;
+            def.spec = callback.name;
+            List<String> body = new ArrayList<>();
+            body.add(callback.marker());
+            // Parameter shadowing must never bind a callback argument to a same-named class Variable.
+            Set<String> prior = new HashSet<>(callbackShadows);
+            callbackShadows.add(callback.parameter);
+            body.addAll(statements(calls(callback.body)));
+            def.blocks = blocks(body, Collections.emptyMap(), ' ');
+            callbackShadows.clear(); callbackShadows.addAll(prior);
+            result.moreBlocks.add(def);
+            property = KotlinPropertyDeclaration.parse(callback.propertySource());
+            result.notes.add("Callback " + callback.name + ": editable MoreBlock returning (" + callback.type
+                    + ") -> Unit; argument " + callback.parameter + " stays local. Unsupported statements remain source.");
+        }
         result.variables.add(new JavaLogicConverter.VarDef(JavaLogicConverter.VAR_CUSTOM, property.storageValue()));
         result.notes.add("Kotlin variable " + property.name + " keeps its original declaration/initializer at construction time"
                 + (property.declaredType == null ? "; Kotlin infers its type (generic object slot in the palette)" : "; type: " + property.declaredType));

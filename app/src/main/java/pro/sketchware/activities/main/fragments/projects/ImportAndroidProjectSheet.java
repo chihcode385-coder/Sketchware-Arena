@@ -41,6 +41,9 @@ import dev.pranav.filepicker.SelectionMode;
 import pro.sketchware.R;
 import pro.sketchware.databinding.BottomSheetImportAndroidProjectBinding;
 import pro.sketchware.importer.AndroidProjectImporter;
+import pro.sketchware.importer.ImportReviewUi;
+import pro.sketchware.importer.ProjectSourceUpdate;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import pro.sketchware.importer.AndroidProjectScanner;
 import pro.sketchware.importer.FlutterProjectImporter;
 import pro.sketchware.project.ProjectLanguage;
@@ -128,6 +131,9 @@ public class ImportAndroidProjectSheet {
             dialog.dismiss();
         });
         binding.copyLog.setOnClickListener(v -> copyLog());
+        dialog.findViewById(R.id.import_project_report).setOnClickListener(v -> {
+            if (importedScId != null) ImportReviewUi.savedReport(activity, importedScId, null);
+        });
         binding.languageGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isChecked) {
                 binding.languageNote.setVisibility(checkedId == R.id.language_flutter ? View.VISIBLE : View.GONE);
@@ -189,6 +195,7 @@ public class ImportAndroidProjectSheet {
         projectInfo = null;
         flutterInfo = null;
         importedScId = null;
+        dialog.findViewById(R.id.import_project_report).setVisibility(View.GONE);
         binding.sourcePath.setVisibility(View.VISIBLE);
         binding.sourcePath.setText(source.getAbsolutePath());
         binding.configContainer.setVisibility(View.GONE);
@@ -394,16 +401,21 @@ public class ImportAndroidProjectSheet {
             return;
         }
 
-        setInputsEnabled(false);
-        setState(State.IMPORTING, 0);
-        binding.status.setText(context.getString(R.string.import_android_status_importing, 0));
-        appendLog("");
-        appendLog("> Importing as \"" + options.projectName + "\" (" + options.packageName + ")");
-
         AndroidProjectScanner.ProjectInfo info = projectInfo;
-        executor.execute(() -> {
-            long start = System.currentTimeMillis();
-            AndroidProjectImporter importer = new AndroidProjectImporter(context, new AndroidProjectImporter.Listener() {
+        new MaterialAlertDialogBuilder(activity).setTitle(R.string.import_review_title)
+                .setItems(new String[]{context.getString(R.string.import_review_new), context.getString(R.string.import_review_existing)}, (d, which) -> {
+                    if (which == 0) prepareNewImport(info, options);
+                    else {
+                        setInputsEnabled(false); setState(State.IMPORTING, 0);
+                        ProjectSourceUpdate.choose(activity, info, options.convertBlocks, () -> {
+                            if (!dismissed) { setInputsEnabled(true); setState(State.READY, R.string.import_android_status_waiting); }
+                        });
+                    }
+                }).setNegativeButton(R.string.common_word_cancel, null).show();
+    }
+
+    private AndroidProjectImporter newImporter() {
+        return new AndroidProjectImporter(context, new AndroidProjectImporter.Listener() {
                 @Override
                 public void onLog(String message) {
                     postLog(message);
@@ -423,6 +435,41 @@ public class ImportAndroidProjectSheet {
                     });
                 }
             });
+    }
+
+    private void prepareNewImport(AndroidProjectScanner.ProjectInfo info, AndroidProjectImporter.Options options) {
+        setInputsEnabled(false); setState(State.IMPORTING, 0);
+        binding.status.setText(R.string.import_review_busy);
+        AndroidProjectImporter importer = newImporter();
+        executor.execute(() -> {
+            try {
+                java.util.List<ImportReviewUi.ReportScreen> preview = importer.preview(info, options);
+                main.post(() -> {
+                    if (dismissed) return;
+                    boolean[] started = {false};
+                    ImportReviewUi.inventory(activity, null, preview, () -> {
+                        started[0] = true;
+                        startPreparedImport(info, options, importer);
+                    }).setOnDismissListener(d -> {
+                        if (!started[0] && !dismissed) { setInputsEnabled(true); setState(State.READY, R.string.import_android_status_waiting); }
+                    });
+                });
+            } catch (Exception error) {
+                postLog("! Preview failed, nothing created: " + describe(error));
+                main.post(() -> { if (!dismissed) { setInputsEnabled(true); setState(State.READY, R.string.import_android_status_failed); } });
+            }
+        });
+    }
+
+    private void startPreparedImport(AndroidProjectScanner.ProjectInfo info, AndroidProjectImporter.Options options, AndroidProjectImporter importer) {
+        setInputsEnabled(false);
+        setState(State.IMPORTING, 0);
+        binding.status.setText(context.getString(R.string.import_android_status_importing, 0));
+        appendLog("");
+        appendLog("> Importing as \"" + options.projectName + "\" (" + options.packageName + ")");
+
+        executor.execute(() -> {
+            long start = System.currentTimeMillis();
             try {
                 AndroidProjectImporter.Report report = importer.run(info, options);
                 long took = System.currentTimeMillis() - start;
@@ -530,6 +577,7 @@ public class ImportAndroidProjectSheet {
         appendLog(String.format(Locale.US, "Finished in %.1fs", tookMs / 1000f));
         appendLog("=======================================================");
 
+        dialog.findViewById(R.id.import_project_report).setVisibility(View.VISIBLE);
         binding.progress.setProgressCompat(100, true);
         setState(State.DONE, R.string.import_android_status_done);
         binding.startImport.setText(R.string.import_android_done);

@@ -27,6 +27,7 @@ public final class KotlinCallbackImportTest {
                     private val first = mark("first")
                     private val safLauncher =
                         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+                            Toast.makeText(this, "callback hit", Toast.LENGTH_SHORT).show()
                             if (uri != null) onSafTreePicked(uri)
                             else Toast.makeText(this, "لم يتم اختيار مجلد", Toast.LENGTH_SHORT).show()
                         }
@@ -50,6 +51,12 @@ public final class KotlinCallbackImportTest {
             check(r.moreBlocks.stream().anyMatch(m->m.name.equals("echo[String]")),"unrelated string template disabled all functions");
             check(r.initializeLogic.stream().anyMatch(b->b.opCode.equals("definedFunc")&&b.spec.startsWith("setupButtons")),"setupButtons call not rewritten");
             var saf=r.variables.stream().filter(v->"safLauncher".equals(CustomVariableUtil.getVariableName(v.name))).findFirst().orElseThrow(()->new AssertionError("launcher not a Variable: "+r.warnings));
+            var callback=r.moreBlocks.stream().filter(m->m.name.equals("importCallback_safLauncher")).findFirst().orElseThrow();
+            check(KotlinCallbackBody.signature(callback.blocks)[1].equals("Uri?"),"typed callback scope not preserved");
+            check(callback.blocks.stream().anyMatch(b->b.opCode.equals("doToast")),"supported callback statement not converted to native block");
+            check(callback.blocks.stream().anyMatch(b->b.opCode.equals("ifElse")&&b.subStack1>=0&&b.subStack2>=0),"callback branches not editable blocks");
+            check(callback.blocks.stream().anyMatch(b->b.opCode.equals("addSourceDirectly")&&b.parameters.toString().contains("onSafTreePicked(uri)")),"unsupported callback statement lost");
+            check(callback.blocks.stream().filter(b->b.opCode.equals("doToast")).count()==2,"supported toast inside callback else branch not converted");
             check(saf.type==6&&KotlinPropertyDeclaration.parse(saf.name).source.contains("registerForActivityResult")&&KotlinPropertyDeclaration.parse(saf.name).source.contains("uri: Uri? ->"),"callback initializer lost");
             check("Object".equals(CustomVariableUtil.getVariableType(saf.name)),"unknown inferred type must use object slot, not String/Double");
             check(CustomVariableUtil.getVariableModifier(saf.name).contains("final"),"val mutability metadata lost");
@@ -96,6 +103,15 @@ public final class KotlinCallbackImportTest {
                 for(ZipEntry e;(e=in.getNextEntry())!=null;) { Path p=unpacked.resolve(e.getName());Files.createDirectories(p.getParent());Files.copy(in,p); }
             }
             var gi=new AndroidProjectScanner(null).scan(unpacked.toFile());
+            var options=new AndroidProjectImporter.Options();options.packageName="fixture";
+            var listener=new AndroidProjectImporter.Listener(){public void onLog(String s){}public void onWarning(String s){}public void onProgress(int p,String s){}};
+            var headless=new AndroidProjectImporter(listener);
+            long fileCount;try(var paths=Files.walk(temp)){fileCount=paths.count();}
+            var planned=headless.preview(info,options);var zipped=new AndroidProjectImporter(listener).preview(gi,options);
+            check(new Gson().toJson(planned.get(0).items).equals(new Gson().toJson(zipped.get(0).items)),"phone/GitHub previews differ");
+            check(new Gson().toJson(planned.get(0).items).equals(new Gson().toJson(ImportReviewModel.fromResult(fromPhone.logic))),"preview differs from actual shared converter");
+            try(var paths=Files.walk(temp)){check(paths.count()==fileCount,"project preview wrote files");}
+            try{headless.run(info,options);throw new AssertionError("headless preview created project");}catch(IllegalStateException expected){}
             var fromGithub=ActivityImportPipeline.convertFile(context(),gi.activities.get(0).sourceFile,"MainActivity");
             check(originalResult.equals(new Gson().toJson(fromGithub.logic)),"GitHub project differs from code import");
             check(KotlinPropertyDeclaration.parse("private val bad = call( }")==null,"accepted malformed property");
@@ -104,6 +120,13 @@ public final class KotlinCallbackImportTest {
             check("ActivityResultLauncher<Uri>".equals(KotlinPropertyDeclaration.parse("private lateinit var typed: ActivityResultLauncher<Uri?>").paletteType()),"explicit custom generic metadata lost");
             check(KotlinPropertyDeclaration.parse("/*@sw.kotlin.property.v1 corrupt!*/")==null,"invalid stored property accepted");
             check("count".equals(CustomVariableUtil.getVariableName("private int count = 5")),"Java Variables regressed");
+            for(String unsupported:List.of(
+                    "private val x = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> return@registerForActivityResult }",
+                    "private val x = registerForActivityResult(CustomContract()) { uri: Uri? -> println(uri) }",
+                    "private val x = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> println(uri) }"))
+                check(KotlinCallbackBody.parse(KotlinPropertyDeclaration.parse(unsupported))==null,"unsafe callback extracted: "+unsupported);
+            var rawContext=context();rawContext.convertBlocks=false;
+            check(ActivityImportPipeline.convert(rawContext,source,"MainActivity",true).logic.moreBlocks.stream().noneMatch(m->m.name.startsWith("importCallback_")),"callback conversion ignored source-only option");
             if(args.length>0) {
                 Path dest=Path.of(args[0]);Files.createDirectories(dest.getParent());
                 String app="package fixture\nclass MainActivity : Activity() {\n"+String.join("\n",generatedFields)+"\n"+funcs
