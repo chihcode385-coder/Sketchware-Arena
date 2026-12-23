@@ -33,3 +33,33 @@ Java/Kotlin recovery via a live provider and actual app UI need device testing.
 Compilation is a readiness check, not a proof of arbitrary generated behavior.
 Dart still requires a Flutter project build and is never marked compiler-tested
 by the on-phone Java/Kotlin tester.
+
+## Single-file blocks-folder round trip (task166)
+
+`BlockFolderJsonTest` adds **55 checks** using the real bundle codec, planner and
+filesystem commit implementation:
+- direct blocks at the exported root AND descendants, legacy palette blocks,
+  empty subfolders, languages/imports/attachments/dependencies/translations;
+- no unrelated folder contents or local AI chat IDs in the portable bundle;
+- new local folder IDs, rebased palette indices, selected-parent placement,
+  collision-safe folder naming, existing/reserved block-name skips;
+- export → import → export gives the same portable tree; repeated imports never
+  overwrite or rename existing blocks;
+- malformed envelopes/version/names, duplicate names across subfolders,
+  invalid palettes, folder/block/depth limits, cycles, missing destinations;
+- real temp files: successful three-file commit, staging failure with no changes,
+  failure after replacing the second/third file and restoration of originals,
+  removal of newly created destinations and staged-file cleanup.
+
+Run both mains with the current `BlockFoldersStore`, `BlockFolderJson`,
+`BlockFolderFiles`, `BlockJsonImport` and the same dependencies described above.
+SAF selection/rotation, screen taps and Android storage/process-death behavior
+still require device testing. The file batch restores originals on reported I/O
+failures; it is not a claim of cross-file crash atomicity.
+
+Folder file format: `{ "format": "sketchware-block-folder", "version": 1,
+"folder": { "name": "…", "blocks": [ … ], "palettes": [ { "name": "…",
+"color": "#123456", "blocks": [ … ] } ], "folders": [ …same folder shape… ] } }`.
+It contains no local palette indices or folder IDs. Import creates a new subtree
+under the current folder; ordinary block-array import remains available in the
+Import JSON chooser. Older multi-file directory exports are not this format.

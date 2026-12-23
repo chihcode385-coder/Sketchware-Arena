@@ -140,7 +140,7 @@
     <string name="block_folders_insert_desc">إضافة بلوكة جديدة فوق دي</string>
     <string name="block_folders_delete_palette_desc">حذف البلوكة واللي جواها</string>
     <string name="block_folders_export_folder">تصدير الفولدر</string>
-    <string name="block_folders_export_folder_desc">حفظ البلوكات والفولدرات اللي جواه كملفات JSON</string>
+    <string name="block_folders_export_folder_desc">حفظ كل البلوكات والـpalettes والفولدرات الفرعية في ملف JSON واحد</string>
     <string name="block_folders_move_folder">نقل الفولدر</string>
     <string name="block_folders_move_folder_desc">انقله جوه فولدر تاني</string>
     <string name="block_folders_rename_folder">إعادة تسمية الفولدر</string>
@@ -890,4 +890,10 @@
     <string name="tests_multi_last">آخر تقرير لكذا إصدار</string>
     <string name="tests_multi_none">لسه مفيش تشغيل على كذا إصدار</string>
     <string name="tests_open_runs">افتح على GitHub</string>
+    <string name="block_json_choose_desc">استيراد ملف بلوكات أو فولدر بلوكات كامل من JSON</string>
+    <string name="block_json_blocks_file">استيراد ملف JSON بلوكات</string>
+    <string name="block_json_folder_import">استيراد فولدر بلوكات</string>
+    <string name="block_json_folder_desc">استرجاع الفولدر وبلوكاته والـpalettes والفولدرات الفرعية من ملف JSON واحد</string>
+    <string name="block_json_folder_confirm">استرجاع فولدر «%1$s»؟\nالفولدرات: %2$d · الـpalettes: %3$d\nبلوكات للإضافة: %4$d · أسماء مكررة هتتخطّى: %5$d\n\nالبلوكات الموجودة مش هتتستبدل. لو اسم الفولدر موجود هنضيف له رقم. الكود المستورد مش بيتجمّع أو بيتنفّذ أثناء الاستيراد؛ استورد كود بتثق فيه بس.</string>
+    <string name="block_json_folder_exported">اتصدّر %1$d بلوك في %2$d فولدر لملف JSON واحد:\n%3$s\n\nلاسترجاعه اختار استيراد JSON ← استيراد فولدر بلوكات.</string>
 </resources>

@@ -22,12 +22,7 @@ public final class BlockJsonImport {
         catch (CharacterCodingException bad) { throw new IOException("The JSON file must be UTF-8", bad); }
     }
     public static ArrayList<HashMap<String,Object>> parse(String json) throws IOException {
-        if (json.length() > MAX_BYTES) throw new IOException("JSON file exceeds 8 MB");
-        Object value;
-        try (JsonReader reader = new JsonReader(new StringReader(json))) {
-            reader.setLenient(false); value = readValue(reader,0);
-            if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Unexpected content after JSON");
-        } catch (RuntimeException bad) { throw new IOException("Invalid JSON: " + bad.getMessage(), bad); }
+        Object value = decode(json);
         if (value instanceof Map<?,?> map && map.containsKey("blocks")) value = map.get("blocks");
         else if (value instanceof Map<?,?>) value = Collections.singletonList(value);
         if (!(value instanceof List<?> list) || list.isEmpty()) throw new IOException("Expected a block, a block array or an object with a blocks array");
@@ -64,6 +59,16 @@ public final class BlockJsonImport {
             out.add(block);
         }
         return out;
+    }
+    /** Shared strict reader for versioned folder bundles as well as plain block lists. */
+    static Object decode(String json) throws IOException {
+        if (json.length() > MAX_BYTES) throw new IOException("JSON file exceeds 8 MB");
+        Object value;
+        try (JsonReader reader = new JsonReader(new StringReader(json))) {
+            reader.setLenient(false); value = readValue(reader,0);
+            if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Unexpected content after JSON");
+        } catch (RuntimeException bad) { throw new IOException("Invalid JSON: " + bad.getMessage(), bad); }
+        return value;
     }
     private static void normalizeLines(Map<String,Object> block,String key)throws IOException {
         if (!(block.get(key) instanceof List<?> lines)) return;

@@ -10,6 +10,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,19 @@ public class BlockFoldersStore {
         } catch (Exception ignored) {
         }
     }
+
+    /** Snapshot used to stage a complete folder import without partially mutating the live store. */
+    public ArrayList<HashMap<String, Object>> snapshotRecords() {
+        ArrayList<HashMap<String, Object>> records = new ArrayList<>();
+        for (Folder folder : folders.values()) {
+            HashMap<String, Object> row = new HashMap<>();
+            row.put("id", folder.id); row.put("name", folder.name);
+            row.put("parent", folder.parentId == null ? ROOT : folder.parentId); records.add(row);
+        }
+        return records;
+    }
+
+    public File storageFile() { return file; }
 
     // ------------------------------------------------------------------ queries
 

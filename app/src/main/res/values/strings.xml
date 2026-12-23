@@ -1177,7 +1177,7 @@ ACTION_VIEW
     <string name="block_folders_insert_desc">Add a new palette above this one</string>
     <string name="block_folders_delete_palette_desc">Delete the palette and its blocks</string>
     <string name="block_folders_export_folder">Export folder</string>
-    <string name="block_folders_export_folder_desc">Save its palettes and sub-folders as JSON files</string>
+    <string name="block_folders_export_folder_desc">Save all its blocks, palettes and subfolders in one JSON file</string>
     <string name="block_folders_move_folder">Move folder</string>
     <string name="block_folders_move_folder_desc">Move it into another folder</string>
     <string name="block_folders_rename_folder">Rename folder</string>
@@ -2585,4 +2585,10 @@ ACTION_VIEW
     <string name="block_json_import_confirm">Import %1$d block(s) into this folder?\n%2$d existing name(s) will be skipped; nothing will be overwritten.\n\nOnly the file format is validated. Imported code is not compiled or run. Only import code you trust.</string>
     <string name="block_json_import_done">Imported %1$d block(s); skipped %2$d duplicate name(s).</string>
     <string name="block_ai_unpublished_draft">Draft — changes not published</string>
+    <string name="block_json_choose_desc">Import a blocks file or a complete blocks folder from JSON</string>
+    <string name="block_json_blocks_file">Import blocks JSON file</string>
+    <string name="block_json_folder_import">Import blocks folder</string>
+    <string name="block_json_folder_desc">Restore a folder, its blocks, palettes and subfolders from one JSON file</string>
+    <string name="block_json_folder_confirm">Restore folder \"%1$s\"?\nFolders: %2$d · Palettes: %3$d\nBlocks to add: %4$d · Duplicate names skipped: %5$d\n\nExisting blocks are never replaced. A colliding folder name gets a new suffix. Imported code is not compiled or run; only import code you trust.</string>
+    <string name="block_json_folder_exported">Exported %1$d block(s) in %2$d folder(s) to one JSON file:\n%3$s\n\nRestore it using Import JSON file → Import blocks folder.</string>
 </resources>
