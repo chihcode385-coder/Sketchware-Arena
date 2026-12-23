@@ -180,3 +180,9 @@ branches are converted statement-by-statement. Unmarked existing `asdBoolean`
 blocks retain their previous generator behavior. Ambiguous dangling-else syntax
 and overly deep nesting stay source. The SAF runtime test covers both branches,
 including a native Toast inside `else` and a preserved custom Uri-taking call.
+
+Report navigation goes through DesignActivity's existing pending-block route
+before LogicEditor, including when the report was opened from Projects/GitHub
+rather than an already-open Designer. This initializes project/resource managers
+and preserves the normal editor/save lifecycle; the Variable/List/Component focus
+extras are forwarded only after that project is loaded.

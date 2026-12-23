@@ -878,6 +878,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         intent.putExtra("event_text", eventText);
         intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_BLOCK, open.getString("block"));
         intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_MESSAGE, message);
+        if (open.getString("import_focus_item") != null) {
+            intent.putExtra("import_focus_item", open.getString("import_focus_item"));
+            intent.putExtra("import_focus_value", open.getString("import_focus_value"));
+            intent.putExtra("import_focus_category", open.getInt("import_focus_category", 0));
+        }
         startActivity(intent);
     }
 

@@ -102,10 +102,16 @@ public final class ImportReviewUi {
         item=actual;
         Target target=destination(item);
         if(target==null)return;
-        Intent intent=new Intent(activity,com.besome.sketch.editor.LogicEditorActivity.class).putExtra("sc_id",sc)
-                .putExtra("project_file",file).putExtra("id",target.id).putExtra("event",target.event).putExtra("event_text",item.label());
-        if(target.variableTag!=null)intent.putExtra("import_focus_value",target.variableTag).putExtra("import_focus_item",item.label()).putExtra("import_focus_category",target.paletteCategory);
-        if(blockId!=null)intent.putExtra(com.besome.sketch.editor.LogicEditorActivity.EXTRA_HIGHLIGHT_BLOCK,blockId);
+        // Reports also open from the project list/GitHub importer. Load/reuse the Design project
+        // before opening LogicEditor, so its managers, save lifecycle and resource scope exist.
+        android.os.Bundle open=new android.os.Bundle();
+        open.putString("java",file.getJavaName());open.putString("target",target.id);open.putString("event",target.event);
+        open.putString("error",item.label());
+        if(target.variableTag!=null){open.putString("import_focus_value",target.variableTag);open.putString("import_focus_item",item.label());open.putInt("import_focus_category",target.paletteCategory);}
+        if(blockId!=null)open.putString("block",blockId);
+        Intent intent=new Intent(activity,com.besome.sketch.design.DesignActivity.class).putExtra("sc_id",sc)
+                .putExtra(com.besome.sketch.design.DesignActivity.EXTRA_OPEN_BLOCK,open)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         activity.startActivity(intent);
     }
 }
