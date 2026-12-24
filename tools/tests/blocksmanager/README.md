@@ -63,3 +63,30 @@ Folder file format: `{ "format": "sketchware-block-folder", "version": 1,
 It contains no local palette indices or folder IDs. Import creates a new subtree
 under the current folder; ordinary block-array import remains available in the
 Import JSON chooser. Older multi-file directory exports are not this format.
+
+## Recycled/active duplicate restoration (task167)
+
+`BlockFolderRestoreTest` adds 21 synthetic checks. An optional local JSON path
+runs the same restoration/read-back checks against that file as opaque data:
+`BlockFolderRestoreTest /path/to/local-bundle.json`. It never compiles or executes
+imported code, downloads attached dependencies, or uploads the fixture.
+
+Coverage: deleted names (`-1`, `-1.0`, numeric `-1.0`) restore in-place from the
+backup instead of being skipped; no duplicate block rows are appended. Active
+name collisions remain unchanged by default. An explicit move-existing option
+rebuilds folder/palette membership while preserving the live code, helper files,
+name and local AI-chat identity. Built-in names remain protected. A legacy active
+row takes priority over a recycled duplicate. All-skipped nonempty bundles are
+no-ops: no empty folder/palette shells and no success/write. Genuinely empty
+folder backups still restore. Fresh files + real `BlockFoldersStore` readback
+are checked through the exact `isDirect`/`folderOf` visibility predicates used by
+the UI.
+
+The private 33-block local reproduction passed 61 checks, including every block
+payload, clean import (33 added), recycle restore (33 restored), opt-in active
+move (33 moved), all-active no-op and fresh-store visibility (33 visible).
+The uploaded file and its helper source are **not** part of this repository.
+The importer now derives reserved names from built-ins only, not
+`ExtraBlockFile.getExtraBlockData()` (which also includes custom/recycled blocks
+from the default file). Destination-file duplicates are checked separately by
+the planner. SAF dialogs/taps still need device testing.

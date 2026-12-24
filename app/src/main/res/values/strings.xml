@@ -2591,4 +2591,9 @@ ACTION_VIEW
     <string name="block_json_folder_desc">Restore a folder, its blocks, palettes and subfolders from one JSON file</string>
     <string name="block_json_folder_confirm">Restore folder \"%1$s\"?\nFolders: %2$d · Palettes: %3$d\nBlocks to add: %4$d · Duplicate names skipped: %5$d\n\nExisting blocks are never replaced. A colliding folder name gets a new suffix. Imported code is not compiled or run; only import code you trust.</string>
     <string name="block_json_folder_exported">Exported %1$d block(s) in %2$d folder(s) to one JSON file:\n%3$s\n\nRestore it using Import JSON file → Import blocks folder.</string>
+    <string name="block_folder_restore_existing">Use existing blocks</string>
+    <string name="block_folder_restore_summary">Folder: %1$s\nNew blocks: %2$d\nRestore from recycle bin: %3$d\nMove existing blocks: %4$d\nNames skipped: %5$d\n\nOnly import code you trust. Imported code is not compiled or run.</string>
+    <string name="block_folder_nothing_restored">No blocks were restored: all names already exist or are protected. No empty folder will be created. To restore the folder organization using your existing blocks, choose Use existing blocks.</string>
+    <string name="block_folder_move_existing_warning">Existing active blocks will be MOVED from their current folder or palette into the imported organization. Their current code, names and attachments are kept unchanged. Deleted blocks are restored from the JSON backup. Continue?</string>
+    <string name="block_folder_restore_done">Added %1$d · Restored %2$d · Moved %3$d · Skipped %4$d</string>
 </resources>
