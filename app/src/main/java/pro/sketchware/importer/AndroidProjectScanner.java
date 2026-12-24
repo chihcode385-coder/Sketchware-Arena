@@ -649,12 +649,25 @@ public class AndroidProjectScanner {
     }
 
     void collectLayouts(ProjectInfo info) {
-        File layoutDir = new File(info.resDir, "layout");
-        File[] files = layoutDir.listFiles((d, n) -> n.endsWith(".xml"));
-        if (files == null) return;
-        Arrays.sort(files, Comparator.comparing(File::getName));
-        for (File f : files) {
-            info.layouts.put(f.getName().substring(0, f.getName().length() - 4), f);
+        File[] dirs = info.resDir.listFiles(f -> f.isDirectory()
+                && (f.getName().equals("layout") || f.getName().startsWith("layout-")));
+        if (dirs == null) return;
+        // Default resources always win. Qualified-only resources still need a Designer screen;
+        // choose one reproducibly, leaving all variants in the original resource/project backup.
+        Arrays.sort(dirs, Comparator.comparing((File f) -> !f.getName().equals("layout"))
+                .thenComparing(File::getName));
+        for (File dir : dirs) {
+            File[] files = dir.listFiles(f -> f.isFile() && f.getName().endsWith(".xml"));
+            if (files == null) continue;
+            Arrays.sort(files, Comparator.comparing(File::getName));
+            for (File f : files) {
+                String name = f.getName().substring(0, f.getName().length() - 4);
+                if (!info.layouts.containsKey(name)) {
+                    info.layouts.put(name, f);
+                    if (!dir.getName().equals("layout")) logger.log("Layout " + name
+                            + " has no default variant; Designer uses " + dir.getName() + "/" + f.getName());
+                }
+            }
         }
     }
 

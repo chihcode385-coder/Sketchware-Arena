@@ -136,6 +136,15 @@ public final class LayoutXmlConverter {
     // ------------------------------------------------------------------ convert
 
     public Result convert(String xml) throws Exception {
+        return convert(xml, false);
+    }
+
+    /** The parser skips the XML root. Keep the original root (and its ID) as a real Designer view. */
+    public Result convertForDesigner(String xml) throws Exception {
+        return convert(xml, true);
+    }
+
+    private Result convert(String xml, boolean designer) throws Exception {
         Document doc = parse(xml);
         Element root = doc.getDocumentElement();
 
@@ -171,7 +180,29 @@ public final class LayoutXmlConverter {
             warnings.add("Add these images in Image Manager (or the references stay as they are): "
                     + String.join(", ", missingDrawables));
         }
+        if (designer) {
+            wrapRoot(doc);
+            views++; // The original XML root is now a regular ViewBean, not the skipped wrapper.
+        }
         return new Result(serialize(doc), warnings, missingDrawables, views);
+    }
+
+    /** Used by the importer's lossless-original fallback as well as converted layouts. */
+    static String wrapForDesigner(String xml) throws Exception {
+        Document doc = parse(xml);
+        wrapRoot(doc);
+        return serialize(doc);
+    }
+
+    private static void wrapRoot(Document doc) {
+        Element content = doc.getDocumentElement();
+        Element wrapper = doc.createElement("FrameLayout");
+        copyNamespaces(content, wrapper);
+        wrapper.setAttribute("xmlns:android", ANDROID_NS);
+        wrapper.setAttribute("android:layout_width", "match_parent");
+        wrapper.setAttribute("android:layout_height", "match_parent");
+        doc.replaceChild(wrapper, content);
+        wrapper.appendChild(content);
     }
 
     private Element convertElement(Document doc, Element element, boolean isRoot) {

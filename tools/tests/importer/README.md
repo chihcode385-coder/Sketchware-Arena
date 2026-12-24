@@ -186,3 +186,42 @@ before LogicEditor, including when the report was opened from Projects/GitHub
 rather than an already-open Designer. This initializes project/resource managers
 and preserves the normal editor/save lifecycle; the Variable/List/Component focus
 extras are forwarded only after that project is loaded.
+
+## Device XML design preservation (task169)
+
+`LayoutDesignImportTest.java` runs the real `AndroidProjectScanner`, the importer's
+layout detection and private `parseLayout` entry, `LayoutXmlConverter`,
+`ViewBeanParser`/`ViewBeanFactory`, `InjectRootLayoutManager` disk persistence,
+and real eC Designer serialization/reload. Its synthetic Gradle project is
+scanned both as a device folder and after extraction through the **device ZIP
+picker's actual unzip implementation**, including a top-level archive directory.
+Use desktop **kxml2 2.3.0** first on the JVM runtime classpath, before Android's
+XML pull classes; otherwise use the dependencies described above. The test
+currently performs 108 checks plus the existing importer regression mains.
+
+Coverage includes default-resource precedence, deterministic qualified-only
+`layout-*` fallback, qualified/spaced R references, DataBindingUtil, nested and
+variable inflation, Java/Kotlin binding root access and delegates, acronym
+binding names, Kotlin Activity layout constructors, comments/raw strings,
+explicit dialog receivers, ambiguous-resource refusal, and missing-resource
+reporting. Direct XML cases cover a single TextView/WebView root, an identified
+container root, Data Binding, ConstraintLayout, MaterialCardView, merge,
+unknown custom classes and malformed XML. The root text, original IDs,
+hierarchy, view fields and root settings survive save/reopen.
+
+For full-project import only, an inert match-parent FrameLayout wraps the
+converted XML so the parser's skipped root is synthetic. The original root is a
+normal editable ViewBean, preserving its ID (including binding root references)
+and allowing a leaf View as the entire layout. Single-screen code import keeps
+its existing converter shape. Parser type lookup uses class metadata, never
+widget construction, so parsing does not require an Android UI thread/Looper or
+instantiate custom widgets just to identify them.
+
+The Designer chooses one resource variant, not a live configuration-aware
+preview; original qualified resources are still copied by the existing import
+resource path. Layout detection is intentionally static/conservative, not a
+Java/Kotlin interpreter. Arbitrary computed/inherited layouts, custom binding
+class names, Compose/programmatic UI, and rendering unknown custom widget
+classes are not promised. No failing user archive was supplied for this fix.
+The JVM checks do not test interactive SAF, visual rendering, or a physical
+phone; the whole app/Flutter CI build remains a separate delivery gate.

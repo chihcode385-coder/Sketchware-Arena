@@ -130,8 +130,6 @@ public class AndroidProjectImporter {
         public final List<String> warnings = new ArrayList<>();
     }
 
-    private static final Pattern SET_CONTENT_VIEW = Pattern.compile("setContentView\\s*\\(\\s*R\\.layout\\.(\\w+)\\s*\\)");
-    private static final Pattern BINDING_INFLATE = Pattern.compile("\\b(\\w+)Binding\\s*\\.\\s*inflate\\s*\\(");
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
 
     private final Context context;
@@ -348,6 +346,8 @@ public class AndroidProjectImporter {
             } else {
                 rootManager.set(plan.xmlName, InjectRootLayoutManager.getDefaultRootLayout());
                 if (plan.layoutName != null) warn("Layout " + plan.layoutName + " of " + plan.info.simpleName() + " not found");
+                else warn("No XML content layout could be identified for " + plan.info.simpleName()
+                        + "; its other layouts are imported as custom views. Compose/programmatic UI cannot be converted to XML.");
             }
             for (ViewBean v : views) plan.viewTypes.put(v.id, v.type);
             dataManager.c.put(plan.xmlName, views);
@@ -777,31 +777,7 @@ public class AndroidProjectImporter {
     private ScreenPlan emptyMain;
 
     private static String detectLayout(String source, AndroidProjectScanner.ProjectInfo info, String fileName, String simpleName) {
-        Matcher m = SET_CONTENT_VIEW.matcher(source);
-        if (m.find()) return m.group(1);
-        m = BINDING_INFLATE.matcher(source);
-        while (m.find()) {
-            String layout = camelToSnake(m.group(1));
-            if (info.layouts.containsKey(layout)) return layout;
-        }
-        String guess = "activity_" + AndroidProjectScanner.toSketchwareFileName(simpleName);
-        if (info.layouts.containsKey(guess)) return guess;
-        if (info.layouts.containsKey("activity_" + fileName)) return "activity_" + fileName;
-        return null;
-    }
-
-    private static String camelToSnake(String s) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (Character.isUpperCase(c)) {
-                if (i > 0) sb.append('_');
-                sb.append(Character.toLowerCase(c));
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
+        return ActivityLayoutDetector.detect(source, info.layouts.keySet(), fileName, simpleName);
     }
 
     private ArrayList<ViewBean> parseLayout(File layout, String xmlName, InjectRootLayoutManager rootManager) throws Exception {
@@ -810,7 +786,7 @@ public class AndroidProjectImporter {
         /* Android Studio layouts (ConstraintLayout, Material views, fragments, tools:, @string/@dimen/@color
            references, Data Binding) → XML the Designer understands */
         try {
-            LayoutXmlConverter.Result converted = new LayoutXmlConverter().useResourcesOf(layout).convert(original);
+            LayoutXmlConverter.Result converted = new LayoutXmlConverter().useResourcesOf(layout).convertForDesigner(original);
             xml = converted.xml;
             for (String warning : converted.warnings) log(layout.getName() + ": " + warning);
         } catch (Exception e) {
@@ -818,6 +794,7 @@ public class AndroidProjectImporter {
             if (xml.contains("<layout") && xml.contains("</layout>")) {
                 xml = unwrapDataBindingLayout(xml);
             }
+            xml = LayoutXmlConverter.wrapForDesigner(xml);
         }
         ViewBeanParser parser;
         ArrayList<ViewBean> views;
@@ -828,7 +805,7 @@ public class AndroidProjectImporter {
         } catch (Exception e) {
             if (xml.equals(original)) throw e;
             // the converted XML didn't load: try the original one
-            xml = original.contains("<layout") && original.contains("</layout>") ? unwrapDataBindingLayout(original) : original;
+            xml = LayoutXmlConverter.wrapForDesigner(original.contains("<layout") && original.contains("</layout>") ? unwrapDataBindingLayout(original) : original);
             parser = new ViewBeanParser(xml);
             parser.setSkipRoot(true);
             views = parser.parse();

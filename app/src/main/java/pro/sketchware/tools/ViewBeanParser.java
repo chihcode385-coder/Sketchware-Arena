@@ -1,6 +1,5 @@
 package pro.sketchware.tools;
 
-import static pro.sketchware.SketchApplication.getContext;
 import static pro.sketchware.utility.PropertiesUtil.parseReferName;
 
 import android.util.Pair;
@@ -126,11 +125,10 @@ public class ViewBeanParser {
         // Special case for other views that can be considered built-in views by type
         var type = ViewBeanFactory.getConsideredTypeViewByName(getNameFromTag(tag), defaultType);
         if (type == ViewBean.VIEW_TYPE_LAYOUT_LINEAR) {
-            var view = InvokeUtil.createView(getContext(), tag);
-            if (view != null) {
-                Class<?> clazz = view.getClass();
+            Class<?> clazz = findViewClass(tag);
+            if (clazz != null) {
                 Class<?> viewClazz = View.class.getSuperclass();
-                while (clazz != viewClazz) {
+                while (clazz != null && clazz != viewClazz) {
                     var className = clazz.getSimpleName();
                     if ("View".equals(className) || "LinearLayout".equals(className)) {
                         break;
@@ -141,6 +139,21 @@ public class ViewBeanParser {
             }
         }
         return type;
+    }
+
+    /** XML parsing runs off the UI thread. Type checks must not construct Android widgets
+     * (WebView and some themed/custom views require a Looper or a different Context). */
+    private static Class<?> findViewClass(String name) {
+        String[] prefixes = name.contains(".") ? new String[]{""} : InvokeUtil.ANDROID_CLASS_PREFIX;
+        for (String prefix : prefixes) {
+            try {
+                Class<?> type = Class.forName(prefix + name, false, ViewBeanParser.class.getClassLoader());
+                if (View.class.isAssignableFrom(type)) return type;
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // Unknown custom classes retain their XML tag and the default Designer type.
+            }
+        }
+        return null;
     }
 
     public void setSkipRoot(boolean skipRoot) {
@@ -167,8 +180,8 @@ public class ViewBeanParser {
                 case XmlPullParser.START_TAG -> {
                     var name = parser.getName();
                     if (!isRootSkipped) {
-                        var view = InvokeUtil.createView(getContext(), name);
-                        if (!(view instanceof ViewGroup)) {
+                        Class<?> rootClass = findViewClass(name);
+                        if (rootClass == null || !ViewGroup.class.isAssignableFrom(rootClass)) {
                             throw new IOException("Root view must be a ViewGroup");
                         }
                         Map<String, String> attributes = new LinkedHashMap<>();
