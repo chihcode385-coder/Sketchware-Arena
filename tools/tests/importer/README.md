@@ -197,7 +197,7 @@ scanned both as a device folder and after extraction through the **device ZIP
 picker's actual unzip implementation**, including a top-level archive directory.
 Use desktop **kxml2 2.3.0** first on the JVM runtime classpath, before Android's
 XML pull classes; otherwise use the dependencies described above. The test
-currently performs 108 checks plus the existing importer regression mains.
+currently performs 113 checks plus the existing importer regression mains.
 
 Coverage includes default-resource precedence, deterministic qualified-only
 `layout-*` fallback, qualified/spaced R references, DataBindingUtil, nested and
@@ -207,7 +207,9 @@ explicit dialog receivers, ambiguous-resource refusal, and missing-resource
 reporting. Direct XML cases cover a single TextView/WebView root, an identified
 container root, Data Binding, ConstraintLayout, MaterialCardView, merge,
 unknown custom classes and malformed XML. The root text, original IDs,
-hierarchy, view fields and root settings survive save/reopen.
+hierarchy, view fields and root settings survive save/reopen. A custom test
+ViewGroup is inspected without triggering its static initializer/constructor,
+and modifying a selected qualified layout invalidates the prepared preview.
 
 For full-project import only, an inert match-parent FrameLayout wraps the
 converted XML so the parser's skipped root is synthetic. The original root is a

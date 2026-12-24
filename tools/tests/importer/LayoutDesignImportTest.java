@@ -15,6 +15,7 @@ import pro.sketchware.tools.ViewBeanParser;
 /** Real device folder/ZIP scanner -> layout selection -> converter/parser -> Designer model reload. */
 public final class LayoutDesignImportTest {
     private static int checks;
+    static boolean widgetInitialized;
     private static final Gson JSON = new com.google.gson.GsonBuilder().excludeFieldsWithoutExposeAnnotation().create();
     private static final String NS = " xmlns:android=\"http://schemas.android.com/apk/res/android\"";
     private static final String SIZE = " android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\"";
@@ -105,6 +106,18 @@ public final class LayoutDesignImportTest {
         // Exact preview route must now parse root IDs too, instead of emitting an empty view context.
         var options = new AndroidProjectImporter.Options(); options.packageName = "fixture.imported";
         check(importer.preview(info, options).size() == 3, "full preview missed screens");
+        Method verify = AndroidProjectImporter.class.getDeclaredMethod("verifyPreparedInputs"); verify.setAccessible(true);
+        verify.invoke(importer);
+        Path selected = info.layouts.get("only_land").toPath(); String original = Files.readString(selected);
+        boolean stale = false;
+        try {
+            Files.writeString(selected, original.replace("Landscape", "Changed after review"));
+            try { verify.invoke(importer); } catch (InvocationTargetException expected) {
+                stale = expected.getCause() instanceof IOException && expected.getCause().getMessage().contains("changed after preview");
+            }
+        } finally { Files.writeString(selected, original); }
+        check(stale, "qualified XML change bypassed the prepared-preview stale guard");
+        verify.invoke(importer);
         return designs;
     }
     private static void roots(Path temp) throws Exception {
@@ -128,6 +141,12 @@ public final class LayoutDesignImportTest {
             if (example[1].equals("single")) check(views.get(0).text.text.equals("Hello XML"), "root text lost");
             saved(views, "root.xml");
         }
+        String metadataOnly = "pro.sketchware.importer.LayoutMetadataOnlyView";
+        check(ViewBeanParser.getViewTypeByClassName(metadataOnly) == ViewBean.VIEW_TYPE_LAYOUT_LINEAR, "metadata hierarchy lookup failed");
+        var metadataParser = new ViewBeanParser("<" + metadataOnly + NS + SIZE + "><TextView" + SIZE + " android:id=\"@+id/metadata_child\"/></" + metadataOnly + ">");
+        metadataParser.setSkipRoot(true);
+        check(metadataParser.parse().size() == 1, "metadata-only root not parsed");
+        check(!widgetInitialized, "type lookup initialized/constructed a custom Android widget");
         // Existing single-screen conversion must not acquire an extra root automatically.
         String text = examples[0][0];
         check(!new LayoutXmlConverter().convert(text).xml.contains("FrameLayout"), "code-import converter behavior changed");
@@ -171,5 +190,14 @@ public final class LayoutDesignImportTest {
             field.set(null, before);
             try (var files = Files.walk(temp)) { for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(file); }
         }
+    }
+}
+
+/** Package-level XML tag (nested Java class names contain '$', which isn't an XML name). */
+final class LayoutMetadataOnlyView extends android.widget.LinearLayout {
+    static { LayoutDesignImportTest.widgetInitialized = true; }
+    public LayoutMetadataOnlyView(android.content.Context context) {
+        super(context);
+        throw new AssertionError("Parser constructed an Android widget");
     }
 }
