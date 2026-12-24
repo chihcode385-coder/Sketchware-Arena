@@ -139,7 +139,7 @@ public final class BlockFolderJson {
         var record=new HashMap<String,Object>();record.put("id",id);record.put("name",unique);record.put("parent",parent);plan.folders.add(record);plan.folderCount++;
         addBlocks(node.blocks,id,null,plan,index,reserved,moveExisting,actions);
         for(Palette palette:node.palettes){
-            String key=String.valueOf(plan.palettes.size()+9);var metadata=new HashMap<>(palette.metadata);metadata.put("folder",id);
+            String key=String.valueOf(plan.palettes.size()+9);var metadata=new HashMap<>(palette.metadata);metadata.put("folder",id);metadata.put(BlockManagerState.PALETTE_ID,UUID.randomUUID().toString());
             plan.palettes.add(metadata);plan.paletteCount++;addBlocks(palette.blocks,id,key,plan,index,reserved,moveExisting,actions);
         }
         for(Node child:node.folders)addNode(child,id,plan,index,reserved,ids,moveExisting,actions);return id;

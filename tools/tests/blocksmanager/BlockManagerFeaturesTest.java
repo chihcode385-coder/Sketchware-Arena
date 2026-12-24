@@ -41,6 +41,9 @@ public final class BlockManagerFeaturesTest {
         check(items.size()==3,"every imported block reviewed");var decisions=BlockImportSelection.decisions(items);
         check(decisions.keySet().equals(Set.of("newBlock","deleted")),"new/deleted selected, existing not silently updated");
         check(items.stream().filter(i->"active".equals(i.name)).findFirst().orElseThrow().path.equals("Imported/Imported palette"),"preview contains hierarchy path");
+        var identities=new BlockManagerState();identities.palettes.add(row("name","Foo","color","#123456"));identities.palettes.add(row("name","Foo","color","#123456",BlockManagerState.PALETTE_ID,"legacy-0-Foo"));identities.ensurePaletteIds();
+        check(!identities.palettes.get(0).get(BlockManagerState.PALETTE_ID).equals(identities.palettes.get(1).get(BlockManagerState.PALETTE_ID)),"new legacy palette cannot collide with an existing stable identity");
+        check(identities.palettes.get(1).get(BlockManagerState.PALETTE_ID).equals("legacy-0-Foo"),"explicit palette identity never reassigned");
         var protectedItems=BlockImportSelection.items(bundle,before.blocks,Set.of("deleted"));check(!BlockImportSelection.decisions(protectedItems).containsKey("deleted"),"built-in protected in preview");
         var filtered=BlockImportSelection.filtered(bundle,Map.of("newBlock",BlockImportSelection.IMPORT));
         check(filtered.blockCount==1&&filtered.folder.blocks.size()==1&&filtered.folder.palettes.get(0).blocks.isEmpty(),"selective folder filtering");

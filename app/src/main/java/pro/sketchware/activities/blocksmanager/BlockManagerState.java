@@ -30,10 +30,14 @@ public final class BlockManagerState {
     /** Deterministic for old files; persisted on the next import and kept through palette reorder/edit. */
     public void ensurePaletteIds()throws IOException {
         Set<String> ids=new HashSet<>();
+        for(var p:palettes)if(p.get(PALETTE_ID) instanceof String id&&!id.isEmpty())
+            if(!ids.add(id))throw new IOException("Duplicate palette identity");
         for(int i=0;i<palettes.size();i++){
-            var p=palettes.get(i);Object id=p.get(PALETTE_ID);
-            if(!(id instanceof String s)||s.isEmpty())p.put(PALETTE_ID,"legacy-"+i+"-"+String.valueOf(p.get("name")));
-            if(!ids.add(String.valueOf(p.get(PALETTE_ID))))throw new IOException("Duplicate palette identity");
+            var p=palettes.get(i);Object value=p.get(PALETTE_ID);
+            if(value instanceof String id&&!id.isEmpty())continue;
+            String base="legacy-"+i+"-"+String.valueOf(p.get("name")),id=base;
+            for(int n=2;ids.contains(id);n++)id=base+"-"+n;
+            ids.add(id);p.put(PALETTE_ID,id);
         }
     }
     public void validate()throws IOException {

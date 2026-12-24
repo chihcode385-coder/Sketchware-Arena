@@ -624,6 +624,7 @@ public class BlocksManager extends BaseAppCompatActivity {
                 Color.parseColor(colorInput);
                 if (!isEditing) {
                     HashMap<String, Object> map = new HashMap<>();
+                    map.put(BlockManagerState.PALETTE_ID,java.util.UUID.randomUUID().toString());
                     map.put("name", nameInput);
                     map.put("color", colorInput);
                     BlockFoldersStore.setPaletteFolder(map, currentFolderId);
@@ -929,7 +930,7 @@ public class BlocksManager extends BaseAppCompatActivity {
     public void onDestroy() { BlockManagerWorkUi.destroy(this);super.onDestroy(); }
 
     private void showJsonImportError(Exception e) {
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.blocks_manager_invalid_json_file)
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.block_manager_error)
                 .setMessage(String.valueOf(e.getMessage())).setPositiveButton(android.R.string.ok, null).show();
     }
 

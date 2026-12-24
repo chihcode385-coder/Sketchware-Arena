@@ -93,8 +93,8 @@ the planner. SAF dialogs/taps still need device testing.
 
 ## Manager review, undo, folder tests, content search and version diff (task168)
 
-`BlockManagerFeaturesTest` runs 69 synthetic checks; with the same optional local
-33-block fixture it runs **76 checks**. The fixture stays outside the repository.
+`BlockManagerFeaturesTest` runs 71 synthetic checks; with the same optional local
+33-block fixture it runs **78 checks**. The fixture stays outside the repository.
 Compile the new manager helper classes and test main with the app dependencies;
 use desktop ECJ 3.26.0 first at runtime as above.
 

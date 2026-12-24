@@ -67,7 +67,7 @@ public final class BlockManagerTools {
     }
     public static ArrayList<HashMap<String,Object>> inventory(String folder,BlockManagerState state){
         Set<String> ids=new HashSet<>();ids.add(folder);boolean added;
-        do{added=false;for(var row:state.folders)if(ids.contains(String.valueOf(row.get("parent"))))added|=ids.add(String.valueOf(row.get("id")));}while(added);
+        do{added=false;for(var row:state.folders)if(ids.contains(String.valueOf(row.getOrDefault("parent",""))))added|=ids.add(String.valueOf(row.get("id")));}while(added);
         Set<Integer> palettes=new HashSet<>();for(int i=0;i<state.palettes.size();i++)if(ids.contains(String.valueOf(state.palettes.get(i).getOrDefault("folder",""))))palettes.add(i+9);
         ArrayList<HashMap<String,Object>> out=new ArrayList<>();for(var b:state.blocks)if((BlockLanguages.isDirect(b)&&ids.contains(String.valueOf(b.getOrDefault("folder",""))))||palettes.contains(BlockManagerState.paletteIndex(b.get("palette"))))out.add(b);return out;
     }

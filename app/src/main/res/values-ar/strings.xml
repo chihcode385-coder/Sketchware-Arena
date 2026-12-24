@@ -936,4 +936,5 @@
     <string name="block_batch_compile_only">التجميع نجح. ده مش إثبات إن سلوك البلوك وقت التشغيل صحيح.</string>
     <string name="block_batch_fix_selected">اختيار الأخطاء لإصلاحها بالـAI</string>
     <string name="block_batch_no_current_failures">مفيش بلوكات فاشلة متطابقة متحددة. البلوكات اللي اتغيرت أو اتحذفت لازم تتختبر تاني.</string>
+    <string name="block_manager_error">مدير البلوكات</string>
 </resources>

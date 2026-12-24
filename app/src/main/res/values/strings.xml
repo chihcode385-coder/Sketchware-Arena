@@ -2631,4 +2631,5 @@ ACTION_VIEW
     <string name="block_batch_compile_only">Compilation passed. This does not prove runtime behavior.</string>
     <string name="block_batch_fix_selected">Choose failures to fix with AI</string>
     <string name="block_batch_no_current_failures">No unchanged failed blocks selected. Changed/deleted blocks must be retested first.</string>
+    <string name="block_manager_error">Blocks Manager</string>
 </resources>
