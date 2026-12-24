@@ -159,6 +159,7 @@
             android:theme="@style/Theme.SketchwarePro.SmallToolbar" />
         <activity
             android:name="pro.sketchware.activities.main.activities.MainActivity"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize"
             android:exported="true"
             android:theme="@style/Theme.SketchwarePro.Starting">
@@ -181,6 +182,26 @@
                 <data android:pathPattern=".*\\..*\\.swb" />
                 <data android:pathPattern=".*\\..*\\..*\\.swb" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\.swb" />
+                <data android:pathPattern=".*\\.SWB" />
+                <data android:pathPattern=".*\\..*\\.SWB" />
+                <data android:pathPattern=".*\\..*\\..*\\.SWB" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.SWB" />
+            </intent-filter>
+            <!-- Document-provider URIs frequently contain only an opaque ID, not the display name.
+                 MIME routes therefore cannot require a .swb URI suffix; the staged archive is inspected
+                 and explicitly confirmed before the restore manager is invoked. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-swb" />
+                <data android:mimeType="application/swb" />
+                <data android:mimeType="application/vnd.sketchware.project" />
             </intent-filter>
         </activity>
         <activity

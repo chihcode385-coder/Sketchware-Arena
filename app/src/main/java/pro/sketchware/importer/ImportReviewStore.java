@@ -39,8 +39,10 @@ public final class ImportReviewStore {
     }
     private final File root,history;
     private String diskState;
+    private LogicOnlyProjectSave dataGuard;
+    private String guardProject;
     public final State state;
-    public ImportReviewStore(String sc)throws IOException{this(new File(wq.b(sc)));}
+    public ImportReviewStore(String sc)throws IOException{this(new File(wq.b(sc)));dataGuard=new LogicOnlyProjectSave(sc);guardProject=sc;}
     public ImportReviewStore(File projectRoot)throws IOException{
         root=projectRoot;history=new File(root,"files/import-review/state-v1.json");
         if(history.isFile()){
@@ -50,7 +52,11 @@ public final class ImportReviewStore {
         }else state=new State();
         diskState=history.isFile()?read(history):null;
     }
-    public Screen screen(ProjectFileBean f,JavaLogicConverter.Result r,String original,eC dm,Map<String,String> extras)throws IOException{return new Screen(f,r,original,dm,state,root,extras);}
+    public Screen screen(ProjectFileBean f,JavaLogicConverter.Result r,String original,eC dm,Map<String,String> extras)throws IOException{
+        if(dataGuard==null){dataGuard=new LogicOnlyProjectSave(dm.a);guardProject=dm.a;}
+        if(!Objects.equals(guardProject,dm.a))throw new IOException("Mixed target projects in one import review");
+        return new Screen(f,r,original,dm,state,root,extras);
+    }
     public void recordInitial(String screen,String sourceClass,JavaLogicConverter.Result r,eC dm)throws IOException{
         List<Item> imported=fromResult(r),current=capture(dm,screen),owned=new ArrayList<>();var map=index(current);
         for(Item i:imported)if(map.containsKey(i.id)&&i.canonical().equals(map.get(i.id).canonical()))owned.add(i);
@@ -62,6 +68,7 @@ public final class ImportReviewStore {
     public File commit(eC dm,List<Screen> screens,Map<String,Set<String>> selected,boolean persistModel)throws IOException{
         String currentHistory=history.isFile()?read(history):null;
         if(!Objects.equals(diskState,currentHistory))throw new IOException("Import history changed after preview. Preview again; nothing was changed.");
+        if(persistModel){if(dataGuard==null||!Objects.equals(guardProject,dm.a))throw new IOException("Missing target-project snapshot");dataGuard.verify();}
         StringBuffer serialized=new StringBuffer();dm.a(serialized);
         String before=serialized.toString(),oldState=JSON.toJson(state);
         Map<String,String> previousFiles=new LinkedHashMap<>();
@@ -71,6 +78,7 @@ public final class ImportReviewStore {
         File backup=new File(root,"files/import-review/backups/"+System.currentTimeMillis()+"-"+UUID.randomUUID());
         Files.createDirectories(backup.toPath());
         atomic(new File(backup,"logic.txt"),before);atomic(new File(backup,"state.json"),oldState);atomic(new File(backup,"source-files.json"),JSON.toJson(previousFiles));
+        if(persistModel)dataGuard.backup(backup);
         try{
             for(Screen screen:screens){
                 String name=screen.file.getJavaName();Set<String> choices=selected.getOrDefault(name,Collections.emptySet());
@@ -80,19 +88,14 @@ public final class ImportReviewStore {
                 state.screens.put(name,accepted);state.reports.put(name,cloneItems(screen.incoming));state.warnings.put(name,new ArrayList<>(screen.result.warnings));
                 if(screen.sourceClass!=null)state.sourceScreens.put(screen.sourceClass,name);
             }
-            if(persistModel){
-                dm.j(); // Project data, not merely eC.k()'s discard/recovery copy in .bak.
-                eC disk=new eC(dm.a);disk.e();
-                for(Screen screen:screens)if(!modelState(dm,screen.file.getJavaName()).equals(modelState(disk,screen.file.getJavaName())))throw new IOException("Model save verification failed: "+screen.file.getJavaName());
-                dm.k();
-            }
+            if(persistModel)dataGuard.save(dm);
             save();return backup;
         }catch(Exception error){
             eC rollback=new eC(dm.a);rollback.a(new BufferedReader(new StringReader(before)));
             dm.d=rollback.d;dm.e=rollback.e;dm.f=rollback.f;dm.g=rollback.g;dm.h=rollback.h;dm.i=rollback.i;
             State previous=JSON.fromJson(oldState,State.class);state.screens=previous.screens;state.sourceScreens=previous.sourceScreens;state.layoutRenames=previous.layoutRenames;state.reports=previous.reports;state.warnings=previous.warnings;
             IOException failure=new IOException("Update cancelled/rolled back. Recovery copy: "+backup,error);
-            try{for(var f:previousFiles.entrySet()){File out=sourcePath(root,f.getKey());if(f.getValue()==null)Files.deleteIfExists(out.toPath());else atomic(out,f.getValue());}if(persistModel){dm.j();dm.k();}save();}catch(Exception restore){failure.addSuppressed(restore);}
+            try{for(var f:previousFiles.entrySet()){File out=sourcePath(root,f.getKey());if(f.getValue()==null)Files.deleteIfExists(out.toPath());else atomic(out,f.getValue());}if(persistModel)dataGuard.restore();save();}catch(Exception restore){failure.addSuppressed(restore);}
             throw failure;
         }
     }
@@ -108,7 +111,6 @@ public final class ImportReviewStore {
         return out;
     }
     private static String read(File file)throws IOException{return new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8);}
-    private static String modelState(eC dm,String screen){Map<String,String> value=new TreeMap<>();for(Item i:capture(dm,screen))value.put(i.id,i.canonical());return JSON.toJson(value);}
     private static void atomic(File file,String text)throws IOException{
         Files.createDirectories(file.getParentFile().toPath());Path tmp=Files.createTempFile(file.getParentFile().toPath(),"import-",".tmp");
         try{Files.write(tmp,text.getBytes(StandardCharsets.UTF_8));try{Files.move(tmp,file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException unsupported){Files.move(tmp,file.toPath(),StandardCopyOption.REPLACE_EXISTING);}}finally{Files.deleteIfExists(tmp);}

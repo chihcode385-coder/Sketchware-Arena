@@ -42,6 +42,8 @@ public class EventsHandler {
         ArrayList<String> array = new ArrayList<>();
 
         array.add("Import");
+        array.add("extends");
+        array.add("implements");
         array.add("initializeLogic");
         array.add("onActivityResult");
         array.add("onBackPressed");
@@ -218,7 +220,7 @@ public class EventsHandler {
 
     public static int getIcon(String name) {
         return switch (name) {
-            case "Import", "onActivityResult", "initializeLogic", "onBackPressed", "onPostCreate",
+            case "extends", "implements", "Import", "onActivityResult", "initializeLogic", "onBackPressed", "onPostCreate",
                  "onStart", "onResume", "onPause", "onStop", "onDestroy",
                  "onTabLayoutNewTabAdded" -> R.drawable.ic_mtrl_code;
             case " onLongClick" -> R.drawable.ic_mtrl_touch_long;
@@ -263,6 +265,8 @@ public class EventsHandler {
 
     public static String getDesc(String name) {
         return switch (name) {
+            case "extends" -> Helper.getResString(R.string.activity_extends_desc);
+            case "implements" -> Helper.getResString(R.string.activity_implements_desc);
             case "Import" -> Helper.getResString(R.string.events_manager_event_desc_import);
             case "onActivityResult" -> "onActivityResult";
             case "initializeLogic" -> "initializeLogic";
@@ -313,7 +317,7 @@ public class EventsHandler {
                     "//Ul5kmZqmO867OV0QTGOpjwX7MXmgzxzQBSZTf0Y16PnDXkhLsZfvF\r\n" +
                             param + "\r\n" +
                             "//3b5IqsVG57gNqLi7FBO2MeOW6iI7tOustUGwcA7HKXm0o7lovZ";
-            case "onActivityResult", "initializeLogic" -> "";
+            case "extends", "implements", "onActivityResult", "initializeLogic" -> "";
             case "onSwipeRefreshLayout" ->
                 // Changed from: "@Override \npublic void..."
                     "@Override\r\n" +
@@ -386,7 +390,7 @@ public class EventsHandler {
 
     public static String getBlocks(String name) {
         return switch (name) {
-            case "Import", "initializeLogic", "onSwipeRefreshLayout", " onLongClick",
+            case "extends", "implements", "Import", "initializeLogic", "onSwipeRefreshLayout", " onLongClick",
                  "onPreExecute" -> "";
             case "onActivityResult" -> "%d.requestCode %d.resultCode %m.intent";
             case "onTabLayoutNewTabAdded", "onProgressUpdate" -> "%d";
@@ -422,6 +426,8 @@ public class EventsHandler {
 
     public static String getSpec(String name, String event) {
         return switch (event) {
+            case "extends" -> "extends";
+            case "implements" -> "implements";
             case "Import" -> "create new import";
             case "onActivityResult" ->
                     "OnActivityResult %d.requestCode %d.resultCode %m.intent.data";

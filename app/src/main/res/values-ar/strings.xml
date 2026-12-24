@@ -937,4 +937,12 @@
     <string name="block_batch_fix_selected">اختيار الأخطاء لإصلاحها بالـAI</string>
     <string name="block_batch_no_current_failures">مفيش بلوكات فاشلة متطابقة متحددة. البلوكات اللي اتغيرت أو اتحذفت لازم تتختبر تاني.</string>
     <string name="block_manager_error">مدير البلوكات</string>
+
+    <string name="activity_extends_desc">الكلاس الأساسي للـActivity. استخدم Add source directly فقط، مثال: BaseActivity</string>
+    <string name="activity_implements_desc">الواجهات التي يطبقها الـActivity. استخدم Add source directly فقط، مثال: View.OnClickListener, Runnable</string>
+    <string name="activity_header_source_only">extends وimplements يقبلوا بلوكات Add source directly متصلة وبنص مباشر فقط.</string>
+    <string name="external_swb_title">استيراد نسخة SWB</string>
+    <string name="external_swb_confirm">تستورد %1$s كمشروع جديد؟ المشاريع الموجودة مش هتتستبدل.</string>
+    <string name="external_swb_import">استيراد</string>
+    <string name="external_swb_failed">تعذر فتح نسخة SWB</string>
 </resources>

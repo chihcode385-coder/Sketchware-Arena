@@ -41,11 +41,9 @@ import java.util.Objects;
 
 import a.a.a.DB;
 import a.a.a.DeviceUtils;
-import mod.hey.studios.project.backup.BackupFactory;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import mod.hey.studios.util.Helper;
 import mod.hilal.saif.activities.tools.ConfigActivity;
-import mod.tyron.backup.SingleCopyTask;
 import pro.sketchware.R;
 import pro.sketchware.activities.about.AboutActivity;
 import pro.sketchware.activities.main.fragments.projects.ProjectsFragment;
@@ -87,6 +85,7 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     }
 
     private Fragment activeFragment;
+    private boolean externalBackupBusy;
     @IdRes
     private int currentNavItemId = R.id.item_projects;
 
@@ -206,43 +205,10 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             allFilesAccessCheck();
         }
 
-        if (Intent.ACTION_VIEW.equals(getIntent().getAction())) {
-            Uri data = getIntent().getData();
-            if (data != null) {
-                new SingleCopyTask(this, new SingleCopyTask.CallBackTask() {
-                    @Override
-                    public void onCopyPreExecute() {
-                    }
-
-                    @Override
-                    public void onCopyProgressUpdate(int progress) {
-                    }
-
-                    @Override
-                    public void onCopyPostExecute(@NonNull String path, boolean wasSuccessful, @NonNull String reason) {
-                        if (wasSuccessful) {
-                            BackupRestoreManager manager = new BackupRestoreManager(MainActivity.this, projectsFragment);
-
-                            if (BackupFactory.zipContainsFile(path, "local_libs")) {
-                                new MaterialAlertDialogBuilder(MainActivity.this)
-                                        .setTitle(R.string.common_word_warning)
-                                        .setMessage(BackupRestoreManager.getRestoreIntegratedLocalLibrariesMessage(false, -1, -1, null))
-                                        .setPositiveButton(R.string.common_word_copy, (dialog, which) -> manager.doRestore(path, true))
-                                        .setNegativeButton(R.string.main_dont_copy, (dialog, which) -> manager.doRestore(path, false))
-                                        .setNeutralButton(R.string.common_word_cancel, null)
-                                        .show();
-                            } else {
-                                manager.doRestore(path, true);
-                            }
-
-                            // Clear intent so it doesn't duplicate
-                            getIntent().setData(null);
-                        } else {
-                            SketchwareUtil.toastError(Helper.getResString(R.string.main_failed_copy_backup_temp, reason), Toast.LENGTH_LONG);
-                        }
-                    }
-                }).copyFile(data);
-            }
+        if (savedInstanceState != null && savedInstanceState.containsKey("external_backup_uri")) {
+            String pending = savedInstanceState.getString("external_backup_uri");
+            getIntent().setData(pending == null ? null : Uri.parse(pending));
+            if (pending != null) getIntent().setAction(Intent.ACTION_VIEW);
         }
 
         // Project Manager: a home-screen shortcut opens its project directly
@@ -302,6 +268,7 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt("selected_tab_id", currentNavItemId);
+        outState.putString("external_backup_uri", Intent.ACTION_VIEW.equals(getIntent().getAction()) ? getIntent().getDataString() : null);
     }
 
     private void navigateToProjectsFragment() {
@@ -386,7 +353,10 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (isStoragePermissionGranted()) pro.sketchware.projects.manager.ProjectShortcuts.handle(this, intent);
+        if (isStoragePermissionGranted()) {
+            pro.sketchware.projects.manager.ProjectShortcuts.handle(this, intent);
+            handleExternalBackupIntent();
+        }
     }
 
     @Override
@@ -404,6 +374,68 @@ public class MainActivity extends BasePermissionAppCompatActivity {
         bundle.putString(FirebaseAnalytics.Param.SCREEN_NAME, "MainActivity");
         bundle.putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity");
         mAnalytics.logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, bundle);
+        binding.getRoot().post(this::handleExternalBackupIntent);
+    }
+
+    private void handleExternalBackupIntent() {
+        if (externalBackupBusy || isFinishing() || isDestroyed() || !isStoragePermissionGranted()
+                || !Intent.ACTION_VIEW.equals(getIntent().getAction())) return;
+        Uri uri = getIntent().getData();
+        if (uri == null || !("content".equals(uri.getScheme()) || "file".equals(uri.getScheme()))) return;
+        if (projectsFragment == null) navigateToProjectsFragment();
+        externalBackupBusy = true;
+        // Retain the URI until confirmation/cancellation. Rotation may repeat staging, never restoration.
+        new Thread(() -> {
+            try {
+                String name = uri.getLastPathSegment();
+                if ("content".equals(uri.getScheme())) try (android.database.Cursor cursor = getContentResolver().query(
+                        uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (column >= 0 && !cursor.isNull(column)) name = cursor.getString(column);
+                    }
+                } catch (RuntimeException ignored) { /* Stream inspection still works without display-name metadata. */ }
+                var backup = pro.sketchware.projects.backup.ExternalSwbFile.stage(getContentResolver().openInputStream(uri), getCacheDir(), name);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) { backup.file.delete(); return; }
+                    new MaterialAlertDialogBuilder(this).setTitle(R.string.external_swb_title)
+                            .setMessage(getString(R.string.external_swb_confirm, backup.name))
+                            .setPositiveButton(R.string.external_swb_import, (d, which) -> {
+                                BackupRestoreManager manager = new BackupRestoreManager(this, projectsFragment);
+                                Runnable done = () -> finishExternalBackup(uri, backup.file);
+                                java.util.function.Consumer<Boolean> restore = copy -> {
+                                    // Consume only when restoration actually starts, not while another confirmation is pending.
+                                    if (uri.equals(getIntent().getData())) getIntent().setData(null);
+                                    manager.doRestore(backup.file.getAbsolutePath(), copy, done);
+                                };
+                                if (backup.localLibraries) {
+                                    new MaterialAlertDialogBuilder(this).setTitle(R.string.common_word_warning)
+                                            .setMessage(BackupRestoreManager.getRestoreIntegratedLocalLibrariesMessage(false, -1, -1, null))
+                                            .setPositiveButton(R.string.common_word_copy, (dialog, button) -> restore.accept(true))
+                                            .setNegativeButton(R.string.main_dont_copy, (dialog, button) -> restore.accept(false))
+                                            .setNeutralButton(R.string.common_word_cancel, (dialog, button) -> done.run())
+                                            .setOnCancelListener(dialog -> done.run()).show();
+                                } else restore.accept(false);
+                            })
+                            .setNegativeButton(R.string.common_word_cancel, (d, which) -> finishExternalBackup(uri, backup.file))
+                            .setOnCancelListener(d -> finishExternalBackup(uri, backup.file)).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    new MaterialAlertDialogBuilder(this).setTitle(R.string.external_swb_failed)
+                            .setMessage(String.valueOf(error.getMessage())).setPositiveButton(android.R.string.ok, null).show();
+                    finishExternalBackup(uri, null);
+                });
+            }
+        }, "external-swb-stage").start();
+    }
+
+    private void finishExternalBackup(Uri uri, File temporary) {
+        if (temporary != null) temporary.delete();
+        if (uri.equals(getIntent().getData())) getIntent().setData(null);
+        externalBackupBusy = false;
+        if (!isFinishing() && !isDestroyed()) binding.getRoot().post(this::handleExternalBackupIntent);
     }
 
     private void allFilesAccessCheck() {

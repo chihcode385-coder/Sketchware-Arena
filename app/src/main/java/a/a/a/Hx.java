@@ -133,6 +133,7 @@ public class Hx {
 
     private void a(ArrayList<EventBean> events, HashMap<String, ArrayList<BlockBean>> logicBlocks) {
         for (EventBean eventBean : events) {
+            if (eventBean.eventType == EventBean.EVENT_TYPE_ACTIVITY && ActivityClassDeclaration.isHeader(eventBean.eventName)) continue;
             ArrayList<BlockBean> eventLogicBlocks = logicBlocks.get(eventBean.targetId + "_" + eventBean.eventName);
             String eventLogic = (eventLogicBlocks == null || eventLogicBlocks.isEmpty()) ? "" :
                     new Fx(projectFileBean.getActivityName(), jq, eventLogicBlocks, isViewBindingEnabled)

@@ -86,6 +86,7 @@ public class KotlinEventGenerator {
         HashMap<String, ArrayList<BlockBean>> blocks = projectDataManager.b(javaName);
         if (events == null) return;
         for (EventBean event : events) {
+            if (event.eventType == EventBean.EVENT_TYPE_ACTIVITY && ActivityClassDeclaration.isHeader(event.eventName)) continue;
             String body = getBody(blocks, event.targetId, event.eventName);
             switch (event.eventType) {
                 case EventBean.EVENT_TYPE_VIEW -> addWidgetEvent(getViewRef(event.targetId), event.targetId, event.eventName, body);

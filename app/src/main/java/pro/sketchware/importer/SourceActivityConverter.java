@@ -71,6 +71,7 @@ public class SourceActivityConverter {
         }
         int open = findBodyStart(m, cls.end());
         if (open < 0) throw new ConversionException("Class " + originalSimpleName + " has no body");
+        ActivityInheritanceImporter.header(src.substring(cls.end(), open), kotlin, result);
         int close = matching(m, open);
         if (close < 0) throw new ConversionException("Unbalanced braces in " + originalSimpleName);
 

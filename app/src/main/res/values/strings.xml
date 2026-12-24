@@ -2632,4 +2632,12 @@ ACTION_VIEW
     <string name="block_batch_fix_selected">Choose failures to fix with AI</string>
     <string name="block_batch_no_current_failures">No unchanged failed blocks selected. Changed/deleted blocks must be retested first.</string>
     <string name="block_manager_error">Blocks Manager</string>
+
+    <string name="activity_extends_desc">Superclass in the Activity class declaration (Add source directly only). Example: BaseActivity</string>
+    <string name="activity_implements_desc">Interfaces in the Activity class declaration (Add source directly only). Example: View.OnClickListener, Runnable</string>
+    <string name="activity_header_source_only">extends and implements only accept connected Add source directly blocks with literal text.</string>
+    <string name="external_swb_title">Import SWB backup</string>
+    <string name="external_swb_confirm">Import %1$s as a new project? Your existing projects will not be replaced.</string>
+    <string name="external_swb_import">Import</string>
+    <string name="external_swb_failed">Could not open SWB backup</string>
 </resources>

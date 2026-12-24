@@ -160,6 +160,8 @@ public class KotlinActivityGenerator {
             }
         }
 
+        superClass = ActivityClassDeclaration.kotlinSupertypes(projectDataManager, projectFileBean.getJavaName(), superClass);
+
         if (isViewBindingEnabled) {
             addImport(packageName + ".databinding.*");
             fields.add("private lateinit var binding: " + bindingName);

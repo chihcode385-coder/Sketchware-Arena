@@ -51,6 +51,8 @@ public final class ImportReviewModel {
             incoming=n;current=c;base=b;
             if(n==null)status=Status.REMOVED;
             else if(equal(n,c))status=Status.SAME;
+            else if(c!=null&&!c.blocks.isEmpty()&&n.blocks.isEmpty()
+                    &&Set.of("Initialize","Event","MoreBlock").contains(n.kind))status=Status.CONFLICT;
             else if(b==null)status=c==null?Status.ADD:Status.CONFLICT;
             else if(equal(b,n))status=Status.LOCAL_ONLY;
             else if(equal(b,c))status=c==null?Status.ADD:Status.UPDATE;
@@ -111,6 +113,22 @@ public final class ImportReviewModel {
         Item init=item("Initialize","onCreate_initializeLogic");init.blocks=readBlocks(dm,screen,init.name);out.add(init);
         Item order=fieldOrder(out);if(order!=null)out.add(order);
         return cloneItems(out);
+    }
+    /** Complete Logic invariant, including graphs not registered as an Event/MoreBlock. */
+    static String logicState(eC dm) {
+        Set<String> screens=new TreeSet<>();screens.addAll(dm.d.keySet());screens.addAll(dm.e.keySet());
+        screens.addAll(dm.f.keySet());screens.addAll(dm.g.keySet());screens.addAll(dm.h.keySet());screens.addAll(dm.i.keySet());
+        Map<String,Object> out=new TreeMap<>();
+        for(String screen:screens){
+            Map<String,String> members=new TreeMap<>();
+            for(Item i:capture(dm,screen))if(!i.kind.equals("Initialize")||!i.blocks.isEmpty())members.put(i.id,i.canonical());
+            var graphs=dm.d.get(screen);
+            if(graphs!=null)for(var graph:graphs.entrySet())if(graph.getValue()!=null&&!graph.getValue().isEmpty()){
+                Item i=item("Graph",graph.getKey());i.blocks=graph.getValue();members.put(i.id,i.canonical());
+            }
+            if(!members.isEmpty())out.put(screen,members);
+        }
+        return JSON.toJson(out);
     }
     private static Item fieldOrder(List<Item> items){
         List<String> ids=new ArrayList<>();for(Item i:items)if(i.kind.equals("Variable"))ids.add(i.id);

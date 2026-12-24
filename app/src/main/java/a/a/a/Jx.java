@@ -290,28 +290,17 @@ public class Jx {
         }
         sb.append(EOL);
 
-        sb.append("public class ").append(projectFileBean.getActivityName()).append(" extends ");
+        String defaultSuperclass;
         if (buildConfig.g) {
-            if (isBottomDialogFragment) {
-                sb.append("BottomSheetDialogFragment");
-            } else if (isDialogFragment) {
-                sb.append("DialogFragment");
-            } else if (isFragment) {
-                sb.append("Fragment");
-            } else {
-                sb.append("AppCompatActivity");
-            }
+            defaultSuperclass = isBottomDialogFragment ? "BottomSheetDialogFragment"
+                    : isDialogFragment ? "DialogFragment" : isFragment ? "Fragment" : "AppCompatActivity";
         } else {
-            if (isBottomDialogFragment) {
-                sb.append("/* Enable AppCompat to use it */");
-            } else if (isDialogFragment) {
-                sb.append("DialogFragment");
-            } else if (isFragment) {
-                sb.append("Fragment");
-            } else {
-                sb.append("Activity");
-            }
+            defaultSuperclass = isBottomDialogFragment ? "/* Enable AppCompat to use it */"
+                    : isDialogFragment ? "DialogFragment" : isFragment ? "Fragment" : "Activity";
         }
+        sb.append("public class ").append(projectFileBean.getActivityName()).append(" extends ")
+                .append(ActivityClassDeclaration.javaSuperclass(projectDataManager, projectFileBean.getJavaName(), defaultSuperclass))
+                .append(ActivityClassDeclaration.javaInterfaces(projectDataManager, projectFileBean.getJavaName()));
         sb.append(" {").append(EOL);
 
         boolean activityHasFields = false;

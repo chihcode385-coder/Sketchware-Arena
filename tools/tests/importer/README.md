@@ -228,3 +228,98 @@ class names, Compose/programmatic UI, and rendering unknown custom widget
 classes are not promised. No failing user archive was supplied for this fix.
 The JVM checks do not test interactive SAF, visual rendering, or a physical
 phone; the whole app/Flutter CI build remains a separate delivery gate.
+
+## External SWB / non-destructive update / Activity inheritance (task170)
+
+Run the following mains from the repository root using the real app models,
+Android framework/dependencies and desktop JavaParser/kxml2 described above:
+
+* `ExternalSwbFileTest`: **46 checks**. Builds the app manifest's actual VIEW
+  filters and uses Android `IntentFilter.match` against local file/content URIs,
+  including opaque document IDs, common binary/ZIP/SWB MIME types, multiple-dot
+  lowercase/uppercase backup filenames, and rejected network/image/text cases.
+  The actual private-file staging/inspection code is tested for unique cache
+  names, unknown/untrusted display names, byte preservation, local-library
+  detection, invalid archives/paths and provider-read failure cleanup. Inspection
+  does not extract a ZIP or change any project. The staging limits are 2 GiB
+  stored data / declared expanded size and 50,000 entries.
+* `ProjectUpdateSafetyTest`: **27 checks**. Creates real persisted main/recovery
+  Designer and Logic data, including a newer unsaved `.bak/view`, local helper
+  files/resources/settings and an unregistered block graph in another screen.
+  Clears the in-memory Designer cache before a reviewed update. The new save
+  path preserves all Designer/recovery bytes and unrelated Logic, saves both
+  main/recovery Logic, verifies complete read-back, records indexed raw recovery
+  copies, refuses stale disk changes and restores original bytes/model on a
+  reported partial-write IO failure. Re-running the same test with the previous
+  `ImportReviewStore` fails because its `eC.j()` path overwrites `data/.../view`.
+  Nonempty Event/MoreBlock/onCreate -> empty source replacements are conflicts,
+  unchecked by default; they still require explicit user selection. Removed
+  source members continue to be retained (task164).
+* `ActivityInheritanceTest`: **50 checks**. Java AST, structural Java fallback
+  and Kotlin source conversions preserve superclass/interfaces as registered
+  `extends` / `implements` Activity events with literal `addSourceDirectly`
+  blocks. Tests cover class/FQCN renames, generics, Kotlin constructor commas,
+  layout-Activity constructors and native read-only Kotlin collection types.
+  Real eC serialization/reload and both full Activity generators are exercised;
+  Java output is parsed as a compilation unit. Header events are not emitted
+  as lifecycle methods or listed as unsupported Kotlin events. Palette restriction
+  is paired with editor/save/generator validation against non-source blocks,
+  reporter references and broken/disconnected/cyclic chains.
+
+These three mains provide **123 new checks**. Also rerun all prior importer
+mains, including the 116-check device XML suite. For the desktop full-generator
+test, compile `BlockLoader.java` from the repository source too: an APK/D8-to-JAR
+copy can have invalid JVM stack maps and fail during GC; this is not an Android
+runtime test or an app-code workaround. No private project fixture is
+included or required. To export the exact generated Activity code for additional
+compiler verification:
+
+```
+java -cp "$TEST_CP" pro.sketchware.importer.ActivityInheritanceTest "$TMP/generated"
+# Compile inheritance/{BaseActivity,Marker,FixtureSupport}.java to $SUPPORT
+# against the Android API, then compile the exported MainActivity.java with ECJ
+# against Android API + org.json + $SUPPORT.
+# Compile the exported MainActivity.kt with the desktop Kotlin compiler against
+# Android API + org.json + desktop Kotlin stdlib + $SUPPORT.
+```
+
+Both exported full Activities have been compiled (Java 17 / desktop Kotlin),
+not just the header snippets. The support fixtures provide only the project's
+resource/helper classes and a real Android Activity subclass; no Android UI is
+executed on the desktop JVM.
+
+### User-visible contract and limits
+
+* `Open with` is an Android resolver choice: Sketchware advertises supported
+  local URI/MIME routes but cannot force a file manager to show a chooser if
+  another default app is already set. Opaque content URIs require MIME routing,
+  so Sketchware can also appear for ordinary ZIP/octet-stream files. A private
+  staged archive is inspected and then confirmed as a **new project** before
+  the existing restore manager runs; other project IDs are not replaced. The
+  local-library opt-in warning remains. Cold launch, `onNewIntent`, deferred
+  storage access and pending-URI/consumed-intent handling share one path.
+* Existing-project source updates remain **Logic + explicitly reviewed helper
+  files only**. They do not refresh layouts/resources/screen lists/project
+  settings or the original Gradle tree. Never call the full-model `j()/k()` save
+  from this path; it can overwrite a partially loaded Designer model and remove
+  unsaved recovery data. The replacement API uses the existing project storage
+  codec unchanged. This is rollback for reported errors, not a promise of
+  power-loss/process-death atomicity across multiple files.
+* Add the new events through Logic's Activity event picker. In `extends`, enter
+  e.g. `BaseActivity` (Java) or `BaseActivity()` (Kotlin). In `implements`, enter
+  e.g. `View.OnClickListener, Runnable`. Only connected literal Add source
+  directly blocks are accepted; no lifecycle method is generated for either
+  event. Leaving them empty retains the normal superclass/no interfaces. Native
+  event/block persistence makes SWB backup/restore retain these events too;
+  Android source import populates them from the incoming class declaration.
+* Changing inheritance cannot make an arbitrary superclass Activity-compatible,
+  supply missing libraries/constructor arguments, implement missing interface
+  methods, or migrate arbitrary legacy source-injection tricks from old backups.
+  Native Kotlin constructor expressions are retained (ordinary Android layout-ID
+  constructors are normalized because the Designer now owns content inflation).
+  Generic Activity class parameters/constraints and unusual delegated inheritance
+  still require source review. Existing task164 selective/stale guards remain.
+
+The JVM checks do not test a real file-manager picker, URI grants, interactive
+permission/rotation UI, actual backup restoration on a phone, or on-device
+rendering. A whole Android/Flutter CI build is a separate required delivery gate.

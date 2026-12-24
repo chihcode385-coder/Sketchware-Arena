@@ -255,10 +255,6 @@ public class JavaLogicConverter {
             }
         }
 
-        if (!clazz.getImplementedTypes().isEmpty()) {
-            result.warnings.add(originalSimpleName + " implements " + clazz.getImplementedTypes()
-                    + " - Sketchware activities can't implement interfaces, code using \"this\" as a listener must be adjusted");
-        }
 
         MethodDeclaration onCreate = findOnCreate(clazz);
 
@@ -285,6 +281,7 @@ public class JavaLogicConverter {
         applyViewRenames(clazz, viewRenames);
         applyClassRenames(clazz, originalSimpleName);
         applyLayoutRenames(clazz);
+        ActivityInheritanceImporter.javaTypes(clazz, result, ctx);
 
         sourceClass = clazz;
         // 3) Fields -> variables, lists, components or custom variables

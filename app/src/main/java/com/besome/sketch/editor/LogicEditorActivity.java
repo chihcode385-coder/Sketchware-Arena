@@ -125,6 +125,7 @@ import mod.jbk.util.BlockUtil;
 import mod.jbk.util.LogUtil;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.R;
+import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.project.ProjectLanguage;
 import pro.sketchware.activities.editor.view.CodeViewerActivity;
 import pro.sketchware.activities.resourceseditor.ResourcesEditorActivity;
@@ -392,6 +393,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     public void E() {
+        if (!p()) return;
         eC a2 = jC.a(scId);
         String javaName = M.getJavaName();
         a2.a(javaName, id + "_" + eventName, o.getBlocks());
@@ -2337,6 +2339,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         bundle.putString("event", eventName);
         bundle.putParcelable("project_file", M);
         super.onSaveInstanceState(bundle);
+        if (!p()) return;
         ArrayList<BlockBean> blocks = o.getBlocks();
         eC a2 = jC.a(scId);
         String javaName = M.getJavaName();
@@ -2691,6 +2694,10 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     public boolean p() {
+        if (a.a.a.ActivityClassDeclaration.isHeader(eventName)) {
+            try { a.a.a.ActivityClassDeclaration.validateBlocks(o.getBlocks()); }
+            catch (IllegalArgumentException error) { SketchwareUtil.toastError(getString(R.string.activity_header_source_only)); return false; }
+        }
         return true;
     }
 

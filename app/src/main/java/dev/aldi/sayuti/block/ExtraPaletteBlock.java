@@ -401,6 +401,10 @@ public class ExtraPaletteBlock {
         // Remove previous palette's blocks
         logicEditor.m.a();
 
+        if (a.a.a.ActivityClassDeclaration.isHeader(eventName)) {
+            logicEditor.a(" ", "addSourceDirectly");
+            return;
+        }
         if (eventName.equals("Import")) {
             if (paletteId == 3) {
                 logicEditor.a(" ", "addSourceDirectly");
