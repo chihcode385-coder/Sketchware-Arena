@@ -277,6 +277,18 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         context.startActivity(intent);
     }
 
+    private final Set<String> batchRepairNames = new HashSet<>();
+    private final Map<String,HashMap<String,Object>> batchExpected = new HashMap<>();
+
+    /** Caller explicitly selected these unchanged failures; no other block may be adopted or created. */
+    public static void startBatchFix(Context context,String path,List<BlockBatchRunner.Entry> failures) {
+        Intent intent = new Intent(context,AiBlockChatActivity.class);
+        intent.putExtra(EXTRA_BLOCKS_PATH,path);ArrayList<String> names=new ArrayList<>();
+        StringBuilder prompt=new StringBuilder("Fix ONLY these selected blocks. Preserve each name, programming language, type and spec. Keep requested behavior. They will be retested.\n");
+        for(var failure:failures){names.add(failure.name);if(prompt.length()<40000)prompt.append("\n").append(failure.name).append(":\n").append(shorten(failure.errors,1200)).append('\n');}
+        intent.putStringArrayListExtra("batch_repair_names",names);intent.putExtra(EXTRA_MESSAGE,prompt.toString());context.startActivity(intent);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -295,14 +307,25 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         setContentView(buildUi());
 
         String blockName = getIntent().getStringExtra(EXTRA_BLOCK_NAME);
-        if (blockName != null) seed(blockName);
+        ArrayList<String> batch = getIntent().getStringArrayListExtra("batch_repair_names");
+        if (batch != null && !batch.isEmpty()) {
+            batchRepairNames.addAll(batch);
+            for(var row:readBlocks())if(batchRepairNames.contains(String.valueOf(row.get("name")))){
+                ChatBlock b=new ChatBlock(UUID.randomUUID().toString().substring(0,12),new HashMap<>(row));b.savedName=String.valueOf(row.get("name"));blocks.put(b.key,b);batchExpected.put(b.savedName,BlockManagerState.copyRow(row));
+            }
+            folderAccess=false;folderAccessChip.setChecked(false);folderAccessChip.setEnabled(false);
+            blockName=String.join(", ",batch);
+        } else if (blockName != null) seed(blockName);
         updateFolderChip();
         updateLanguageChips();
         updateSubtitle();
 
         if (AiAssistant.client(this) == null) {
             addNote(getString(R.string.ai_block_no_ai));
-            AiAssistant.showSettings(this, this::updateSubtitle);
+            AiAssistant.showSettings(this, () -> {
+                updateSubtitle();
+                if (!batchRepairNames.isEmpty() && AiAssistant.client(this) != null && !busy) handler.post(this::repairSelectedBatch);
+            });
         }
         if (restored) {
             // the saved chat of the block is shown already
@@ -317,9 +340,26 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             for (ChatBlock b : blocks.values()) addCard(view, b);
         }
         String message = getIntent().getStringExtra(EXTRA_MESSAGE);
-        if (message != null && !message.trim().isEmpty() && AiAssistant.client(this) != null) {
+        if (!batchRepairNames.isEmpty() && AiAssistant.client(this) != null) {
+            handler.postDelayed(this::repairSelectedBatch,300);
+        } else if (message != null && !message.trim().isEmpty() && AiAssistant.client(this) != null) {
             handler.postDelayed(() -> send(message.trim()), 300);
         }
+    }
+
+    /** Uses the existing one-block test/fix loop serially, rather than a token-limited multi-block answer. */
+    private void repairSelectedBatch() {
+        AiClient client=AiAssistant.client(this);if(client==null||busy)return;
+        AnswerView view=new AnswerView();List<ChatBlock> selected=new ArrayList<>();
+        synchronized(blocks){for(ChatBlock b:blocks.values())if(batchRepairNames.contains(b.name()))selected.add(b);}
+        setBusy(true);int myTurn=++turn;
+        new Thread(()->{
+            testAndFix(client,selected,view,myTurn);
+            handler.post(()->{
+                if(myTurn!=turn||isFinishing()||isDestroyed())return;
+                save(selected,view);for(ChatBlock b:selected)addCard(view,b);setBusy(false);saveChat();
+            });
+        },"selected-blocks-ai-repair").start();
     }
 
     @Override
@@ -896,7 +936,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         AnswerView view = new AnswerView();
         setBusy(true);
         int myTurn = ++turn;
-        boolean autoTest = prefs.getBoolean("auto_test", true);
+        boolean autoTest = !batchRepairNames.isEmpty() || prefs.getBoolean("auto_test", true);
         String newLanguage = language;
         // One user message: the earlier turns go in as a transcript. Old answers sent back as assistant messages
         // are shortened (no blocks), and after a few turns models copied that plain-text form instead of the JSON.
@@ -962,6 +1002,9 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             List<ChatBlock> changed = new ArrayList<>();
             synchronized (blocks) {
                 for (HashMap<String, Object> block : finalParsed.blocks) {
+                    if (!batchRepairNames.isEmpty() && !batchRepairNames.contains(String.valueOf(block.get("name")))) {
+                        view.log("⚠ Ignored a block outside the selected batch: " + block.get("name"));continue;
+                    }
                     ChatBlock target = findByName(String.valueOf(block.get("name")));
                     if (target == null) target = findByName(String.valueOf(block.get("_replaces")));
                     if (target == null && folderAccess) {
@@ -975,6 +1018,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                         blocks.put(target.key, target);
                         view.log("➕ " + getString(R.string.ai_block_chat_log_new, block.get("name")));
                     } else {
+                        if (!batchRepairNames.isEmpty()) {
+                            for (String key : new String[]{"spec","spec2","type","typeName","language"}) {
+                                if (target.block.containsKey(key)) block.put(key,target.block.get(key));else block.remove(key);
+                            }
+                        }
                         if (target.savedName != null) block.put("name", target.savedName);
                         target.block = block;
                         view.log("✏ " + getString(R.string.ai_block_chat_log_changed, target.name()));
@@ -1760,7 +1808,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                         }
                     }
                 }
-                String asked = b.folderPath;
+                if (!batchRepairNames.isEmpty() && (existing == null || !BlockManagerState.same(existing,batchExpected.get(b.savedName)))) {
+                    b.test="errors";b.testMessage="Block changed or was deleted during batch repair. Retest the current version first.";
+                    view.log("⚠ " + b.savedName + ": " + b.testMessage);continue;
+                }
+                String asked = batchRepairNames.isEmpty() ? b.folderPath : null;
                 b.folderPath = null;
                 String target = asked == null || folders == null ? folder : resolveFolder(asked, view);
                 if (existing != null) {
@@ -1778,6 +1830,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                         BlockLanguages.setFolder(b.block, target);
                         view.log("📁 " + getString(R.string.ai_block_chat_log_moved, b.savedName, folderLabel(target)));
                     }
+                    if (!batchRepairNames.isEmpty()) batchExpected.put(b.savedName,BlockManagerState.copyRow(existing));
                 } else {
                     String name = String.valueOf(b.block.get("name"));
                     String unique = name;

@@ -61,8 +61,9 @@ public final class BlockJsonImport {
         return out;
     }
     /** Shared strict reader for versioned folder bundles as well as plain block lists. */
-    static Object decode(String json) throws IOException {
-        if (json.length() > MAX_BYTES) throw new IOException("JSON file exceeds 8 MB");
+    static Object decode(String json) throws IOException { return decode(json,MAX_BYTES); }
+    static Object decode(String json,int maxChars) throws IOException {
+        if (json.length() > maxChars) throw new IOException("JSON file exceeds 8 MB");
         Object value;
         try (JsonReader reader = new JsonReader(new StringReader(json))) {
             reader.setLenient(false); value = readValue(reader,0);

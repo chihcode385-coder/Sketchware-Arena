@@ -94,7 +94,7 @@ public final class BlockFolderJson {
     }
     public static final class Plan {
         public ArrayList<HashMap<String,Object>> blocks,palettes,folders;
-        public int added,restored,moved,duplicates,movableDuplicates,folderCount,paletteCount;
+        public int added,restored,moved,updated,duplicates,movableDuplicates,folderCount,paletteCount;
         public boolean hasChanges;
         public String rootId,rootName;
     }
@@ -106,6 +106,10 @@ public final class BlockFolderJson {
     /** Recycled rows are restored, not treated as active name conflicts. Moving active blocks is opt-in. */
     public static Plan plan(Bundle bundle,List<HashMap<String,Object>> blocks,List<HashMap<String,Object>> palettes,
                        List<HashMap<String,Object>> folders,String parent,Collection<String> reserved,boolean moveExisting)throws IOException {
+        return plan(bundle,blocks,palettes,folders,parent,reserved,moveExisting,null);
+    }
+    public static Plan plan(Bundle bundle,List<HashMap<String,Object>> blocks,List<HashMap<String,Object>> palettes,
+                       List<HashMap<String,Object>> folders,String parent,Collection<String> reserved,boolean moveExisting,Map<String,String> actions)throws IOException {
         Plan plan=new Plan();plan.blocks=copy(blocks);plan.palettes=copy(palettes);plan.folders=copy(folders);
         if(!BlockFoldersStore.isRoot(parent)&&folders.stream().noneMatch(f->parent.equals(f.get("id"))))throw new IOException("Destination folder no longer exists");
         Set<String> ids=new HashSet<>(),protectedNames=new HashSet<>(reserved);
@@ -119,9 +123,9 @@ public final class BlockFolderJson {
         }
         for(var f:folders)ids.add(String.valueOf(f.get("id")));
         String destination=BlockFoldersStore.isRoot(parent)?BlockFoldersStore.ROOT:parent;
-        plan.rootId=addNode(bundle.folder,destination,plan,index,protectedNames,ids,moveExisting);
+        plan.rootId=addNode(bundle.folder,destination,plan,index,protectedNames,ids,moveExisting,actions);
         plan.rootName=(String)plan.folders.get(folders.size()).get("name");
-        plan.hasChanges=bundle.blockCount==0 || plan.added+plan.restored+plan.moved>0;
+        plan.hasChanges=bundle.blockCount==0 || plan.added+plan.restored+plan.moved+plan.updated>0;
         if(!plan.hasChanges) {
             // Do not claim success or leave empty folder shells when every block was skipped.
             plan.folders=copy(folders);plan.palettes=copy(palettes);plan.folderCount=plan.paletteCount=0;plan.rootId=null;
@@ -129,16 +133,16 @@ public final class BlockFolderJson {
         return plan;
     }
     private static ArrayList<HashMap<String,Object>> copy(List<HashMap<String,Object>> list){var out=new ArrayList<HashMap<String,Object>>();for(var row:list)out.add(new HashMap<>(row));return out;}
-    private static String addNode(Node node,String parent,Plan plan,Map<String,Integer> index,Set<String> reserved,Set<String> ids,boolean moveExisting){
+    private static String addNode(Node node,String parent,Plan plan,Map<String,Integer> index,Set<String> reserved,Set<String> ids,boolean moveExisting,Map<String,String> actions){
         String id;do{id=UUID.randomUUID().toString().replace("-","").substring(0,12);}while(!ids.add(id));
         String unique=node.name;for(int i=2;folderNameExists(plan.folders,parent,unique);i++)unique=node.name+" ("+i+")";
         var record=new HashMap<String,Object>();record.put("id",id);record.put("name",unique);record.put("parent",parent);plan.folders.add(record);plan.folderCount++;
-        addBlocks(node.blocks,id,null,plan,index,reserved,moveExisting);
+        addBlocks(node.blocks,id,null,plan,index,reserved,moveExisting,actions);
         for(Palette palette:node.palettes){
             String key=String.valueOf(plan.palettes.size()+9);var metadata=new HashMap<>(palette.metadata);metadata.put("folder",id);
-            plan.palettes.add(metadata);plan.paletteCount++;addBlocks(palette.blocks,id,key,plan,index,reserved,moveExisting);
+            plan.palettes.add(metadata);plan.paletteCount++;addBlocks(palette.blocks,id,key,plan,index,reserved,moveExisting,actions);
         }
-        for(Node child:node.folders)addNode(child,id,plan,index,reserved,ids,moveExisting);return id;
+        for(Node child:node.folders)addNode(child,id,plan,index,reserved,ids,moveExisting,actions);return id;
     }
     private static boolean folderNameExists(List<HashMap<String,Object>> folders,String parent,String name){for(var row:folders)if(parent.equals(row.get("parent"))&&name.equalsIgnoreCase(String.valueOf(row.get("name"))))return true;return false;}
     private static void place(Map<String,Object> block,String folder,String palette) {
@@ -146,19 +150,23 @@ public final class BlockFolderJson {
         if(palette==null)BlockLanguages.setFolder(block,folder);else block.remove("folder");
     }
     private static void addBlocks(List<HashMap<String,Object>> blocks,String folder,String palette,Plan plan,
-                         Map<String,Integer> index,Set<String> reserved,boolean moveExisting) {
+                         Map<String,Integer> index,Set<String> reserved,boolean moveExisting,Map<String,String> actions) {
         for(var input:blocks) {
             String name=(String)input.get("name");Integer at=index.get(name);
-            if(reserved.contains(name)){plan.duplicates++;continue;}
+            String action=actions==null?(moveExisting?BlockImportSelection.MOVE:BlockImportSelection.SKIP):actions.getOrDefault(name,BlockImportSelection.SKIP);
+            if((actions!=null&&BlockImportSelection.SKIP.equals(action))||reserved.contains(name)){plan.duplicates++;continue;}
             if(at!=null) {
                 HashMap<String,Object> existing=plan.blocks.get(at);
                 boolean recycled=paletteNumber(existing.get("palette"))==-1;
-                if(!recycled&&!moveExisting){plan.duplicates++;plan.movableDuplicates++;continue;}
-                // Restore the backup's definition for deleted blocks. For active rows only move their
-                // membership after explicit confirmation; keep the user's live code and chat identity.
-                var block=recycled?portable(input):new HashMap<>(existing);place(block,folder,palette);
+                if(!recycled&&!BlockImportSelection.MOVE.equals(action)&&!BlockImportSelection.UPDATE.equals(action)){plan.duplicates++;plan.movableDuplicates++;continue;}
+                // Deleted rows restore from backup. Active rows either keep live code (MOVE) or
+                // use the compared incoming definition (UPDATE), always by explicit review choice.
+                boolean update=!recycled&&BlockImportSelection.UPDATE.equals(action);
+                var block=recycled||update?portable(input):new HashMap<>(existing);
+                if(update)for(String key:List.of("aiId","aiChat"))if(existing.containsKey(key))block.put(key,existing.get(key));
+                place(block,folder,palette);
                 plan.blocks.set(at,block);
-                if(recycled)plan.restored++;else plan.moved++;
+                if(recycled)plan.restored++;else if(update)plan.updated++;else plan.moved++;
             } else {
                 var block=portable(input);place(block,folder,palette);index.put(name,plan.blocks.size());
                 plan.blocks.add(block);plan.added++;

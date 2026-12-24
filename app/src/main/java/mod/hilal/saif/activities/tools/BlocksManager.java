@@ -65,6 +65,14 @@ import pro.sketchware.databinding.ItemBlockFolderBinding;
 import pro.sketchware.databinding.ItemBlockPaletteBinding;
 import pro.sketchware.utility.OptionsBottomSheet;
 
+import pro.sketchware.activities.blocksmanager.BlockManagerState;
+import pro.sketchware.activities.blocksmanager.BlockImportHistory;
+import pro.sketchware.activities.blocksmanager.BlockImportSelection;
+import pro.sketchware.activities.blocksmanager.BlockManagerTools;
+import pro.sketchware.activities.blocksmanager.BlockManagerDialogs;
+import pro.sketchware.activities.blocksmanager.BlockManagerWorkUi;
+import pro.sketchware.activities.blocksmanager.BlockFolderJson;
+
 public class BlocksManager extends BaseAppCompatActivity {
 
     boolean isDialogShowing;
@@ -85,9 +93,12 @@ public class BlocksManager extends BaseAppCompatActivity {
     private static final int MENU_SETTINGS = Menu.FIRST;
     private static final int MENU_SELECT = Menu.FIRST + 1;
     private static final int MENU_SELECT_ALL = Menu.FIRST + 2;
+    private static final int MENU_SEARCH = Menu.FIRST + 3;
+    private static final int MENU_UNDO = Menu.FIRST + 4;
+    private static final int MENU_TEST_FOLDER = Menu.FIRST + 5;
     private BlockFoldersStore folders;
     private String currentFolderId = BlockFoldersStore.ROOT;
-    private String importTargetPath, importTargetFolder;
+    private String importTargetPath, importTargetFolder, importTargetPalette;
     private boolean importFolderMode;
     private final androidx.activity.result.ActivityResultLauncher<String[]> importJsonLauncher =
             registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(), uri -> {
@@ -138,6 +149,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         if (_savedInstanceState != null) {
             importTargetPath = _savedInstanceState.getString("jsonImportPath");
             importTargetFolder = _savedInstanceState.getString("jsonImportFolder");
+            importTargetPalette = _savedInstanceState.getString("jsonImportPalette");
             importFolderMode = _savedInstanceState.getBoolean("jsonImportFolderMode", false);
         }
         binding = ActivityBlocksManagerBinding.inflate(getLayoutInflater());
@@ -272,6 +284,9 @@ public class BlocksManager extends BaseAppCompatActivity {
             return true;
         }
         menu.add(Menu.NONE, MENU_SELECT, Menu.NONE, R.string.block_folders_multi_select).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_checklist)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        menu.add(Menu.NONE, MENU_SEARCH, Menu.NONE, R.string.block_search_title).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        menu.add(Menu.NONE, MENU_UNDO, Menu.NONE, R.string.block_undo_title).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        menu.add(Menu.NONE, MENU_TEST_FOLDER, Menu.NONE, R.string.block_batch_title).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         menu.add(Menu.NONE, MENU_SETTINGS, Menu.NONE, R.string.common_word_settings).setIcon(AppCompatResources.getDrawable(this, R.drawable.ic_mtrl_settings)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         return true;
     }
@@ -288,6 +303,12 @@ public class BlocksManager extends BaseAppCompatActivity {
         } else if (itemId == MENU_SELECT_ALL) {
             selectAllInFolder();
             return true;
+        } else if (itemId == MENU_SEARCH) {
+            showContentSearch(); return true;
+        } else if (itemId == MENU_UNDO) {
+            undoLastImport(); return true;
+        } else if (itemId == MENU_TEST_FOLDER) {
+            testFolderBlocks(currentFolderId); return true;
         } else if (itemId == MENU_SETTINGS) {
             showBlockConfigurationDialog();
         } else {
@@ -795,6 +816,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         super.onSaveInstanceState(state);
         state.putString("jsonImportPath", importTargetPath);
         state.putString("jsonImportFolder", importTargetFolder);
+        state.putString("jsonImportPalette", importTargetPalette);
         state.putBoolean("jsonImportFolderMode", importFolderMode);
     }
 
@@ -806,172 +828,105 @@ public class BlocksManager extends BaseAppCompatActivity {
     }
 
     private void pickJson(boolean folder) {
-        importTargetPath = blocks_dir; importTargetFolder = currentFolderId; importFolderMode = folder;
+        importTargetPath = blocks_dir; importTargetPalette = pallet_dir; importTargetFolder = currentFolderId; importFolderMode = folder;
         importJsonLauncher.launch(new String[]{"application/json", "text/json", "text/plain", "application/octet-stream"});
     }
 
-    private void importFolderJson(android.net.Uri uri) {
-        final String path = importTargetPath == null ? blocks_dir : importTargetPath;
-        final String target = importTargetFolder == null ? currentFolderId : importTargetFolder;
-        new Thread(() -> {
-            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
-                var bundle = pro.sketchware.activities.blocksmanager.BlockFolderJson.parse(
-                        pro.sketchware.activities.blocksmanager.BlockJsonImport.read(in));
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    try {
-                        var plan = prepareFolderJsonImport(path, target, bundle);
-                        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this).setTitle(R.string.block_json_folder_import)
-                                .setMessage(folderImportSummary(plan))
-                                .setNegativeButton(R.string.common_word_cancel, null)
-                                .setPositiveButton(R.string.common_word_import, (d,w) -> commitFolderJsonImport(path,target,bundle,false));
-                        if (plan.movableDuplicates > 0) dialog.setNeutralButton(R.string.block_folder_restore_existing,
-                                (d,w) -> confirmMoveExistingFolderBlocks(path,target,bundle));
-                        dialog.show();
-                    } catch (Exception e) { showJsonImportError(e); }
+    private void importFolderJson(android.net.Uri uri) { readImportJson(uri,true); }
+    private void importJson(android.net.Uri uri) { readImportJson(uri,false); }
+
+    private void readImportJson(android.net.Uri uri,boolean folderMode) {
+        final String path=importTargetPath==null?blocks_dir:importTargetPath;
+        final String palettes=importTargetPalette==null?pallet_dir:importTargetPalette;
+        final String target=importTargetFolder==null?currentFolderId:importTargetFolder;
+        new Thread(()->{
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+                String json=pro.sketchware.activities.blocksmanager.BlockJsonImport.read(in);
+                BlockFolderJson.Bundle bundle=folderMode?BlockFolderJson.parse(json):null;
+                ArrayList<HashMap<String,Object>> flat=folderMode?null:pro.sketchware.activities.blocksmanager.BlockJsonImport.parse(json);
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    try{
+                        BlockManagerState before=readImportState(path,palettes,target);Set<String> reserved=builtInImportNames();
+                        List<BlockImportSelection.Item> items=folderMode?BlockImportSelection.items(bundle,before.blocks,reserved):BlockImportSelection.items(flat,before.blocks,reserved);
+                        BlockManagerDialogs.review(this,items,folderMode,actions->commitReviewedImport(path,palettes,target,bundle,flat,items,actions));
+                    }catch(Exception e){showJsonImportError(e);}
                 });
-            } catch (Exception e) { runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) showJsonImportError(e); }); }
-        }, "blocks-folder-json-import").start();
+            }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())showJsonImportError(e);});}
+        },"block-import-review").start();
     }
 
-    private pro.sketchware.activities.blocksmanager.BlockFolderJson.Plan prepareFolderJsonImport(String path, String target,
-                         pro.sketchware.activities.blocksmanager.BlockFolderJson.Bundle bundle) throws java.io.IOException {
-        return prepareFolderJsonImport(path,target,bundle,false);
+    private BlockManagerState readImportState(String path,String palettes,String target)throws java.io.IOException {
+        if(!Objects.equals(path,blocks_dir)||!Objects.equals(palettes,pallet_dir))throw new java.io.IOException("Manager location changed. Reopen import.");
+        BlockManagerState state=BlockManagerState.read(path,palettes);
+        if(!BlockFoldersStore.isRoot(target)&&state.folders.stream().noneMatch(f->target.equals(f.get("id"))))throw new java.io.IOException("Destination folder no longer exists");
+        return state;
     }
 
-    private pro.sketchware.activities.blocksmanager.BlockFolderJson.Plan prepareFolderJsonImport(String path, String target,
-                         pro.sketchware.activities.blocksmanager.BlockFolderJson.Bundle bundle, boolean moveExisting) throws java.io.IOException {
-        // Read fresh destinations for every preview/confirmation, not the lists captured when the picker opened.
-        ArrayList<HashMap<String,Object>> all = readJsonImportDestination(path);
-        ArrayList<HashMap<String,Object>> palettes = new ArrayList<>();
-        if (new File(pallet_dir).exists()) {
-            String json = FileUtil.readFile(pallet_dir);
-            try {
-                if (!JsonParser.parseString(json).isJsonArray()) throw new java.io.IOException("Existing palette file is invalid");
-                palettes = getGson().fromJson(json,Helper.TYPE_MAP_LIST);
-                if (palettes == null || palettes.contains(null)) throw new java.io.IOException("Existing palette file is invalid");
-            } catch (RuntimeException bad) { throw new java.io.IOException("Cannot safely read existing palettes",bad); }
-        }
-        BlockFoldersStore fresh = new BlockFoldersStore(pallet_dir);
-        if (fresh.storageFile().exists()) {
-            try {
-                JsonElement raw = JsonParser.parseString(FileUtil.readFile(fresh.storageFile().getAbsolutePath()));
-                if (!raw.isJsonObject() || !raw.getAsJsonObject().has("folders") || !raw.getAsJsonObject().get("folders").isJsonArray())
-                    throw new java.io.IOException("Existing folder file is invalid");
-                if (raw.getAsJsonObject().getAsJsonArray("folders").size() != fresh.snapshotRecords().size())
-                    throw new java.io.IOException("Existing folder file needs repair before importing");
-            } catch (RuntimeException bad) { throw new java.io.IOException("Cannot safely read existing folders",bad); }
-        }
-        return pro.sketchware.activities.blocksmanager.BlockFolderJson.plan(bundle,all,palettes,fresh.snapshotRecords(),target,builtInImportNames(),moveExisting);
+    private File importHistoryFile() { return new File(getFilesDir(),"block_import_history/last-v1.json"); }
+
+    private void commitReviewedImport(String path,String palettes,String target,BlockFolderJson.Bundle bundle,
+                        ArrayList<HashMap<String,Object>> flat,List<BlockImportSelection.Item> items,Map<String,String> actions) {
+        try{
+            BlockManagerState before=readImportState(path,palettes,target);BlockImportSelection.verify(items,before.blocks,actions);
+            BlockManagerState after=before.copy();String open=null;int added,restored,updated,moved,skipped;
+            if(bundle!=null){
+                if(actions.isEmpty()&&bundle.blockCount>0){SketchwareUtil.toast(getString(R.string.block_review_none));return;}
+                var filtered=BlockImportSelection.filtered(bundle,actions);
+                var plan=BlockFolderJson.plan(filtered,before.blocks,before.palettes,before.folders,target,builtInImportNames(),false,actions);
+                if(!plan.hasChanges){SketchwareUtil.toast(getString(R.string.block_folder_nothing_restored));return;}
+                after.blocks=plan.blocks;after.palettes=plan.palettes;after.folders=plan.folders;open=plan.rootId;
+                added=plan.added;restored=plan.restored;updated=plan.updated;moved=plan.moved;skipped=bundle.blockCount-actions.size()+plan.duplicates;
+            }else{
+                var plan=BlockImportSelection.flat(flat,before.blocks,target,builtInImportNames(),actions);
+                if(plan.added+plan.restored+plan.updated==0){SketchwareUtil.toast(getString(R.string.block_review_none));return;}
+                after.blocks=plan.blocks;added=plan.added;restored=plan.restored;updated=plan.updated;moved=0;skipped=plan.skipped;
+            }
+            BlockImportHistory.commit(importHistoryFile(),path,palettes,before,after);
+            readSettings();refreshList();BlockLoader.refresh();if(open!=null)openFolder(open);
+            SketchwareUtil.toast(getString(R.string.block_review_done,added,restored,updated,moved,skipped),Toast.LENGTH_LONG);
+        }catch(Exception e){showJsonImportError(e);}
     }
 
-    /** Built-ins only: getExtraBlockData() also includes deleted and unrelated custom-file rows. */
+    /** Built-ins only; custom and recycled names are classified per destination in the detailed review. */
     private Set<String> builtInImportNames() {
-        ArrayList<HashMap<String,Object>> builtins = new ArrayList<>();
-        mod.hilal.saif.blocks.BlocksHandler.builtInBlocks(builtins);
-        Set<String> names = new java.util.HashSet<>();
-        for (Map<String,Object> b : builtins) if (b.get("name") != null) names.add(b.get("name").toString());
-        return names;
+        ArrayList<HashMap<String,Object>> builtins=new ArrayList<>();mod.hilal.saif.blocks.BlocksHandler.builtInBlocks(builtins);
+        Set<String> names=new java.util.HashSet<>();for(var b:builtins)if(b.get("name")!=null)names.add(b.get("name").toString());return names;
     }
 
-    private String folderImportSummary(pro.sketchware.activities.blocksmanager.BlockFolderJson.Plan plan) {
-        return getString(R.string.block_folder_restore_summary,plan.rootName,plan.added,plan.restored,plan.moved,plan.duplicates)
-                + (plan.hasChanges ? "" : "\n\n" + getString(R.string.block_folder_nothing_restored));
+    private void undoLastImport() {
+        try{
+            final String path=blocks_dir,palettes=pallet_dir;
+            var record=BlockImportHistory.load(importHistoryFile(),path,palettes);
+            var plan=BlockImportHistory.preview(record,BlockManagerState.read(path,palettes));
+            String message=getString(R.string.block_undo_summary,plan.reverted,plan.conflicts)+"\n\n"+String.join("\n",plan.notes);
+            new MaterialAlertDialogBuilder(this).setTitle(R.string.block_undo_title).setMessage(message)
+                    .setNegativeButton(R.string.common_word_cancel,null).setPositiveButton(R.string.block_undo_apply,(d,w)->{
+                        try{
+                            if(!Objects.equals(path,blocks_dir)||!Objects.equals(palettes,pallet_dir))throw new java.io.IOException("Manager location changed");
+                            var result=BlockImportHistory.undo(importHistoryFile(),path,palettes);
+                            readSettings();refreshList();BlockLoader.refresh();SketchwareUtil.toast(getString(R.string.block_undo_summary,result.reverted,result.conflicts),Toast.LENGTH_LONG);
+                        }catch(Exception e){showJsonImportError(e);}
+                    }).show();
+        }catch(Exception e){showJsonImportError(e);}
     }
 
-    private void confirmMoveExistingFolderBlocks(String path,String target,pro.sketchware.activities.blocksmanager.BlockFolderJson.Bundle bundle) {
-        try {
-            var plan = prepareFolderJsonImport(path,target,bundle,true);
-            new MaterialAlertDialogBuilder(this).setTitle(R.string.block_folder_restore_existing)
-                    .setMessage(folderImportSummary(plan) + "\n\n" + getString(R.string.block_folder_move_existing_warning))
-                    .setNegativeButton(R.string.common_word_cancel,null)
-                    .setPositiveButton(R.string.common_word_import,(d,w) -> commitFolderJsonImport(path,target,bundle,true)).show();
-        } catch (Exception e) { showJsonImportError(e); }
+    private void showContentSearch() {
+        try{BlockManagerWorkUi.search(this,BlockManagerState.read(blocks_dir,pallet_dir),name->{readSettings();for(var block:all_blocks_list)if(name.equals(block.get("name"))){editBlock(block);return;}});}
+        catch(Exception e){showJsonImportError(e);}
     }
 
-    private void commitFolderJsonImport(String path, String target, pro.sketchware.activities.blocksmanager.BlockFolderJson.Bundle bundle, boolean moveExisting) {
-        try {
-            var plan = prepareFolderJsonImport(path,target,bundle,moveExisting);
-            if (!plan.hasChanges) {
-                new MaterialAlertDialogBuilder(this).setTitle(R.string.block_json_folder_import)
-                        .setMessage(R.string.block_folder_nothing_restored).setPositiveButton(android.R.string.ok,null).show();
-                return;
-            }
-            java.util.LinkedHashMap<File,String> files = new java.util.LinkedHashMap<>();
-            files.put(new File(path),getGson().toJson(plan.blocks));
-            files.put(new File(pallet_dir),getGson().toJson(plan.palettes));
-            files.put(new BlockFoldersStore(pallet_dir).storageFile(),getGson().toJson(java.util.Collections.singletonMap("folders",plan.folders)));
-            pro.sketchware.activities.blocksmanager.BlockFolderFiles.commit(files);
-            readSettings(); refreshList(); BlockLoader.refresh();
-            SketchwareUtil.toast(getString(R.string.block_folder_restore_done,plan.added,plan.restored,plan.moved,plan.duplicates),Toast.LENGTH_LONG);
-        } catch (Exception e) { showJsonImportError(e); }
+    private void testFolderBlocks(String folder) {
+        try{
+            final String path=blocks_dir,palettes=pallet_dir;var snapshot=BlockManagerState.read(path,palettes);
+            BlockManagerWorkUi.testFolder(this,path,BlockManagerTools.inventory(folder,snapshot),()->{
+                if(!Objects.equals(path,blocks_dir)||!Objects.equals(palettes,pallet_dir))throw new java.io.IOException("Manager location changed");return BlockManagerState.read(path,palettes);
+            });
+        }catch(Exception e){showJsonImportError(e);}
     }
 
-    /** SAF works with local files and document providers; validation never executes imported code. */
-    private void importJson(android.net.Uri uri) {
-        final String path = importTargetPath == null ? blocks_dir : importTargetPath;
-        final String target = importTargetFolder == null ? currentFolderId : importTargetFolder;
-        new Thread(() -> {
-            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
-                ArrayList<HashMap<String,Object>> imported = pro.sketchware.activities.blocksmanager.BlockJsonImport.parse(
-                        pro.sketchware.activities.blocksmanager.BlockJsonImport.read(in));
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    try {
-                        var plan = prepareJsonImport(path, target, imported);
-                        new MaterialAlertDialogBuilder(this).setTitle(R.string.block_json_import_title)
-                                .setMessage(getString(R.string.block_json_import_confirm, plan.added.size(), plan.duplicates))
-                                .setNegativeButton(R.string.common_word_cancel, null)
-                                .setPositiveButton(R.string.common_word_import, (d, w) -> commitJsonImport(path, target, imported))
-                                .show();
-                    } catch (Exception e) { showJsonImportError(e); }
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) showJsonImportError(e); });
-            }
-        }, "blocks-json-import").start();
-    }
-
-    private ArrayList<HashMap<String,Object>> readJsonImportDestination(String path) throws java.io.IOException {
-        if (!Objects.equals(path, blocks_dir)) throw new java.io.IOException("Blocks location changed; select the file again");
-        if (!new File(path).exists()) return new ArrayList<>();
-        String json = FileUtil.readFile(path);
-        try {
-            if (!JsonParser.parseString(json).isJsonArray()) throw new java.io.IOException("Existing block file is not an array");
-            ArrayList<HashMap<String,Object>> list = getGson().fromJson(json, Helper.TYPE_MAP_LIST);
-            if (list == null || list.contains(null)) throw new java.io.IOException("Existing block file is invalid");
-            return list;
-        } catch (RuntimeException bad) { throw new java.io.IOException("Existing block file cannot be read safely", bad); }
-    }
-
-    private pro.sketchware.activities.blocksmanager.BlockJsonImport.Plan prepareJsonImport(String path, String target,
-                    ArrayList<HashMap<String,Object>> imported) throws java.io.IOException {
-        if (!BlockFoldersStore.isRoot(target) && !folders.exists(target)) throw new java.io.IOException("Destination folder no longer exists");
-        Set<String> names = new java.util.HashSet<>();
-        for (Map<String,Object> b : readJsonImportDestination(path)) if (b.get("name") != null) names.add(b.get("name").toString());
-        names.addAll(builtInImportNames());
-        return pro.sketchware.activities.blocksmanager.BlockJsonImport.plan(imported, names, target);
-    }
-
-    private void commitJsonImport(String path, String target, ArrayList<HashMap<String,Object>> imported) {
-        try {
-            // Re-evaluate duplicates at confirmation time, never replace a block created meanwhile.
-            var plan = prepareJsonImport(path, target, imported);
-            if (!plan.added.isEmpty()) {
-                ArrayList<HashMap<String,Object>> all = readJsonImportDestination(path); all.addAll(plan.added);
-                File file = new File(path); File parent = file.getParentFile();
-                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new java.io.IOException("Cannot create blocks folder");
-                android.util.AtomicFile atomic = new android.util.AtomicFile(file);
-                java.io.FileOutputStream out = null;
-                try {
-                    out = atomic.startWrite(); out.write(getGson().toJson(all).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    atomic.finishWrite(out);
-                } catch (Exception failure) { if (out != null) atomic.failWrite(out); throw failure; }
-                all_blocks_list = all; BlockLoader.refresh(); rebuildRows();
-            }
-            SketchwareUtil.toast(getString(R.string.block_json_import_done, plan.added.size(), plan.duplicates), Toast.LENGTH_LONG);
-        } catch (Exception e) { showJsonImportError(e); }
-    }
+    @Override
+    public void onDestroy() { BlockManagerWorkUi.destroy(this);super.onDestroy(); }
 
     private void showJsonImportError(Exception e) {
         new MaterialAlertDialogBuilder(this).setTitle(R.string.blocks_manager_invalid_json_file)
@@ -1025,6 +980,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         new OptionsBottomSheet(this)
                 .setTitle(folder.name)
                 .setSubtitle(getString(R.string.block_folders_folder_summary, countPalettesIn(folder.id), folders.getChildren(folder.id).size()))
+                .addOption(R.drawable.ic_mtrl_checklist, R.string.block_batch_title, R.string.block_batch_desc, () -> testFolderBlocks(folder.id))
                 .addOption(R.drawable.ic_mtrl_export, R.string.block_folders_export_folder, R.string.block_folders_export_folder_desc, () -> exportFolder(folder))
                 .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_move_folder, R.string.block_folders_move_folder_desc, () -> showMoveFolderSheet(folder))
                 .addOption(R.drawable.ic_mtrl_edit, R.string.block_folders_rename_folder, R.string.block_folders_rename_folder_desc, () -> showFolderNameDialog(folder, null, null))

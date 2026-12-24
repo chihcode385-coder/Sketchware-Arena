@@ -90,3 +90,46 @@ The importer now derives reserved names from built-ins only, not
 `ExtraBlockFile.getExtraBlockData()` (which also includes custom/recycled blocks
 from the default file). Destination-file duplicates are checked separately by
 the planner. SAF dialogs/taps still need device testing.
+
+## Manager review, undo, folder tests, content search and version diff (task168)
+
+`BlockManagerFeaturesTest` runs 69 synthetic checks; with the same optional local
+33-block fixture it runs **76 checks**. The fixture stays outside the repository.
+Compile the new manager helper classes and test main with the app dependencies;
+use desktop ECJ 3.26.0 first at runtime as above.
+
+Checks cover:
+- new/deleted/protected/existing classification, safe default selection, individual
+  incoming-update vs existing-code/move decisions, hierarchy paths and filtering;
+- both file and folder imports, recycled rows, preserved local chat IDs,
+  stale-preview refusal when a selected destination row changed or appeared;
+- durable latest-import checkpoint, fresh-file undo, consumed/path-bound history,
+  three-way field-level preservation of later code/helper edits, later deletions,
+  edited new blocks, renamed folders, later child/foreign content;
+- stable palette IDs across reorders, removing unused imported palettes, rebasing
+  subsequent palette indices, safe paired palette/folder reversal and missing
+  original destinations; overlapping storage/history paths refused;
+- local case-insensitive search of code/imports/dependencies/helpers/translations,
+  line numbers, Unicode offsets, limits and optional recycled blocks;
+- code/import/helper diff additions/removals, identical content, explicit display
+  truncation (saved source never truncated); subtree inventory including palettes;
+- serial batch testing with progress, explicit pass/error/skipped states, stop
+  before/during a test, tester unavailability, and stale/deep-helper result checks
+  before choosing failures for AI repair;
+- private local fixture: all rows reviewable, one-block selection, complete
+  33-block selection, safe undo and preservation of a later edited block.
+
+UI entry points: manager overflow → content search / undo last import / test
+current folder; folder long press → test subtree; Import JSON → file/folder →
+selectable review, tap each row for diff and explicit update/move choice.
+Folder batch results expose individual diagnostics and explicit failure selection
+before opening AI. The AI chat restricts this repair to the selected names,
+retests/fixes them serially, and refuses to save over rows changed during repair.
+Dart/compiler-unavailable tests remain **not tested**, never passed.
+
+Limitations: no live AI-provider/device/SAF/rotation tap test was run. Manager undo
+is not project usage refactoring; a project that started referencing an imported
+block is not rewritten. History covers the most recent import for the same manager
+paths, not manual edits/deletions or an unlimited stack. File batches roll back
+reported I/O failures, not a cross-file power-loss atomicity guarantee. Preview
+choices and batch reports are session UI; leaving/rotating cancels folder tests.
