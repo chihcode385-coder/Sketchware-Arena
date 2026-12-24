@@ -197,11 +197,12 @@ scanned both as a device folder and after extraction through the **device ZIP
 picker's actual unzip implementation**, including a top-level archive directory.
 Use desktop **kxml2 2.3.0** first on the JVM runtime classpath, before Android's
 XML pull classes; otherwise use the dependencies described above. The test
-currently performs 113 checks plus the existing importer regression mains.
+currently performs 116 checks plus the existing importer regression mains.
 
 Coverage includes default-resource precedence, deterministic qualified-only
 `layout-*` fallback, qualified/spaced R references, DataBindingUtil, nested and
-variable inflation, Java/Kotlin binding root access and delegates, acronym
+variable inflation, Java/Kotlin binding root access (including nullable access,
+non-null assertions and the LayoutParams overload) and delegates, acronym
 binding names, Kotlin Activity layout constructors, comments/raw strings,
 explicit dialog receivers, ambiguous-resource refusal, and missing-resource
 reporting. Direct XML cases cover a single TextView/WebView root, an identified

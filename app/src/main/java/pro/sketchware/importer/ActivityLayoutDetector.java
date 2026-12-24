@@ -33,12 +33,14 @@ final class ActivityLayoutDetector {
             String expression = code.substring(content.end(), end);
             String found = uniqueResource(expression);
             if (LAYOUT.matcher(expression).find()) return found; // Ambiguous content IDs must not become a naming guess.
+            // View overloads may pass a second LayoutParams argument; it is not part of the view expression.
+            expression = firstArgument(expression);
             Set<String> inlineBindings = new LinkedHashSet<>();
             Matcher inline = Pattern.compile("\\b(\\w+Binding)\\s*\\.\\s*(?:inflate|bind)\\s*\\(").matcher(expression);
             while (inline.find()) addBinding(inlineBindings, inline.group(1), available);
             if (inlineBindings.size() == 1) return inlineBindings.iterator().next();
             // setContentView(binding.root), setContentView(binding.getRoot()), or an inflated View variable.
-            Matcher variable = Pattern.compile("^\\s*(?:this\\s*\\.\\s*)?(\\w+)\\s*(?:\\.\\s*(?:root|getRoot\\s*\\(\\s*\\)))?\\s*$").matcher(expression);
+            Matcher variable = Pattern.compile("^\\s*(?:this\\s*\\.\\s*)?(\\w+)\\s*(?:!!\\s*)?(?:\\??\\.\\s*(?:root|getRoot\\s*\\(\\s*\\)))?\\s*$").matcher(expression);
             if (variable.matches()) {
                 found = variableLayout(code, variable.group(1), available);
                 if (found != null) return found;
@@ -102,6 +104,17 @@ final class ActivityLayoutDetector {
         Matcher resource = LAYOUT.matcher(expression);
         while (resource.find()) names.add(resource.group(1));
         return names.size() == 1 ? names.iterator().next() : null;
+    }
+
+    private static String firstArgument(String expression) {
+        int depth = 0;
+        for (int i = 0; i < expression.length(); i++) {
+            char c = expression.charAt(i);
+            if (c == ',' && depth == 0) return expression.substring(0, i);
+            if (c == '(' || c == '[' || c == '{') depth++;
+            else if (c == ')' || c == ']' || c == '}') depth--;
+        }
+        return expression;
     }
 
     private static int closingParen(String code, int open) {
