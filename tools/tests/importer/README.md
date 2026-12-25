@@ -367,3 +367,40 @@ libraries and event-specific semantics need manual review; they are not cloned
 or installed. Drawer events are not retargeted across drawers. UI/pane rollback
 on ordinary insertion exceptions is best-effort; no process-death/power-loss
 transaction is claimed.
+
+## Sketchub Android Studio downloads (task173)
+
+Sketchub's account/API download and captcha-page download now share one
+content-based router (`SketchubProjectArchive`). Raw SWB, SWB inside ZIP/SH,
+Android Studio source ZIP and ZIP-wrapped source ZIP are supported. Source ZIPs
+are never sent to BackupRestoreManager, and an Android project's arbitrary ZIP
+assets/dependencies are not mistaken for the downloaded project. Multiple
+packaged source/backup candidates prompt the user instead of selecting the first.
+The existing Android import sheet still controls options, source review,
+new-project/update choices, Java/Kotlin/XML conversion and unsupported-code
+warnings. This is source import, not APK/AAB decompilation and not a promise of
+lossless Compose conversion or a successful build without manual fixes.
+
+`SketchubProjectArchiveTest.java` is a desktop main in package
+`pro.sketchware.activities.main.fragments.projects_store`. It uses real ZIPs,
+production routing and the actual sheet ZIP extractor, scanner, source inventory
+preview, Java/Kotlin Activity pipeline, XML-to-Designer parser and eC writer plus
+Logic/Designer save/reopen. It also tests SWB byte preservation/library detection,
+wrappers, mixed downloads/multiple backups, asset ZIP isolation, cache isolation
+and cleanup, HTML/APK/AAR/empty/incomplete inputs, traversal/duplicate/path-prefix
+collisions, CRC/truncation, nested archive/depth limits, declared oversize and
+streamed download limits. No account credentials, live Sketchub download,
+Gradle execution, Android taps or physical-device test is involved.
+`tools/tests/sketchub_import_ui_test.py` checks the UI wiring/resources separately
+and must not be described as a runtime UI test.
+
+Downloads are uniquely staged in app-private cache. Files stay owned by the
+import sheet until dismissal AND completion of background reads; failed
+extraction directories are also cleaned. Ordinary cancel/failure/success cleanup
+is tested where it is JVM-testable; process death can still leave cache files.
+The router limits a download to 2 GiB, aggregate streamed expanded data to 2 GiB,
+50,000 entries, 64 archives and three nested wrapper levels. All archive entries
+are path-checked and read/CRC-checked before routing. These limits intentionally
+apply to Sketchub downloads, not to the block JSON size policy from task171.
+Local SWB libraries retain an explicit copy/do-not-copy choice. Authentication,
+API-key handling and the captcha flow are otherwise unchanged.

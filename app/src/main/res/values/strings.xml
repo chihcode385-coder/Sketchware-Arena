@@ -2678,4 +2678,12 @@ ACTION_VIEW
     <string name="clipboard_open_designer">Open the Designer to paste XML elements</string>
     <string name="clipboard_exit_code_mode">Leave Code mode first so the clipboard uses the current Designer/Logic model</string>
     <string name="clipboard_changed">The target screen changed. Review the paste again.</string>
+    <string name="store_sketchub_detected">Download checked — choose how to import</string>
+    <string name="store_sketchub_choose_project">Choose a project from this download</string>
+    <string name="store_sketchub_android_source">Android Studio source project</string>
+    <string name="store_sketchub_swb">Sketchware backup (SWB)</string>
+    <string name="store_sketchub_android_message">This download contains Android project source, not a Sketchware backup. Review the import settings first, then convert supported Java/Kotlin logic and XML layouts into Sketchware. Unsupported code, Compose UI and libraries may need manual changes; conversion does not guarantee a successful build.</string>
+    <string name="store_sketchub_android_review">Review Android project import</string>
+    <string name="store_sketchub_import_location">Sketchub → My projects</string>
+    <string name="store_sketchub_local_libraries">This backup includes local libraries. Import it and copy those libraries too, or choose “Do not copy” to import without copying them.</string>
 </resources>

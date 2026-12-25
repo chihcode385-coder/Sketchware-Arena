@@ -93,6 +93,7 @@ public class ImportAndroidProjectSheet {
     @Nullable
     private String importedScId;
     private volatile boolean dismissed;
+    @Nullable private Runnable sourceCleanup;
 
     public ImportAndroidProjectSheet(@NonNull Fragment fragment, @NonNull String folderId,
                                      @NonNull String locationText, @NonNull OnImported onImported) {
@@ -144,9 +145,13 @@ public class ImportAndroidProjectSheet {
                 updateBuildWithVisibility(binding.keepOriginal.getVisibility() == View.VISIBLE));
 
         dialog.setOnDismissListener(d -> {
+            if (dismissed) return;
             dismissed = true;
             // Cleanup of the temporary ZIP extraction directory happens after the running task (if any)
-            executor.execute(this::deleteExtractedDir);
+            executor.execute(() -> {
+                try { deleteExtractedDir(); }
+                finally { if (sourceCleanup != null) sourceCleanup.run(); }
+            });
             executor.shutdown();
         });
 
@@ -160,9 +165,18 @@ public class ImportAndroidProjectSheet {
 
     /** Shows the sheet and starts scanning an already available project folder or .zip (e.g. downloaded from GitHub). */
     public void showWithSource(@NonNull File source) {
+        showWithSource(source, null);
+    }
+
+    /** Optional source ownership: cleanup runs off the UI thread, after dismissal AND the last source read. */
+    public void showWithSource(@NonNull File source, @Nullable Runnable cleanup) {
+        sourceCleanup = cleanup;
         dialog.show();
         onSourcePicked(source, source.isFile());
     }
+
+    /** Host destruction releases windows immediately; queued source cleanup waits for any active import task. */
+    public void dismiss() { dialog.dismiss(); }
 
     // ------------------------------------------------------------------ source picking
 
@@ -209,11 +223,13 @@ public class ImportAndroidProjectSheet {
                 File root = source;
                 if (isZip) {
                     deleteExtractedDir();
-                    File out = new File(context.getCacheDir(), "android_import/" + System.currentTimeMillis());
+                    File importCache = new File(context.getCacheDir(), "android_import");
+                    java.nio.file.Files.createDirectories(importCache.toPath());
+                    File out = java.nio.file.Files.createTempDirectory(importCache.toPath(), "project-").toFile();
                     postLog("> Extracting " + source.getName() + " ...");
+                    extractedDir = out; // Also clean a partially failed extraction when the sheet closes.
                     int count = unzip(source, out);
                     postLog("  " + count + " files extracted");
-                    extractedDir = out;
                     root = out;
                 }
                 postLog("> Scanning " + root.getAbsolutePath());

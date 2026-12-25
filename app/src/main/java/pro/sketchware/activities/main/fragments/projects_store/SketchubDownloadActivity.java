@@ -10,7 +10,6 @@ import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
-import android.webkit.URLUtil;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -41,6 +40,10 @@ import java.util.Locale;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import pro.sketchware.R;
 import pro.sketchware.activities.main.fragments.projects.ProjectsFragment;
+import pro.sketchware.activities.main.fragments.projects.ImportAndroidProjectSheet;
+import pro.sketchware.activities.main.fragments.projects.ProjectFoldersManager;
+import pro.sketchware.projects.manager.PmUi;
+import java.util.List;
 import pro.sketchware.activities.main.fragments.projects_store.api.SketchubAccount;
 import pro.sketchware.activities.main.fragments.projects_store.api.SketchubWeb;
 import pro.sketchware.utility.SketchwareUtil;
@@ -48,7 +51,7 @@ import pro.sketchware.utility.SketchwareUtil;
 /**
  * Sketchware Arena: downloads a Sketchub project into Sketchware. Sketchub only gives its files after a reCAPTCHA
  * on the project page, so the page is opened here: the user solves the captcha and taps Download, the file is
- * caught and restored like a .swb backup (with its local libraries and custom blocks).
+ * inspected by content, then restored as SWB or opened in the Android Studio source importer.
  * With the user's Sketchub API key and account ({@link SketchubAccount}) the project is downloaded directly
  * instead, without the page or a captcha.
  */
@@ -64,6 +67,8 @@ public class SketchubDownloadActivity extends AppCompatActivity {
     private boolean downloading;
     private boolean webOpened;
     private MaterialToolbar toolbar;
+    private SketchubProjectArchive.Session pendingSession;
+    private ImportAndroidProjectSheet sourceSheet;
 
     public static void start(Activity activity, String id, @Nullable String title) {
         if (id == null || id.isEmpty()) return;
@@ -183,14 +188,13 @@ public class SketchubDownloadActivity extends AppCompatActivity {
         toolbar.setSubtitle(R.string.store_sketchub_downloading);
         progress.setVisibility(View.VISIBLE);
         new Thread(() -> {
-            File file = new File(getCacheDir(), "sketchub/" + projectId + ".swb");
+            SketchubProjectArchive.Session session = null;
             try {
-                account.download(projectId, file);
-                if (!isZip(file)) throw new IOException(getString(R.string.store_sketchub_not_project, file.getName()));
-                runOnUiThread(() -> restore(file));
+                session = SketchubProjectArchive.create(getCacheDir());
+                account.download(projectId, session.download);
+                inspectDownloaded(session);
             } catch (Exception e) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
+                if (session != null) session.close();
                 runOnUiThread(() -> {
                     downloading = false;
                     progress.setVisibility(View.GONE);
@@ -315,6 +319,8 @@ public class SketchubDownloadActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (sourceSheet != null) sourceSheet.dismiss();
+        if (pendingSession != null) { pendingSession.close(); pendingSession = null; }
         if (web != null) {
             web.stopLoading();
             web.destroy();
@@ -336,34 +342,28 @@ public class SketchubDownloadActivity extends AppCompatActivity {
         progress.setVisibility(View.VISIBLE);
         SketchwareUtil.toast(getString(R.string.store_sketchub_downloading));
         String cookie = CookieManager.getInstance().getCookie(url);
-        String name = URLUtil.guessFileName(url, contentDisposition, null);
         new Thread(() -> {
-            File file = new File(getCacheDir(), "sketchub/" + projectId + ".swb");
+            SketchubProjectArchive.Session session = null;
             try {
-                File parent = file.getParentFile();
-                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Can't create " + parent);
+                session = SketchubProjectArchive.create(getCacheDir());
                 HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
                 connection.setConnectTimeout(30000);
                 connection.setReadTimeout(120000);
                 connection.setRequestProperty("User-Agent", userAgent == null || userAgent.isEmpty() ? SketchubWeb.userAgent() : userAgent);
                 if (cookie != null) connection.setRequestProperty("Cookie", cookie);
                 connection.setRequestProperty("Referer", pageUrl());
-                int code = connection.getResponseCode();
-                if (code >= 400) throw new IOException("HTTP " + code);
-                try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(file)) {
-                    byte[] buffer = new byte[16384];
-                    int n;
-                    while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                try {
+                    int code = connection.getResponseCode();
+                    if (code >= 400) throw new IOException("HTTP " + code);
+                    try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(session.download)) {
+                        SketchubProjectArchive.copyDownload(in, out);
+                    }
                 } finally {
                     connection.disconnect();
                 }
-                if (!isZip(file)) {
-                    throw new IOException(getString(R.string.store_sketchub_not_project, name));
-                }
-                runOnUiThread(() -> restore(file));
+                inspectDownloaded(session);
             } catch (Exception e) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
+                if (session != null) session.close();
                 runOnUiThread(() -> {
                     downloading = false;
                     progress.setVisibility(View.GONE);
@@ -379,36 +379,75 @@ public class SketchubDownloadActivity extends AppCompatActivity {
         }).start();
     }
 
-    private static boolean isZip(File file) {
-        try (InputStream in = new java.io.FileInputStream(file)) {
-            byte[] magic = new byte[2];
-            return in.read(magic) == 2 && magic[0] == 'P' && magic[1] == 'K';
-        } catch (IOException e) {
-            return false;
-        }
+    /** Worker-thread inspection shared by the account/API and captcha-page download paths. */
+    private void inspectDownloaded(SketchubProjectArchive.Session session) throws IOException {
+        List<SketchubProjectArchive.Candidate> candidates = session.inspect();
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) { session.close(); return; }
+            pendingSession = session;
+            progress.setVisibility(View.GONE);
+            toolbar.setSubtitle(R.string.store_sketchub_detected);
+            if (candidates.size() == 1) { chooseProject(session, candidates.get(0)); return; }
+            String[] labels = candidates.stream().map(c -> getString(c.kind == SketchubProjectArchive.Kind.ANDROID
+                    ? R.string.store_sketchub_android_source : R.string.store_sketchub_swb) + " · " + c.name).toArray(String[]::new);
+            new MaterialAlertDialogBuilder(this).setTitle(R.string.store_sketchub_choose_project)
+                    .setItems(labels, (d, w) -> chooseProject(session, candidates.get(w)))
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> cancelSession(session))
+                    .setOnCancelListener(d -> cancelSession(session)).show();
+        });
     }
 
-    private void restore(File file) {
-        progress.setVisibility(View.GONE);
-        if (isFinishing() || isDestroyed()) return;
-        String size = String.format(Locale.US, "%.1f MB", file.length() / 1048576f);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(title == null || title.isEmpty() ? getString(R.string.store_sketchub_download_title) : title)
-                .setMessage(getString(R.string.store_sketchub_import_message, size))
-                .setCancelable(false)
-                .setPositiveButton(R.string.store_sketchub_import, (d, w) ->
-                        new BackupRestoreManager(this).doRestore(file.getAbsolutePath(), true, () -> {
-                            ProjectsFragment.refreshOnShow = true;
-                            //noinspection ResultOfMethodCallIgnored
-                            file.delete();
-                            finish();
-                        }))
-                .setNegativeButton(android.R.string.cancel, (d, w) -> {
-                    downloading = false;
-                    //noinspection ResultOfMethodCallIgnored
-                    file.delete();
-                    finishIfIdle();
+    private void chooseProject(SketchubProjectArchive.Session session, SketchubProjectArchive.Candidate candidate) {
+        if (candidate.kind == SketchubProjectArchive.Kind.SWB) { restore(session, candidate); return; }
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.store_sketchub_android_source)
+                .setMessage(R.string.store_sketchub_android_message)
+                .setPositiveButton(R.string.store_sketchub_android_review, (d, w) -> {
+                    try {
+                        sourceSheet = new ImportAndroidProjectSheet(this, getSupportFragmentManager(), ProjectFoldersManager.ROOT,
+                                getString(R.string.store_sketchub_import_location), scId -> ProjectsFragment.refreshOnShow = true);
+                        sourceSheet.showWithSource(candidate.file, () -> {
+                            session.close();
+                            runOnUiThread(() -> {
+                                sourceSheet = null; downloading = false;
+                                if (!isFinishing() && !isDestroyed()) finishIfIdle();
+                            });
+                        });
+                        pendingSession = null; // The sheet now owns the archive until all background reads finish.
+                    } catch (Exception error) {
+                        session.close();pendingSession = null;downloading = false;PmUi.showError(this, error);
+                    }
                 })
-                .show();
+                .setNegativeButton(android.R.string.cancel, (d, w) -> cancelSession(session))
+                .setOnCancelListener(d -> cancelSession(session)).show();
+    }
+
+    private void cancelSession(SketchubProjectArchive.Session session) {
+        session.close(); if (pendingSession == session) pendingSession = null;
+        downloading = false; toolbar.setSubtitle(R.string.store_sketchub_download_hint); finishIfIdle();
+    }
+
+    private void restore(SketchubProjectArchive.Session session, SketchubProjectArchive.Candidate candidate) {
+        String size = String.format(Locale.US, "%.1f MB", candidate.file.length() / 1048576f);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(title == null || title.isEmpty() ? getString(R.string.store_sketchub_download_title) : title)
+                .setMessage(getString(R.string.store_sketchub_import_message, size)
+                        + (candidate.localLibraries ? "\n\n" + getString(R.string.store_sketchub_local_libraries) : ""))
+                .setPositiveButton(candidate.localLibraries ? R.string.common_word_copy : R.string.store_sketchub_import,
+                        (d, w) -> restoreConfirmed(session, candidate.file, candidate.localLibraries))
+                .setNegativeButton(android.R.string.cancel, (d, w) -> cancelSession(session))
+                .setOnCancelListener(d -> cancelSession(session));
+        if (candidate.localLibraries) builder.setNeutralButton(R.string.backup_dont_copy,
+                (d, w) -> restoreConfirmed(session, candidate.file, false));
+        builder.show();
+    }
+
+    private void restoreConfirmed(SketchubProjectArchive.Session session, File file, boolean libraries) {
+        pendingSession = null; // RestoreAsyncTask owns the file, even if this Activity is destroyed.
+        try {
+            new BackupRestoreManager(this).doRestore(file.getAbsolutePath(), libraries, () -> {
+                ProjectsFragment.refreshOnShow = true; session.close(); downloading = false;
+                if (!isFinishing() && !isDestroyed()) finish();
+            });
+        } catch (Exception error) { session.close(); downloading = false; PmUi.showError(this, error); }
     }
 }

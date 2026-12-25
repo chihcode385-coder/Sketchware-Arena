@@ -983,4 +983,12 @@
     <string name="clipboard_open_designer">افتح المصمم علشان تلصق عناصر XML</string>
     <string name="clipboard_exit_code_mode">اخرج من وضع الكود الأول علشان الحافظة تستخدم أحدث تصميم وبلوكات</string>
     <string name="clipboard_changed">الشاشة المستهدفة اتغيّرت. راجع اللصق تاني.</string>
+    <string name="store_sketchub_detected">الملف اتفحص — اختار طريقة الاستيراد</string>
+    <string name="store_sketchub_choose_project">اختار مشروع من الملف اللي اتحمّل</string>
+    <string name="store_sketchub_android_source">مشروع Android Studio بالمصدر</string>
+    <string name="store_sketchub_swb">نسخة مشروع Sketchware (SWB)</string>
+    <string name="store_sketchub_android_message">الملف ده فيه مصدر مشروع أندرويد، مش نسخة Sketchware. راجع إعدادات الاستيراد الأول، وبعدها حوّل منطق Java/Kotlin وتصميم XML المدعوم لسكتشوير. الكود غير المدعوم وواجهات Compose والمكتبات ممكن يحتاجوا تعديل يدوي؛ التحويل مش ضمان إن المشروع هيعمل Build من غير تعديلات.</string>
+    <string name="store_sketchub_android_review">مراجعة استيراد مشروع أندرويد</string>
+    <string name="store_sketchub_import_location">Sketchub ← مشاريعي</string>
+    <string name="store_sketchub_local_libraries">النسخة دي معاها مكتبات محلية. اختار «نسخ» علشان تستورد المشروع ومعاه المكتبات، أو «عدم النسخ» علشان تستورده من غير نسخها.</string>
 </resources>

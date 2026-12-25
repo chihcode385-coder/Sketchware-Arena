@@ -10,7 +10,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,8 +23,6 @@ import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 import javax.crypto.Cipher;
 
@@ -180,15 +177,11 @@ public final class SketchubAccount {
         return link;
     }
 
-    /**
-     * Downloads the project into {@code target} as a Sketchware backup (.swb). Sketchub sends every project as a zip:
-     * either the .swb itself or a zip around it, which is unpacked.
-     */
+    /** Downloads the original project archive unchanged; the shared Sketchub router detects SWB vs Android source. */
     public void download(String projectId, File target) throws IOException {
         String link = downloadLink(projectId);
         File parent = target.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Can't create " + parent);
-        File zip = new File(target.getAbsolutePath() + ".download");
         HttpURLConnection connection = (HttpURLConnection) new URL(link).openConnection();
         connection.setConnectTimeout(30000);
         connection.setReadTimeout(120000);
@@ -196,60 +189,13 @@ public final class SketchubAccount {
         try {
             int code = connection.getResponseCode();
             if (code >= 400) throw new IOException("Sketchub file: HTTP " + code);
-            try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(zip)) {
-                copy(in, out);
+            try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(target)) {
+                pro.sketchware.activities.main.fragments.projects_store.SketchubProjectArchive.copyDownload(in, out);
             }
+        } catch (IOException | RuntimeException error) {
+            target.delete();throw error;
         } finally {
             connection.disconnect();
-        }
-        try {
-            unwrap(zip, target);
-        } finally {
-            //noinspection ResultOfMethodCallIgnored
-            zip.delete();
-        }
-    }
-
-    /** A .swb is a zip with "project" / "data" entries; anything else is a zip that contains the backup. */
-    private static void unwrap(File zip, File target) throws IOException {
-        String inner = null;
-        boolean isBackup = false;
-        try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
-            ZipEntry entry;
-            while ((entry = in.getNextEntry()) != null) {
-                String name = entry.getName();
-                String lower = name.toLowerCase(java.util.Locale.ROOT);
-                if (name.equals("project") || name.startsWith("data/") || name.startsWith("res/")
-                        || name.equals("file") || name.equals("library") || name.equals("view") || name.equals("logic")) {
-                    isBackup = true;
-                }
-                if (!entry.isDirectory() && (lower.endsWith(".swb") || lower.endsWith(".sh") || lower.endsWith(".zip"))
-                        && inner == null) {
-                    inner = name;
-                }
-            }
-        }
-        if (isBackup || inner == null) {
-            copyFile(zip, target);
-            return;
-        }
-        try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
-            ZipEntry entry;
-            while ((entry = in.getNextEntry()) != null) {
-                if (entry.getName().equals(inner)) {
-                    try (OutputStream out = new FileOutputStream(target)) {
-                        copy(in, out);
-                    }
-                    return;
-                }
-            }
-        }
-        throw new IOException("The project's zip is empty");
-    }
-
-    private static void copyFile(File from, File to) throws IOException {
-        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
-            copy(in, out);
         }
     }
 
