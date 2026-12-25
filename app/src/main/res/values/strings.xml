@@ -2686,4 +2686,18 @@ ACTION_VIEW
     <string name="store_sketchub_android_review">Review Android project import</string>
     <string name="store_sketchub_import_location">Sketchub → My projects</string>
     <string name="store_sketchub_local_libraries">This backup includes local libraries. Import it and copy those libraries too, or choose “Do not copy” to import without copying them.</string>
+
+    <!-- GitHub repository text editor -->
+    <string name="github_editor_save">Commit to GitHub</string>
+    <string name="github_editor_reload">Reload from GitHub</string>
+    <string name="github_editor_commit_message">Commit message</string>
+    <string name="github_editor_message_required">Enter a commit message.</string>
+    <string name="github_editor_read_only">Read only: this repository was opened without write access.</string>
+    <string name="github_editor_hint">UTF-8 text · Save creates a commit on the displayed branch.</string>
+    <string name="github_editor_wait">Please wait for the GitHub operation to finish.</string>
+    <string name="github_editor_unsupported">This editor supports UTF-8 text only, not binary files, symlinks or submodules. Long press the file in the browser for download options.</string>
+    <string name="github_editor_too_large">The text editor supports files up to 1 MiB. Long press the file in the browser to download it.</string>
+    <string name="github_editor_conflict">GitHub rejected the update. The remote file may have changed, or branch rules may block the commit. Your draft is still here; copy it before reloading.</string>
+    <string name="github_editor_error">GitHub operation failed; no successful save was confirmed. %1$s</string>
+    <string name="github_editor_reload_warning">Reloading will replace your unsaved edits with the latest version on GitHub. Continue?</string>
 </resources>

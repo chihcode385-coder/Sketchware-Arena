@@ -1,6 +1,10 @@
 package pro.sketchware.activities.github;
 
+import android.content.Intent;
 import android.os.Bundle;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import android.view.View;
 
 import androidx.activity.OnBackPressedCallback;
@@ -26,7 +30,7 @@ import pro.sketchware.utility.PhoneImporter;
 import pro.sketchware.utility.SketchwareUtil;
 
 /**
- * Browses a repository. Long press: rename / delete / download (file or folder). FAB: create folder, create file,
+ * Browses a repository. Tap a file to open its text editor. Long press: rename / delete / download (file or folder). FAB: create folder, create file,
  * import file(s), import folder. Read-only mode (other people's repositories): download only.
  */
 public class GitHubBrowserActivity extends GitHubBaseActivity {
@@ -34,6 +38,11 @@ public class GitHubBrowserActivity extends GitHubBaseActivity {
     public static final String EXTRA_REPO = "repo";
     public static final String EXTRA_BRANCH = "branch";
     public static final String EXTRA_READ_ONLY = "read_only";
+
+    private final ActivityResultLauncher<Intent> editorLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK) load();
+            });
 
     private String repo;
     private String branch;
@@ -130,7 +139,15 @@ public class GitHubBrowserActivity extends GitHubBaseActivity {
             path = item.optString("path");
             load();
         } else {
-            onLongClick(entry);
+            if (!"file".equals(item.optString("type")) || item.has("submodule_git_url") || item.has("target")) {
+                SketchwareUtil.toastError(getString(R.string.github_editor_unsupported));
+                return;
+            }
+            editorLauncher.launch(new Intent(this, GitHubFileEditorActivity.class)
+                    .putExtra(EXTRA_REPO, repo)
+                    .putExtra(EXTRA_BRANCH, branch)
+                    .putExtra(EXTRA_READ_ONLY, readOnly)
+                    .putExtra(GitHubFileEditorActivity.EXTRA_PATH, item.optString("path")));
         }
     }
 

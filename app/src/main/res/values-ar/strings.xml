@@ -991,4 +991,18 @@
     <string name="store_sketchub_android_review">مراجعة استيراد مشروع أندرويد</string>
     <string name="store_sketchub_import_location">Sketchub ← مشاريعي</string>
     <string name="store_sketchub_local_libraries">النسخة دي معاها مكتبات محلية. اختار «نسخ» علشان تستورد المشروع ومعاه المكتبات، أو «عدم النسخ» علشان تستورده من غير نسخها.</string>
+
+    <!-- GitHub repository text editor -->
+    <string name="github_editor_save">حفظ على GitHub</string>
+    <string name="github_editor_reload">إعادة التحميل من GitHub</string>
+    <string name="github_editor_commit_message">رسالة الحفظ</string>
+    <string name="github_editor_message_required">اكتب رسالة للحفظ.</string>
+    <string name="github_editor_read_only">للقراءة فقط: المستودع مفتوح بدون صلاحية التعديل.</string>
+    <string name="github_editor_hint">نص UTF-8 · الحفظ ينشئ commit على الفرع المعروض.</string>
+    <string name="github_editor_wait">استنى لحد ما عملية GitHub تخلص.</string>
+    <string name="github_editor_unsupported">المحرر بيدعم نصوص UTF-8 فقط، مش الملفات الثنائية أو الروابط الرمزية أو المستودعات الفرعية. اضغط مطولًا على الملف في المتصفح لخيارات التنزيل.</string>
+    <string name="github_editor_too_large">محرر النصوص بيدعم ملفات لحد 1 ميبيبايت. اضغط مطولًا على الملف في المتصفح لتنزيله.</string>
+    <string name="github_editor_conflict">GitHub رفض التحديث. الملف ممكن يكون اتغير أو قواعد الفرع مانعة الحفظ. تعديلاتك لسه موجودة؛ انسخها قبل إعادة التحميل.</string>
+    <string name="github_editor_error">عملية GitHub فشلت؛ ما اتأكدش نجاح الحفظ. %1$s</string>
+    <string name="github_editor_reload_warning">إعادة التحميل هتستبدل تعديلاتك اللي لسه متحفظتش بآخر نسخة على GitHub. تكمّل؟</string>
 </resources>

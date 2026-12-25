@@ -310,6 +310,51 @@ public final class GitHubClient {
         }
     }
 
+    /** Current branch version, with bounded blob download and strict, lossless UTF-8 decoding. */
+    public EditorFile loadEditorFile(String fullName, String path, String branch) throws IOException, JSONException {
+        JSONObject entry = new JSONObject(request("GET", "/repos/" + fullName + "/contents/" + encodePath(path)
+                + "?ref=" + Uri.encode(branch), null, 2 * 1024 * 1024));
+        if (!"file".equals(entry.optString("type")) || entry.has("submodule_git_url") || entry.has("target")) {
+            throw new GitHubTextFile.UnsupportedFileException(false);
+        }
+        GitHubTextFile.checkSize(entry.getLong("size"));
+        String sha = entry.getString("sha");
+        JSONObject blob = new JSONObject(request("GET", "/repos/" + fullName + "/git/blobs/" + sha,
+                null, 2 * 1024 * 1024));
+        GitHubTextFile.checkSize(blob.getLong("size"));
+        if (!"base64".equals(blob.optString("encoding"))) throw new GitHubTextFile.UnsupportedFileException(false);
+        byte[] bytes;
+        try {
+            bytes = Base64.decode(blob.getString("content"), Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid GitHub blob encoding", e);
+        }
+        return new EditorFile(sha, GitHubTextFile.decode(bytes));
+    }
+
+    public static final class EditorFile {
+        public final String sha;
+        public final String text;
+
+        EditorFile(String sha, String text) {
+            this.sha = sha;
+            this.text = text;
+        }
+    }
+
+    /** Contents API update: expected blob SHA prevents overwriting a concurrently changed file. */
+    public String saveEditorFile(String fullName, String path, String branch, String expectedSha,
+                                 String text, String message) throws IOException, JSONException {
+        if (expectedSha == null || expectedSha.isEmpty()) throw new IOException("Missing original file SHA");
+        byte[] bytes = GitHubTextFile.encode(text);
+        JSONObject body = new JSONObject().put("branch", branch).put("sha", expectedSha)
+                .put("message", message).put("content", Base64.encodeToString(bytes, Base64.NO_WRAP));
+        JSONObject saved = new JSONObject(request("PUT", "/repos/" + fullName + "/contents/" + encodePath(path), body.toString()));
+        String nextSha = saved.getJSONObject("content").getString("sha");
+        if (nextSha.isEmpty()) throw new IOException("GitHub did not confirm the saved file version");
+        return nextSha;
+    }
+
     /** A change for {@link #commit}: new content, an existing blob moved to another path, or a deletion. */
     public static final class Change {
         final byte[] content;
@@ -567,6 +612,10 @@ public final class GitHubClient {
     }
 
     private String request(String method, String path, @Nullable String json) throws IOException {
+        return request(method, path, json, Integer.MAX_VALUE);
+    }
+
+    private String request(String method, String path, @Nullable String json, int maxBytes) throws IOException {
         Request.Builder builder = new Request.Builder()
                 .url(path.startsWith("http") ? path : API + path)
                 .header("Accept", "application/vnd.github+json")
@@ -578,13 +627,26 @@ public final class GitHubClient {
             body = RequestBody.create("{}", JSON);
         }
         builder.method(method, body);
-        return execute(builder.build());
+        return execute(builder.build(), maxBytes);
     }
 
     private String execute(Request request) throws IOException {
+        return execute(request, Integer.MAX_VALUE);
+    }
+
+    private String execute(Request request, int maxBytes) throws IOException {
         try (Response response = http.newCall(request).execute()) {
             ResponseBody body = response.body();
-            String text = body == null ? "" : body.string();
+            String text;
+            if (body == null) {
+                text = "";
+            } else if (maxBytes == Integer.MAX_VALUE) {
+                text = body.string();
+            } else {
+                try (InputStream in = body.byteStream()) {
+                    text = new String(GitHubTextFile.readBounded(in, maxBytes), java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
             if (!response.isSuccessful()) {
                 String message = text;
                 try {
