@@ -43,7 +43,7 @@ public final class ClipboardPastePlan {
             plan.review.add("Blocks → "+openId+" · "+openEvent+" ("+payload.size()+")");
         } else if(entry.kind.equals("MORE_BLOCK")) {
             String old=ImportReviewModel.baseName(primary.name),name=destination==null||destination.isBlank()?old:destination.trim();
-            if(!name.matches("[A-Za-z_][A-Za-z0-9_]*")||Set.of("class","return","if","for","while","null","true","false","this","super","fun","val","var").contains(name))throw new IllegalArgumentException("Invalid More Block name");
+            if(!name.matches("[A-Za-z_][A-Za-z0-9_]*")||Arrays.asList(a.a.a.uq.b).contains(name)||Set.of("fun","val","var","when","object","in","is","as","typealias").contains(name))throw new IllegalArgumentException("Invalid More Block name");
             if(!old.equals(name)) {
                 rename(payload,old,name);for(Item i:source)rename(i.blocks,old,name);
                 primary.name=name+primary.name.substring(old.length());primary.id="MoreBlock:"+name;
@@ -84,7 +84,7 @@ public final class ClipboardPastePlan {
             changed=false;
             for(Item item:source)if(Set.of("Variable","List","Component","MoreBlock").contains(item.kind)
                     && !required.containsKey(item.id) && refers(tokens,item)) {
-                required.put(item.id,item);tokens.addAll(tokens(item.blocks));tokens.addAll(tokens(item.name));if(item.component!=null)tokens.addAll(tokens(ProjectClipboard.JSON.toJson(item.component)));changed=true;
+                required.put(item.id,item);tokens.addAll(tokens(item.blocks));tokens.addAll(tokens(item.detail()));if(item.component!=null)tokens.addAll(tokens(ProjectClipboard.JSON.toJson(item.component)));changed=true;
             }
         }while(changed);
         Set<String> primaryIds=new HashSet<>();for(Item i:plan.additions)primaryIds.add(i.id);
@@ -127,7 +127,7 @@ public final class ClipboardPastePlan {
         for(BlockBean b:allBlocks)if("addSourceDirectly".equals(b.opCode)){
             plan.warnings.add("Raw source is retained unchanged. Review local names, helper files, custom blocks and library requirements.");break;
         }
-        StringBuilder text=new StringBuilder(ProjectClipboard.JSON.toJson(payload));for(Item i:required.values())text.append(ProjectClipboard.JSON.toJson(i));
+        StringBuilder text=new StringBuilder(ProjectClipboard.JSON.toJson(payload));for(Item i:required.values())text.append(ProjectClipboard.JSON.toJson(i)).append(i.detail());
         plan.warnings.add("Review custom blocks, libraries, helper source files and any event-specific context; these are not copied by the clipboard.");
         plan.resources(text.toString());return plan;
     }

@@ -15,6 +15,8 @@ public final class ClipboardGraphs {
             int id=number(b.id);
             if(b.opCode==null||b.spec==null||b.type==null||b.parameters==null||ids.put(id,b)!=null)
                 throw new IllegalArgumentException("Invalid/duplicate clipboard block");
+            for(String parameter:b.parameters)if(parameter!=null&&parameter.startsWith("@")&&!isReference(parameter))
+                throw new IllegalArgumentException("Invalid reporter reference");
         }
         for(BlockBean b:blocks)for(int ref:refs(b)) {
             if(!ids.containsKey(ref))throw new IllegalArgumentException("Incomplete block selection: "+ref);

@@ -89,8 +89,6 @@ public final class ProjectClipboard {
                 ||entry.blocks==null||entry.views==null||entry.inventory==null||entry.sourceViews==null||entry.resources==null)
             throw new IllegalArgumentException("Invalid clipboard entry");
         ClipboardGraphs.validate(entry.blocks);
-        if(entry.blocks.stream().anyMatch(b->b.parameters.stream().anyMatch(p->p!=null&&p.startsWith("@")&&!p.matches("@[0-9]+"))))
-            throw new IllegalArgumentException("Invalid reporter reference");
         if((entry.kind.equals("EVENT")||entry.kind.equals("MORE_BLOCK"))&&entry.member==null)throw new IllegalArgumentException("Missing copied member");
         if(entry.kind.equals("BLOCKS")&&entry.blocks.isEmpty())throw new IllegalArgumentException("No blocks selected");
         if(entry.kind.equals("XML")&&entry.views.isEmpty())throw new IllegalArgumentException("No design elements selected");

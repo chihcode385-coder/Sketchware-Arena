@@ -36,6 +36,7 @@ public final class ProjectClipboardTest {
         b.nextBlock=8;rejects(()->ClipboardGraphs.validate(source),"cycle");b.nextBlock=-1;
         d.nextBlock=9;rejects(()->ClipboardGraphs.validate(source),"multiple parents");d.nextBlock=-1;
         rejects(()->ClipboardGraphs.renumber(source,Integer.MAX_VALUE-1),"overflow");
+        rejects(()->ClipboardGraphs.validate(list(block(1,"noop","noop","@not_an_id"))),"malformed reporter reference");
         var chain=new ArrayList<BlockBean>();for(int i=0;i<12000;i++){BlockBean v=block(i,"noop","noop");v.nextBlock=i==11999?-1:i+1;chain.add(v);}
         check(ClipboardGraphs.renumber(chain,4).get(11999).id.equals("12003"),"long graph is iterative");
     }
@@ -97,6 +98,7 @@ public final class ProjectClipboardTest {
         // Renaming the primary updates references from its recursive dependency too; conflicting local helpers stay untouched.
         rejects(()->plan(m,target,more,null,null,"renamed",false),"recursive helper conflict after rename");
         ProjectFileBean fresh=new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY,"fresh");
+        rejects(()->plan(m,fresh,more,null,null,"public",false),"reserved Java More Block name");
         var renamed=plan(m,fresh,more,null,null,"renamed",false);renamed.apply(()->{});
         check(m.g.get(fresh.getJavaName()).stream().anyMatch(v->v.first.equals("renamed")),"renamed More Block added");
         check(m.a(fresh.getJavaName(),"helper_moreBlock").get(0).spec.equals("renamed"),"recursive dependency call renamed");
@@ -114,6 +116,13 @@ public final class ProjectClipboardTest {
         rejects(()->ClipboardPastePlan.prepare(m,target,resource,"onCreate","initializeLogic",null,false,p->false),"missing resource");
         boolean[] exists={true};var resourcePlan=ClipboardPastePlan.prepare(m,target,resource,"onCreate","initializeLogic",null,false,p->exists[0]);exists[0]=false;
         rejects(()->resourcePlan.apply(()->{}),"resource removed after review");
+        String property=pro.sketchware.importer.KotlinPropertyDeclaration.parse("private var caption: String = _formatCaption()").storageValue();
+        m.e.get(s).add(new Pair<>(6,property));m.g.get(s).add(new Pair<>("formatCaption[String]","formatCaption[String]"));
+        m.a(s,"formatCaption[String]_moreBlock",list(block(1,"addSourceDirectly","add source directly %s.inputOnly","return \"caption\"")));
+        var propertyEntry=ProjectClipboard.blocks(m,source,"onCreate","initializeLogic",list(block(1,"getVar","caption")));
+        var propertyPlan=plan(m,fresh,propertyEntry,"onCreate","initializeLogic",null,false);
+        check(propertyPlan.review.stream().anyMatch(v->v.contains("formatCaption")),"encoded Kotlin initializer helper dependency retained");
+        propertyPlan.apply(()->{});check(m.g.get(fresh.getJavaName()).stream().anyMatch(v->v.first.equals("formatCaption[String]")),"initializer helper actually written");
     }
     static void eventTests(eC m,ProjectFileBean source,ProjectFileBean target)throws Exception{
         String s=source.getJavaName(),t=target.getJavaName();
@@ -167,6 +176,16 @@ public final class ProjectClipboardTest {
         try {
             eC m=new eC("172");ProjectFileBean s=new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY,"source"),t=new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY,"target");
             graphTests();storeTests(root,m,s);logicTests(m,s,t);eventTests(m,s,t);xmlTests(m,s,t);resourceInventory(m,s);
+            StringBuffer savedLogic=new StringBuffer(),savedViews=new StringBuffer();m.a(savedLogic);m.b(savedViews);
+            eC reopened=new eC("172");reopened.a(new BufferedReader(new StringReader(savedLogic.toString())));reopened.b(new BufferedReader(new StringReader(savedViews.toString())));
+            check(state(m).equals(state(reopened)),"pasted Logic changes survived save/reopen");
+            check(m.c.keySet().equals(reopened.c.keySet()),"Designer files survived save/reopen");
+            for(var file:m.c.entrySet()) {
+                Map<String,ViewBean> beforeViews=new TreeMap<>(),afterViews=new TreeMap<>();
+                for(ViewBean v:file.getValue())beforeViews.put(v.id,v);
+                for(ViewBean v:reopened.c.get(file.getKey()))afterViews.put(v.id,v);
+                check(ProjectClipboard.JSON.toJsonTree(beforeViews).equals(ProjectClipboard.JSON.toJsonTree(afterViews)),"pasted Designer node content survived save/reopen: "+file.getKey());
+            }
             System.out.println("PASS project clipboard: "+checks+" checks (real store/model/graphs/review/rollback/XML)");
         }finally{field.set(null,old);}
     }
