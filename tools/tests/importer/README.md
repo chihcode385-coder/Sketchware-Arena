@@ -400,7 +400,9 @@ extraction directories are also cleaned. Ordinary cancel/failure/success cleanup
 is tested where it is JVM-testable; process death can still leave cache files.
 The router limits a download to 2 GiB, aggregate streamed expanded data to 2 GiB,
 50,000 entries, 64 archives and three nested wrapper levels. All archive entries
-are path-checked and read/CRC-checked before routing. These limits intentionally
+are path-checked and read/CRC-checked before routing. The source extractor uses
+the same central-directory interpretation, not unreviewed local-header-only
+entries (a local/central-name disagreement fixture is included). These limits intentionally
 apply to Sketchub downloads, not to the block JSON size policy from task171.
 Local SWB libraries retain an explicit copy/do-not-copy choice. Authentication,
 API-key handling and the captcha flow are otherwise unchanged.

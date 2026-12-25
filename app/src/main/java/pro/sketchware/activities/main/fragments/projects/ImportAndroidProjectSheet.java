@@ -19,9 +19,7 @@ import androidx.fragment.app.FragmentManager;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,7 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 import dev.pranav.filepicker.FilePickerCallback;
 import dev.pranav.filepicker.FilePickerDialogFragment;
@@ -671,10 +669,12 @@ public class ImportAndroidProjectSheet {
         String canonicalOut = outDir.getCanonicalPath() + File.separator;
         int count = 0;
         byte[] buffer = new byte[64 * 1024];
-        try (InputStream in = new BufferedInputStream(new FileInputStream(zip));
-             ZipInputStream zis = new ZipInputStream(in)) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
+        // Use the same central-directory entries as the validated download. A second, sequential
+        // ZIP interpretation could see hidden/local-header-only entries that were never reviewed.
+        try (ZipFile archive = new ZipFile(zip)) {
+            java.util.Enumeration<? extends ZipEntry> entries = archive.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
                 // Skip build outputs and IDE folders, they're big and never needed
                 if (isJunkEntry(name)) continue;
@@ -688,9 +688,9 @@ public class ImportAndroidProjectSheet {
                 }
                 File parent = target.getParentFile();
                 if (parent != null) parent.mkdirs();
-                try (OutputStream os = new FileOutputStream(target)) {
+                try (InputStream in = archive.getInputStream(entry); OutputStream os = new FileOutputStream(target)) {
                     int read;
-                    while ((read = zis.read(buffer)) > 0) os.write(buffer, 0, read);
+                    while ((read = in.read(buffer)) != -1) os.write(buffer, 0, read);
                 }
                 count++;
             }

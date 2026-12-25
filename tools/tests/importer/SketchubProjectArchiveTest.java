@@ -124,6 +124,10 @@ public final class SketchubProjectArchiveTest {
             try(var one=stage(cache,backup);var two=stage(cache,backup)){check(!one.download.equals(two.download),"concurrent downloads overwrite each other");}
             routeAndConvert(root,zip(android("",false)),false);
             routeAndConvert(root,zip(android("repository-main/",true)),true);
+            // A local-header name must not change the central-directory entries reviewed by the router.
+            byte[] centralSource=zip(android("",false));int localNameLength=(centralSource[26]&255)|((centralSource[27]&255)<<8);
+            Arrays.fill(centralSource,30,30+localNameLength,(byte)'x');
+            routeAndConvert(root,centralSource,false);
             routeAndConvert(root,zip(Map.of("download/AndroidProject.zip",zip(android("nested/",false)))),false);
             var mixed=new LinkedHashMap<>(android("source/",false));mixed.put("Saved.swb",backup);
             try(var session=stage(cache,zip(mixed))){var c=session.inspect();check(c.size()==2&&c.stream().anyMatch(v->v.kind==SketchubProjectArchive.Kind.ANDROID)&&c.stream().anyMatch(v->v.kind==SketchubProjectArchive.Kind.SWB),"mixed download must offer source vs backup choice");}

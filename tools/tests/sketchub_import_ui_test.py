@@ -35,6 +35,7 @@ check(sheet.index('executor.execute(() -> {\n                try { deleteExtract
 check('showWithSource(source, null)' in sheet, 'existing GitHub/local API compatibility lost')
 check('Files.createTempDirectory(importCache.toPath()' in sheet, 'parallel import extraction directory collision')
 check(sheet.index('extractedDir = out; //') < sheet.index('int count = unzip(source, out);'), 'failed partial extraction cannot be cleaned')
+check('ZipFile archive = new ZipFile(zip)' in sheet and 'ZipInputStream zis' not in sheet, 'extraction must use the validated central-directory interpretation')
 check('ImportReviewUi.inventory' in sheet and 'ProjectSourceUpdate.choose' in sheet, 'source-review/update safeguards removed')
 check('android_studio_project' in search, 'Android Studio search type missing')
 check('crc.getValue()!=entry.getCrc()' in router and 'budget.expanded>MAX_BYTES' in router, 'stream/CRC validation missing')
