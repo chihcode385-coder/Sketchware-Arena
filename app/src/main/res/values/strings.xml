@@ -2640,4 +2640,12 @@ ACTION_VIEW
     <string name="external_swb_confirm">Import %1$s as a new project? Your existing projects will not be replaced.</string>
     <string name="external_swb_import">Import</string>
     <string name="external_swb_failed">Could not open SWB backup</string>
+
+    <string name="pm_folder_export">Export project folder (ZIP)</string>
+    <string name="pm_folder_import">Import project folder (ZIP)</string>
+    <string name="pm_folder_import_desc">Restore an exported folder with its projects and subfolders</string>
+    <string name="pm_folder_preparing">Preparing project folder…</string>
+    <string name="pm_folder_exported">Folder exported: %1$d projects</string>
+    <string name="pm_folder_imported">Folder imported: %1$d projects</string>
+    <string name="pm_folder_confirm">Import “%1$s” with %2$d projects and %3$d folders into the current folder? New project and folder IDs will be created; existing projects will not be replaced.</string>
 </resources>

@@ -20,7 +20,7 @@ public final class BlockManagerState {
     private static ArrayList<HashMap<String,Object>> readRows(File file,boolean wrapper)throws IOException {
         if(!file.exists())return new ArrayList<>();
         String text=new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8);
-        Object decoded=BlockJsonImport.decode(text,64*1024*1024);
+        Object decoded=BlockJsonImport.decode(text);
         if(wrapper){if(!(decoded instanceof Map<?,?> map))throw new IOException("Invalid folder file");decoded=map.get("folders");}
         if(!(decoded instanceof List<?> list))throw new IOException("Invalid manager file: "+file.getName());
         ArrayList<HashMap<String,Object>> rows=new ArrayList<>();

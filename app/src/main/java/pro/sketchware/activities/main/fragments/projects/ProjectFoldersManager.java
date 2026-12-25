@@ -441,50 +441,81 @@ public final class ProjectFoldersManager {
     }
 
     private void save() {
-        if (!loaded) {
-            Log.w(TAG, "Not saving folders, data wasn't loaded successfully");
-            return;
-        }
-        try {
-            JSONObject root = new JSONObject();
-            root.put("version", 1);
+        try { saveOrThrow(); }
+        catch (Exception e) { Log.e(TAG, "Failed to save " + file, e); }
+    }
 
+    private void saveOrThrow() throws IOException {
+        if (!loaded) throw new IOException("Project folders could not be loaded");
+        try {
+            JSONObject root = new JSONObject(); root.put("version", 1);
             JSONArray folderArray = new JSONArray();
             for (Folder folder : folders.values()) {
                 JSONObject obj = new JSONObject();
-                obj.put("id", folder.id);
-                obj.put("name", folder.name);
-                obj.put("parent", folder.parentId);
-                obj.put("created", folder.createdAt);
+                obj.put("id", folder.id); obj.put("name", folder.name);
+                obj.put("parent", folder.parentId); obj.put("created", folder.createdAt);
                 if (!folder.icon.isEmpty()) obj.put("icon", folder.icon);
                 folderArray.put(obj);
             }
             root.put("folders", folderArray);
-
             JSONObject projects = new JSONObject();
-            for (Map.Entry<String, String> entry : projectFolders.entrySet()) {
-                projects.put(entry.getKey(), entry.getValue());
-            }
+            for (Map.Entry<String, String> entry : projectFolders.entrySet()) projects.put(entry.getKey(), entry.getValue());
             root.put("projects", projects);
-
-            File parent = file.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                throw new IOException("Couldn't create " + parent);
-            }
-            File tmp = new File(file.getAbsolutePath() + ".tmp");
-            try (OutputStream out = new FileOutputStream(tmp)) {
-                out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
-            }
-            if (!tmp.renameTo(file)) {
-                // Fallback: write directly
-                try (OutputStream out = new FileOutputStream(file)) {
-                    out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+            java.nio.file.Files.createDirectories(file.getParentFile().toPath());
+            java.nio.file.Path temp=java.nio.file.Files.createTempFile(file.getParentFile().toPath(),"project-folders-", ".tmp");
+            try {
+                java.nio.file.Files.write(temp,root.toString(2).getBytes(StandardCharsets.UTF_8));
+                try { java.nio.file.Files.move(temp,file.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+                catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                    java.nio.file.Files.move(temp,file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
+            } finally { java.nio.file.Files.deleteIfExists(temp); }
+        } catch (org.json.JSONException error) { throw new IOException("Invalid project folder metadata",error); }
+    }
+
+    /** Install a validated portable subtree in one metadata write, with fresh IDs and no existing-folder merges. */
+    public synchronized String importTree(pro.sketchware.projects.manager.ProjectFolderArchive.Manifest tree,
+            Map<String,String> restored,Map<String,File> icons,String destination) throws IOException {
+        ensureLoaded();
+        if (!loaded || (!isRoot(destination) && !folders.containsKey(destination)))
+            throw new IOException("Destination folder no longer exists or cannot be read");
+        pro.sketchware.projects.manager.ProjectFolderArchive.validate(tree);
+        if (restored.size()!=tree.projects.size()) throw new IOException("Incomplete project restore");
+        var oldFolders=new LinkedHashMap<>(folders);var oldMappings=new HashMap<>(projectFolders);
+        Map<String,String> ids=new HashMap<>();List<File> addedIcons=new ArrayList<>();
+        try {
+            for (var record:tree.folders) {
+                String parent=record.parent.isEmpty()?normalize(destination):ids.get(record.parent);
+                if(getPathNames(parent).size()>64)throw new IOException("Imported folder hierarchy exceeds 64 levels at this destination");
+                String base=record.name.trim(),name=base;
+                for(int n=2;nameExists(parent,name,null);n++) {
+                    String suffix=" ("+n+")";
+                    name=base.substring(0,Math.min(base.length(),MAX_NAME_LENGTH-suffix.length()))+suffix;
+                }
+                String id=UUID.randomUUID().toString();ids.put(record.id,id);
+                Folder folder=new Folder(id,name,parent,System.currentTimeMillis());
+                if(record.icon!=null && !record.icon.isEmpty()) {
+                    File source=icons.get(record.icon);
+                    if(source==null || !source.isFile())throw new IOException("Missing folder icon");
+                    File icon=newIconFile(id);addedIcons.add(icon);
+                    java.nio.file.Files.copy(source.toPath(),icon.toPath());folder.icon=icon.getName();
+                }
+                folders.put(id,folder);
             }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to save " + file, e);
+            java.util.Set<String> newProjects=new java.util.HashSet<>();
+            for(var project:tree.projects) {
+                String sc=restored.get(project.entry);
+                if(sc==null || !sc.matches("[0-9]+") || !newProjects.add(sc) || projectFolders.containsKey(sc))
+                    throw new IOException("Invalid or existing imported project ID");
+                projectFolders.put(sc,ids.get(project.folder));
+            }
+            saveOrThrow();
+            return ids.get(tree.folders.get(0).id);
+        } catch (IOException|RuntimeException failed) {
+            folders.clear();folders.putAll(oldFolders);projectFolders.clear();projectFolders.putAll(oldMappings);
+            for(File icon:addedIcons)try { java.nio.file.Files.deleteIfExists(icon.toPath()); }
+                catch(IOException error){failed.addSuppressed(error);}
+            throw failed;
         }
     }
 

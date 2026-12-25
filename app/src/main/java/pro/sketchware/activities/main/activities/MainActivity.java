@@ -156,6 +156,10 @@ public class MainActivity extends BasePermissionAppCompatActivity {
 
         setContentView(binding.getRoot());
         setSupportActionBar(binding.toolbar);
+        binding.toolbar.setOnClickListener(v -> {
+            if (currentNavItemId == R.id.item_sketchub)
+                pro.sketchware.activities.main.fragments.projects_store.SketchubSearchActivity.start(this, null, null);
+        });
 
         binding.statusBarOverlapper.setMinimumHeight(UI.getStatusBarHeight(this));
         UI.addSystemWindowInsetToPadding(binding.appbar, true, false, true, false);
@@ -291,6 +295,7 @@ public class MainActivity extends BasePermissionAppCompatActivity {
 
         activeFragment = projectsFragment;
         currentNavItemId = R.id.item_projects;
+        ((android.widget.TextView)binding.toolbar.findViewById(R.id.main_search_hint)).setText(R.string.msg_search_for_projects);
     }
 
     private void navigateToSketchubFragment() {
@@ -313,6 +318,7 @@ public class MainActivity extends BasePermissionAppCompatActivity {
 
         activeFragment = projectsStoreFragment;
         currentNavItemId = R.id.item_sketchub;
+        ((android.widget.TextView)binding.toolbar.findViewById(R.id.main_search_hint)).setText(R.string.store_search_hint);
     }
 
     @NonNull

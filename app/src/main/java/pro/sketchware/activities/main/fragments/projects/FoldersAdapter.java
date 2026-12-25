@@ -63,10 +63,17 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.FolderVi
         notifyDataSetChanged();
     }
 
+    @Override
+    public int getItemViewType(int position) {
+        return pro.sketchware.projects.manager.ProjectManagerUi.isGrid() ? 1 : 0;
+    }
+
     @NonNull
     @Override
     public FolderViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        return new FolderViewHolder(MyprojectsFolderItemBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+        return new FolderViewHolder(viewType == 1
+                ? MyprojectsFolderItemBinding.bind(LayoutInflater.from(parent.getContext()).inflate(R.layout.myprojects_folder_grid_item, parent, false))
+                : MyprojectsFolderItemBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
     }
 
     @Override
@@ -74,7 +81,7 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.FolderVi
         ProjectFoldersManager.Folder folder = shownFolders.get(position);
         Context context = holder.itemView.getContext();
 
-        holder.itemView.setBackgroundResource(ProjectsAdapter.getShapedBackgroundForList(shownFolders, position));
+        holder.itemView.setBackgroundResource(pro.sketchware.projects.manager.ProjectManagerUi.isGrid() ? R.drawable.project_item_shape_alone : ProjectsAdapter.getShapedBackgroundForList(shownFolders, position));
         holder.binding.folderName.setText(folder.name);
         holder.binding.folderSummary.setText(buildSummary(context, folder.id));
         bindIcon(holder, folder);

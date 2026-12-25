@@ -54,7 +54,7 @@ public final class BlockImportRecoveryTest {
         }
         String deep="[".repeat(45)+"0"+"]".repeat(45);reject(()->BlockJsonImport.parse(deep),"nested JSON");
         reject(()->BlockJsonImport.parse("["+String.join(",",Collections.nCopies(2001,a))+"]"),"block count limit");
-        reject(()->BlockJsonImport.read(new ByteArrayInputStream(new byte[BlockJsonImport.MAX_BYTES+1])),"file size limit");
+        check(BlockJsonImport.read(new ByteArrayInputStream((" ".repeat(8*1024*1024+1)).getBytes(StandardCharsets.UTF_8))).length()>8*1024*1024,"large JSON stream is no longer rejected by size");
         reject(()->BlockJsonImport.read(new ByteArrayInputStream(new byte[]{(byte)0xc3,0x28})),"malformed UTF8");
         check(BlockJsonImport.read(new ByteArrayInputStream(a.getBytes(StandardCharsets.UTF_8))).equals(a),"UTF8 read");
         check(BlockDependencyRecovery.coordinates("# comment\na.b:lib:1.0\n// comment\na.b:lib:1.0\nc.d:other:2.0").equals(List.of("a.b:lib:1.0","c.d:other:2.0")),"complete coordinate parsing dedupe");

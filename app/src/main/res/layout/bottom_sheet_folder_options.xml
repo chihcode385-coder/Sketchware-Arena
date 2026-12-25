@@ -64,6 +64,34 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/export_folder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:background="@drawable/project_item_shape_middle"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="16dp">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@null"
+                app:srcCompat="@drawable/ic_mtrl_folder" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:gravity="center_vertical"
+                android:text="@string/pm_folder_export"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                app:drawableEndCompat="@drawable/ic_mtrl_arrow_right" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/rename_folder"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

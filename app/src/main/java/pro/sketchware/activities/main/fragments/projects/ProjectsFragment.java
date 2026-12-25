@@ -100,6 +100,18 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                 pendingIconFolderId = null;
                 if (uri != null && folderId != null) setFolderIconFromUri(folderId, uri);
             });
+    private String pendingExportFolderId;
+    private String pendingImportFolderId=ProjectFoldersManager.ROOT;
+    private final ActivityResultLauncher<String> exportProjectFolder=registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("application/zip"),uri->{
+                String folder=pendingExportFolderId;pendingExportFolderId=null;
+                if(uri!=null && folder!=null)pro.sketchware.projects.manager.ProjectFolderTransfer.exportFolder(this,folder,uri);
+            });
+    private final ActivityResultLauncher<String[]> importProjectFolder=registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),uri->{
+                String parent=pendingImportFolderId;pendingImportFolderId=ProjectFoldersManager.ROOT;
+                if(uri!=null)pro.sketchware.projects.manager.ProjectFolderTransfer.importFolder(this,parent,uri);
+            });
     public final ActivityResultLauncher<Intent> openProjectSettings = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == Activity.RESULT_OK) {
             Intent data = result.getData();
@@ -150,6 +162,8 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             currentFolderId = savedInstanceState.getString(STATE_CURRENT_FOLDER, ProjectFoldersManager.ROOT);
+            pendingExportFolderId=savedInstanceState.getString("export_project_folder");
+            pendingImportFolderId=savedInstanceState.getString("import_project_folder",ProjectFoldersManager.ROOT);
             pendingNewProjectFolderId = savedInstanceState.getString(STATE_PENDING_FOLDER, ProjectFoldersManager.ROOT);
         }
         setEnterTransition(new MaterialFadeThrough());
@@ -202,6 +216,8 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_CURRENT_FOLDER, currentFolderId);
+        outState.putString("export_project_folder",pendingExportFolderId);
+        outState.putString("import_project_folder",pendingImportFolderId);
         outState.putString(STATE_PENDING_FOLDER, pendingNewProjectFolderId);
     }
 
@@ -242,6 +258,13 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
 
         String location = getString(R.string.project_folders_location, buildPath(currentFolderId));
         sheetBinding.location.setText(location);
+        sheetBinding.getRoot().findViewById(R.id.import_project_folder).setOnClickListener(v -> {
+            dialog.dismiss();
+            if(!ensureStoragePermission())return;
+            pendingImportFolderId=currentFolderId;
+            try{importProjectFolder.launch(new String[]{"*/*"});}
+            catch(Exception error){SketchwareUtil.toastError(error.getMessage());}
+        });
         sheetBinding.importSwbFolder.setOnClickListener(v -> {
             dialog.dismiss();
             if (!ensureStoragePermission()) return;
@@ -313,8 +336,8 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
                         && projectsAdapter != null && projectsAdapter.getItemCount() > 0) {
                     outRect.bottom = foldersGap;
                 }
-                // grid mode: outer margins of the two project columns
-                if (holder instanceof ProjectsAdapter.ProjectViewHolder
+                // grid mode: outer margins of both project/folder columns
+                if ((holder instanceof ProjectsAdapter.ProjectViewHolder || holder instanceof FoldersAdapter.FolderViewHolder)
                         && view.getLayoutParams() instanceof androidx.recyclerview.widget.GridLayoutManager.LayoutParams) {
                     int span = ((androidx.recyclerview.widget.GridLayoutManager.LayoutParams) view.getLayoutParams()).getSpanIndex();
                     if (span == 0) outRect.left = foldersGap;
@@ -438,17 +461,11 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         pro.sketchware.projects.manager.ProjectManagerUi.bindHeader(this, (android.widget.LinearLayout) header, recentProjects, showRecent);
     }
 
-    /** Project Manager: list or grid (2 columns, folders full width). */
+    /** Project Manager: list or grid (2 columns for projects AND folders). */
     public void applyViewMode() {
         if (binding == null || listAdapter == null) return;
         if (pro.sketchware.projects.manager.ProjectManagerUi.isGrid()) {
             androidx.recyclerview.widget.GridLayoutManager grid = new androidx.recyclerview.widget.GridLayoutManager(requireContext(), 2);
-            grid.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
-                @Override
-                public int getSpanSize(int position) {
-                    return foldersAdapter != null && position < foldersAdapter.getItemCount() ? 2 : 1;
-                }
-            });
             binding.myprojects.setLayoutManager(grid);
         } else {
             binding.myprojects.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(requireContext()));
@@ -754,6 +771,13 @@ public class ProjectsFragment extends DA implements FoldersAdapter.Listener {
         sheetBinding.openFolder.setOnClickListener(v -> {
             dialog.dismiss();
             openFolder(folder.id);
+        });
+        sheetBinding.getRoot().findViewById(R.id.export_folder).setOnClickListener(v -> {
+            dialog.dismiss();
+            if(!ensureStoragePermission())return;
+            pendingExportFolderId=folder.id;
+            try{exportProjectFolder.launch(pro.sketchware.projects.manager.ProjectFiles.safeName(folder.name)+".zip");}
+            catch(Exception error){pendingExportFolderId=null;SketchwareUtil.toastError(error.getMessage());}
         });
         sheetBinding.renameFolder.setOnClickListener(v -> {
             dialog.dismiss();

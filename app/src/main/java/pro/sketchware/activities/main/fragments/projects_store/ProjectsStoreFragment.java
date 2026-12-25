@@ -94,8 +94,6 @@ public class ProjectsStoreFragment extends Fragment {
             "Business", "Books & Reference", "Multi-Device", "Other"};
 
     private void setupSearch(View view) {
-        View bar = view.findViewById(R.id.store_search_bar);
-        if (bar != null) bar.setOnClickListener(v -> SketchubSearchActivity.start(requireContext(), null, null));
         View chips = view.findViewById(R.id.store_categories);
         if (chips instanceof com.google.android.material.chip.ChipGroup) {
             com.google.android.material.chip.ChipGroup group = (com.google.android.material.chip.ChipGroup) chips;
@@ -107,8 +105,6 @@ public class ProjectsStoreFragment extends Fragment {
                 group.addView(chip);
             }
         }
-        View bars = view.findViewById(R.id.store_search_bar);
-        if (bars != null) UI.addSystemWindowInsetToMargin(bars, true, false, true, false);
         View scroll = view.findViewById(R.id.store_categories_scroll);
         if (scroll != null) UI.addSystemWindowInsetToPadding(scroll, true, false, true, false);
         if (!isHidden()) requireActivity().addMenuProvider(searchMenu, getViewLifecycleOwner());

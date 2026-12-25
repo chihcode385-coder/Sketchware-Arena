@@ -150,7 +150,8 @@ public class ProjectsAdapter extends RecyclerView.Adapter<ProjectsAdapter.Projec
 
     @Override
     public void onBindViewHolder(@NonNull ProjectViewHolder holder, int position) {
-        boolean grid = holder.getItemViewType() == 1;
+        // ConcatAdapter isolates/remaps view types; holder.getItemViewType() is not the local 0/1 value.
+        boolean grid = pro.sketchware.projects.manager.ProjectManagerUi.isGrid();
         holder.itemView.setBackgroundResource(grid ? R.drawable.project_item_shape_alone : getShapedBackgroundForList(shownProjects, position));
         HashMap<String, Object> projectMap = shownProjects.get(position);
         String scId = MapUtils.c(projectMap, "sc_id");

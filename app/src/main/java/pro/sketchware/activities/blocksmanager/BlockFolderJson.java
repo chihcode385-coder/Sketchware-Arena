@@ -2,7 +2,6 @@ package pro.sketchware.activities.blocksmanager;
 
 import com.google.gson.Gson;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** Portable single-file folder bundle. IDs and palette indices never cross installations. */
@@ -67,7 +66,6 @@ public final class BlockFolderJson {
     public static String export(String id,List<HashMap<String,Object>> blocks,List<HashMap<String,Object>> palettes,
                                 List<HashMap<String,Object>> folders)throws IOException {
         String json=JSON.toJson(Map.of("format",FORMAT,"version",1,"folder",exportNode(id,blocks,palettes,folders,new HashSet<>(),0)));
-        if(json.getBytes(StandardCharsets.UTF_8).length>BlockJsonImport.MAX_BYTES)throw new IOException("Folder bundle exceeds 8 MB");
         parse(json); // Never report success for a bundle that the importer cannot restore.
         return json;
     }

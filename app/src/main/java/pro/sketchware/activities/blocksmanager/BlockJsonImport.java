@@ -6,20 +6,21 @@ import java.io.*;
 import java.nio.charset.*;
 import java.util.*;
 
-/** Strict, bounded block-file validation. No source is executed or dependencies downloaded on import. */
+/** Strict block-file validation. No source is executed or dependencies downloaded on import. */
 public final class BlockJsonImport {
-    public static final int MAX_BYTES = 8 * 1024 * 1024, MAX_BLOCKS = 2000;
+    public static final int MAX_BLOCKS = 2000;
     private BlockJsonImport() {}
     public static String read(InputStream in) throws IOException {
         if (in == null) throw new IOException("Cannot open the selected file");
-        ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] bytes = new byte[8192]; int count;
-        while ((count = in.read(bytes)) != -1) {
-            if (out.size() + count > MAX_BYTES) throw new IOException("JSON file exceeds 8 MB");
-            out.write(bytes, 0, count);
-        }
-        try { return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString(); }
-        catch (CharacterCodingException bad) { throw new IOException("The JSON file must be UTF-8", bad); }
+        // No arbitrary file-size ceiling: large source/attachments are valid blocks too.
+        var decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        Reader reader = new InputStreamReader(in, decoder);
+        StringBuilder out = new StringBuilder(); char[] buffer = new char[16384]; int count;
+        try {
+            while ((count = reader.read(buffer)) != -1) out.append(buffer, 0, count);
+            return out.toString();
+        } catch (CharacterCodingException bad) { throw new IOException("The JSON file must be UTF-8", bad); }
     }
     public static ArrayList<HashMap<String,Object>> parse(String json) throws IOException {
         Object value = decode(json);
@@ -61,9 +62,9 @@ public final class BlockJsonImport {
         return out;
     }
     /** Shared strict reader for versioned folder bundles as well as plain block lists. */
-    static Object decode(String json) throws IOException { return decode(json,MAX_BYTES); }
+    static Object decode(String json) throws IOException { return decode(json,Integer.MAX_VALUE); }
     static Object decode(String json,int maxChars) throws IOException {
-        if (json.length() > maxChars) throw new IOException("JSON file exceeds 8 MB");
+        if (json.length() > maxChars) throw new IOException("JSON exceeds the requested character limit");
         Object value;
         try (JsonReader reader = new JsonReader(new StringReader(json))) {
             reader.setLenient(false); value = readValue(reader,0);

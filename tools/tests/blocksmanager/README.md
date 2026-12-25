@@ -15,7 +15,7 @@ used by the other headless tests.
 - relocation as direct blocks into the selected folder/root and duplicate skip
   without overwriting or renaming code references;
 - strict JSON (including duplicate keys), required fields, malformed types,
-  invalid colors/languages, path traversal, nesting/block/file size limits and
+  invalid colors/languages, path traversal, nesting/block-count limits and
   malformed UTF-8;
 - strict complete Maven-coordinate parsing instead of substring matching;
 - recovery policy bans unavailable artifacts even under another version, requires
@@ -133,3 +133,26 @@ block is not rewritten. History covers the most recent import for the same manag
 paths, not manual edits/deletions or an unlimited stack. File batches roll back
 reported I/O failures, not a cross-file power-loss atomicity guarantee. Preview
 choices and batch reports are session UI; leaving/rotating cancels folder tests.
+
+
+## Large JSON files (task171)
+
+The arbitrary 8 MiB byte/character ceiling has been removed from ordinary block
+imports and single-file folder imports/exports. The UTF-8 stream reader decodes
+incrementally into characters instead of retaining both a full byte buffer and
+a second byte-array copy. Persisted manager state no longer has a separate
+64 Mi-character ceiling. Structural validation, duplicate handling, nesting and
+2,000-block limits are unchanged; this does not execute imported code or relax
+missing-library recovery/rewrite/compiler gates.
+
+`BlockLargeJsonTest` adds **14 JVM checks**: a real 9 MiB code payload, multibyte
+UTF-8 above 8 MiB but below 8M characters, plain JSON parsing, folder bundle
+export/import/plan, real three-file commit, reopened manager state and re-export.
+`BlockImportRecoveryTest` still passes **97 assertions**, with its previous size
+rejection replaced by acceptance; malformed UTF-8 still fails. Also rerun folder
+round-trip (55), recycled/active restore (21) and manager features (71).
+
+This is removal of a product size cap, not unlimited hardware memory. Parsing,
+review and persistence still retain data in memory; exceptionally large files
+can exhaust device memory/storage. Picker/rotation/device memory behavior needs
+Android testing.

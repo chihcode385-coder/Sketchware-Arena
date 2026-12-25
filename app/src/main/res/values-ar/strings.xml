@@ -945,4 +945,12 @@
     <string name="external_swb_confirm">تستورد %1$s كمشروع جديد؟ المشاريع الموجودة مش هتتستبدل.</string>
     <string name="external_swb_import">استيراد</string>
     <string name="external_swb_failed">تعذر فتح نسخة SWB</string>
+
+    <string name="pm_folder_export">تصدير فولدر المشاريع (ZIP)</string>
+    <string name="pm_folder_import">استيراد فولدر مشاريع (ZIP)</string>
+    <string name="pm_folder_import_desc">رجّع فولدر متصدّر بالمشاريع والفولدرات الفرعية</string>
+    <string name="pm_folder_preparing">جاري تجهيز فولدر المشاريع…</string>
+    <string name="pm_folder_exported">اتصدّر الفولدر: %1$d مشروع</string>
+    <string name="pm_folder_imported">اتستورد الفولدر: %1$d مشروع</string>
+    <string name="pm_folder_confirm">تستورد «%1$s» ومعاه %2$d مشروع و%3$d فولدر جوّه الفولدر الحالي؟ هيتم إنشاء مشاريع وفولدرات جديدة، من غير استبدال المشاريع الموجودة.</string>
 </resources>
