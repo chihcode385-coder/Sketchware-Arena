@@ -323,3 +323,47 @@ executed on the desktop JVM.
 The JVM checks do not test a real file-manager picker, URI grants, interactive
 permission/rotation UI, actual backup restoration on a phone, or on-device
 rendering. A whole Android/Flutter CI build is a separate required delivery gate.
+
+## Project clipboard (task172)
+
+`ProjectClipboardTest.java` (package `pro.sketchware.clipboard`) is a desktop
+main using the production clipboard classes, real `eC` model and private JSON
+files. It checks workspace/project isolation, independent snapshots, persistent
+multi-item ordering, concurrent copies, single deletion/clear, corruption/scope
+rejection, graph remapping/validation and a 12,000-node iterative traversal;
+read-only review, transitive/recursive More Block dependencies, dependency type
+conflicts, renaming and recursive call rewriting, event target/type validation,
+empty initialize-event fill versus nonempty-event rejection, argument and drawer
+context, missing/changed resources, stale review and injected model rollback;
+XML subtree/topological order, collision renaming, namespaced/plain ID reference
+rewrites and missing IDs, invalid/cyclic hierarchies and one-child containers.
+Resource inventory uses the real project image/sound/font directories.
+
+Compile with ECJ Java 17 and the app dependencies as above. The test redirects
+only the cached workspace root to its temporary directory. It does not simulate
+Android taps, dragging, rendering, activity lifecycle, undo/redo UI or process
+termination. `tools/tests/project_clipboard_ui_test.py` separately checks static
+menu/event/designer/logic wiring and EN/AR string coverage. Android + Flutter CI
+is still required; neither desktop test substitutes for a physical-device test.
+
+Usage: the clipboard toolbar icon opens history/copy actions. Copying a block
+via the existing drag-to-Copy action also retains a clipboard item while keeping
+the existing local duplicate behavior. Event rows offer Copy, and the clipboard
+has an Event/More Block picker. Designer copy supports the selected subtree or
+all design nodes. Paste preflight lists additions and manual review warnings;
+existing nonempty events are never replaced, and conflicting More Blocks require
+a different name. Empty built-in events can be filled after explicit review.
+Block groups are placed beside the event and must be connected normally (as with
+block collections); only connected blocks are saved by the existing editor.
+XML additions join Designer add-history; block groups join Logic add-history.
+New dependency declarations/whole events/More Blocks are model additions, not a
+single combined editor undo transaction. Save the project normally afterwards.
+
+The clipboard is app-private and scoped to the canonical workspace path and
+project ID; it is not the Android system clipboard and is not exported in SWB.
+No fixed clipboard history size is imposed; available memory/storage still
+limits large histories. Raw source, helper files, custom blocks/widgets,
+libraries and event-specific semantics need manual review; they are not cloned
+or installed. Drawer events are not retargeted across drawers. UI/pane rollback
+on ordinary insertion exceptions is best-effort; no process-death/power-loss
+transaction is claimed.

@@ -683,11 +683,16 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
                 optionsLayout = itemView.findViewById(R.id.event_option);
                 optionsLayout.setButtonOnClickListener(v -> {
                     if (!UiUtils.a()) {
+                        if(getLayoutPosition()<0||getLayoutPosition()>=getActiveList().size())return;
                         EventBean eventBean = getActiveList().get(getLayoutPosition());
                         if (v instanceof CollapsibleButton button) {
                             setAnimateNextTransformation(true);
                             int id = button.getButtonId();
-                            if (id == 2) {
+                            if (id == 3) {
+                                eventBean.isConfirmation=false;eventBean.isCollapsed=false;notifyItemChanged(getLayoutPosition());
+                                if(requireActivity() instanceof com.besome.sketch.design.DesignActivity design)
+                                    design.copyClipboardMember(currentActivity,eventBean);
+                            } else if (id == 2) {
                                 eventBean.buttonPressed = id;
                                 eventBean.isConfirmation = false;
                                 eventBean.isCollapsed = false;

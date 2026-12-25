@@ -2,6 +2,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/project_clipboard_open"
+        android:icon="@drawable/ic_project_clipboard"
+        android:orderInCategory="90"
+        android:title="@string/clipboard_title"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/design_option_menu_search"
         android:icon="@drawable/ic_mtrl_search"
         android:orderInCategory="100"

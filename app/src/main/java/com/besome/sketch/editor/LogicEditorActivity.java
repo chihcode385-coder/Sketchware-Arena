@@ -2085,6 +2085,39 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         return true;
     }
 
+    private pro.sketchware.clipboard.ProjectClipboardUi.Host clipboardHost() {
+        return new pro.sketchware.clipboard.ProjectClipboardUi.Host() {
+            @Override public String project(){return scId;}
+            @Override public ProjectFileBean file(){return M;}
+            @Override public String openId(){return id;}
+            @Override public String openEvent(){return eventName;}
+            @Override public void sync(){if(!p())throw new IllegalStateException(getString(R.string.activity_header_source_only));E();}
+            @Override public void insert(ArrayList<BlockBean> blocks){
+                ArrayList<BlockBean> normalized=pro.sketchware.clipboard.ClipboardGraphs.renumber(blocks,99000000);
+                for(BlockBean block:normalized)if(!a(block))throw new IllegalArgumentException("Unresolved More Block: "+block.spec);
+                int[] editor=new int[2];viewLogicEditor.getLocationOnScreen(editor);
+                int x=editor[0]+(int)wB.a(LogicEditorActivity.this,24f),y=editor[1]+(int)wB.a(LogicEditorActivity.this,64f);
+                java.util.Set<View> previous=new java.util.HashSet<>();
+                for(int n=0;n<o.getChildCount();n++)previous.add(o.getChildAt(n));
+                int previousId=o.g;
+                try {
+                    ArrayList<BlockBean> added=a(normalized,x,y,true);
+                    if(added.size()!=blocks.size())throw new IllegalStateException("Incomplete block paste");
+                    int[] pane=new int[2];o.getLocationOnScreen(pane);
+                    bC.d(scId).a(s(),added,x-pane[0],y-pane[1],null,null);
+                }catch(RuntimeException failed){
+                    // Pasted groups are detached from existing chains. Remove only newly created views.
+                    for(int n=o.getChildCount()-1;n>=0;n--)if(!previous.contains(o.getChildAt(n)))o.removeViewAt(n);
+                    o.g=previousId;o.b();throw failed;
+                }
+                C();
+            }
+            @Override public void changed(pro.sketchware.clipboard.ClipboardPastePlan plan){
+                a(0,0xffee7d16);invalidateOptionsMenu();
+            }
+        };
+    }
+
     private static final int MENU_AI_BLOCKS = 0x5A12;
 
     /** Sketchware Arena: the event's title as shown in the toolbar ("button1 onClick"…). */
@@ -2236,7 +2269,9 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     public boolean onOptionsItemSelected(@NonNull MenuItem menuItem) {
         int itemId = menuItem.getItemId();
 
-        if (itemId == R.id.menu_block_helper) {
+        if (itemId == R.id.project_clipboard_open) {
+            pro.sketchware.clipboard.ProjectClipboardUi.show(this,clipboardHost());return true;
+        } else if (itemId == R.id.menu_block_helper) {
             e(false);
             g(!ia);
         } else if (itemId == R.id.menu_logic_redo) {
@@ -2584,6 +2619,9 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                         arrayList2.add(clone2);
                     }
                 }
+                // Keep the existing local duplicate action, and retain an independent cross-screen copy too.
+                ArrayList<BlockBean> clipboardBlocks=new ArrayList<>();
+                for(Rs child:rs10.getAllChildren())clipboardBlocks.add(child.getBean().clone());
                 int[] nLocationOnScreen = new int[2];
                 viewLogicEditor.getLocationOnScreen(nLocationOnScreen);
                 int width = nLocationOnScreen[0] + (viewLogicEditor.getWidth() / 2);
@@ -2593,6 +2631,11 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 o.getLocationOnScreen(oLocationOnScreen);
                 bC.d(scId).a(s(), a3, width - oLocationOnScreen[0], a2 - oLocationOnScreen[1], null, null);
                 C();
+                try {
+                    pro.sketchware.clipboard.ProjectClipboardUi.copy(this,clipboardHost(),
+                            pro.sketchware.clipboard.ProjectClipboard.blocks(jC.a(scId),M,id,eventName,clipboardBlocks));
+                }catch(Exception clipboardError){pro.sketchware.projects.manager.PmUi.showError(this,clipboardError);}
+
             } else if (v instanceof Rs rs13) {
                 dummy.a(this.v);
                 if (rs13.getBlockType() == 1) {

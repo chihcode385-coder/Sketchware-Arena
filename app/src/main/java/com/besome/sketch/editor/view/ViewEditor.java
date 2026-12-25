@@ -194,6 +194,9 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         paletteGroup.addView(favoritePalette);
     }
 
+    /** The selected Designer node; clipboard copies its model subtree, never Android View objects. */
+    public String getClipboardSelectedView() { return selectedItem==null?null:selectedItem.getBean().id; }
+
     public ProjectFileBean getProjectFile() {
         return projectFileBean;
     }

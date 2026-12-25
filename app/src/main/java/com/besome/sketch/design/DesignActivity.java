@@ -1697,6 +1697,30 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
     }
 
+    public pro.sketchware.clipboard.ProjectClipboardUi.Host clipboardHost() {
+        return new pro.sketchware.clipboard.ProjectClipboardUi.Host() {
+            @Override public String project(){return sc_id;}
+            @Override public ProjectFileBean file(){return projectFile;}
+            @Override public String selectedView(){return viewTabAdapter==null||viewTabAdapter.viewEditor==null?null:viewTabAdapter.viewEditor.getClipboardSelectedView();}
+            @Override public void sync(){
+                if(projectFile==null)throw new IllegalStateException(getString(R.string.clipboard_open_screen));
+                if(codeMode!=null&&codeMode.isActive())throw new IllegalStateException(getString(R.string.clipboard_exit_code_mode));
+            }
+            @Override public void changed(pro.sketchware.clipboard.ClipboardPastePlan plan){
+                if(!plan.views.isEmpty()) {
+                    a.a.a.cC.c(sc_id).a(projectFile.getXmlName(),a.a.a.eC.a(plan.views));
+                    refreshViewTabAdapter();
+                }
+                refreshEventTabAdapter();refreshComponentTabAdapter();invalidateOptionsMenu();
+            }
+        };
+    }
+
+    public void copyClipboardMember(ProjectFileBean source,com.besome.sketch.beans.EventBean event) {
+        if(projectFile!=null&&projectFile.getJavaName().equals(source.getJavaName()))
+            pro.sketchware.clipboard.ProjectClipboardUi.copyMember(this,clipboardHost(),event);
+    }
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.design_menu, menu);
@@ -1726,7 +1750,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         int itemId = item.getItemId();
-        if (itemId == R.id.design_actionbar_titleopen_drawer) {
+        if (itemId == R.id.project_clipboard_open) {
+            pro.sketchware.clipboard.ProjectClipboardUi.show(this,clipboardHost());return true;
+        } else if (itemId == R.id.design_actionbar_titleopen_drawer) {
             if (!drawer.isDrawerOpen(GravityCompat.END)) {
                 drawer.openDrawer(GravityCompat.END);
             }

@@ -40,7 +40,8 @@ public class CollapsibleEventLayout extends CollapsibleLayout<CollapsibleButton>
 
         addToCollection = CollapsibleButton.create(context, 2, R.drawable.ic_mtrl_bookmark, R.string.logic_list_menu_add_to_collection);
         addToCollection.setVisibility(GONE);
-        return List.of(reset, delete, addToCollection);
+        CollapsibleButton copy = CollapsibleButton.create(context, 3, R.drawable.ic_project_clipboard, R.string.clipboard_copy);
+        return List.of(reset, delete, addToCollection, copy);
     }
 
     @Override
