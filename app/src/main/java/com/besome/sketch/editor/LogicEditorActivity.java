@@ -2362,6 +2362,10 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     @Override
     public void onResume() {
         super.onResume();
+        if (paletteSelector != null && extraPaletteBlock != null) {
+            mod.hey.studios.editor.manage.block.v2.BlockLoader.refresh();
+            paletteSelector.refreshPalettes();
+        }
         if (!super.isStoragePermissionGranted()) {
             finish();
         }

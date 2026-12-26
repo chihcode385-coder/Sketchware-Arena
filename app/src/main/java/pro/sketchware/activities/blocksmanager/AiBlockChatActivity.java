@@ -240,6 +240,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     private boolean restored;
 
     private String blocksPath;
+    private boolean projectExtraction;
+    private File projectContextFile;
+    private String projectContext;
+    private String palettePath;
+    private final Map<String,HashMap<String,Object>> projectExpected = new HashMap<>();
     @Nullable
     private BlockFoldersStore folders;
     private String folderId = BlockFoldersStore.ROOT;
@@ -294,9 +299,26 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         blocksPath = getIntent().getStringExtra(EXTRA_BLOCKS_PATH);
-        if (blocksPath == null) blocksPath = dev.aldi.sayuti.block.ExtraBlockFile.EXTRA_BLOCKS_DATA_FILE.getAbsolutePath();
+        if (blocksPath == null) blocksPath = BlockLanguages.blocksFilePath();
+        projectExtraction = getIntent().hasExtra("project_logic_context");
+        palettePath = projectExtraction ? getIntent().getStringExtra("palette_path") : BlockLanguages.paletteFilePath();
+        if (palettePath == null) palettePath = BlockLanguages.paletteFilePath();
+        if (projectExtraction) {
+            try {
+                File root = new File(getFilesDir(), "project-block-context").getCanonicalFile();
+                projectContextFile = new File(getIntent().getStringExtra("project_logic_context")).getCanonicalFile();
+                if (!root.equals(projectContextFile.getParentFile()) || projectContextFile.length() > 4L * ProjectLogicSource.MAX_PROMPT_CHARS)
+                    throw new java.io.IOException("Invalid project Logic snapshot");
+                projectContext = new String(java.nio.file.Files.readAllBytes(projectContextFile.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                if (projectContext.length() > ProjectLogicSource.MAX_PROMPT_CHARS || projectContext.isEmpty())
+                    throw new java.io.IOException("Invalid project Logic snapshot");
+            } catch (Exception e) {
+                projectContextFile = null;
+                pro.sketchware.utility.SketchwareUtil.toastError(String.valueOf(e.getMessage()));finish();return;
+            }
+        }
         try {
-            folders = new BlockFoldersStore(BlockLanguages.paletteFilePath());
+            folders = new BlockFoldersStore(palettePath);
         } catch (Exception e) {
             folders = null;
         }
@@ -306,6 +328,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         language = startLanguage == null ? prefs.getString("language", BlockLanguages.JAVA) : BlockLanguages.normalize(startLanguage);
         setContentView(buildUi());
 
+        if (projectExtraction) {
+            folderAccess=false;folderAccessChip.setChecked(false);folderAccessChip.setEnabled(false);
+            folderChip.setEnabled(false);
+            for (int i=0;i<languageChips.getChildCount();i++) languageChips.getChildAt(i).setEnabled(false);
+        }
         String blockName = getIntent().getStringExtra(EXTRA_BLOCK_NAME);
         ArrayList<String> batch = getIntent().getStringArrayListExtra("batch_repair_names");
         if (batch != null && !batch.isEmpty()) {
@@ -339,10 +366,11 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
             view.log.setVisibility(View.GONE);
             for (ChatBlock b : blocks.values()) addCard(view, b);
         }
-        String message = getIntent().getStringExtra(EXTRA_MESSAGE);
+        String message = projectExtraction ? projectContext : getIntent().getStringExtra(EXTRA_MESSAGE);
         if (!batchRepairNames.isEmpty() && AiAssistant.client(this) != null) {
             handler.postDelayed(this::repairSelectedBatch,300);
-        } else if (message != null && !message.trim().isEmpty() && AiAssistant.client(this) != null) {
+        } else if (message != null && !message.trim().isEmpty() && AiAssistant.client(this) != null
+                && (!projectExtraction || savedInstanceState == null)) {
             handler.postDelayed(() -> send(message.trim()), 300);
         }
     }
@@ -366,6 +394,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
     public void onDestroy() {
         turn++;
         handler.removeCallbacksAndMessages(null);
+        if (isFinishing() && projectContextFile != null) projectContextFile.delete();
         super.onDestroy();
     }
 
@@ -396,9 +425,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         Menu menu = toolbar.getMenu();
         MenuItem autoTest = menu.add(Menu.NONE, 1, Menu.NONE, R.string.ai_block_chat_auto_test);
         autoTest.setCheckable(true);
-        autoTest.setChecked(prefs.getBoolean("auto_test", true));
-        menu.add(Menu.NONE, 2, Menu.NONE, R.string.ai_block_chat_new);
-        menu.add(Menu.NONE, 4, Menu.NONE, R.string.ai_block_chat_saved_chats);
+        autoTest.setChecked(projectExtraction || prefs.getBoolean("auto_test", true));
+        autoTest.setEnabled(!projectExtraction);
+        menu.add(Menu.NONE, 2, Menu.NONE, R.string.ai_block_chat_new).setEnabled(!projectExtraction);
+        menu.add(Menu.NONE, 4, Menu.NONE, R.string.ai_block_chat_saved_chats).setEnabled(!projectExtraction);
         menu.add(Menu.NONE, 3, Menu.NONE, R.string.ai_settings_title);
         toolbar.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -936,7 +966,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
         AnswerView view = new AnswerView();
         setBusy(true);
         int myTurn = ++turn;
-        boolean autoTest = !batchRepairNames.isEmpty() || prefs.getBoolean("auto_test", true);
+        boolean autoTest = projectExtraction || !batchRepairNames.isEmpty() || prefs.getBoolean("auto_test", true);
         String newLanguage = language;
         // One user message: the earlier turns go in as a transcript. Old answers sent back as assistant messages
         // are shortened (no blocks), and after a few turns models copied that plain-text form instead of the JSON.
@@ -1027,9 +1057,10 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                         target.block = block;
                         view.log("✏ " + getString(R.string.ai_block_chat_log_changed, target.name()));
                     }
+                    if (projectExtraction) target.requiresVerifiedRecovery = true;
                     target.test = null;
                     target.testMessage = "";
-                    if (folderPath != null) target.folderPath = folderPath.toString();
+                    if (!projectExtraction && folderPath != null) target.folderPath = folderPath.toString();
                     if (!changed.contains(target)) changed.add(target);
                 }
             }
@@ -1778,11 +1809,46 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                 : TextUtils.join(" / ", folders.getPathNames(id));
     }
 
+    /** Commit identities/logged success only AFTER the atomic file replacement succeeds. */
+    private void saveProjectBlocks(List<ChatBlock> changed, AnswerView view) {
+        try {
+            var before=BlockManagerState.read(blocksPath,palettePath);
+            List<ProjectBlockPublication.Candidate> candidates=new ArrayList<>();
+            for(ChatBlock block:changed) {
+                var c=new ProjectBlockPublication.Candidate();c.key=block.key;c.chat=chatId;
+                c.savedName=block.savedName;c.test=block.test;c.block=block.block;candidates.add(c);
+            }
+            Set<String> reserved=new HashSet<>();
+            for(var row:dev.aldi.sayuti.block.ExtraBlockFile.getExtraBlockData())if(row.get("name")!=null)reserved.add(String.valueOf(row.get("name")));
+            var plan=ProjectBlockPublication.plan(before,folderId,candidates,projectExpected,reserved);
+            if(!plan.saved.isEmpty()) {
+                var files=new java.util.LinkedHashMap<File,String>();
+                files.put(new File(blocksPath),GsonUtils.getGson().toJson(plan.state.blocks));
+                BlockFolderFiles.commit(files);
+                for(ChatBlock block:changed) {
+                    var saved=plan.saved.get(block.key);if(saved==null)continue;
+                    block.savedName=String.valueOf(saved.get("name"));block.block=BlockManagerState.copyRow(saved);
+                    projectExpected.put(block.savedName,BlockManagerState.copyRow(saved));
+                    view.log("💾 "+getString(R.string.ai_block_saved,block.savedName,folderLabel(folderId)));
+                }
+                try { BlockLoader.refresh(); }
+                catch (RuntimeException reload) { view.log("⚠ Saved, but the block list could not reload: "+reload.getMessage()); }
+            }
+            for(ChatBlock block:changed)if(plan.rejected.containsKey(block.key)) {
+                block.test="errors";block.testMessage=plan.rejected.get(block.key);view.log("⚠ "+block.name()+": "+block.testMessage);
+            }
+        } catch(Exception e) {
+            for(ChatBlock block:changed){block.test="errors";block.testMessage="Not saved: "+e.getMessage();}
+            view.log("❌ "+String.valueOf(e.getMessage()));
+        }
+    }
+
     /**
      * Saves new blocks in the chat's folder (or the folder the AI chose) and updates the saved ones in place.
      * Main thread.
      */
     private void save(List<ChatBlock> changed, AnswerView view) {
+        if (projectExtraction) { saveProjectBlocks(changed,view); return; }
         try {
             ArrayList<HashMap<String, Object>> all = readBlocks();
             Set<String> names = new HashSet<>();
@@ -1812,7 +1878,7 @@ public class AiBlockChatActivity extends BaseAppCompatActivity {
                     b.test="errors";b.testMessage="Block changed or was deleted during batch repair. Retest the current version first.";
                     view.log("⚠ " + b.savedName + ": " + b.testMessage);continue;
                 }
-                String asked = batchRepairNames.isEmpty() ? b.folderPath : null;
+                String asked = !projectExtraction && batchRepairNames.isEmpty() ? b.folderPath : null;
                 b.folderPath = null;
                 String target = asked == null || folders == null ? folder : resolveFolder(asked, view);
                 if (existing != null) {

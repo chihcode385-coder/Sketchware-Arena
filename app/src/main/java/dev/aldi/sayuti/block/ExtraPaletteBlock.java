@@ -1262,18 +1262,10 @@ public class ExtraPaletteBlock {
         int shown = 0, paletteBlocks = 0;
         ArrayList<HashMap<String, Object>> extraBlockData = ExtraBlockFile.getExtraBlockData();
         for (HashMap<String, Object> map : extraBlockData) {
-            Object palette = map.get("palette");
-            if (palette instanceof String paletteString) {
-                if (paletteString.trim().equals(String.valueOf(paletteId))) {
-                    paletteBlocks++;
-                    if (!BlockLanguages.isCompatible(map, projectLanguage)) {
-                        hidden[0]++;
-                        continue;
-                    }
-                    if (addCustomBlock(map, paletteBlocks)) shown++;
-                }
-            } else {
-                SketchwareUtil.toastError(Helper.getResString(R.string.palette_custom_block_invalid_palette, paletteBlocks));
+            if (pro.sketchware.activities.blocksmanager.BlockPaletteOps.in(map,paletteId)) {
+                paletteBlocks++;
+                if (!BlockLanguages.isCompatible(map, projectLanguage)) { hidden[0]++; continue; }
+                if (addCustomBlock(map, paletteBlocks)) shown++;
             }
         }
         return shown;

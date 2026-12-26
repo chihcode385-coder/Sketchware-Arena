@@ -127,6 +127,11 @@ public class PaletteSelector extends RecyclerView {
         }
     }
 
+    /** Rebuild after manager edits/deletions: old numeric palette slots must not keep stale labels. */
+    public void refreshPalettes() {
+        if (paletteAdapter != null) initializePalettes();
+    }
+
     public void performClickPalette(int tag) {
         paletteAdapter.selectPaletteById(tag);
     }

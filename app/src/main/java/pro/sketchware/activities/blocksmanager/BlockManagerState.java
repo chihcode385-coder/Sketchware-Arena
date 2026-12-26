@@ -12,10 +12,17 @@ public final class BlockManagerState {
     private static final Gson JSON=new Gson();
     public ArrayList<HashMap<String,Object>> blocks=new ArrayList<>(),palettes=new ArrayList<>(),folders=new ArrayList<>();
     public static BlockManagerState read(String blockPath,String palettePath)throws IOException {
+        return readInternal(blockPath,palettePath,true);
+    }
+    /** Legacy maintenance must preserve unrelated duplicate/header rows, not demand a destructive repair. */
+    public static BlockManagerState readForPaletteMaintenance(String blockPath,String palettePath)throws IOException {
+        return readInternal(blockPath,palettePath,false);
+    }
+    private static BlockManagerState readInternal(String blockPath,String palettePath,boolean strict)throws IOException {
         validatePaths(blockPath,palettePath);
         BlockManagerState state=new BlockManagerState();state.blocks=readRows(new File(blockPath),false);
         state.palettes=readRows(new File(palettePath),false);
-        state.folders=readRows(new BlockFoldersStore(palettePath).storageFile(),true);state.ensurePaletteIds();state.validate();return state;
+        state.folders=readRows(new BlockFoldersStore(palettePath).storageFile(),true);state.ensurePaletteIds();if(strict)state.validate();else state.validateFolders();return state;
     }
     private static ArrayList<HashMap<String,Object>> readRows(File file,boolean wrapper)throws IOException {
         if(!file.exists())return new ArrayList<>();
@@ -41,8 +48,12 @@ public final class BlockManagerState {
         }
     }
     public void validate()throws IOException {
-        Set<String> names=new HashSet<>(),ids=new HashSet<>();
+        Set<String> names=new HashSet<>();
         for(var b:blocks)if(!(b.get("name") instanceof String n)||n.isEmpty()||!names.add(n))throw new IOException("Invalid or duplicate block name in destination; repair the manager file first");
+        validateFolders();
+    }
+    public void validateFolders()throws IOException {
+        Set<String> ids=new HashSet<>();
         Map<String,String> parents=new HashMap<>();
         for(var f:folders){if(!(f.get("id") instanceof String id)||id.isEmpty()||!ids.add(id)||!(f.get("name") instanceof String))throw new IOException("Invalid folder identity");parents.put(id,String.valueOf(f.getOrDefault("parent","")));}
         for(String id:ids){Set<String> seen=new HashSet<>();String p=id;while(!p.isEmpty()){if(!seen.add(p)||!parents.containsKey(p))throw new IOException("Broken folder hierarchy");p=parents.get(p);}}

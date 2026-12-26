@@ -72,6 +72,7 @@ import pro.sketchware.activities.blocksmanager.BlockManagerTools;
 import pro.sketchware.activities.blocksmanager.BlockManagerDialogs;
 import pro.sketchware.activities.blocksmanager.BlockManagerWorkUi;
 import pro.sketchware.activities.blocksmanager.BlockFolderJson;
+import pro.sketchware.activities.blocksmanager.BlockPaletteOps;
 
 public class BlocksManager extends BaseAppCompatActivity {
 
@@ -439,7 +440,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         if (all_blocks_list == null) return 0;
 
         for (int i = 0; i < all_blocks_list.size(); i++) {
-            if (Objects.requireNonNull(all_blocks_list.get(i).get("palette")).toString().equals(String.valueOf((long) _p))) {
+            if (BlockPaletteOps.in(all_blocks_list.get(i), (int) _p)) {
                 n++;
             }
         }
@@ -498,47 +499,8 @@ public class BlocksManager extends BaseAppCompatActivity {
         });
     }
 
-    private void removeRelatedBlocks(double _p) {
-        List<Map<String, Object>> newBlocks = new LinkedList<>();
-        for (int i = 0; i < all_blocks_list.size(); i++) {
-            if (!(Double.parseDouble(Objects.requireNonNull(all_blocks_list.get(i).get("palette")).toString()) == _p)) {
-                if (Double.parseDouble(Objects.requireNonNull(all_blocks_list.get(i).get("palette")).toString()) > _p) {
-                    HashMap<String, Object> m = all_blocks_list.get(i);
-                    m.put("palette", String.valueOf((long) (Double.parseDouble(Objects.requireNonNull(all_blocks_list.get(i).get("palette")).toString()) - 1)));
-                    newBlocks.add(m);
-                } else {
-                    newBlocks.add(all_blocks_list.get(i));
-                }
-            }
-        }
-        FileUtil.writeFile(blocks_dir, getGson().toJson(newBlocks));
-        readSettings();
-    }
-
     private void swapRelatedBlocks(double f, double s) {
-        final String TEMP_PALETTE = "TEMP_SWAP";
-        for (Map<String, Object> block : all_blocks_list) {
-            Object paletteObj = block.get("palette");
-
-            if (paletteObj == null) continue;
-            double paletteValue;
-            try {
-                paletteValue = Double.parseDouble(paletteObj.toString());
-            } catch (NumberFormatException e) {
-                continue;
-            }
-
-            if (paletteValue == f) {
-                block.put("palette", TEMP_PALETTE);
-            } else if (paletteValue == s) {
-                block.put("palette", String.valueOf((long) f));
-            }
-        }
-        for (Map<String, Object> block : all_blocks_list) {
-            if (TEMP_PALETTE.equals(block.get("palette"))) {
-                block.put("palette", String.valueOf((long) s));
-            }
-        }
+        BlockPaletteOps.swap(all_blocks_list, (int) f, (int) s);
     }
 
     private void insertBlocksAt(double _p) {
@@ -805,6 +767,8 @@ public class BlocksManager extends BaseAppCompatActivity {
                         BlockFoldersStore.isRoot(currentFolderId) ? R.string.block_folder_create_block_desc : R.string.block_folder_create_block_in_folder_desc,
                         this::createBlockHere)
                 .addOption(R.drawable.ic_mtrl_ai, R.string.ai_block_title, R.string.ai_block_option_desc, this::createAiBlock)
+                .addOption(R.drawable.ic_mtrl_folder_code, R.string.block_project_convert, R.string.block_project_convert_desc,
+                        () -> pro.sketchware.activities.blocksmanager.ProjectToBlocksUi.show(this,blocks_dir,pallet_dir,currentFolderId))
                 .addOption(R.drawable.ic_mtrl_add, R.string.block_json_import_title, R.string.block_json_choose_desc, this::showJsonImportSheet)
                 .addOption(R.drawable.ic_mtrl_folder, R.string.block_folders_create_folder,
                         BlockFoldersStore.isRoot(currentFolderId) ? R.string.block_folders_create_folder_desc : R.string.block_folders_create_subfolder_desc,
@@ -1108,23 +1072,23 @@ public class BlocksManager extends BaseAppCompatActivity {
      * Deletes palettes by index. Their blocks are moved to the recycle bin or removed.
      */
     private void deletePalettes(List<Integer> indexes, boolean toRecycleBin) {
-        List<Integer> sorted = new ArrayList<>(new java.util.TreeSet<>(indexes));
-        Collections.reverse(sorted); // highest first, so lower indexes stay valid
-        for (int index : sorted) {
-            if (index < 0 || index >= pallet_listmap.size()) continue;
-            if (toRecycleBin) moveRelatedBlocksToRecycleBin(index + 9);
-            pallet_listmap.remove(index);
-            savePalettes();
-            removeRelatedBlocks(index + 9);
-        }
-        if (selectionMode) setSelectionMode(false);
-        readSettings();
-        rebuildRows();
-        binding.recycleSub.setText(getString(R.string.blocks_manager_blocks_count, (long) getN(-1)));
-        SketchwareUtil.toast(getString(R.string.block_folders_deleted, sorted.size()));
+        try {
+            BlockManagerState before=BlockManagerState.readForPaletteMaintenance(blocks_dir,pallet_dir);
+            for (int index:indexes) {
+                if(index<0 || index>=pallet_listmap.size() || index>=before.palettes.size()) throw new java.io.IOException("Palette changed; reopen the action");
+                var shown=BlockManagerState.copyRow(pallet_listmap.get(index));
+                var disk=BlockManagerState.copyRow(before.palettes.get(index));
+                shown.remove(BlockManagerState.PALETTE_ID);disk.remove(BlockManagerState.PALETTE_ID);
+                if(!BlockManagerState.same(shown,disk)) throw new java.io.IOException("Palette changed; reopen the action");
+            }
+            BlockManagerState after=BlockPaletteOps.delete(before,indexes,toRecycleBin);
+            pro.sketchware.activities.blocksmanager.BlockFolderFiles.commit(after.files(blocks_dir,pallet_dir));
+            if(selectionMode)setSelectionMode(false);
+            readSettings();refreshList();BlockLoader.refresh();
+        } catch(Exception e) { showJsonImportError(e); }
     }
 
-    /** One portable JSON, including direct blocks, legacy palettes and the entire child hierarchy. */
+    /** One portable JSON, including legacy palettes and the entire child hierarchy. */
     private void exportFolder(BlockFoldersStore.Folder folder) {
         try {
             readSettings(); refreshList();
@@ -1234,9 +1198,34 @@ public class BlocksManager extends BaseAppCompatActivity {
         new OptionsBottomSheet(this)
                 .setTitle(getString(R.string.block_folders_selected_count, selectedCount()))
                 .setSubtitle(selectionSummary())
+                .addOption(R.drawable.ic_mtrl_export, R.string.block_selected_export, R.string.block_selected_export_desc, this::exportSelectedBlocks)
                 .addOption(R.drawable.ic_mtrl_drive_file_move, R.string.block_folders_move_selected, R.string.block_folders_move_selected_desc, this::showMoveSelectionSheet)
                 .addOption(R.drawable.ic_mtrl_delete, R.string.block_folders_delete_selected, R.string.block_folders_delete_selected_desc, this::confirmDeleteSelection)
                 .show();
+    }
+
+    private void exportSelectedBlocks() {
+        try {
+            // Snapshot selected names before refreshing, because palette selection uses object identities.
+            Set<String> names=new java.util.LinkedHashSet<>(selectedBlocks);
+            Set<String> subtree=new java.util.HashSet<>();
+            for(String folder:selectedFolders)subtree.addAll(folders.getSubtree(folder));
+            Set<Integer> slots=new java.util.HashSet<>();
+            for(int i=0;i<pallet_listmap.size();i++)if(selectedPalettes.contains(pallet_listmap.get(i))
+                    || subtree.contains(folders.getPaletteFolder(pallet_listmap.get(i))))slots.add(i+9);
+            for(var block:all_blocks_list)if(slots.contains(BlockPaletteOps.number(block.get("palette")))
+                    || (BlockLanguages.isDirect(block)&&subtree.contains(BlockLanguages.folderOf(block,folders))))names.add(String.valueOf(block.get("name")));
+            var fresh=BlockManagerState.readForPaletteMaintenance(blocks_dir,pallet_dir);
+            String json=BlockPaletteOps.export(fresh.blocks,names);
+            File root=new File(SketchwarePaths.getRoot(),"resources/block/export");
+            File target=new File(root,"selected-blocks.json");
+            for(int i=2;target.exists();i++)target=new File(root,"selected-blocks ("+i+").json");
+            var files=new java.util.LinkedHashMap<File,String>();files.put(target,json);
+            pro.sketchware.activities.blocksmanager.BlockFolderFiles.commit(files);
+            new MaterialAlertDialogBuilder(this).setTitle(R.string.block_selected_export)
+                    .setMessage(getString(R.string.blocks_manager_exported_blocks_to,SketchwarePaths.toStoragePath(target.getAbsolutePath())))
+                    .setPositiveButton(R.string.common_word_ok,null).show();
+        } catch(Exception e){showJsonImportError(e);}
     }
 
     private String selectionSummary() {

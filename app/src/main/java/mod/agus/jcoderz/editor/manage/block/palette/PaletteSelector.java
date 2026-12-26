@@ -20,6 +20,8 @@ public class PaletteSelector {
     private int start = 9;
 
     public ArrayList<HashMap<String, Object>> getPaletteSelector() {
+        list.clear();
+        start = 9;
         String paletteBlockFile = ExtraBlockFile.getPaletteBlockFile();
         if (!paletteBlockFile.isEmpty()) {
             try {

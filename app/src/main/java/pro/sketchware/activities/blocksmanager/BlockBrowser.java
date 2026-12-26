@@ -35,7 +35,7 @@ public final class BlockBrowser {
 
     @NonNull
     public static BlockFoldersStore store() {
-        return new BlockFoldersStore(ExtraBlockFile.EXTRA_BLOCKS_PALETTE_FILE.getAbsolutePath());
+        return new BlockFoldersStore(BlockLanguages.paletteFilePath());
     }
 
     public static boolean isFolderId(int paletteId) {
@@ -84,7 +84,7 @@ public final class BlockBrowser {
     /** Whether the root of the Block Manager has blocks that are directly in it. */
     public static boolean rootHasBlocks(@NonNull BlockFoldersStore store) {
         try {
-            String content = FileUtil.readFile(ExtraBlockFile.EXTRA_BLOCKS_DATA_FILE.getAbsolutePath());
+            String content = FileUtil.readFile(BlockLanguages.blocksFilePath());
             if (content == null || content.trim().isEmpty()) return false;
             ArrayList<HashMap<String, Object>> blocks = new Gson().fromJson(content, Helper.TYPE_MAP_LIST);
             if (blocks == null) return false;

@@ -315,17 +315,10 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         for (int i = 0; i < all_blocks_list.size(); i++) {
             HashMap<String, Object> block = all_blocks_list.get(i);
 
-            Object blockPalette = block.get("palette");
-            if (blockPalette instanceof String) {
-                try {
-                    if (Integer.parseInt(((String) blockPalette).trim()) == palette
-                            && (!isDirect() || directFolder.equals(BlockLanguages.folderOf(block, folderStore)))) {
-                        reference_list.add(i);
-                        filtered_list.add(block);
-                    }
-                } catch (NumberFormatException e) {
-                    SketchwareUtil.toastError(getString(R.string.blocks_manager_invalid_palette_entry_in_block, i + 1));
-                }
+            if (pro.sketchware.activities.blocksmanager.BlockPaletteOps.in(block,palette)
+                    && (!isDirect() || directFolder.equals(BlockLanguages.folderOf(block, folderStore)))) {
+                reference_list.add(i);
+                filtered_list.add(block);
             }
         }
         Parcelable onSaveInstanceState = block_list.onSaveInstanceState();

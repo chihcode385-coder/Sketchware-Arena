@@ -169,26 +169,9 @@ public class BlockLoader {
                 if (!map.containsKey("palette")) {
                     continue;
                 } else {
-                    Object mapPalette = map.get("palette");
-                    if (mapPalette instanceof String) {
-                        try {
-                            int mapPaletteNumber = Integer.parseInt((String) mapPalette);
-                            Integer paletteColor = paletteColorByIndex.get(mapPaletteNumber);
-                            if (paletteColor != null) {
-                                try {
-                                    info.setPaletteColor(paletteColor);
-                                } catch (IllegalArgumentException e) {
-                                    SketchwareUtil.toastError(Helper.getResString(R.string.block_loader_invalid_custom_block_palette_color, mapPaletteNumber));
-                                }
-                            }
-                        } catch (NumberFormatException e) {
-                            SketchwareUtil.toastError(Helper.getResString(R.string.block_loader_invalid_custom_block_palette_number, i + 1));
-                            continue;
-                        }
-                    } else {
-                        SketchwareUtil.toastError(Helper.getResString(R.string.block_loader_invalid_custom_block_palette_type, i + 1));
-                        continue;
-                    }
+                    int mapPaletteNumber = pro.sketchware.activities.blocksmanager.BlockPaletteOps.number(map.get("palette"));
+                    Integer paletteColor = paletteColorByIndex.get(mapPaletteNumber);
+                    if (paletteColor != null) info.setPaletteColor(paletteColor);
                 }
             }
 

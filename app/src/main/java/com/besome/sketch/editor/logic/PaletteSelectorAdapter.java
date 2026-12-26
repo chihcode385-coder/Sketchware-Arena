@@ -70,10 +70,13 @@ public class PaletteSelectorAdapter extends RecyclerView.Adapter<PaletteSelector
         holder.binding.bg.getLayoutParams().width = position == selectedPosition ? ViewGroup.LayoutParams.MATCH_PARENT : (int) wB.a(context, 4f);
 
         holder.itemView.setOnClickListener(v -> {
-            selectedPosition = holder.getAbsoluteAdapterPosition();
+            int positionNow = holder.getBindingAdapterPosition();
+            if (positionNow == RecyclerView.NO_POSITION || positionNow >= paletteList.size()) return;
+            selectedPosition = positionNow;
+            paletteSelectorRecord current = paletteList.get(positionNow);
             notifyDataSetChanged();
             if (onBlockCategorySelectListener != null) {
-                onBlockCategorySelectListener.a(id, color);
+                onBlockCategorySelectListener.a(current.index(), harmonizeWithPrimary(context, current.color()));
             }
         });
     }

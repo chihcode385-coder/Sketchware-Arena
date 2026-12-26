@@ -64,8 +64,7 @@ public final class BlockLanguages {
     }
 
     public static boolean isDirect(@Nullable Map<String, Object> block) {
-        return block != null && block.get("palette") != null
-                && DIRECT_PALETTE_VALUE.equals(block.get("palette").toString().trim());
+        return block != null && BlockPaletteOps.in(block, DIRECT_PALETTE);
     }
 
     /** The folder of a block that is directly in a folder, {@link BlockFoldersStore#ROOT} if it is in the root. */
@@ -208,6 +207,13 @@ public final class BlockLanguages {
             if (t != null) out.put(l, t.get("code").toString());
         }
         return out;
+    }
+
+    @NonNull
+    public static String blocksFilePath() {
+        return SketchwarePaths.fromStoragePath(ConfigActivity.getStringSettingValueOrSetAndGet(
+                ConfigActivity.SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH,
+                (String) ConfigActivity.getDefaultValue(ConfigActivity.SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH)));
     }
 
     /** The palette file the Block Manager uses (its folders file is next to it). */

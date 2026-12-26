@@ -1005,4 +1005,20 @@
     <string name="github_editor_conflict">GitHub رفض التحديث. الملف ممكن يكون اتغير أو قواعد الفرع مانعة الحفظ. تعديلاتك لسه موجودة؛ انسخها قبل إعادة التحميل.</string>
     <string name="github_editor_error">عملية GitHub فشلت؛ ما اتأكدش نجاح الحفظ. %1$s</string>
     <string name="github_editor_reload_warning">إعادة التحميل هتستبدل تعديلاتك اللي لسه متحفظتش بآخر نسخة على GitHub. تكمّل؟</string>
+
+    <!-- Block selection export and project Logic extraction -->
+    <string name="block_selected_export">تصدير البلوكات المحددة إلى JSON</string>
+    <string name="block_selected_export_desc">ملف JSON واحد بالبلوكات المحددة وكودها وترجماتها وملفاتها المساعدة. تحديد فولدر أو Palette بيضم بلوكاته.</string>
+    <string name="block_project_convert">تحويل منطق مشروع لبلوكات بالذكاء الاصطناعي</string>
+    <string name="block_project_convert_desc">اختار مشروع Sketchware محلي محفوظ واستخرج من منطقه بلوكات قابلة لإعادة الاستخدام في فولدر جديد.</string>
+    <string name="block_project_choose">اختار مشروع Sketchware</string>
+    <string name="block_project_no_projects">مفيش مشروعات Android Sketchware محلية.</string>
+    <string name="block_project_reading">بنقرأ الـLogic المحفوظة من غير تعديل المشروع…</string>
+    <string name="block_project_select_logic">اختار الأحداث والـMoreBlocks</string>
+    <string name="block_project_select_one">اختار حدث أو MoreBlock واحد على الأقل فيه بلوكات.</string>
+    <string name="block_project_next">التالي</string>
+    <string name="block_project_start">إرسال الـLogic وإنشاء البلوكات</string>
+    <string name="block_project_focus">اختياري: إيه الوظائف الأساسية اللي عايز تحولها لبلوكات؟</string>
+    <string name="block_project_warning">الـLogic المحفوظة لـ%1$d حدث/MoreBlock محدد، والمتغيرات ومعرّفات العناصر والمكونات وتعريفات البلوكات المستخدمة هتتبعت لمزوّد الذكاء الاصطناعي اللي اخترته، وممكن تتحفظ في سجل محادثة البلوكات. الكود والنصوص ممكن يكون فيهم بيانات حساسة؛ راجع اختيارك الأول. مش بنجمع صور أو APK أو مفاتيح توقيع أو إعدادات حسابات. التعديلات غير المحفوظة مش داخلة. المشروع الأصلي مش هيتعدل. هيتعمل فولدر جديد بعد التأكيد. اللي هيتحفظ بس بلوكات نجحت في اختبار البناء؛ السلوك الفعلي واكتمال التحويل محتاجين مراجعتك. الاختيار الكبير لازم تقلّله، مش هنقصّه من غير ما نقولك.</string>
+    <string name="block_project_preview">معاينة الـLogic اللي هتتبعت</string>
 </resources>

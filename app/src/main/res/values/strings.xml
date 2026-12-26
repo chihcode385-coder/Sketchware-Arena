@@ -2700,4 +2700,20 @@ ACTION_VIEW
     <string name="github_editor_conflict">GitHub rejected the update. The remote file may have changed, or branch rules may block the commit. Your draft is still here; copy it before reloading.</string>
     <string name="github_editor_error">GitHub operation failed; no successful save was confirmed. %1$s</string>
     <string name="github_editor_reload_warning">Reloading will replace your unsaved edits with the latest version on GitHub. Continue?</string>
+
+    <!-- Block selection export and project Logic extraction -->
+    <string name="block_selected_export">Export selected blocks to JSON</string>
+    <string name="block_selected_export_desc">One portable JSON file with the selected blocks and their code, translations and helper files. Selected folders/palettes include their blocks.</string>
+    <string name="block_project_convert">Project Logic to blocks with AI</string>
+    <string name="block_project_convert_desc">Choose a saved local Sketchware project and extract reusable custom blocks into a new folder.</string>
+    <string name="block_project_choose">Choose a Sketchware project</string>
+    <string name="block_project_no_projects">No local Android Sketchware projects were found.</string>
+    <string name="block_project_reading">Reading saved Logic without modifying the project…</string>
+    <string name="block_project_select_logic">Select events and MoreBlocks</string>
+    <string name="block_project_select_one">Select at least one non-empty event or MoreBlock.</string>
+    <string name="block_project_next">Next</string>
+    <string name="block_project_start">Send Logic and create blocks</string>
+    <string name="block_project_focus">Optional: which core behaviors should become reusable blocks?</string>
+    <string name="block_project_warning">The saved Logic of %1$d selected events/MoreBlocks, variables, view/component IDs and referenced custom block definitions will be sent to your configured AI provider and may be stored in the block chat history. Code and string literals can contain sensitive data; review your selection first. No images, APKs, signing keys or account settings are collected. Unsaved editor changes are not included. The original project is not modified. A new folder is created after confirmation. Only blocks that pass compilation are published; runtime behavior and complete conversion still need your review. Large selections must be reduced, not silently truncated.</string>
+    <string name="block_project_preview">Preview Logic to send</string>
 </resources>

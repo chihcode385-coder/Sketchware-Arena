@@ -37,7 +37,8 @@ public class ExtraBlockFile {
     public static String getExtraBlockFile() {
         String fileContent;
 
-        if (EXTRA_BLOCKS_DATA_FILE.exists() && !(fileContent = FileUtil.readFile(EXTRA_BLOCKS_DATA_FILE.getAbsolutePath())).isEmpty()) {
+        File configured = new File(pro.sketchware.activities.blocksmanager.BlockLanguages.blocksFilePath());
+        if (configured.exists() && !(fileContent = FileUtil.readFile(configured.getAbsolutePath())).isEmpty()) {
             return fileContent;
         } else {
             return "[]";
@@ -45,7 +46,7 @@ public class ExtraBlockFile {
     }
 
     public static String getPaletteBlockFile() {
-        return FileUtil.readFile(EXTRA_BLOCKS_PALETTE_FILE.getAbsolutePath());
+        return FileUtil.readFile(pro.sketchware.activities.blocksmanager.BlockLanguages.paletteFilePath());
     }
 
     public static String getExtraBlockJson() {
