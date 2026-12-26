@@ -1021,4 +1021,42 @@
     <string name="block_project_focus">اختياري: إيه الوظائف الأساسية اللي عايز تحولها لبلوكات؟</string>
     <string name="block_project_warning">الـLogic المحفوظة لـ%1$d حدث/MoreBlock محدد، والمتغيرات ومعرّفات العناصر والمكونات وتعريفات البلوكات المستخدمة هتتبعت لمزوّد الذكاء الاصطناعي اللي اخترته، وممكن تتحفظ في سجل محادثة البلوكات. الكود والنصوص ممكن يكون فيهم بيانات حساسة؛ راجع اختيارك الأول. مش بنجمع صور أو APK أو مفاتيح توقيع أو إعدادات حسابات. التعديلات غير المحفوظة مش داخلة. المشروع الأصلي مش هيتعدل. هيتعمل فولدر جديد بعد التأكيد. اللي هيتحفظ بس بلوكات نجحت في اختبار البناء؛ السلوك الفعلي واكتمال التحويل محتاجين مراجعتك. الاختيار الكبير لازم تقلّله، مش هنقصّه من غير ما نقولك.</string>
     <string name="block_project_preview">معاينة الـLogic اللي هتتبعت</string>
+
+    <!-- Project-wide references, call hierarchy and local JSON report (expansion batch 1). -->
+    <string name="usage_title">مراجع المشروع</string>
+    <string name="usage_reopen">افتح مشروع Sketchware بلغة Java أو Kotlin في المحرر الأول.</string>
+    <string name="usage_scope">لقطة محلية للشاشات وCustom Views المفتوحة. حدّث النتائج بعد التعديل. أكواد البلوكات تشمل الأساسية والمخصصة؛ الملفات الخارجية وأجسام تعريفات البلوكات مش ضمن التحليل.</string>
+    <string name="usage_search">ابحث عن اسم عنصر أو كود بلوك</string>
+    <string name="usage_all_screens">كل الشاشات</string>
+    <string name="usage_all_kinds">كل الأنواع</string>
+    <string name="usage_refresh">تحديث اللقطة</string>
+    <string name="usage_export">تصدير تقرير JSON</string>
+    <string name="usage_indexing">جاري بناء فهرس المراجع…</string>
+    <string name="usage_failed">تعذّر بناء الفهرس؛ مفيش نتائج ناقصة اتعرضت.</string>
+    <string name="usage_project_opcode">كود بلوك على مستوى المشروع</string>
+    <string name="usage_counts">%1$d مرجع منظّم أو هدف حدث · %2$d تطابق نصي محتمل</string>
+    <string name="usage_summary">%1$d شاشة · %2$d بلوك · %3$d اسم مطابق</string>
+    <string name="usage_empty">مفيش مراجع مطابقة. ده مش دليل إن العنصر غير مستخدم.</string>
+    <string name="usage_screen">نطاق الشاشات</string>
+    <string name="usage_kind">نوع العنصر</string>
+    <string name="usage_views">عناصر التصميم</string>
+    <string name="usage_components">المكونات</string>
+    <string name="usage_opcodes">أكواد البلوكات</string>
+    <string name="usage_structured">مرجع منظّم داخل بلوك</string>
+    <string name="usage_event_target">هدف حدث مسجّل</string>
+    <string name="usage_possible_text">تطابق نصي محتمل — مش مرجع مؤكّد</string>
+    <string name="usage_reference_warning">التطابق النصي ممكن يكون تعليق أو نص أو اسم محلي مشابه. القوائم المخصصة والمراجع الديناميكية والملفات الخارجية مش محلولة بالكامل. متعتمدش على التقرير لوحده للحذف أو إعادة التسمية.</string>
+    <string name="usage_show_text">إظهار التطابقات النصية المحتملة</string>
+    <string name="usage_cannot_open">مفيش موضع محرر آمن للنتيجة دي</string>
+    <string name="usage_locations">%1$d موضع</string>
+    <string name="usage_hierarchy">هرم الاستدعاءات</string>
+    <string name="usage_hierarchy_scope">استدعاءات MoreBlocks المنظّمة في نفس الشاشة فقط. تشمل الاستدعاء الذاتي والمتبادل، من غير تخمين استدعاءات من النص. اضغط على وصلة لفتح موضع الاستدعاء.</string>
+    <string name="usage_callers">عرض المتصلين ← البلوك ده</string>
+    <string name="usage_callees">عرض البلوك ده ← اللي بيستدعيهم</string>
+    <string name="usage_transitive">تتبّع أكتر من مستوى</string>
+    <string name="usage_hierarchy_limit">العرض محدود بألف موضع استدعاء. تقرير JSON المصدّر فيه كل خريطة الاستدعاءات المفهرسة.</string>
+    <string name="usage_jump_message">مرجع مشروع — تم التحقق منه قبل الفتح</string>
+    <string name="usage_export_consent">تصدّر اللقطة الحالية كاملة، مش النتائج المفلترة بس، داخل reports/project-usages في مساحة Sketchware؟ التقرير فيه معرّف المشروع وأسماء العناصر والمواضع ومواصفات البلوكات، من غير قيم المدخلات أو محتويات الموارد. ممكن يفضل فيه أسماء أو نصوص خاصة؛ راجعه قبل المشاركة. ده تقرير، مش مشروع قابل للاستيراد أو نسخة احتياطية. مفيش أي رفع للشبكة.</string>
+    <string name="usage_exported">تقرير JSON اتحفظ في:\n%1$s</string>
+    <string name="usage_long_press">اضغط مطوّلًا على اسم لعرض مراجع المشروع كله.</string>
 </resources>

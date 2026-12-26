@@ -2716,4 +2716,42 @@ ACTION_VIEW
     <string name="block_project_focus">Optional: which core behaviors should become reusable blocks?</string>
     <string name="block_project_warning">The saved Logic of %1$d selected events/MoreBlocks, variables, view/component IDs and referenced custom block definitions will be sent to your configured AI provider and may be stored in the block chat history. Code and string literals can contain sensitive data; review your selection first. No images, APKs, signing keys or account settings are collected. Unsaved editor changes are not included. The original project is not modified. A new folder is created after confirmation. Only blocks that pass compilation are published; runtime behavior and complete conversion still need your review. Large selections must be reduced, not silently truncated.</string>
     <string name="block_project_preview">Preview Logic to send</string>
+
+    <!-- Project-wide references, call hierarchy and local JSON report (expansion batch 1). -->
+    <string name="usage_title">Project references</string>
+    <string name="usage_reopen">Open a Java/Kotlin Sketchware project in the editor first.</string>
+    <string name="usage_scope">Offline snapshot of open screens and Custom Views. Refresh after edits. Block opcodes include built-in and custom blocks; external files and custom block bodies are not analyzed.</string>
+    <string name="usage_search">Find a symbol or block opcode</string>
+    <string name="usage_all_screens">All screens</string>
+    <string name="usage_all_kinds">All kinds</string>
+    <string name="usage_refresh">Refresh snapshot</string>
+    <string name="usage_export">Export JSON report</string>
+    <string name="usage_indexing">Building a complete reference index…</string>
+    <string name="usage_failed">Indexing failed. No partial results were returned.</string>
+    <string name="usage_project_opcode">Project-wide opcode</string>
+    <string name="usage_counts">%1$d structured / event references · %2$d possible text matches</string>
+    <string name="usage_summary">%1$d screens · %2$d blocks · %3$d matching symbols</string>
+    <string name="usage_empty">No matching references. This is not proof that a symbol is unused.</string>
+    <string name="usage_screen">Screen scope</string>
+    <string name="usage_kind">Symbol kind</string>
+    <string name="usage_views">Views</string>
+    <string name="usage_components">Components</string>
+    <string name="usage_opcodes">Block opcodes</string>
+    <string name="usage_structured">Structured block reference</string>
+    <string name="usage_event_target">Registered event target</string>
+    <string name="usage_possible_text">Possible text match — not a resolved reference</string>
+    <string name="usage_reference_warning">Text matches may be comments, strings or shadowed local names. Custom menus, dynamic references and external source files are not fully resolved. Do not use this report alone to authorize deletion or renaming.</string>
+    <string name="usage_show_text">Include possible text matches</string>
+    <string name="usage_cannot_open">No safe editor destination for this entry</string>
+    <string name="usage_locations">%1$d locations</string>
+    <string name="usage_hierarchy">Call hierarchy</string>
+    <string name="usage_hierarchy_scope">Structured MoreBlock calls on the same screen only. Includes self/mutual recursion; does not infer calls from text. Tap an edge to open the call site.</string>
+    <string name="usage_callers">Show callers → this block</string>
+    <string name="usage_callees">Show this block → callees</string>
+    <string name="usage_transitive">Follow multiple levels</string>
+    <string name="usage_hierarchy_limit">Display limited to 1,000 call sites. The exported JSON contains the complete indexed call graph.</string>
+    <string name="usage_jump_message">Project reference — revalidated before opening</string>
+    <string name="usage_export_consent">Export the full current snapshot, not just the filtered view, under reports/project-usages in the Sketchware workspace? The report contains project ID, symbol names, locations and block specs, but no parameter values or resource contents. It may still contain private names or text: review it before sharing. It is a report, not an importable project or backup. Nothing is uploaded.</string>
+    <string name="usage_exported">JSON report saved to:\n%1$s</string>
+    <string name="usage_long_press">Long press a symbol for project-wide references.</string>
 </resources>

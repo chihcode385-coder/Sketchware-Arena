@@ -1533,6 +1533,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             saveProjectThen(() -> pro.sketchware.ai.AiProjectDocs.show(this, sc_id));
             return true;
         });
+        if (!ProjectLanguage.isFlutter(sc_id) && !ProjectLanguage.isWeb(sc_id)) {
+            bottomMenu.add(Menu.NONE, 51, Menu.NONE, R.string.usage_title).setOnMenuItemClickListener(item -> {
+                pro.sketchware.refactor.ProjectUsageUi.show(this, sc_id);
+                return true;
+            });
+        }
         bottomMenu.add(Menu.NONE, 22, Menu.NONE, R.string.refactor_title).setOnMenuItemClickListener(item -> {
             pro.sketchware.refactor.BlockRefactorActivity.open(this, sc_id,
                     projectFile == null ? null : projectFile.getJavaName(), REQUEST_BLOCK_REFACTOR);

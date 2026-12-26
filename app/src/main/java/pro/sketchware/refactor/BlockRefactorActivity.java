@@ -96,6 +96,10 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
             }
         });
         Menu menu = binding.toolbar.getMenu();
+        menu.add(Menu.NONE, 2, Menu.NONE, R.string.usage_title).setOnMenuItemClickListener(item -> {
+            ProjectUsageUi.show(this, scId);
+            return true;
+        });
         menu.add(Menu.NONE, 1, Menu.NONE, R.string.refactor_delete_unused).setOnMenuItemClickListener(item -> {
             deleteAllUnused();
             return true;
@@ -141,7 +145,7 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
             if (!query.isEmpty() && !s.name.toLowerCase(Locale.ROOT).contains(query)) continue;
             shown.add(s);
         }
-        binding.summary.setText(getString(R.string.refactor_summary, symbols.size(), unused));
+        binding.summary.setText(getString(R.string.refactor_summary, symbols.size(), unused) + "\n" + getString(R.string.usage_long_press));
         adapter.notifyDataSetChanged();
     }
 
@@ -315,6 +319,19 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
             holder.subtitle.setText(BlockRefactor.typeName(s) + "  ·  " + uses);
             holder.subtitle.setTextColor(s.isUnused() ? 0xFFE57373 : holder.title.getCurrentTextColor());
             holder.itemView.setOnClickListener(v -> showSymbol(s));
+            String sourceScreen = refactor.getJavaName();
+            holder.itemView.setOnLongClickListener(v -> {
+                ProjectUsageIndex.Kind kind = switch (s.kind) {
+                    case BlockRefactor.KIND_VARIABLE -> ProjectUsageIndex.Kind.VARIABLE;
+                    case BlockRefactor.KIND_LIST -> ProjectUsageIndex.Kind.LIST;
+                    default -> ProjectUsageIndex.Kind.MORE_BLOCK;
+                };
+                String name = kind == ProjectUsageIndex.Kind.MORE_BLOCK ? ProjectUsageIndex.calledName(s.name)
+                        : kind == ProjectUsageIndex.Kind.VARIABLE && s.type == 6
+                        ? pro.sketchware.utility.CustomVariableUtil.getVariableName(s.name) : s.name;
+                ProjectUsageUi.showForSymbol(BlockRefactorActivity.this, scId, sourceScreen, kind, name);
+                return true;
+            });
         }
 
         @Override
