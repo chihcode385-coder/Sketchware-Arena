@@ -11,14 +11,15 @@ public final class ProjectUsageIndex {
     public enum Evidence { STRUCTURED, EVENT_TARGET, POSSIBLE_TEXT }
     public static final int MAX_BLOCKS=40000, MAX_GRAPHS=40000, MAX_SYMBOLS=20000, MAX_CHARS=16000000, MAX_REFERENCES=300000;
     private static final Pattern TOKEN=Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
+    private static final Set<String> VARIABLE_MENUS=Set.of("varInt","varBool","varStr","varMap","String");
     private static final Set<String> LIST_MENUS=Set.of("list","listInt","listStr","listMap","listBool");
-    private static final Set<String> VIEW_MENUS=Set.of("view","textview","checkbox","imageview","seekbar","calendarview","adview",
+    private static final Set<String> VIEW_MENUS=Set.of("view","textview","edittext","checkbox","imageview","seekbar","calendarview","adview",
             "listview","spinner","webview","switch","progressbar","mapview","radiobutton","ratingbar","videoview","searchview",
             "actv","mactv","gridview","tablayout","viewpager","bottomnavigation","badgeview","patternview","sidebar","recyclerview");
     private static final Set<String> COMPONENT_MENUS=Set.of("intent","file","calendar","timer","vibrator","dialog","mediaplayer",
             "soundpool","objectanimator","firebase","firebaseauth","firebasestorage","gyroscope","interstitialad","requestnetwork",
             "texttospeech","speechtotext","bluetoothconnect","locationmanager","videoad","progressdialog","datepickerdialog",
-            "timepickerdialog","notification","cloudmessage");
+            "timepickerdialog","notification","cloudmessage","camera","filepicker","asynctask","fragmentAdapter","phoneauth","googlelogin");
 
     public static final class Symbol {
         public final String key,screen,name,definitionEventKey;
@@ -145,11 +146,13 @@ public final class ProjectUsageIndex {
                 if(b.opcode.equals("definedFunc"))match(all,structured,g.screen,Kind.MORE_BLOCK,calledName(b.spec));
                 List<String> menus=parameters(b.spec,b.parameters.size());
                 for(int i=0;i<menus.size()&&i<b.parameters.size();i++){
-                    String menu=menus.get(i),value=b.parameters.get(i);Kind kind=null;
-                    if(menu.startsWith("%m.var"))kind=Kind.VARIABLE;
-                    else if(menu.startsWith("%m.")&&LIST_MENUS.contains(menu.substring(3)))kind=Kind.LIST;
-                    else if(menu.startsWith("%m.")&&VIEW_MENUS.contains(menu.substring(3)))kind=Kind.VIEW;
-                    else if(menu.startsWith("%m.")&&COMPONENT_MENUS.contains(menu.substring(3)))kind=Kind.COMPONENT;
+                    String token=menus.get(i),value=b.parameters.get(i);Kind kind=null;
+                    // %m.menu.label carries an argument label, not a different menu kind.
+                    String menu=token.startsWith("%m.")?token.substring(3):"";int label=menu.indexOf('.');if(label>=0)menu=menu.substring(0,label);
+                    if(VARIABLE_MENUS.contains(menu))kind=Kind.VARIABLE;
+                    else if(LIST_MENUS.contains(menu))kind=Kind.LIST;
+                    else if(VIEW_MENUS.contains(menu))kind=Kind.VIEW;
+                    else if(COMPONENT_MENUS.contains(menu))kind=Kind.COMPONENT;
                     if(kind!=null)match(all,structured,kind==Kind.VIEW?g.viewScreen:g.screen,kind,value);
                 }
                 for(Symbol s:structured.values()){

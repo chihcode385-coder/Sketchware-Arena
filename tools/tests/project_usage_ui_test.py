@@ -36,6 +36,7 @@ check('CustomVariableUtil.getVariableName' in capture and 'v.first==9' in captur
 check('Collections.unmodifiableList' in index and 'new ArrayList<>(parameters' in index,'immutable detached values')
 check('POSSIBLE_TEXT' in index and 'EVENT_TARGET' in index and 'STRUCTURED' in index,'separate evidence classes')
 check('Kind.VIEW?g.viewScreen:g.screen' in index,'onBindCustomView child scope separate from Activity scope')
+check('VARIABLE_MENUS.contains(menu)' in index and "menu.indexOf('.')" in index,'named menu labels parsed without accepting arbitrary var-prefixed custom menus')
 check('LIST_MENUS' in index and 'VIEW_MENUS' in index and 'COMPONENT_MENUS' in index,'typed menu reference categories')
 check('b.opcode.equals("definedFunc")' in index and 'calls.add(new Call' in index,'structured call graph')
 check('definitionEventKey' in index and 'storedName+"_moreBlock"' in index,'return-annotated MoreBlock graph identities')

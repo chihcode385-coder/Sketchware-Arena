@@ -186,6 +186,13 @@ public final class ProjectUsageTest {
         check(visited[0]>10,"long builds observe cancellation between blocks");
         Snapshot mutable=new Snapshot();mutable.screen("a");mutable.symbol("a",Kind.VARIABLE,"n");List<String> input=new ArrayList<>(List.of("n"));Block detached=new Block("1","set","set %m.varInt",input);input.set(0,"other");mutable.graph(g("a","onCreate_initializeLogic",detached));
         ProjectUsageIndex detachedIndex=index(mutable);check(detachedIndex.references(symbol(detachedIndex,"a",Kind.VARIABLE,"n")).size()==1,"Block parameter list detached from caller");
+        Snapshot named=new Snapshot();named.screen("a");named.symbol("a",Kind.VARIABLE,"n");named.symbol("a",Kind.LIST,"items");named.symbol("a",Kind.VIEW,"input");named.symbol("a",Kind.COMPONENT,"camera1");
+        named.graph(g("a","onCreate_initializeLogic",b("1","set","set %m.varInt.value","n"),b("2","list","list %m.listStr.input","items"),b("3","hint","hint %m.edittext.target","input"),b("4","picture","capture %m.camera.target","camera1"),b("5","custom","custom %m.varUnresolved.label","n")));
+        ProjectUsageIndex namedIndex=index(named);
+        check(namedIndex.references(symbol(namedIndex,"a",Kind.VARIABLE,"n")).size()==1,"named variable menus work; arbitrary var-prefixed custom menus are not confirmed references");
+        check(namedIndex.references(symbol(namedIndex,"a",Kind.LIST,"items")).size()==1,"named list menu suffix is not mistaken for a new menu type");
+        check(namedIndex.references(symbol(namedIndex,"a",Kind.VIEW,"input")).size()==1,"named edittext menu resolves to its view");
+        check(namedIndex.references(symbol(namedIndex,"a",Kind.COMPONENT,"camera1")).size()==1,"named camera menu resolves to its component");
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();ProjectUsageReport.write(detachedIndex,"176",bytes,()->false);JsonObject json=JsonParser.parseString(bytes.toString("UTF-8")).getAsJsonObject();
         check(json.get("snapshotAt").getAsLong()==detachedIndex.capturedAt&&json.get("createdAt").getAsLong()>=detachedIndex.capturedAt,"report distinguishes snapshot time from export time");
         byte[] before=bytes.toByteArray();bytes.write(32);check(bytes.size()==before.length+1,"report writer leaves caller stream open");
