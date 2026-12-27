@@ -293,6 +293,23 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
     });
     private BuildTask currentBuildTask;
+    private static java.lang.ref.WeakReference<DesignActivity> renameHost = new java.lang.ref.WeakReference<>(null);
+
+    /** Refactoring is an editor-model operation, not a rewrite of an open source-editor draft. */
+    public static boolean isProjectRenameAllowed(String project) {
+        DesignActivity host = renameHost.get();
+        return host != null && !host.isFinishing() && !host.isDestroyed() && project.equals(sc_id)
+                && !host.isBuildRunning() && (host.codeMode == null || !host.codeMode.isActive());
+    }
+
+    public void onProjectRenamed() {
+        if (isFinishing() || isDestroyed() || projectFile == null) return;
+        refreshViewTabAdapter();
+        refreshEventTabAdapter();
+        refreshComponentTabAdapter();
+        invalidateOptionsMenu();
+    }
+
 
     // ------------------------------------------------------------------ Sketchware Arena: background build
     private static final int PREBUILD_NONE = 0, PREBUILD_RUNNING = 1, PREBUILD_READY = 2, PREBUILD_FAILED = 3;
@@ -816,8 +833,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_BLOCK_REFACTOR && resultCode == RESULT_OK && eventTabAdapter != null) {
-            eventTabAdapter.refreshEvents();
+        if (requestCode == REQUEST_BLOCK_REFACTOR && resultCode == RESULT_OK) {
+            onProjectRenamed();
         }
     }
 
@@ -1227,6 +1244,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         t = new DB(getApplicationContext(), "P12");
 
         Toolbar toolbar = binding.toolbar;
+        renameHost = new java.lang.ref.WeakReference<>(this);
         toolbar.setSubtitle(sc_id);
         setSupportActionBar(toolbar);
         toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());

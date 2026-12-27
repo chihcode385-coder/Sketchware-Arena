@@ -2754,4 +2754,23 @@ ACTION_VIEW
     <string name="usage_export_consent">Export the full current snapshot, not just the filtered view, under reports/project-usages in the Sketchware workspace? The report contains project ID, symbol names, locations and block specs, but no parameter values or resource contents. It may still contain private names or text: review it before sharing. It is a report, not an importable project or backup. Nothing is uploaded.</string>
     <string name="usage_exported">JSON report saved to:\n%1$s</string>
     <string name="usage_long_press">Long press a symbol for project-wide references.</string>
+
+    <!-- Guarded project rename with explicit preview and immediate undo. -->
+    <string name="rename_title">Rename with preview</string>
+    <string name="rename_scope">Declaration scope: %1$s\nCurrent name: %2$s\nOnly this declaration and its recognized references are changed; same-named declarations on other screens are not renamed.</string>
+    <string name="rename_preview">Preview changes</string>
+    <string name="rename_preparing">Preparing a detached rename plan…</string>
+    <string name="rename_preview_scope">%1$s → %2$s\n%3$d changes · %4$d possible manual-review locations. All listed structured changes are applied together.</string>
+    <string name="rename_limits">Raw code, comments, string values, external files, custom block bodies and dynamic references are not rewritten. Review them manually; a build/runtime check may still be needed. The old block/Designer Undo history is cleared to avoid replaying old names; immediate Undo is offered here until this result is closed. Apply changes the open model and updates the usual unsaved cache, not the saved project: use Save when satisfied.</string>
+    <string name="rename_acknowledge">I understand the limitations and will review unresolved references.</string>
+    <string name="rename_manual">Left unchanged — manual review</string>
+    <string name="rename_previous">Previous</string>
+    <string name="rename_next">Next</string>
+    <string name="rename_page">%1$d / %2$d</string>
+    <string name="rename_apply">Apply rename</string>
+    <string name="rename_done">Rename applied</string>
+    <string name="rename_done_hint">Recognized references were updated in the open project. Review unresolved source and test before saving. Undo below restores the entire pre-rename model only if nothing has changed since; it refuses to overwrite later edits. This immediate Undo is not retained after closing this result or process death.</string>
+    <string name="rename_undo">Undo this rename</string>
+    <string name="rename_wait">Open the project editor, exit source Code mode and wait for the active build to finish before renaming or undoing a rename.</string>
+    <string name="rename_custom_manual">This custom declaration needs manual review before renaming.</string>
 </resources>

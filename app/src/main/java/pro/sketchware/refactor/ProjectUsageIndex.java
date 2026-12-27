@@ -147,12 +147,7 @@ public final class ProjectUsageIndex {
                 List<String> menus=parameters(b.spec,b.parameters.size());
                 for(int i=0;i<menus.size()&&i<b.parameters.size();i++){
                     String token=menus.get(i),value=b.parameters.get(i);Kind kind=null;
-                    // %m.menu.label carries an argument label, not a different menu kind.
-                    String menu=token.startsWith("%m.")?token.substring(3):"";int label=menu.indexOf('.');if(label>=0)menu=menu.substring(0,label);
-                    if(VARIABLE_MENUS.contains(menu))kind=Kind.VARIABLE;
-                    else if(LIST_MENUS.contains(menu))kind=Kind.LIST;
-                    else if(VIEW_MENUS.contains(menu))kind=Kind.VIEW;
-                    else if(COMPONENT_MENUS.contains(menu))kind=Kind.COMPONENT;
+                    kind=menuKind(token);
                     if(kind!=null)match(all,structured,kind==Kind.VIEW?g.viewScreen:g.screen,kind,value);
                 }
                 for(Symbol s:structured.values()){
@@ -212,9 +207,17 @@ public final class ProjectUsageIndex {
     static String key(String screen,Kind kind,String name){return screen.length()+":"+screen+":"+kind+":"+name;}
     static String nodeKey(String screen,String graph){return screen.length()+":"+screen+":"+graph;}
     static String calledName(String spec){String n=text(spec).trim();int space=n.indexOf(' ');if(space>=0)n=n.substring(0,space);int bracket=n.indexOf('[');return bracket>=0?n.substring(0,bracket):n;}
-    private static List<String> parameters(String spec,int max){
+    static List<String> parameters(String spec,int max){
         List<String> out=new ArrayList<>();if(max==0)return out;Matcher tokens=Pattern.compile("\\S+").matcher(spec);
         while(out.size()<max&&tokens.find())if(spec.charAt(tokens.start())=='%')out.add(tokens.group());return out;
+    }
+    static Kind menuKind(String token){
+        String menu=token.startsWith("%m.")?token.substring(3):"";int label=menu.indexOf('.');if(label>=0)menu=menu.substring(0,label);
+        if(VARIABLE_MENUS.contains(menu))return Kind.VARIABLE;
+        if(LIST_MENUS.contains(menu))return Kind.LIST;
+        if(VIEW_MENUS.contains(menu))return Kind.VIEW;
+        if(COMPONENT_MENUS.contains(menu))return Kind.COMPONENT;
+        return null;
     }
     private static boolean isCode(String opcode){String op=opcode.toLowerCase(Locale.ROOT);return op.contains("addsourcedirectly")||op.startsWith("asd")||op.equals("addcustomcode");}
     private static String preview(String spec,String opcode){

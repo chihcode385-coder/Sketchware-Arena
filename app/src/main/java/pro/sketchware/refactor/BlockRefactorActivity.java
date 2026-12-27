@@ -10,7 +10,6 @@ import android.util.TypedValue;
 import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -22,10 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.editor.LogicEditorActivity;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
-import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -167,9 +163,7 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
         } else {
             builder.setItems(items, (d, which) -> openUsage(openable.get(which), symbol));
         }
-        if (symbol.kind != BlockRefactor.KIND_MOREBLOCK) {
-            builder.setPositiveButton(R.string.refactor_rename, (d, w) -> rename(symbol));
-        }
+        builder.setPositiveButton(R.string.rename_title, (d, w) -> rename(symbol));
         if (symbol.isUnused()) {
             builder.setNeutralButton(R.string.refactor_delete, (d, w) -> confirmDelete(symbol));
         }
@@ -188,53 +182,28 @@ public class BlockRefactorActivity extends BaseAppCompatActivity {
         startActivity(intent);
     }
 
+    /** The legacy rename button now uses the same preview/acknowledgement/stale guard as project references. */
     private void rename(BlockRefactor.Symbol symbol) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        box.setPadding(pad, dp(8), pad, 0);
-        TextInputLayout layout = new TextInputLayout(this);
-        layout.setHint(getString(R.string.refactor_new_name));
-        TextInputEditText input = new TextInputEditText(layout.getContext());
-        input.setSingleLine(true);
-        input.setText(symbol.name);
-        input.setSelection(symbol.name.length());
-        layout.addView(input);
-        box.addView(layout);
-        MaterialCheckBox inCode = new MaterialCheckBox(this);
-        inCode.setText(getString(R.string.refactor_rename_in_code, symbol.codeUsages()));
-        inCode.setChecked(true);
-        inCode.setVisibility(symbol.codeUsages() > 0 ? View.VISIBLE : View.GONE);
-        box.addView(inCode);
-        TextView info = new TextView(this);
-        info.setText(getString(R.string.refactor_rename_info, symbol.usages.size()));
-        info.setPadding(0, dp(6), 0, 0);
-        box.addView(info);
+        ProjectUsageIndex.Kind kind = switch (symbol.kind) {
+            case BlockRefactor.KIND_VARIABLE -> ProjectUsageIndex.Kind.VARIABLE;
+            case BlockRefactor.KIND_LIST -> ProjectUsageIndex.Kind.LIST;
+            default -> ProjectUsageIndex.Kind.MORE_BLOCK;
+        };
+        String name = kind == ProjectUsageIndex.Kind.MORE_BLOCK ? ProjectUsageIndex.calledName(symbol.name)
+                : kind == ProjectUsageIndex.Kind.VARIABLE && symbol.type == 6
+                ? pro.sketchware.utility.CustomVariableUtil.getVariableName(symbol.name) : symbol.name;
+        if (name == null) {
+            SketchwareUtil.toast(getString(R.string.rename_custom_manual));
+            return;
+        }
+        ProjectUsageIndex.Symbol source = new ProjectUsageIndex.Symbol(screen.getJavaName(), kind, name,
+                kind == ProjectUsageIndex.Kind.MORE_BLOCK ? symbol.name + "_moreBlock" : "");
+        ProjectRenameUi.show(this, scId, source, this::onProjectRenamed);
+    }
 
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.refactor_rename_title, symbol.name))
-                .setView(box)
-                .setPositiveButton(R.string.refactor_rename, null)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        dialog.setOnShowListener(d -> dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String newName = input.getText() == null ? "" : input.getText().toString().trim();
-            String error = refactor.validateNewName(newName, symbol);
-            if (error != null) {
-                layout.setError(error);
-                return;
-            }
-            try {
-                int blocks = refactor.rename(symbol, newName, inCode.isChecked());
-                changed = true;
-                SketchwareUtil.toast(getString(R.string.refactor_renamed, symbol.name, newName, blocks));
-                dialog.dismiss();
-                load();
-            } catch (Throwable t) {
-                layout.setError(String.valueOf(t.getMessage()));
-            }
-        }));
-        dialog.show();
+    public void onProjectRenamed() {
+        changed = true;
+        load();
     }
 
     private void confirmDelete(BlockRefactor.Symbol symbol) {

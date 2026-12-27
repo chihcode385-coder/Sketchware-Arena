@@ -143,6 +143,11 @@ public final class ProjectUsageUi {
             };
             possible.setOnCheckedChangeListener((b,on)->fill.run());fill.run();
             MaterialAlertDialogBuilder builder=new MaterialAlertDialogBuilder(activity).setTitle(symbol.name+" · "+kindName(symbol.kind)).setView(content).setNegativeButton(R.string.common_word_close,null);
+            if(symbol.kind!=Kind.BLOCK_OPCODE)builder.setPositiveButton(R.string.rename_title,(d,w)->ProjectRenameUi.show(activity,project,symbol,()->{
+                dialog.dismiss();
+                if(activity instanceof com.besome.sketch.design.DesignActivity design)design.onProjectRenamed();
+                else if(activity instanceof BlockRefactorActivity refactor)refactor.onProjectRenamed();
+            }));
             if(symbol.kind==Kind.MORE_BLOCK)builder.setNeutralButton(R.string.usage_hierarchy,(d,w)->hierarchy(symbol));builder.show();
         }
         void hierarchy(Symbol symbol){
