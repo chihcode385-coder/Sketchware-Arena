@@ -823,7 +823,7 @@ public class BlocksManager extends BaseAppCompatActivity {
 
     private BlockManagerState readImportState(String path,String palettes,String target)throws java.io.IOException {
         if(!Objects.equals(path,blocks_dir)||!Objects.equals(palettes,pallet_dir))throw new java.io.IOException("Manager location changed. Reopen import.");
-        BlockManagerState state=BlockManagerState.read(path,palettes);
+        BlockManagerState state=BlockManagerState.readForImport(path,palettes);
         if(!BlockFoldersStore.isRoot(target)&&state.folders.stream().noneMatch(f->target.equals(f.get("id"))))throw new java.io.IOException("Destination folder no longer exists");
         return state;
     }
@@ -863,7 +863,7 @@ public class BlocksManager extends BaseAppCompatActivity {
         try{
             final String path=blocks_dir,palettes=pallet_dir;
             var record=BlockImportHistory.load(importHistoryFile(),path,palettes);
-            var plan=BlockImportHistory.preview(record,BlockManagerState.read(path,palettes));
+            var plan=BlockImportHistory.preview(record,BlockManagerState.readForImport(path,palettes));
             String message=getString(R.string.block_undo_summary,plan.reverted,plan.conflicts)+"\n\n"+String.join("\n",plan.notes);
             new MaterialAlertDialogBuilder(this).setTitle(R.string.block_undo_title).setMessage(message)
                     .setNegativeButton(R.string.common_word_cancel,null).setPositiveButton(R.string.block_undo_apply,(d,w)->{

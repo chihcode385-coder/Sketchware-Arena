@@ -1078,4 +1078,8 @@
     <string name="rename_undo">تراجع عن إعادة التسمية دي</string>
     <string name="rename_wait">افتح محرر المشروع، واخرج من وضع تحرير ملفات الكود، واستنى البناء الحالي يخلص قبل إعادة التسمية أو التراجع عنها.</string>
     <string name="rename_custom_manual">التعريف المخصص ده محتاج مراجعة يدوية قبل إعادة التسمية.</string>
+
+    <!-- Legacy block-library import conflicts: preserve all existing copies. -->
+    <string name="block_review_ambiguous">أكتر من نسخة بنفس الاسم في المكتبة — تم التخطي بأمان</string>
+    <string name="block_review_ambiguous_hint">المكتبة الحالية فيها %1$d صف بنفس الاسم. الاستيراد مش هيختار نسخة من نفسه للتحديث أو النقل أو الاستعادة. كل النسخ الحالية هتفضل زي ما هي، وتقدر تستورد باقي البلوكات غير الملتبسة. راجع النسخ الموجودة يدويًا لو محتاج تحدّث الاسم ده.</string>
 </resources>

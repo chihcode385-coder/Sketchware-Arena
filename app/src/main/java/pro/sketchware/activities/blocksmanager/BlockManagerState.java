@@ -9,13 +9,17 @@ import java.util.*;
 /** Complete manager state with stable palette identities, used only for import/undo transactions. */
 public final class BlockManagerState {
     public static final String PALETTE_ID="_swManagerId";
-    private static final Gson JSON=new Gson();
+    private static final Gson JSON=new GsonBuilder().serializeNulls().create();
     public ArrayList<HashMap<String,Object>> blocks=new ArrayList<>(),palettes=new ArrayList<>(),folders=new ArrayList<>();
     public static BlockManagerState read(String blockPath,String palettePath)throws IOException {
         return readInternal(blockPath,palettePath,true);
     }
     /** Legacy maintenance must preserve unrelated duplicate/header rows, not demand a destructive repair. */
     public static BlockManagerState readForPaletteMaintenance(String blockPath,String palettePath)throws IOException {
+        return readInternal(blockPath,palettePath,false);
+    }
+    /** Reviewed imports preserve legacy headers/duplicate groups and never choose an ambiguous row. */
+    public static BlockManagerState readForImport(String blockPath,String palettePath)throws IOException {
         return readInternal(blockPath,palettePath,false);
     }
     private static BlockManagerState readInternal(String blockPath,String palettePath,boolean strict)throws IOException {
@@ -65,7 +69,23 @@ public final class BlockManagerState {
         if(value instanceof Map<?,?> map){Map<String,Object> out=new HashMap<>();for(var e:map.entrySet())out.put(String.valueOf(e.getKey()),copyValue(e.getValue()));return out;}
         if(value instanceof List<?> list){List<Object> out=new ArrayList<>();for(var item:list)out.add(copyValue(item));return out;}return value;
     }
-    public BlockManagerState copy(){return JSON.fromJson(JSON.toJson(this),BlockManagerState.class);}
+    public BlockManagerState copy(){
+        BlockManagerState out=new BlockManagerState();
+        for(var row:blocks)out.blocks.add(copyRow(row));for(var row:palettes)out.palettes.add(copyRow(row));for(var row:folders)out.folders.add(copyRow(row));return out;
+    }
+    static String blockName(Map<String,Object> row){return row.get("name") instanceof String name&&!name.isEmpty()?name:null;}
+    static Set<String> ambiguousNames(List<HashMap<String,Object>> rows){
+        Set<String> names=new HashSet<>(),duplicates=new HashSet<>();for(var row:rows){String name=blockName(row);if(name!=null&&!names.add(name))duplicates.add(name);}return duplicates;
+    }
+    private static List<HashMap<String,Object>> legacyRows(List<HashMap<String,Object>> rows){
+        Set<String> duplicates=ambiguousNames(rows);List<HashMap<String,Object>> out=new ArrayList<>();
+        for(var row:rows){String name=blockName(row);if(name==null||duplicates.contains(name))out.add(row);}return out;
+    }
+    /** Allow existing anomalies only if every such row is retained unchanged, in its relative order. */
+    static void validateImportTransition(BlockManagerState before,BlockManagerState after)throws IOException {
+        before.validateFolders();after.validateFolders();
+        if(!same(legacyRows(before.blocks),legacyRows(after.blocks)))throw new IOException("Import must preserve existing duplicate/unnamed rows and cannot introduce new ones");
+    }
     public LinkedHashMap<File,String> files(String blocksPath,String palettesPath)throws IOException {
         validatePaths(blocksPath,palettesPath);
         LinkedHashMap<File,String> out=new LinkedHashMap<>();out.put(new File(blocksPath),JSON.toJson(blocks));out.put(new File(palettesPath),JSON.toJson(palettes));

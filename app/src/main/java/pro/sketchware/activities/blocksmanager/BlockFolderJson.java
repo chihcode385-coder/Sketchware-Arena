@@ -111,13 +111,12 @@ public final class BlockFolderJson {
         Plan plan=new Plan();plan.blocks=copy(blocks);plan.palettes=copy(palettes);plan.folders=copy(folders);
         if(!BlockFoldersStore.isRoot(parent)&&folders.stream().noneMatch(f->parent.equals(f.get("id"))))throw new IOException("Destination folder no longer exists");
         Set<String> ids=new HashSet<>(),protectedNames=new HashSet<>(reserved);
+        protectedNames.addAll(BlockManagerState.ambiguousNames(blocks)); // Never pick one of several legacy rows, even for explicit update/move.
         Map<String,Integer> index=new HashMap<>();
         for(int i=0;i<blocks.size();i++) {
-            String name=String.valueOf(blocks.get(i).get("name"));
-            Integer previous=index.get(name);
-            // If corrupt/legacy data has several rows, an active row must never be hidden by a recycled row.
-            if(previous==null || (paletteNumber(blocks.get(previous).get("palette"))==-1
-                    && paletteNumber(blocks.get(i).get("palette"))!=-1)) index.put(name,i);
+            String name=BlockManagerState.blockName(blocks.get(i));if(name==null)continue;
+            // Only unambiguous names can reach this index: all duplicate groups are protected above.
+            if(!protectedNames.contains(name))index.put(name,i);
         }
         for(var f:folders)ids.add(String.valueOf(f.get("id")));
         String destination=BlockFoldersStore.isRoot(parent)?BlockFoldersStore.ROOT:parent;

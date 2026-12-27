@@ -2773,4 +2773,8 @@ ACTION_VIEW
     <string name="rename_undo">Undo this rename</string>
     <string name="rename_wait">Open the project editor, exit source Code mode and wait for the active build to finish before renaming or undoing a rename.</string>
     <string name="rename_custom_manual">This custom declaration needs manual review before renaming.</string>
+
+    <!-- Legacy block-library import conflicts: preserve all existing copies. -->
+    <string name="block_review_ambiguous">Multiple destination copies — skipped safely</string>
+    <string name="block_review_ambiguous_hint">The current library has %1$d rows with this name. This import will not guess which copy to update, move or restore. All existing copies are kept; other unambiguous blocks can still be imported. Review the existing copies manually if you need to update this name.</string>
 </resources>

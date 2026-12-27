@@ -27,9 +27,10 @@ public final class BlockManagerDialogs {
             public int getCount(){return shown.size();}public Object getItem(int i){return shown.get(i);}public long getItemId(int i){return i;}
             public View getView(int i,View recycled,ViewGroup parent){
                 var item=shown.get(i);LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(a,6),0,dp(a,6));
-                CheckBox check=new CheckBox(a);check.setChecked(!BlockImportSelection.SKIP.equals(item.action));check.setEnabled(!item.protectedName);row.addView(check);
+                CheckBox check=new CheckBox(a);check.setChecked(!BlockImportSelection.SKIP.equals(item.action));check.setEnabled(!item.protectedName&&!item.ambiguousName);row.addView(check);
                 TextView text=new TextView(a);text.setText(item.name+"\n"+status(a,item)+" · "+action(a,item.action)+(item.path.isEmpty()?"":"\n"+item.path));text.setPadding(dp(a,6),0,0,0);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
                 Runnable inspect=()->{
+                    if(item.ambiguousName){new MaterialAlertDialogBuilder(a).setTitle(item.name).setMessage(a.getString(R.string.block_review_ambiguous_hint,item.matches)).setPositiveButton(android.R.string.ok,null).show();return;}
                     if(item.protectedName){compare(a,item.current==null?Map.of():item.current,item.incoming,null,null);return;}
                     compare(a,item.current==null?Map.of():item.current,item.incoming,()->{item.action="existing".equals(item.status)?BlockImportSelection.UPDATE:BlockImportSelection.IMPORT;notifyDataSetChanged();count.run();},
                             folder&&"existing".equals(item.status)?()->{item.action=BlockImportSelection.MOVE;notifyDataSetChanged();count.run();}:null);
@@ -48,11 +49,11 @@ public final class BlockManagerDialogs {
                 .setNegativeButton(R.string.common_word_cancel,null).setNeutralButton(R.string.block_review_safe_all,null)
                 .setPositiveButton(R.string.common_word_import,null).create();
         dialog.setOnShowListener(d->{
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{for(var item:items)if(!item.protectedName&&!"existing".equals(item.status))item.action=BlockImportSelection.IMPORT;adapter.notifyDataSetChanged();count.run();});
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{for(var item:items)if(!item.protectedName&&!item.ambiguousName&&!"existing".equals(item.status))item.action=BlockImportSelection.IMPORT;adapter.notifyDataSetChanged();count.run();});
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{var actions=BlockImportSelection.decisions(items);if(actions.isEmpty()&&!items.isEmpty()){Toast.makeText(a,R.string.block_review_none,Toast.LENGTH_SHORT).show();return;}commit.accept(actions);dialog.dismiss();});
         });count.run();dialog.show();
     }
-    private static String status(Activity a,BlockImportSelection.Item item){return a.getString(switch(item.status){case "new"->R.string.block_review_new;case "restore"->R.string.block_review_restore;case "protected"->R.string.block_review_protected;default->R.string.block_review_existing;});}
+    private static String status(Activity a,BlockImportSelection.Item item){return a.getString(switch(item.status){case "new"->R.string.block_review_new;case "restore"->R.string.block_review_restore;case "protected"->R.string.block_review_protected;case "ambiguous"->R.string.block_review_ambiguous;default->R.string.block_review_existing;});}
     private static String action(Activity a,String action){return a.getString(switch(action){case BlockImportSelection.UPDATE->R.string.block_review_update;case BlockImportSelection.MOVE->R.string.block_folder_restore_existing;case BlockImportSelection.IMPORT->R.string.common_word_import;default->R.string.block_review_skip;});}
     public static void compare(Activity a,Map<String,Object> current,Map<String,Object> incoming,Runnable useImported,Runnable useExisting){
         TextView text=new TextView(a);text.setTypeface(Typeface.MONOSPACE);text.setTextIsSelectable(true);text.setTextSize(12);text.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,8));text.setText(R.string.block_diff_loading);

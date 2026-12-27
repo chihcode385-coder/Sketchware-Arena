@@ -1,13 +1,15 @@
 package pro.sketchware.activities.blocksmanager;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.ToNumberPolicy;
 import java.io.*;
 import java.nio.file.Files;
 import java.util.*;
 
 /** One durable import checkpoint. Field-level three-way undo never overwrites a later user edit. */
 public final class BlockImportHistory {
-    private static final Gson JSON=new Gson();
+    private static final Gson JSON=new GsonBuilder().serializeNulls().setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL).create();
     private BlockImportHistory(){}
     public static final class Record {
         public int version=1;
@@ -26,6 +28,7 @@ public final class BlockImportHistory {
         }catch(RuntimeException bad){throw new IOException("Cannot read import history",bad);}
     }
     public static void commit(File history,String blocks,String palettes,BlockManagerState before,BlockManagerState after)throws IOException {
+        BlockManagerState.validateImportTransition(before,after);
         before.ensurePaletteIds();after.ensurePaletteIds();Record r=new Record();r.blocksPath=new File(blocks).getCanonicalPath();r.palettesPath=new File(palettes).getCanonicalPath();r.before=before;r.after=after;
         var files=after.files(blocks,palettes);checkHistoryPath(files,history);files.put(history,JSON.toJson(r));BlockFolderFiles.commit(files);
     }
@@ -66,10 +69,12 @@ public final class BlockImportHistory {
     private static void conflict(Undo out,String text){out.conflicts++;if(out.notes.size()<100)out.notes.add(text);}
     private static void mergeRows(List<HashMap<String,Object>> before,List<HashMap<String,Object>> after,List<HashMap<String,Object>> current,
                            String id,Undo out,Allowed allowed)throws IOException {
-        var b=index(before,id);var a=index(after,id);var c=index(current,id);
+        var b=groups(before,id);var a=groups(after,id);var c=groups(current,id);
         for(var entry:a.entrySet()){
-            String name=entry.getKey();var previous=b.get(name);var imported=entry.getValue();var now=c.get(name);
-            if(BlockManagerState.same(previous,imported))continue;
+            String name=entry.getKey();var oldRows=b.getOrDefault(name,List.of());var importedRows=entry.getValue();var currentRows=c.getOrDefault(name,List.of());
+            if(BlockManagerState.same(oldRows,importedRows))continue; // Unrelated legacy duplicates are not an undo error.
+            if(oldRows.size()>1||importedRows.size()!=1||currentRows.size()>1){conflict(out,name+": ambiguous identity; all copies kept");continue;}
+            var previous=oldRows.isEmpty()?null:oldRows.get(0);var imported=importedRows.get(0);var now=currentRows.isEmpty()?null:currentRows.get(0);
             if(now==null){conflict(out,name+": deleted later; kept deleted");continue;}
             if(previous==null){if(BlockManagerState.same(now,imported)){current.remove(now);out.reverted++;}else conflict(out,name+": edited later; kept");continue;}
             if("name".equals(id)) {
@@ -91,6 +96,11 @@ public final class BlockImportHistory {
             }
         }
     }
+    private static Map<String,List<HashMap<String,Object>>> groups(List<HashMap<String,Object>> rows,String id){
+        Map<String,List<HashMap<String,Object>>> out=new LinkedHashMap<>();
+        for(var row:rows)if(row.get(id) instanceof String name&&!name.isEmpty())out.computeIfAbsent(name,k->new ArrayList<>()).add(row);
+        return out; // Unnamed/header rows have no stable identity and are never modified by name-based Undo.
+    }
     private static Map<String,Object> location(Map<String,Object> row){
         Map<String,Object> out=new HashMap<>();for(String key:List.of("palette","folder"))if(row.containsKey(key))out.put(key,row.get(key));return out;
     }
@@ -108,7 +118,7 @@ public final class BlockImportHistory {
     }
     /** Caller previews again at confirmation; never applies a stale undo plan. */
     public static Undo undo(File history,String blocks,String palettes)throws IOException {
-        Record record=load(history,blocks,palettes);Undo plan=preview(record,BlockManagerState.read(blocks,palettes));
+        Record record=load(history,blocks,palettes);Undo plan=preview(record,BlockManagerState.readForImport(blocks,palettes));
         record.undone=true;var files=plan.state.files(blocks,palettes);checkHistoryPath(files,history);files.put(history,JSON.toJson(record));BlockFolderFiles.commit(files);return plan;
     }
 }

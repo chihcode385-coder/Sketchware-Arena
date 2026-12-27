@@ -156,3 +156,47 @@ This is removal of a product size cap, not unlimited hardware memory. Parsing,
 review and persistence still retain data in memory; exceptionally large files
 can exhaust device memory/storage. Picker/rotation/device memory behavior needs
 Android testing.
+
+## Legacy destination import regression (task178)
+
+A user reported `Invalid or duplicate block name in destination; repair the manager
+file first` while importing JSON. The old entry point required every destination
+row to have a unique nonempty name, rejecting an otherwise valid import because
+of unrelated existing duplicates or unnamed/header rows.
+
+- Reviewed plain-JSON and folder imports now use `readForImport`: parse/paths,
+  stable palette IDs and valid folder hierarchies remain required, but unrelated
+  existing block-name anomalies are retained. This is not a destructive repair
+  or a global relaxation of the strict state reader.
+- A destination name with multiple rows (including active + recycle-bin copies,
+  or multiple recycled copies) is explicitly marked ambiguous and skipped. The
+  checkbox and safe-select-all cannot enable it; tapping explains the number of
+  copies. No arbitrary copy is compared, updated, moved, or restored. Other safe
+  names can still import, restore or explicitly update as usual. If all names
+  conflict, nothing is imported; no empty folder shell is created for that case.
+- Both flat/folder planners enforce the same skip independently of UI decisions.
+  Confirmation rechecks selected match counts and a detached baseline: a second
+  copy appearing during review cannot silently redirect the update.
+- The checkpoint commit rejects new duplicate/unnamed groups or changes to the
+  existing legacy rows. It preserves those rows in relative order, without
+  deleting, deduplicating or renaming them. Nested null fields and precise numeric
+  metadata survive copies/checkpoint reloads without an Object-to-Double roundtrip.
+- Undo skips untouched legacy groups instead of rejecting the entire checkpoint.
+  A later duplicate of a changed/imported name is a conflict: keep every copy,
+  while other unambiguous changes can still be undone. Unnamed headers are never
+  targeted by a name-based Undo. A literal block named `null` does not alias an
+  unnamed/header row.
+
+`BlockLegacyImportTest` has **49 JVM checks** with real production readers,
+review/planners, disk transactions, checkpoint/reopen and Undo. The fixture
+contains active/recycled duplicate combinations, unnamed/empty/null/numeric-name
+headers, nested null fields and high-precision numeric metadata. It reproduces
+the old strict-reader error and verifies the import-specific success path,
+cancellation/no-write preview, later edits/duplication and refused unsafe commits.
+`tools/tests/block_legacy_import_ui_test.py` adds **28 static source/XML checks**.
+
+This does not automatically clean an existing library, allow malformed JSON, or
+relax validation of names *inside the incoming JSON*. Other tools that still need
+unique block identities retain their strict behavior. The user's actual library
+and the screenshot's device interaction were not available for direct testing;
+whole Android/Flutter build results belong in the delivery message.
